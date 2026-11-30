@@ -44,8 +44,10 @@ export async function fetchWithFallback(url, { fallbackUrl, mergeFallbackUrl, gn
   }
   if (prim.items.length > 0) return { items: prim.items, status: prim.status || 200, usedFallback: false, reason: '' };
 
-  // Primary yielded nothing (non-200 / 0 items / timeout) → try ONE fallback: explicit, else GNews.
-  const fb = fallbackUrl || (gnews ? gnews(url) : '');
+  // Primary yielded nothing (non-200 / 0 items / timeout) → try ONE fallback: an explicit fallbackUrl,
+  // else the feed's mergeFallbackUrl (a thin-merge feed whose primary is DOWN still gets its
+  // publisher-name GNews search — fixes DCF 404 / VentureBeat 429 returning empty), else derived GNews.
+  const fb = fallbackUrl || mergeFallbackUrl || (gnews ? gnews(url) : '');
   if (fb && fb !== url) {
     const fr = await get(fb);
     if (fr.items.length) return { items: fr.items, status: 200, usedFallback: true, via: 'Google News', reason: '' };

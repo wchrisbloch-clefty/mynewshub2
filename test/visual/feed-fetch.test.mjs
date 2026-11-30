@@ -50,6 +50,14 @@ async function run() {
     ok(r.items.length === 10 && r.usedFallback === true, '8-item primary + merge → merged (dedup), thin=10');
   }
 
+  // DCF/VentureBeat: primary DOWN (0 items, not thin) + only a mergeFallbackUrl → the merge URL is
+  // used as the 0-items fallback (its publisher-name GNews search), so a 404/429 primary still recovers.
+  {
+    const { doFetch, calls } = scripted({ 'P': { items: [], status: 429 }, 'M': { items: [item('a'), item('b')], status: 200 } });
+    const r = await fetchWithFallback('P', { mergeFallbackUrl: 'M', doFetch });
+    ok(r.items.length === 2 && r.usedFallback === true && calls.includes('M'), 'primary 0 + mergeFallbackUrl only → merge URL used as fallback (DCF/VentureBeat)');
+  }
+
   // fallback ALSO returns 0 items → neutral "no items", usedFallback true, not a hard fail
   {
     const { doFetch } = scripted({ 'P': { items: [], status: 404 }, 'FB': { items: [], status: 200 } });
