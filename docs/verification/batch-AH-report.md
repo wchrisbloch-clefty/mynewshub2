@@ -84,8 +84,25 @@ p5-sports-index **PASS** · o7-hero-contrast **PASS** · touch-mode **PASS** · 
 layout-polish **PASS** · fixed-overlap **PASS** · alt-governance **PASS** · font-network **PASS**.
 **14/14 visual gates green.** Final initial JS gzip 181,795 B (= the +1.1% cap).
 
+## Device-verified (2026-11-30) — 120 / 120 ok, 0 no-items, 0 failed
+CB's real-device **Test all sources** after AH2.1: **total 120, ok 120, noItems 0, failed 0, viaFallback 15**.
+The two bug feeds now recover via their publisher-name search, and the two thin racing/fan feeds came back
+full the same run:
+
+| feed | prior run | this run |
+|---|---|---|
+| **Data Center Frontier** (404) | no-items | ok, 3 items · via Google News |
+| **VentureBeat** (429) | no-items | ok, 4 items · via Google News |
+| **Horse Race Nation** (code 0) | no-items | ok, 20 items · via Google News |
+| **247Sports** (406) | no-items | ok, 20 items · via Google News |
+
+On-device spot-checks all hold: **Fox News** + **ESPN** → `core`; all **6** Stay-current feeds (Simon
+Willison, One Useful Thing, Hugging Face, Import AI, Latent Space, TLDR AI) → `sub:staycurrent`; Axios
+Markets / Guardian / Yahoo Finance / Bleacher Report / SI served via Google News. **AH2.1** (`efd3e99`):
+the fallback chain uses `mergeFallbackUrl` when a thin-merge feed's primary is DOWN — feed-fetch **11/11**,
+initial gzip **181,794 B** (1 B under the +1.1% cap), lazy module so 0 initial-bundle impact.
+
 ## What CB does
 - Preview → **Customize → Voices → Accept all → confirm** (expect 105+ added, Undo available).
-- **Customize → Sources → Test all sources → Copy report → paste to Booth** (expect 120 ok, 0 red —
-  Axios/Horse Race Nation show "via Google News", Watcher Guru loads, DCF/VentureBeat show merged counts).
+- **Customize → Sources → Test all sources → Copy report → paste to Booth** (120 ok, 0 red — verified above).
 - Open **AI & Tech → Stay current** (expect **6** feeds).
