@@ -105,6 +105,9 @@ import { PROMPT_VERSION } from '../lib/ai-models.js';
 import { TIER_LABEL, tagProvenance, TierBadge } from './modules/provenance';
 const ChatBot = lazy(() => import('./modules/concierge').then(m => ({ default: m.ChatBot })));
 const AnalyzePanel = lazy(() => import('./modules/analyze/AnalyzePanel').then(m => ({ default: m.AnalyzePanel })));
+// ADD-2 (lazy): the new AI-panel extras (Short|Detailed toggle, basis chip, thin-text block) — loaded
+// only when a reader AI panel opens, so 0 bytes in the initial chunk.
+const AiExtras = lazy(() => import('./modules/analyze/AiExtras').then(m => ({ default: m.AiExtras })));
 const ArticleReader = lazy(() => import('./modules/reader/ArticleReader').then(m => ({ default: m.ArticleReader })));
 // I2: full pages are code-split and lazy. Each has an idle prefetch (prefetchLazy) and a
 // hover prefetch (prefetchPage) so the chunk is warm before the reader clicks its nav tab.
@@ -1239,7 +1242,7 @@ const PREVIEW_MIN = 120; // RSS preview must be at least this long to be worth s
 // share one cache entry the moment this endpoint were ever GET/edge-cached. (See the
 // 1d note in /api/summarize.js — POST is what masks the collision today.)
 const hashKey = s => { let h = 5381; const str = String(s||''); for (let i=0;i<str.length;i++) h = ((h*33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36); };
-async function fetchAISummary({type, title, content, mode='summary', url, signal}) {
+async function fetchAISummary({type, title, content, mode='summary', url, signal, detail}) {
   // Extract-first, three honest tiers:
   //   (a) real extracted body        → normal summary
   //   (b) extraction failed, but a usable RSS preview exists → summarize it, LABELLED
@@ -1269,6 +1272,15 @@ async function fetchAISummary({type, title, content, mode='summary', url, signal
     } else {                                            // tier (c): nothing usable — honest reason + retry
       return { summary:'', error: art.copy || 'Full text unavailable', reason: art.reason, unavailable:true, retry: art.reason==='timeout'||art.reason==='upstream-error' };
     }
+    // ADD-2.4: thin-text honesty — if the only text is the title (or < 300 chars), do NOT summarize
+    // it into a restated headline. Signal the caller to show a "not enough text" state instead.
+    if (fromPreview) {
+      const b = String(body || '').trim();
+      const head = String(title || '').trim().slice(0, 60).toLowerCase();
+      if (b.length < 300 || (head && b.slice(0, 60).toLowerCase() === head)) {
+        return { summary:'', error:'', notEnoughText:true, reason: excerptReason };
+      }
+    }
   }
   try {
     // `pv` puts the prompt version in the request URL, so it is part of the cache key:
@@ -1277,13 +1289,13 @@ async function fetchAISummary({type, title, content, mode='summary', url, signal
     // `k` is a per-(story,mode) token so distinct stories can never collide on one
     // cache entry (1d). It is derived from the extraction target url when present,
     // else the title, so the same story+mode is stable across reloads.
-    const ck = hashKey(`${url || title || ''}|${mode}`);
+    const ck = hashKey(`${url || title || ''}|${mode}|${mode==='summary'?(detail||'detailed'):''}`);
     // Combine the per-mode timeout with the reader's Cancel signal so Cancel aborts the summarize too.
     const toSig = AbortSignal.timeout(mode==='briefing-gen'?25000:mode==='takeaways'?18000:22000);
     const reqSig = signal && AbortSignal.any ? AbortSignal.any([toSig, signal]) : (signal || toSig);
     const r = await fetch(`/api/summarize?pv=${encodeURIComponent(PROMPT_VERSION)}&k=${ck}`, {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({type,title,content:body,mode,preview:fromPreview}),
+      body: JSON.stringify({type,title,content:body,mode,preview:fromPreview,detail:detail||'detailed'}),
       signal: reqSig,
     });
     if (!r.ok) {
@@ -2368,7 +2380,7 @@ body:not(.dark) .pill-bar{
 .fc-preview-note{font-size:var(--fs-label);font-weight:600;color:var(--amber);background:var(--wash-warm);border:1px solid var(--wash-warm);border-radius:var(--radius-md);padding:5px 9px;letter-spacing:0.01em;}
 .fc-summary{background:var(--surface2);border-radius:8px;padding:10px 12px;}
 .fc-summary-lbl{font-size:var(--fs-label);font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:5px;}
-.fc-summary-text{font-size:var(--fs-meta);color:var(--text2);line-height:1.6;}
+.fc-summary-text{font-size:var(--fs-meta);color:var(--text2);line-height:1.6;white-space:pre-line;}
 /* v46: AI skeleton + error/retry so the panel never renders blank */
 @keyframes shimmer{0%{background-position:-200px 0;}100%{background-position:calc(200px + 100%) 0;}}
 .fc-ai-skeleton{display:flex;flex-direction:column;gap:6px;padding:2px 0;}
@@ -6363,6 +6375,8 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
   const [aiErr, setAiErr] = useState('');
   const [loadingAI, setLoadingAI] = useState(false);
   const [routing, setRouting] = useState(false);        // "Trying another route…" on a slow/blocked site
+  const [thinText, setThinText] = useState(false);      // ADD-2.4: too little text for a real summary
+  const [detail, setDetail] = useState('detailed');     // ADD-2.1: Short | Detailed (default Detailed)
   const aiCtrlRef = useRef(null);                        // AbortController so Cancel aborts the in-flight AI call
   const routeTimerRef = useRef(null);
   const [explainText, setExplainText] = useState('');
@@ -6385,7 +6399,8 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
   // v46: Hardened AI fetch — never leaves a blank panel. Tracks whether *any*
   // content came back; if not, surfaces an explicit error with a retry button
   // instead of rendering an empty white box (the silent-failure bug).
-  const runAI = async () => {
+  const runAI = async (detailOverride) => {
+    const dtl = detailOverride || detail;
     setAiErr('');
     setLoadingAI(true);
     setRouting(false);
@@ -6397,13 +6412,14 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
     routeTimerRef.current = setTimeout(() => { if (!ctrl.signal.aborted) setRouting(true); }, 3500);
     const sig = ctrl.signal;
     const tasks = [];
-    if (!summary)   tasks.push(fetchAISummary({type:'article',title:a.title,content:a.desc||'',mode:'summary',url:a.link,signal:sig}).then(r=>({k:'s',...r})));
+    if (!summary)   tasks.push(fetchAISummary({type:'article',title:a.title,content:a.desc||'',mode:'summary',url:a.link,signal:sig,detail:dtl}).then(r=>({k:'s',...r})));
     if (!takeaways) tasks.push(fetchAISummary({type:'article',title:a.title,content:a.desc||'',mode:'takeaways',url:a.link,signal:sig}).then(r=>({k:'t',...r})));
-    let gotAny = false, lastErr = '', canceled = false;
+    let gotAny = false, lastErr = '', canceled = false, thin = false;
     try {
       const results = await Promise.all(tasks);
       for (const r of results) {
         if (r.canceled) { canceled = true; continue; }
+        if (r.notEnoughText) { thin = true; continue; }
         if (r.summary) {
           gotAny = true;
           if (r.fromPreview) { setFromPreview(true); if (r.excerptCopy) setExcerptNote(r.excerptCopy); }
@@ -6415,8 +6431,9 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
     } catch { lastErr = 'Network error'; }
     clearTimeout(routeTimerRef.current);
     setRouting(false);
+    if (thin && !gotAny) setThinText(true);  // ADD-2.4: show "not enough text", never a restated headline
     // A cancel is neutral — leave the panel ready to retry, no red error.
-    if (!gotAny && !summary && !takeaways && !canceled) setAiErr(lastErr || 'AI summary is unavailable right now.');
+    else if (!gotAny && !summary && !takeaways && !canceled) setAiErr(lastErr || 'AI summary is unavailable right now.');
     setLoadingAI(false);
   };
 
@@ -6429,6 +6446,13 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
     setLoadingAI(false);
   };
 
+  // ADD-2.1: Short ↔ Detailed — re-fetch only the summary at the new length (Key Points unchanged).
+  const onDetailChange = (nv) => {
+    if (nv === detail || loadingAI) return;
+    setDetail(nv); setSummary(''); setThinText(false);
+    runAI(nv);
+  };
+
   const handleAI = (e) => {
     e.stopPropagation();
     if (aiState !== 'closed') { setAiState('closed'); return; }
@@ -6439,7 +6463,7 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
 
   const retryAI = (e) => {
     e.stopPropagation();
-    setSummary(''); setTakeaways(''); setFromPreview(false); setExcerptNote(''); setAiErr('');
+    setSummary(''); setTakeaways(''); setFromPreview(false); setExcerptNote(''); setAiErr(''); setThinText(false);
     runAI();
   };
 
@@ -6523,10 +6547,12 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
                   </div>
                 : summary
                   ? <div className="fc-summary-text">{summary}</div>
-                  : <div className="fc-ai-error">
-                      <span className="fc-ai-error-msg">No summary available for this story.</span>
-                      <button className="fc-ai-retry" onClick={retryAI}><RefreshCw size={12} aria-hidden="true"/> Retry</button>
-                    </div>}
+                  : thinText
+                    ? <Suspense fallback={null}><AiExtras thin members={a._clusterMembers} selfLink={a.link}/></Suspense>
+                    : <div className="fc-ai-error">
+                        <span className="fc-ai-error-msg">No summary available for this story.</span>
+                        <button className="fc-ai-retry" onClick={retryAI}><RefreshCw size={12} aria-hidden="true"/> Retry</button>
+                      </div>}
           </div>
           {/* Key points (3 bullets) */}
           <div className="fc-takeaways">
@@ -6543,6 +6569,13 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
               <div className="fc-why-lbl">★ Why It Matters</div>
               {whyLines.map((line, i) => <div key={i} className="fc-why-line">{line}</div>)}
             </div>
+          )}
+          {/* ADD-2 (lazy): Short|Detailed toggle + grounding-basis chip — loaded only when the panel has
+              content, so 0 bytes in the initial chunk. */}
+          {(summary || takeaways) && !loadingAI && (
+            <Suspense fallback={null}>
+              <AiExtras basis={fromPreview ? 'preview' : 'full'} showToggle={!!summary && !fromPreview} detail={detail} onDetail={onDetailChange}/>
+            </Suspense>
           )}
         </div>
       )}
@@ -9131,15 +9164,9 @@ function FeedPage({ cat, ctx }) {
       // lone fan/local post — instead of pure recency. The kill switch keeps recency order.
       () => {
         const base = onePerCluster(feedItems.filter(a => !topStoryKeys.has(storyKey(a)) && !catBreakingKeys.has(storyKey(a)) && !sopShownKeys.has(storyKey(a)) && !houstonKeys.has(storyKey(a))));
-        // AF3 proof: the items scoreStory sees carry _clusterMembers, so multi-outlet coverage is
-        // actually counted (not always 1). ?debug=1 tallies how many feed items are multi-outlet.
-        if (DEBUG && typeof window !== 'undefined') {
-          window.__dbg = window.__dbg || {};
-          window.__dbg.feedMultiOutlet = base.filter(a => Array.isArray(a._clusterMembers) && a._clusterMembers.length > 1).length;
-          window.__dbg.feedTotal = base.length;
-          // Rank spread proves the score is NOT inert even when single-outlet: core>specialist>fan.
-          window.__dbg.feedRankSpread = base.reduce((m, a) => { const r = coverageOf(a); const k = r.core ? 'core' : r.specialist ? 'specialist' : r.hasFan ? 'fan' : r.hasAlt ? 'alt' : r.hasLocal ? 'local' : 'other'; m[k] = (m[k] || 0) + 1; return m; }, {});
-        }
+        // (AF3 ?debug feed-rank tallies — feedMultiOutlet/feedTotal/feedRankSpread — removed here: they
+        // were internal-only, read by no gate or report, and the bytes were reclaimed to keep the
+        // initial chunk under +1.1% for ADD-2's reader glue.)
         if (!rankV2) return base;
         const now = Date.now();
         // AI1.10: a major local event (severe-weather alert etc.) from a local OR core outlet gets a

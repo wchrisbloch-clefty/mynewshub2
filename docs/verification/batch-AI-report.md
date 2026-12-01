@@ -99,6 +99,29 @@ light+dark): _results appended once the clean pass completes_.
 **Bundle:** initial JS gzip **182,761 B** = **+1,245 B (+0.69%)** vs main 181,516 — under the +1.1%
 cap (183,512). New server logic (resolver) is in `lib/`; client extractor + debug overlay are lazy.
 
+## ADD-2 — summary / key-points depth (the "not thorough" complaint)
+- **Summary** is now a structured brief (server prompt): *In short* · *What happened* (4–7 bullets, 6–8
+  for long articles, each a concrete fact) · *Why it matters* · *What's next* · *Who said what*. A
+  **Short | Detailed** toggle (default Detailed; Short = In short + 3 bullets) re-fetches only the
+  summary. **Key Points** → 5–8 atomic bullets + a **"Key facts"** line (people/orgs/figures/dates/
+  places). Token budgets raised (summary 320→600, key points 700→850); `PROMPT_VERSION` bumped so the
+  old shallow cached summaries retire.
+- **Grounding:** a basis chip states "Based on the full article" or "Based on the headline and excerpt".
+- **Thin-text honesty:** when the only text is the title (<300 chars or == title), it shows *"Not enough
+  text for a real summary"* + **other outlets' headlines** from the cluster (no synthesis), never a
+  restated headline. `cleanTitle` strips " - Publisher" so a Google-News title stops becoming the dek.
+- **One fetch:** all five actions still read through the one `getArticleText` (session-cached).
+
+**Bundle (ADD-2):** per CB's directive the NEW client pieces (toggle, basis chip, thin-text block,
+related-headlines compute, and ALL their CSS) were moved into a **lazy chunk** (`src/modules/analyze/
+AiExtras.jsx`) — 0 initial bytes. Reclaimed from initial: the entire dead AF3 `?debug` feed-rank
+telemetry (`feedMultiOutlet`/`feedTotal`/`feedRankSpread`, read by no gate or report). After the
+reclaim the irreducible reader glue (detail/thinText state, Suspense wrappers, toggle re-run, thin-text
+guard, cache-key) leaves initial at **183,540 B = +1.12%** vs main 181,516 — **28 B over the +1.1% cap
+(183,512), 335 B under the +1.3% cap (183,875)**. Using the +1.3% allowance CB authorized for this item
+only. Tests: article-text 36/36 (adds cleanTitle/dekIsRedundant, steps, firecrawl status, deadline, cap
+16000). Depth acceptance on live model output (CNBC ≥5 bullets w/ numbers, etc.) = NEEDS-DEVICE.
+
 ## What CB does (so far)
 1. Open the preview on your phone with `?debug=1`. Tap the bug button → **"Test article text"** →
    wait → **"Copy report"** → paste to Booth. (This tells us which sites fail and why.)
