@@ -64,6 +64,15 @@ const cluster = (title, sources, agoH) => ({ title, source: sources[0], pubDate:
   ok(qualifyBreaking(loneCore, { now: NOW }).length === 1, 'AI1.9 single CORE strong-term IS Breaking');
 }
 
+// ── AI1.10: a major local event (severe weather) outranks a routine local story ──
+{
+  const weather = cluster('Severe storms could slam Houston with hail and damaging winds', ['Chron.com'], 2);
+  const crash = cluster('Harris County deputy critically injured in motorcycle crash', ['KHOU Houston'], 1);
+  const sW = scoreStory(weather, { cat: 'general', now: NOW, majorEvent: true });
+  const sC = scoreStory(crash, { cat: 'general', now: NOW, majorEvent: false });
+  ok(sW > sC, `AI1.10 Houston severe-weather outranks deputy crash: weather=${sW.toFixed(2)} crash=${sC.toFixed(2)}`);
+}
+
 console.log(`\nAI1-RANKING — ${fail} failures, ${pass} passed`);
 console.log(fail === 0 ? 'ALL PASS' : 'FAILURES ABOVE');
 process.exit(fail ? 1 : 0);

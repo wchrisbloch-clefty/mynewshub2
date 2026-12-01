@@ -8446,8 +8446,11 @@ const HOUSTON_SOURCES = ['KHOU Houston', 'Chron.com', 'Click2Houston', 'Houston 
 // AF4.1: a Houston/Harris-County LOCAL story stays in the Houston Local strip unless the Houston
 // gate opens — it is covered by >=2 distinct outlets, OR its headline names a major event. ONE
 // CB-editable list (whole-word / phrase matched, so "flood" doesn't fire on "floodlight").
-const HOUSTON_MAJOR_EVENT = ['hurricane','tropical storm','flood','flooding','tornado','explosion',
-  'refinery fire','evacuation','state of emergency','mass shooting','power outage','grid emergency'];
+const HOUSTON_MAJOR_EVENT = ['hurricane','tropical storm','tropical','flood','flooding','flash flood',
+  'flash flooding','storm surge','tornado','explosion','refinery fire','evacuation','state of emergency',
+  'mass shooting','power outage','grid emergency',
+  // AI1.10: severe-weather alert terms — these surface the Houston weather story immediately.
+  'severe storm','severe storms','severe weather','hail','damaging winds','winter storm','ice storm'];
 const isMajorLocalEvent = a => anyWholeWord(((a && a.title) || ''), HOUSTON_MAJOR_EVENT);
 const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1) >= 2;
 // Cross-module dedup identity: a normalized title key (same convention as dedupe()),
@@ -9097,7 +9100,10 @@ function FeedPage({ cat, ctx }) {
         }
         if (!rankV2) return base;
         const now = Date.now();
-        const ranked = [...base].map((a, i) => ({ a, i, s: scoreStory(a, { cat, now }) }))
+        // AI1.10: a major local event (severe-weather alert etc.) from a local OR core outlet gets a
+        // surfacing boost so it leads Top now immediately (the Houston hail/damaging-winds case).
+        const majorEventOf = a => isMajorLocalEvent(a) && (() => { const c = coverageOf(a); return c.core >= 1 || c.hasLocal || HOUSTON_SOURCES.includes(a.source); })();
+        const ranked = [...base].map((a, i) => ({ a, i, s: scoreStory(a, { cat, now, majorEvent: majorEventOf(a) }) }))
           .sort((x, y) => y.s - x.s || x.i - y.i) // score desc, stable by original recency order
           .map(o => o.a);
         // AI1.3: interleave so no single publisher runs more than 3 in a row (Motley Fool ×4 → broken

@@ -60,6 +60,10 @@ export function scoreStory(cluster, ctx = {}) {
   const recency = recencyDecay(ageHours, halfLife);
   const followBoost = Math.min(1, Number(ctx.followBoost) || 0);
   const trending = ctx.trending ? 1 : 0; // AE4 cap +1, counted once
+  // AI1.10: a major local event (severe-weather alert etc.) surfaces immediately — a boost big
+  // enough to beat a same-coverage ordinary local story, so the Houston weather alert outranks the
+  // routine deputy-crash item. Applied by the caller only for a qualifying local/core outlet.
+  const majorEvent = ctx.majorEvent ? 5 : 0;
   const fanPenalty = (cov.hasFan && coverage === 0) ? 2 : 0;
   // AI1.2: a stale item (past the category's Top-now freshness window) can NEVER outrank a fresh
   // one in any band that scores by importance — it sinks below every in-window story, no matter
@@ -67,7 +71,7 @@ export function scoreStory(cluster, ctx = {}) {
   // (in Latest). `STALE_SINK` is larger than the max achievable fresh score (coverage 11 + recency 4
   // + boosts), so the ordering is strict.
   const stalePenalty = ageHours > freshWindow(ctx.cat, 'topnow') ? STALE_SINK : 0;
-  return Math.max(0, coverage + recency + followBoost + trending - fanPenalty - stalePenalty);
+  return Math.max(0, coverage + recency + followBoost + trending + majorEvent - fanPenalty - stalePenalty);
 }
 const STALE_SINK = 100;
 
