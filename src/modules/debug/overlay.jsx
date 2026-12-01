@@ -25,6 +25,8 @@ const TEST_BTN = { pointerEvents: 'auto', marginTop: 4, width: '100%', backgroun
 const TEST_WRAP = { marginTop: 4, maxHeight: '32vh', overflow: 'auto' };
 const TEST_HEAD = { color: 'var(--on-media)', fontWeight: 700 };
 const TEST_ROW = { display: 'flex', justifyContent: 'space-between', gap: 8 };
+const TEST_ITEM = { marginBottom: 3 };
+const TEST_TRAIL = { opacity: 0.6, fontSize: '0.9em', paddingLeft: 10 };
 
 // Build id, replaced at build time (vite define); 'dev' under `vite dev`.
 const BUILD_ID = typeof __BUILD_ID__ !== 'undefined' ? __BUILD_ID__ : 'dev';
@@ -197,7 +199,8 @@ export default function DebugOverlayInner() {
       let res;
       try { res = await getArticleText(s.url); } catch (e) { res = { unavailable: true, excerpt: true, reason: 'upstream-error', ms: 0 }; }
       const pass = !!res.text && !res.excerpt;
-      out.push({ family: s.family, pass, reason: res.reason, via: res.via || '', chars: res.chars || 0, ms: res.ms || 0 });
+      const trail = (res.steps || []).map(st => `${st.step}:${st.reason}${st.chars ? `(${st.chars})` : ''}`).join(' → ');
+      out.push({ family: s.family, pass, reason: res.reason, via: res.via || '', chars: res.chars || 0, ms: res.ms || 0, trail, firecrawl: res.firecrawl || '' });
     }
     const run = { at: new Date().toISOString(), pass: out.filter(o => o.pass).length, total: out.length, results: out };
     try { window.__articleTest = run; } catch { /* noop */ }
@@ -240,9 +243,12 @@ export default function DebugOverlayInner() {
         <div style={TEST_WRAP}>
           <div style={TEST_HEAD}>article text {testRun.pass}/{testRun.total}</div>
           {testRun.results.map((o, i) => (
-            <div key={i} style={TEST_ROW}>
-              <span>{o.pass ? '✓' : '✗'} {o.family}</span>
-              <span>{o.pass ? `${o.chars}c ${o.ms}ms` : o.reason}</span>
+            <div key={i} style={TEST_ITEM}>
+              <div style={TEST_ROW}>
+                <span>{o.pass ? '✓' : '✗'} {o.family}</span>
+                <span>{o.pass ? `${o.chars}c ${o.ms}ms` : o.reason}</span>
+              </div>
+              {o.trail && <div style={TEST_TRAIL}>{o.trail} · fc:{o.firecrawl || 'n/a'}</div>}
             </div>
           ))}
         </div>

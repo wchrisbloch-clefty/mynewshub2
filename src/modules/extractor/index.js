@@ -63,7 +63,7 @@ export function articleTextSessionSummary() {
 const _cache = new Map();
 
 // ── The ONE shared entry. All five actions call this; delete any per-action fetch. ──
-export async function getArticleText(url, { rssText = '', endpoint = '/api/extract', timeout = 14000, fresh = false } = {}) {
+export async function getArticleText(url, { rssText = '', endpoint = '/api/extract', timeout = 30000, fresh = false } = {}) {
   if (!url) return { text: '', excerpt: true, reason: 'too-short', via: 'excerpt', copy: reasonCopy('too-short'), title: '', chars: 0, unavailable: true, ms: 0 };
   if (!fresh && _cache.has(url)) return _cache.get(url);
   const started = Date.now();
@@ -82,19 +82,22 @@ export async function getArticleText(url, { rssText = '', endpoint = '/api/extra
   const reason = j.reason || (j.error ? 'upstream-error' : 'ok');
   const domain = j.source || hostOf(url);
   record(url, reason, j.via, ms);
+  // ADD-1: per-step detail + Firecrawl status so the caller/report can show which steps ran.
+  const steps = Array.isArray(j.steps) ? j.steps : [];
+  const firecrawl = j.firecrawl || '';
 
   // Full body extracted — cache it for the other actions on this article.
   if (j.text && !j.excerpt) {
-    const out = { text: j.text, excerpt: false, reason, via: j.via || 'direct', copy: '', title: j.title || '', chars: j.chars || j.text.length, kind: j.kind || 'article', unavailable: false, ms };
+    const out = { text: j.text, excerpt: false, reason, via: j.via || 'direct', copy: '', title: j.title || '', chars: j.chars || j.text.length, kind: j.kind || 'article', steps, firecrawl, unavailable: false, ms };
     _cache.set(url, out);
     return out;
   }
   // Excerpt-mode body (server ran the chain to its last resort, returned title+excerpt text).
   if (j.text && j.excerpt) {
-    return { text: j.text, excerpt: true, reason, via: 'excerpt', copy: reasonCopy(reason, domain), title: j.title || '', chars: j.chars || j.text.length, kind: j.kind || 'article', unavailable: false, ms };
+    return { text: j.text, excerpt: true, reason, via: 'excerpt', copy: reasonCopy(reason, domain), title: j.title || '', chars: j.chars || j.text.length, kind: j.kind || 'article', steps, firecrawl, unavailable: false, ms };
   }
   // Nothing usable server-side — caller may still fall back to its own RSS preview.
-  return { text: '', excerpt: true, reason, via: j.via || '', copy: reasonCopy(reason, domain), title: j.title || '', chars: 0, kind: j.kind || 'article', unavailable: true, ms };
+  return { text: '', excerpt: true, reason, via: j.via || '', copy: reasonCopy(reason, domain), title: j.title || '', chars: 0, kind: j.kind || 'article', steps, firecrawl, unavailable: true, ms };
 }
 
 // Back-compat: the old raw interface. Delegates to the server; callers migrating to

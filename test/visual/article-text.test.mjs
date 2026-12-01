@@ -1,7 +1,7 @@
 // AI2: the article-text resolver chain, reason codes, excerpt mode, budget guard, ring.
 import {
   resolveArticleText, makeBudget, makeRing, detectPaywall, publisherUrlFromGNews,
-  extractArticle, ampVariants, MIN_OK,
+  extractArticle, ampVariants, cleanTitle, dekIsRedundant, MIN_OK, MAX_CHARS,
 } from '../../lib/article-text.js';
 import { reasonCopy } from '../../src/modules/extractor/index.js';
 
@@ -138,6 +138,44 @@ for (const [reason, needle] of [['paywall', 'Paywalled'], ['bot-blocked', 'block
   ok(reasonCopy(reason, 'cnbc.com').toLowerCase().includes(needle.toLowerCase()), `reasonCopy(${reason}) → "${needle}"`);
 }
 ok(reasonCopy('paywall', 'cnbc.com').includes('cnbc.com'), 'reasonCopy paywall names the domain');
+
+// ── ADD-1: telemetry steps + firecrawl status + deadline + cap 16000 + title cleanup ──
+await (async () => {
+  const html200 = (n) => ({ status: 200, text: articleHtml(n), finalUrl: 'x', contentType: 'text/html' });
+  // every result carries a steps[] trail
+  {
+    const { doFetch } = scripted({ 'https://ex.com/a': html200(1500) });
+    const r = await resolveArticleText({ url: 'https://ex.com/a', doFetch });
+    ok(Array.isArray(r.steps) && r.steps.some(s => s.step === 'direct' && s.reason === 'ok'), 'ADD-1 steps[] records the direct step');
+  }
+  // no key → firecrawl: skipped(no-key), still returns excerpt (never dead end)
+  {
+    const { doFetch } = scripted({ 'https://ex.com/a': { status: 403, text: '', finalUrl: 'x', contentType: 'text/html' } });
+    const r = await resolveArticleText({ url: 'https://ex.com/a', rssText: 'ex', doFetch, firecrawlOn: false });
+    ok(r.firecrawl === 'skipped(no-key)' && r.excerpt, 'ADD-1 no key → firecrawl:skipped(no-key)');
+  }
+  // key present + chain fails → firecrawl: ran, recorded in steps
+  {
+    const { doFetch } = scripted({ 'https://ex.com/a': { status: 403, text: '', finalUrl: 'x', contentType: 'text/html' } });
+    const r = await resolveArticleText({ url: 'https://ex.com/a', doFetch, firecrawlOn: true, fcScrape: async () => ({ text: 'f'.repeat(1200) }) });
+    ok(r.firecrawl === 'ran' && r.via === 'firecrawl' && r.steps.some(s => s.step === 'firecrawl'), 'ADD-1 key present → firecrawl:ran + step recorded');
+  }
+  // deadline already passed → firecrawl skipped(deadline), not called
+  {
+    let fcCalled = false;
+    const { doFetch } = scripted({ 'https://ex.com/a': { status: 403, text: '', finalUrl: 'x', contentType: 'text/html' } });
+    const r = await resolveArticleText({ url: 'https://ex.com/a', rssText: 'ex', doFetch, firecrawlOn: true, deadline: Date.now() + 1000, fcScrape: async () => { fcCalled = true; return { text: 'x'.repeat(1200) }; } });
+    ok(r.firecrawl === 'skipped(deadline)' && !fcCalled, 'ADD-1 near-deadline → firecrawl:skipped(deadline), not called');
+  }
+  // cap raised to 16000
+  ok(MAX_CHARS === 16000, 'ADD-1.4 text cap raised to 16000');
+})();
+
+// ADD-1.5 title/dek cleanup
+ok(cleanTitle('Sir Michael Caine, actor, dead at 92 - The Guardian') === 'Sir Michael Caine, actor, dead at 92', 'ADD-1.5 strips " - Publisher"');
+ok(cleanTitle('CNBC story | CNBC') === 'CNBC story', 'ADD-1.5 strips " | Publisher"');
+ok(cleanTitle('A real-hyphenated-headline stays') === 'A real-hyphenated-headline stays', 'ADD-1.5 keeps a hyphenated headline');
+ok(dekIsRedundant('Same headline here', 'Same headline here') && !dekIsRedundant('A headline', 'A different, longer standfirst with facts'), 'ADD-1.5 dekIsRedundant');
 
 console.log(`\nARTICLE-TEXT — ${fail} failures, ${pass} passed`);
 console.log(fail === 0 ? 'ALL PASS' : 'FAILURES ABOVE');

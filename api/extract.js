@@ -13,6 +13,12 @@
 
 process.noDeprecation = true;
 
+// ADD-1: the resolver chain (direct + retry + AMP + Firecrawl 20s) can exceed Vercel's default 10s
+// function limit, which would kill the function before Firecrawl returns. Raise the limit and bound
+// the chain with a deadline below it so it always returns a labelled result.
+export const config = { maxDuration: 30 };
+const CHAIN_DEADLINE_MS = 26000;
+
 import { resolveArticleText, makeBudget, makeRing, MIN_OK, MAX_CHARS } from '../lib/article-text.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
@@ -59,15 +65,17 @@ async function doFetch(url, { timeout = 8000 } = {}) {
   }
 }
 
-// Firecrawl markdown scrape (reuses FIRECRAWL_API_KEY; same base as lib/voices).
-async function fcScrape(url) {
+// Firecrawl markdown scrape (reuses FIRECRAWL_API_KEY; same base as lib/voices). Honors the chain
+// deadline so it never runs past the function limit.
+async function fcScrape(url, deadline) {
   const key = process.env.FIRECRAWL_API_KEY;
   if (!key) return null;
+  const budget = deadline ? Math.max(2000, Math.min(20000, deadline - Date.now())) : 20000;
   const r = await fetch('https://api.firecrawl.dev/v2/scrape', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
     body: JSON.stringify({ url, only_main_content: true, formats: ['markdown'] }),
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(budget),
   });
   if (!r.ok) return null;
   const d = await r.json().catch(() => null);
@@ -123,10 +131,13 @@ export default async function handler(req, res) {
       else data = { text: r.text, title: r.title, source: 'YouTube', kind, chars: r.text.length, reason: 'ok', via: 'captions', excerpt: false };
     } catch { data = { error: 'no-transcript', reason: 'upstream-error', kind }; }
   } else {
-    const r = await resolveArticleText({ url, kind, rssText, doFetch, fcScrape, budget: BUDGET, firecrawlOn: firecrawlOn() });
-    if (r.text && !r.excerpt) data = { text: r.text, title: r.title, source: r.source, kind, chars: r.chars, reason: r.reason, via: r.via, excerpt: false };
-    else if (r.text && r.excerpt) data = { text: r.text, title: r.title, source: r.source, kind, chars: r.chars, reason: r.reason, via: 'excerpt', excerpt: true };
-    else data = { error: 'too-short', reason: r.reason, kind, source: r.source, title: r.title || '' };
+    const r = await resolveArticleText({ url, kind, rssText, doFetch, fcScrape, budget: BUDGET, firecrawlOn: firecrawlOn(), deadline: Date.now() + CHAIN_DEADLINE_MS });
+    // ADD-1: carry steps[] + firecrawl status on EVERY branch — including the empty-text failure that
+    // previously returned a bare {error} with no via/steps, so the report can show which steps ran.
+    const common = { reason: r.reason, kind, source: r.source, title: r.title || '', steps: r.steps || [], firecrawl: r.firecrawl || 'n/a' };
+    if (r.text && !r.excerpt) data = { ...common, text: r.text, chars: r.chars, via: r.via, excerpt: false };
+    else if (r.text && r.excerpt) data = { ...common, text: r.text, chars: r.chars, via: 'excerpt', excerpt: true };
+    else data = { ...common, error: 'too-short', chars: 0, via: r.via || 'none', excerpt: true };
   }
 
   const ms = Date.now() - started;
@@ -134,7 +145,9 @@ export default async function handler(req, res) {
   RING.push({ domain: hostOf(url), via: data.via || '', status: data.reason === 'ok' ? 200 : 0, reason: data.reason || 'upstream-error', bytes: 0, chars: data.chars || 0, ms });
   data.ms = ms;
   data.telemetry = RING.summary(); // mirror to client (no new endpoint)
-  data.firecrawl = firecrawlOn() ? BUDGET.state : { off: true };
+  // `firecrawl` already reflects ran|skipped(no-key|budget|deadline); add the day's budget state.
+  if (data.firecrawl == null) data.firecrawl = firecrawlOn() ? 'n/a' : 'skipped(no-key)';
+  data.firecrawlBudget = firecrawlOn() ? BUDGET.state : { off: true };
 
   // Only cache a real success (never cache excerpt/failure — it may recover later).
   if (data.reason === 'ok' && !data.excerpt) cache.set(ck, { at: Date.now(), data });
