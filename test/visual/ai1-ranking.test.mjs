@@ -1,6 +1,7 @@
 // AI1: screenshot-bug fixtures — these reproduce the Dec-1 cases and must FAIL on main, PASS here.
 import { scoreStory, strictEligible, defaultEligible, interleaveByPublisher, coverageOf } from '../../src/modules/ranking/score.js';
 import { qualifyBreaking, breakingClusterKey } from '../../src/modules/breaking/index.js';
+import { categoryRelevant, filterSopByCategory } from '../../src/modules/state-of-play/select.js';
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); } };
@@ -71,6 +72,23 @@ const cluster = (title, sources, agoH) => ({ title, source: sources[0], pubDate:
   const sW = scoreStory(weather, { cat: 'general', now: NOW, majorEvent: true });
   const sC = scoreStory(crash, { cat: 'general', now: NOW, majorEvent: false });
   ok(sW > sC, `AI1.10 Houston severe-weather outranks deputy crash: weather=${sW.toFixed(2)} crash=${sC.toFixed(2)}`);
+}
+
+// ── AI1.4: off-category items can't lead a page's State of Play ──
+{
+  const bizKw = ['stocks', 'market', 'earnings', 'economy', 'fed', 'inflation'];
+  const enKw = ['oil', 'gas', 'energy', 'grid', 'solar', 'power'];
+  const nfl = { title: 'NFL star quarterback signs record deal', desc: 'A blockbuster contract', cat: 'sports', link: 'n1' };
+  const robot = { title: 'Humanoid robot walks on two legs in a demo', desc: 'Boston lab shows it off', cat: 'tech', link: 'r1' };
+  const bizStory = { title: 'Stocks rally as earnings beat estimates', desc: '', cat: 'general', link: 'b1' };
+  const enStory = { title: 'Oil prices climb on supply fears', desc: '', cat: 'general', link: 'e1' };
+  ok(!categoryRelevant(nfl, 'business', bizKw), 'AI1.4 NFL story not relevant to Business SoP');
+  ok(!categoryRelevant(robot, 'energy', enKw), 'AI1.4 robot story not relevant to Energy SoP');
+  ok(categoryRelevant(bizStory, 'business', bizKw), 'AI1.4 earnings story IS relevant to Business (keyword)');
+  ok(categoryRelevant(enStory, 'energy', enKw), 'AI1.4 oil story IS relevant to Energy (keyword)');
+  ok(categoryRelevant({ title: 'anything', cat: 'business' }, 'business', bizKw), 'AI1.4 feed-category is authoritative');
+  const filtered = filterSopByCategory([nfl, robot, bizStory], 'business', bizKw);
+  ok(filtered.length === 1 && filtered[0].link === 'b1', 'AI1.4 filterSopByCategory drops off-category items');
 }
 
 console.log(`\nAI1-RANKING — ${fail} failures, ${pass} passed`);

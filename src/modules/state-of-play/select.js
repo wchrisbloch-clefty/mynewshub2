@@ -9,6 +9,21 @@
 import { rankClusters, sameStory } from '../clustering/index.js';
 import { isSatire } from '../satire/index.js';
 import { isPromoItem } from '../breaking/index.js';
+import { anyWholeWord } from '../text-match.js';
+
+// AI1.4: State of Play must require the item BELONG to the page's category — its feed category OR a
+// whole-word keyword match for that category. This keeps an off-category item (an NFL-player story on
+// Business, a humanoid-robot story on Energy) out of a page's State of Play. Pure; `catKeywords` is
+// the page category's keyword list (the reader's, falling back to the defaults).
+export function categoryRelevant(item, cat, catKeywords = []) {
+  if (!item || !cat) return false;
+  if (item.cat === cat) return true; // feed category is authoritative
+  return anyWholeWord(((item.title || '') + ' ' + (item.desc || '')), catKeywords);
+}
+
+export function filterSopByCategory(items, cat, catKeywords = []) {
+  return (items || []).filter(i => categoryRelevant(i, cat, catKeywords));
+}
 
 export function selectStateOfPlay({ items = [], breakingItems = [], gapItems = [] } = {}) {
   // Satire (I0.8) AND promo/sponsored (K3) are excluded from State of Play by rule.

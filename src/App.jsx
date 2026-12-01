@@ -80,7 +80,7 @@ import { VoicesStrip } from './modules/voices/VoicesStrip';
 // (the collapsed trigger is below the first screen and non-blocking).
 const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: m.XPulse })));
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
-import { selectStateOfPlay } from './modules/state-of-play/select.js';
+import { selectStateOfPlay, filterSopByCategory } from './modules/state-of-play/select.js';
 import { rankHomeTop } from './modules/top-stories/select';
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, interleaveByPublisher } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
@@ -8994,8 +8994,14 @@ function FeedPage({ cat, ctx }) {
     // never leads/counts coverage). Excluded here so an alt item falls through to the feed's Latest,
     // where SnapshotCard carries the "Alternative perspective" chip and the Show-alt switch hides it.
     const sopSourceItems = useMemo(
-      () => activeFilteredItems.filter(a => !topStoryKeys.has(storyKey(a)) && !isPromoItem(a) && !isAltSource(a.source)),
-      [activeFilteredItems, topStoryKeys]);
+      () => {
+        const base = activeFilteredItems.filter(a => !topStoryKeys.has(storyKey(a)) && !isPromoItem(a) && !isAltSource(a.source));
+        // AI1.4: on a category page, State of Play requires the item belong to that category (feed
+        // category OR a whole-word keyword match) — an off-category story (NFL-player on Business,
+        // humanoid-robot on Energy) can't lead. Home stays cross-category.
+        return isHome ? base : filterSopByCategory(base, cat, kw[cat] || DEFAULT_KW[cat] || []);
+      },
+      [activeFilteredItems, topStoryKeys, isHome, cat, kw]);
     // The numbered State-of-Play rows — ranked by the SAME pure selector the component uses, so
     // what we claim for dedup is exactly what SoP shows. (Breaking is held/claimed above via
     // catBreaking.) Coverage-gap rows are NOT claimed: they come from fetchDiscover — stories none
