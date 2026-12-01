@@ -8,6 +8,7 @@
 import { useState } from 'react';
 import { ChevronDown, X as XIcon, CheckSquare, Square } from 'lucide-react';
 import { VOICE_PLATFORMS } from '../voices/model';
+import './CustomizePanel.css'; // DIET: the .cp-/.cz- rules moved out of App.jsx GLOBAL_CSS load here (lazy chunk)
 import { rankOf } from '../ranking'; // AG1.3: source rank for the Test-all report
 import { AETHER_PEOPLE, AETHER_X_VOICES } from '../voices/aether-import'; // AG5.2: import roster (lazy)
 import { bulkAccept } from '../voices/bulk-accept'; // AH1: bulk accept-all (lazy chunk)
