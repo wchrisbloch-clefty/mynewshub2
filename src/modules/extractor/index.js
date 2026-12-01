@@ -63,20 +63,30 @@ export function articleTextSessionSummary() {
 const _cache = new Map();
 
 // ── The ONE shared entry. All five actions call this; delete any per-action fetch. ──
-export async function getArticleText(url, { rssText = '', endpoint = '/api/extract', timeout = 30000, fresh = false } = {}) {
+export async function getArticleText(url, { rssText = '', endpoint = '/api/extract', timeout = 30000, fresh = false, signal = null } = {}) {
   if (!url) return { text: '', excerpt: true, reason: 'too-short', via: 'excerpt', copy: reasonCopy('too-short'), title: '', chars: 0, unavailable: true, ms: 0 };
   if (!fresh && _cache.has(url)) return _cache.get(url);
   const started = Date.now();
   let j;
+  let canceled = false;
   try {
     const ctrl = new AbortController();
     const to = setTimeout(() => ctrl.abort(), timeout);
+    // ADD-1 follow-up: an external signal (the reader's Cancel button) aborts the in-flight request
+    // so a blocked-site action is never a frozen 30s button.
+    if (signal) {
+      if (signal.aborted) { canceled = true; ctrl.abort(); }
+      else signal.addEventListener('abort', () => { canceled = true; ctrl.abort(); }, { once: true });
+    }
     const qs = `url=${encodeURIComponent(url)}${rssText ? `&rss=${encodeURIComponent(String(rssText).slice(0, 1200))}` : ''}`;
     const r = await fetch(`${endpoint}?${qs}`, { signal: ctrl.signal });
     clearTimeout(to);
     j = r.ok ? await r.json() : { error: 'fetch-failed', reason: 'upstream-error' };
   } catch (e) {
-    j = { error: 'fetch-failed', reason: e?.name === 'AbortError' ? 'timeout' : 'upstream-error' };
+    j = { error: 'fetch-failed', reason: canceled ? 'canceled' : (e?.name === 'AbortError' ? 'timeout' : 'upstream-error') };
+  }
+  if (j.reason === 'canceled' || canceled) {
+    return { text: '', excerpt: true, reason: 'canceled', via: 'canceled', copy: '', title: '', chars: 0, kind: 'article', steps: [], firecrawl: '', unavailable: true, canceled: true, ms: Date.now() - started };
   }
   const ms = j.ms != null ? j.ms : Date.now() - started;
   const reason = j.reason || (j.error ? 'upstream-error' : 'ok');

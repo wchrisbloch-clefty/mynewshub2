@@ -1239,7 +1239,7 @@ const PREVIEW_MIN = 120; // RSS preview must be at least this long to be worth s
 // share one cache entry the moment this endpoint were ever GET/edge-cached. (See the
 // 1d note in /api/summarize.js — POST is what masks the collision today.)
 const hashKey = s => { let h = 5381; const str = String(s||''); for (let i=0;i<str.length;i++) h = ((h*33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36); };
-async function fetchAISummary({type, title, content, mode='summary', url}) {
+async function fetchAISummary({type, title, content, mode='summary', url, signal}) {
   // Extract-first, three honest tiers:
   //   (a) real extracted body        → normal summary
   //   (b) extraction failed, but a usable RSS preview exists → summarize it, LABELLED
@@ -1256,7 +1256,8 @@ async function fetchAISummary({type, title, content, mode='summary', url}) {
     // chain (RSS → direct → GNews redirect → AMP → Firecrawl → excerpt) lives server-side and
     // returns a reason code + excerpt-mode body so this never dead-ends.
     const { getArticleText } = await import('./modules/extractor');
-    const art = await getArticleText(url, { rssText: content });
+    const art = await getArticleText(url, { rssText: content, signal });
+    if (art.canceled) return { summary:'', error:'', canceled:true };  // user hit Cancel — neutral, not an error
     if (art.text && !art.excerpt) {
       body = art.text;                                  // tier (a): real extracted body
     } else if (art.text && art.excerpt) {
@@ -1277,10 +1278,13 @@ async function fetchAISummary({type, title, content, mode='summary', url}) {
     // cache entry (1d). It is derived from the extraction target url when present,
     // else the title, so the same story+mode is stable across reloads.
     const ck = hashKey(`${url || title || ''}|${mode}`);
+    // Combine the per-mode timeout with the reader's Cancel signal so Cancel aborts the summarize too.
+    const toSig = AbortSignal.timeout(mode==='briefing-gen'?25000:mode==='takeaways'?18000:22000);
+    const reqSig = signal && AbortSignal.any ? AbortSignal.any([toSig, signal]) : (signal || toSig);
     const r = await fetch(`/api/summarize?pv=${encodeURIComponent(PROMPT_VERSION)}&k=${ck}`, {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({type,title,content:body,mode,preview:fromPreview}),
-      signal: AbortSignal.timeout(mode==='briefing-gen'?25000:mode==='takeaways'?18000:22000),
+      signal: reqSig,
     });
     if (!r.ok) {
       const e=await r.json().catch(()=>({}));
@@ -1295,6 +1299,7 @@ async function fetchAISummary({type, title, content, mode='summary', url}) {
     const data=await r.json();
     return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview, excerptReason, excerptCopy};
   } catch(err) {
+    if (signal && signal.aborted) return {summary:'',error:'',canceled:true};  // user Cancel — neutral
     return {summary:'',error:err.name==='TimeoutError'?'Timed out':'Network error'};
   }
 }
@@ -2376,6 +2381,13 @@ body:not(.dark) .pill-bar{
   border:1px solid var(--accent);border-radius:var(--radius-lg);padding:3px 12px;cursor:pointer;
   font-family:inherit;flex-shrink:0;transition:background 0.12s,color 0.12s;}
 .fc-ai-retry:hover{background:var(--accent);color:var(--on-accent);}
+/* ADD-1 follow-up: visible progress + Cancel so a blocked-site AI action (up to ~30s) never freezes. */
+.fc-ai-progress{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;}
+.fc-ai-progress-msg{font-size:var(--fs-meta);color:var(--text3);line-height:1.4;}
+.fc-ai-cancel{font-size:var(--fs-meta);font-weight:700;color:var(--text2);background:var(--surface);
+  border:1px solid var(--border);border-radius:var(--radius-lg);padding:3px 12px;cursor:pointer;
+  font-family:inherit;flex-shrink:0;transition:background 0.12s;}
+.fc-ai-cancel:hover{background:var(--surface2);}
 .fc-takeaways{background:var(--surface2);border-radius:8px;padding:12px 14px;border-left:2px solid var(--accent);}
 .fc-takeaways-lbl{font-size:var(--fs-label);font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px;}
 .takeaways-list{display:flex;flex-direction:column;gap:8px;}
@@ -6350,6 +6362,9 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
   const [excerptNote, setExcerptNote] = useState(''); // AI2: reason-specific copy ("Paywalled by …")
   const [aiErr, setAiErr] = useState('');
   const [loadingAI, setLoadingAI] = useState(false);
+  const [routing, setRouting] = useState(false);        // "Trying another route…" on a slow/blocked site
+  const aiCtrlRef = useRef(null);                        // AbortController so Cancel aborts the in-flight AI call
+  const routeTimerRef = useRef(null);
   const [explainText, setExplainText] = useState('');
   const [loadingExplain, setLoadingExplain] = useState(false);
   const [showExplain, setShowExplain] = useState(false);
@@ -6373,13 +6388,22 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
   const runAI = async () => {
     setAiErr('');
     setLoadingAI(true);
+    setRouting(false);
+    const ctrl = new AbortController();
+    aiCtrlRef.current = ctrl;
+    // After ~3.5s a normal extract would be done; if we're still going, the resolver is trying
+    // fallback routes (AMP / Firecrawl), which can take up to ~30s — tell the reader, don't freeze.
+    clearTimeout(routeTimerRef.current);
+    routeTimerRef.current = setTimeout(() => { if (!ctrl.signal.aborted) setRouting(true); }, 3500);
+    const sig = ctrl.signal;
     const tasks = [];
-    if (!summary)   tasks.push(fetchAISummary({type:'article',title:a.title,content:a.desc||'',mode:'summary',url:a.link}).then(r=>({k:'s',...r})));
-    if (!takeaways) tasks.push(fetchAISummary({type:'article',title:a.title,content:a.desc||'',mode:'takeaways',url:a.link}).then(r=>({k:'t',...r})));
-    let gotAny = false, lastErr = '';
+    if (!summary)   tasks.push(fetchAISummary({type:'article',title:a.title,content:a.desc||'',mode:'summary',url:a.link,signal:sig}).then(r=>({k:'s',...r})));
+    if (!takeaways) tasks.push(fetchAISummary({type:'article',title:a.title,content:a.desc||'',mode:'takeaways',url:a.link,signal:sig}).then(r=>({k:'t',...r})));
+    let gotAny = false, lastErr = '', canceled = false;
     try {
       const results = await Promise.all(tasks);
       for (const r of results) {
+        if (r.canceled) { canceled = true; continue; }
         if (r.summary) {
           gotAny = true;
           if (r.fromPreview) { setFromPreview(true); if (r.excerptCopy) setExcerptNote(r.excerptCopy); }
@@ -6389,7 +6413,19 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
         }
       }
     } catch { lastErr = 'Network error'; }
-    if (!gotAny && !summary && !takeaways) setAiErr(lastErr || 'AI summary is unavailable right now.');
+    clearTimeout(routeTimerRef.current);
+    setRouting(false);
+    // A cancel is neutral — leave the panel ready to retry, no red error.
+    if (!gotAny && !summary && !takeaways && !canceled) setAiErr(lastErr || 'AI summary is unavailable right now.');
+    setLoadingAI(false);
+  };
+
+  // Cancel the in-flight AI call — never a frozen button.
+  const cancelAI = (e) => {
+    if (e) e.stopPropagation();
+    try { aiCtrlRef.current && aiCtrlRef.current.abort(); } catch { /* noop */ }
+    clearTimeout(routeTimerRef.current);
+    setRouting(false);
     setLoadingAI(false);
   };
 
@@ -6466,6 +6502,12 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
       </div>
       {aiState!=='closed' && (
         <div className="fc-ai-panel" onClick={e=>e.stopPropagation()}>
+          {loadingAI && (
+            <div className="fc-ai-progress">
+              <span className="fc-ai-progress-msg">{routing ? 'Trying another route to read this story…' : 'Reading the article…'}</span>
+              <button className="fc-ai-cancel" onClick={cancelAI}>Cancel</button>
+            </div>
+          )}
           {fromPreview && (summary || takeaways) && (
             <div className="fc-preview-note">{excerptNote ? `${excerptNote} — based on the headline and excerpt` : PREVIEW_LABEL}</div>
           )}
