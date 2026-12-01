@@ -1248,22 +1248,25 @@ async function fetchAISummary({type, title, content, mode='summary', url}) {
   // video's description in place of its transcript.
   let body = content;
   let fromPreview = false;
+  let excerptReason = '';   // AI2: the closed-list reason code when we ran on an excerpt
+  let excerptCopy = '';     // AI2: reason-specific copy ("Paywalled by …", "Timed out …")
   if (url && EXTRACT_MODES.has(mode)) {
     // AE2 bundle offset: the extractor only runs when a reader/analyze action fires, so load it
-    // on demand instead of in the initial chunk.
-    const { extractContent, extractionFallbackMessage } = await import('./modules/extractor');
-    const ex = await extractContent(url);
-    if (ex && ex.text) {
-      body = ex.text;                                   // tier (a)
-    } else {
-      const isVideo = (ex && ex.kind === 'youtube') || (ex && ex.error === 'no-transcript');
-      const preview = (content || '').trim();
-      if (!isVideo && preview.length >= PREVIEW_MIN) {   // tier (b)
-        body = preview;
-        fromPreview = true;
-      } else {                                           // tier (c)
-        return { summary:'', error: extractionFallbackMessage(ex && ex.error), unavailable:true };
-      }
+    // on demand instead of in the initial chunk. AI2: ONE shared getArticleText — the resolver
+    // chain (RSS → direct → GNews redirect → AMP → Firecrawl → excerpt) lives server-side and
+    // returns a reason code + excerpt-mode body so this never dead-ends.
+    const { getArticleText } = await import('./modules/extractor');
+    const art = await getArticleText(url, { rssText: content });
+    if (art.text && !art.excerpt) {
+      body = art.text;                                  // tier (a): real extracted body
+    } else if (art.text && art.excerpt) {
+      body = art.text; fromPreview = true;              // tier (b): server excerpt mode
+      excerptReason = art.reason; excerptCopy = art.copy;
+    } else if (art.kind !== 'youtube' && (content || '').trim().length >= PREVIEW_MIN) {
+      body = (content || '').trim(); fromPreview = true; // tier (b'): client RSS preview
+      excerptReason = art.reason; excerptCopy = art.copy;
+    } else {                                            // tier (c): nothing usable — honest reason + retry
+      return { summary:'', error: art.copy || 'Full text unavailable', reason: art.reason, unavailable:true, retry: art.reason==='timeout'||art.reason==='upstream-error' };
     }
   }
   try {
@@ -1290,7 +1293,7 @@ async function fetchAISummary({type, title, content, mode='summary', url}) {
       return {summary:'',error:`Unavailable (${detail.slice(0,100)})`, attempts:e.attempts};
     }
     const data=await r.json();
-    return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview};
+    return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview, excerptReason, excerptCopy};
   } catch(err) {
     return {summary:'',error:err.name==='TimeoutError'?'Timed out':'Network error'};
   }
@@ -6344,6 +6347,7 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
   const [summary, setSummary] = useState('');
   const [takeaways, setTakeaways] = useState('');
   const [fromPreview, setFromPreview] = useState(false);
+  const [excerptNote, setExcerptNote] = useState(''); // AI2: reason-specific copy ("Paywalled by …")
   const [aiErr, setAiErr] = useState('');
   const [loadingAI, setLoadingAI] = useState(false);
   const [explainText, setExplainText] = useState('');
@@ -6378,7 +6382,7 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
       for (const r of results) {
         if (r.summary) {
           gotAny = true;
-          if (r.fromPreview) setFromPreview(true);
+          if (r.fromPreview) { setFromPreview(true); if (r.excerptCopy) setExcerptNote(r.excerptCopy); }
           if (r.k==='s') setSummary(r.summary); else setTakeaways(r.summary);
         } else if (r.error) {
           lastErr = r.error;
@@ -6399,7 +6403,7 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
 
   const retryAI = (e) => {
     e.stopPropagation();
-    setSummary(''); setTakeaways(''); setFromPreview(false); setAiErr('');
+    setSummary(''); setTakeaways(''); setFromPreview(false); setExcerptNote(''); setAiErr('');
     runAI();
   };
 
@@ -6463,7 +6467,7 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
       {aiState!=='closed' && (
         <div className="fc-ai-panel" onClick={e=>e.stopPropagation()}>
           {fromPreview && (summary || takeaways) && (
-            <div className="fc-preview-note">{PREVIEW_LABEL}</div>
+            <div className="fc-preview-note">{excerptNote ? `${excerptNote} — based on the headline and excerpt` : PREVIEW_LABEL}</div>
           )}
           {/* What actually happened */}
           <div className="fc-summary">
