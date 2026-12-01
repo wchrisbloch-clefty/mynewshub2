@@ -11,6 +11,7 @@
 // recency so CB can compare.
 
 import { rankOf } from './rank.js';
+import { freshWindow } from './freshness.js';
 
 // Half-life (hours) per category — how fast importance decays with age.
 export const HALF_LIFE = { general: 6, business: 6, bloom: 6, finance: 6, sports: 3, tech: 12, health: 24, popculture: 24, comedy: 24 };
@@ -60,14 +61,57 @@ export function scoreStory(cluster, ctx = {}) {
   const followBoost = Math.min(1, Number(ctx.followBoost) || 0);
   const trending = ctx.trending ? 1 : 0; // AE4 cap +1, counted once
   const fanPenalty = (cov.hasFan && coverage === 0) ? 2 : 0;
-  return Math.max(0, coverage + recency + followBoost + trending - fanPenalty);
+  // AI1.2: a stale item (past the category's Top-now freshness window) can NEVER outrank a fresh
+  // one in any band that scores by importance — it sinks below every in-window story, no matter
+  // how broad its coverage, so a 6-day-old item never sits above a 3-hour-old one. It still appears
+  // (in Latest). `STALE_SINK` is larger than the max achievable fresh score (coverage 11 + recency 4
+  // + boosts), so the ordering is strict.
+  const stalePenalty = ageHours > freshWindow(ctx.cat, 'topnow') ? STALE_SINK : 0;
+  return Math.max(0, coverage + recency + followBoost + trending - fanPenalty - stalePenalty);
 }
+const STALE_SINK = 100;
 
 /** Default Top-now eligibility: real coverage, OR a follow boost. Excludes pure fan/alt/local. */
 export function defaultEligible(cluster, score, ctx = {}) {
   const cov = coverageOf(cluster);
   if (cov.hasReal && (cov.core + cov.specialist) >= 1) return true;
   return (Math.min(1, Number(ctx.followBoost) || 0) > 0) && cov.hasReal;
+}
+
+/**
+ * AI1.1: STRICT eligibility for Sports Top now / State of Play — a fan hot-take cannot lead.
+ * Requires >= 1 CORE outlet AND >= 2 distinct outlets, UNLESS the item is about a followed team
+ * (followBoost > 0), which may lead on a single core/specialist outlet. fan/alt/local still never
+ * count toward coverage (coverageOf drops them), so a pure fan cluster can never qualify.
+ */
+export function strictEligible(cluster, score, ctx = {}) {
+  const cov = coverageOf(cluster);
+  const followed = Math.min(1, Number(ctx.followBoost) || 0) > 0;
+  if (followed) return cov.hasReal && (cov.core + cov.specialist) >= 1;
+  return cov.core >= 1 && (cov.core + cov.specialist) >= 2;
+}
+
+/**
+ * AI1.3: interleave so no more than `maxConsecutive` items from one publisher run back-to-back.
+ * Order-preserving where possible: when the next item would exceed the run, the earliest
+ * different-publisher item is pulled forward instead of dropping anything.
+ */
+export function interleaveByPublisher(items, maxConsecutive = 3) {
+  const queue = [...(items || [])];
+  const out = [];
+  let lastPub = null, run = 0;
+  while (queue.length) {
+    let idx = 0;
+    if (run >= maxConsecutive) {
+      const alt = queue.findIndex(a => (a && a.source) !== lastPub);
+      if (alt > 0) idx = alt; // pull a different publisher forward; if none, accept the run
+    }
+    const picked = queue.splice(idx, 1)[0];
+    const pub = (picked && picked.source) || '?';
+    if (pub === lastPub) run++; else { lastPub = pub; run = 1; }
+    out.push(picked);
+  }
+  return out;
 }
 
 /**
@@ -80,7 +124,9 @@ export function splitTopNowLatest(clusters, ctx = {}) {
   const now = ctx.now || Date.now();
   const topN = ctx.topN || 6;
   const perPublisher = ctx.perPublisher || 2;
-  const withinHours = ctx.withinHours || 24;
+  // AI1.2: Top-now freshness window comes from the per-category constant (default 48h), not a
+  // fixed 24h — but an explicit ctx.withinHours still wins. Older items drop to Latest only.
+  const withinHours = ctx.withinHours || freshWindow(ctx.cat, 'topnow');
   const eligible = ctx.eligible || defaultEligible;
   const boostOf = ctx.boostOf || (() => 0);
   const trendingOf = ctx.trendingOf || (() => false);
@@ -104,11 +150,13 @@ export function splitTopNowLatest(clusters, ctx = {}) {
     if (topNow.length >= topN) break;
   }
 
-  // Latest: everything NOT in Top now, newest first.
+  // Latest: everything NOT in Top now, newest first, then AI1.3 interleave so no publisher runs
+  // more than 3 in a row (Motley Fool x4 → broken up, nothing dropped).
   const inTop = new Set(topNow.map(c => c.link || c));
-  const latest = scored.filter(s => !inTop.has(s.c.link || s.c))
+  const latestChrono = scored.filter(s => !inTop.has(s.c.link || s.c))
                        .sort((a, b) => a.ageHours - b.ageHours)
                        .map(s => s.c);
+  const latest = interleaveByPublisher(latestChrono, ctx.maxConsecutive || 3);
   return { topNow, latest };
 }
 

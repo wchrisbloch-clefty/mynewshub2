@@ -1,0 +1,69 @@
+// AI1: screenshot-bug fixtures — these reproduce the Dec-1 cases and must FAIL on main, PASS here.
+import { scoreStory, strictEligible, defaultEligible, interleaveByPublisher, coverageOf } from '../../src/modules/ranking/score.js';
+import { qualifyBreaking, breakingClusterKey } from '../../src/modules/breaking/index.js';
+
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); } };
+const NOW = Date.UTC(2026, 11, 1, 18, 0, 0);
+const hoursAgo = h => new Date(NOW - h * 3600e3).toISOString();
+const item = (title, source, agoH, extra = {}) => ({ title, source, pubDate: hoursAgo(agoH), link: `l-${title}-${source}`, ...extra });
+// cluster helper: attach members so coverageOf counts multiple outlets
+const cluster = (title, sources, agoH) => ({ title, source: sources[0], pubDate: hoursAgo(agoH), link: `c-${title}`, _clusterMembers: sources.map(s => ({ title, source: s, pubDate: hoursAgo(agoH), link: `m-${title}-${s}` })) });
+
+// ── AI1.2: a 6-day-old item never outranks a 3-hour-old one, even with broader coverage ──
+{
+  const stale = cluster('Energy policy explainer', ['Utility Dive', 'Power Magazine', 'CNBC'], 6 * 24); // 6d, 1 core + 2 spec
+  const fresh = item('New grid outage report', 'Utility Dive', 3);                                      // 3h, 1 specialist
+  const sStale = scoreStory(stale, { cat: 'energy', now: NOW });
+  const sFresh = scoreStory(fresh, { cat: 'energy', now: NOW });
+  ok(sFresh > sStale, `AI1.2 fresh (3h) outranks stale (6d): fresh=${sFresh.toFixed(2)} stale=${sStale.toFixed(2)}`);
+}
+
+// ── AI1.3: Latest never shows 4 from one publisher in a row (interleave, nothing dropped) ──
+{
+  const fool = Array.from({ length: 4 }, (_, i) => item(`Fool pick ${i}`, 'Motley Fool', i));
+  const others = [item('Bloomberg markets', 'Bloomberg', 1.5), item('WSJ markets', 'WSJ Business', 2.5)];
+  const mixed = [fool[0], fool[1], fool[2], fool[3], others[0], others[1]];
+  const out = interleaveByPublisher(mixed, 3);
+  ok(out.length === 6, 'AI1.3 interleave drops nothing');
+  let maxRun = 0, run = 0, last = null;
+  for (const a of out) { if (a.source === last) run++; else { run = 1; last = a.source; } maxRun = Math.max(maxRun, run); }
+  ok(maxRun <= 3, `AI1.3 no publisher runs >3 in a row (maxRun=${maxRun})`);
+}
+
+// ── AI1.1: Sports — a fan hot-take can't lead; needs ≥1 core + ≥2 outlets; followed team may lead ──
+{
+  const fanOnly = cluster('Hot take: trade him now', ['OutKick'], 1);           // fan only
+  const oneCore = cluster('Rockets win thriller', ['ESPN'], 1);                 // 1 core, 1 outlet
+  const coreTwo = cluster('Astros sign ace', ['ESPN', 'Yahoo Sports'], 1);      // 2 outlets incl core
+  ok(!strictEligible(fanOnly, 0, { cat: 'sports' }), 'AI1.1 fan-only NOT eligible for sports SoP');
+  ok(!strictEligible(oneCore, 0, { cat: 'sports' }), 'AI1.1 single-outlet core NOT eligible (needs ≥2)');
+  ok(strictEligible(coreTwo, 0, { cat: 'sports' }), 'AI1.1 core + 2 outlets IS eligible');
+  ok(strictEligible(oneCore, 0, { cat: 'sports', followBoost: 1 }), 'AI1.1 followed team may lead on one core outlet');
+}
+
+// ── AI1.9: two differently-worded Michael Caine items → ONE Breaking row with an outlet count ──
+{
+  const arts = [
+    item('Michael Caine dies at 91', 'CNN', 0.5),
+    item('Sir Michael Caine, Oscar-winning actor, dead at 92', 'BBC News', 0.4),
+    item('Stocks edge higher as traders weigh data', 'Reuters', 0.6),
+  ];
+  const brk = qualifyBreaking(arts, { now: NOW });
+  const caine = brk.filter(b => /caine/i.test(b.title));
+  ok(caine.length === 1, `AI1.9 two Caine items → one Breaking row (got ${caine.length})`);
+  ok(caine[0] && caine[0]._breakingOutlets >= 2 && /2 outlets/.test(caine[0]._breakingWhy), 'AI1.9 merged row shows the outlet count');
+  ok(breakingClusterKey({ title: 'Michael Caine dies at 91' }) === breakingClusterKey({ title: 'Sir Michael Caine, actor, dead at 92' }), 'AI1.9 entity+verb key matches both Caine headlines');
+}
+
+// ── AI1.9: a lone non-core strong-term row is NOT Breaking; a single CORE one is ──
+{
+  const loneSpec = [item('Explosion reported at warehouse', 'Oilprice.com', 0.3)]; // 1 specialist, strong term
+  const loneCore = [item('Explosion rocks downtown district', 'CNN', 0.3)];        // 1 core, strong term
+  ok(qualifyBreaking(loneSpec, { now: NOW }).length === 0, 'AI1.9 lone non-core strong-term NOT Breaking');
+  ok(qualifyBreaking(loneCore, { now: NOW }).length === 1, 'AI1.9 single CORE strong-term IS Breaking');
+}
+
+console.log(`\nAI1-RANKING — ${fail} failures, ${pass} passed`);
+console.log(fail === 0 ? 'ALL PASS' : 'FAILURES ABOVE');
+process.exit(fail ? 1 : 0);

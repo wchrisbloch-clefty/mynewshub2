@@ -82,7 +82,7 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 import { selectStateOfPlay } from './modules/state-of-play/select.js';
 import { rankHomeTop } from './modules/top-stories/select';
-import { scoreStory, rankMode, coverageOf, isAlt as isAltSource } from './modules/ranking';
+import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, interleaveByPublisher } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord } from './modules/text-match';
@@ -9097,9 +9097,12 @@ function FeedPage({ cat, ctx }) {
         }
         if (!rankV2) return base;
         const now = Date.now();
-        return [...base].map((a, i) => ({ a, i, s: scoreStory(a, { cat, now }) }))
+        const ranked = [...base].map((a, i) => ({ a, i, s: scoreStory(a, { cat, now }) }))
           .sort((x, y) => y.s - x.s || x.i - y.i) // score desc, stable by original recency order
           .map(o => o.a);
+        // AI1.3: interleave so no single publisher runs more than 3 in a row (Motley Fool ×4 → broken
+        // up, nothing dropped). Freshness is already enforced inside scoreStory (stale items sink).
+        return interleaveByPublisher(ranked, 3);
       },
       [feedItems, topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys, rankV2, cat]);
 

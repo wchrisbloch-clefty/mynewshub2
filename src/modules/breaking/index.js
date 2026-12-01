@@ -15,7 +15,34 @@
 // Promos (sportsbook / sponsored / "bet now") are excluded from Breaking AND from State
 // of Play ranking. Cap, 6h window and newest-first ordering are applied by qualifyBreaking.
 
-import { clusterStories } from '../clustering/index.js';
+import { clusterStories, clusterKey } from '../clustering/index.js';
+import { rankOf } from '../ranking/rank.js';
+
+// AI1.9: entity + verb-class key so the SAME event from different outlets with differently-worded
+// headlines collapses to ONE Breaking row (two "Michael Caine dies / Sir Michael Caine dead at 91"
+// titles → one cluster). Returns '' unless BOTH a named entity and a known event verb are present,
+// so it never over-merges unrelated stories.
+const HONORIFICS = new Set(['sir', 'mr', 'mrs', 'ms', 'dr', 'sen', 'rep', 'gov', 'pres', 'president', 'the', 'a', 'an']);
+const STOP_CAPS = new Set(['breaking', 'report', 'reports', 'watch', 'opinion', 'analysis', 'live', 'update', 'updates', 'exclusive', 'new', 'video', 'photos', 'just', 'now']);
+const VERB_CLASSES = [
+  { tag: 'death', re: /\b(dies|died|dead|death|passes away|passed away|obituary|killed)\b/i },
+  { tag: 'resign', re: /\b(resigns?|resigned|steps? down|stepped down|ousted)\b/i },
+  { tag: 'arrest', re: /\b(arrested|indicted|charged|detained)\b/i },
+  { tag: 'disaster', re: /\b(earthquake|explosion|evacuat\w+|wildfire|tornado|hurricane|flood\w*)\b/i },
+];
+function entityOf(title) {
+  const caps = (String(title || '').match(/\b[A-Z][a-zA-Z.'’-]+/g) || [])
+    .map(w => w.replace(/[.'’-]+$/, '').toLowerCase())
+    .filter(w => w.length > 1 && !HONORIFICS.has(w) && !STOP_CAPS.has(w));
+  return caps.slice(0, 2).join(' '); // the leading named entity (person/org)
+}
+export function breakingClusterKey(item) {
+  const title = (item && item.title) || '';
+  let vc = '';
+  for (const v of VERB_CLASSES) { if (v.re.test(title)) { vc = v.tag; break; } }
+  const ent = entityOf(title);
+  return (ent && vc) ? `${ent}|${vc}` : '';
+}
 
 export const BREAKING_STRONG_TERMS = [
   'death', 'killed', 'dies', 'died', 'resigns', 'resign', 'fired', 'arrested', 'indicted',
@@ -87,36 +114,56 @@ export function hasStrongTerm(item) {
 export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = null, limit = 40 } = {}) {
   const sixHoursAgo = now - 6 * 60 * 60 * 1000;
   const twoHoursAgo = now - 2 * 60 * 60 * 1000;
-  const all = (articles || []).filter(a => a && a.title && !isPromoItem(a));
+  const pool = (articles || []).filter(a => a && a.title && !isPromoItem(a) && new Date(a.pubDate).getTime() > sixHoursAgo);
 
-  // Multi-outlet significance uses only the last 2h, clustered. Map each cluster's
-  // DISTINCT-outlet count back onto its representative story key.
-  const recent2h = all.filter(a => new Date(a.pubDate).getTime() > twoHoursAgo);
-  const outletsByKey = new Map();
-  clusterStories(recent2h).forEach(c => {
-    outletsByKey.set(keyOf(c), (c._clusterSources || []).length);
-  });
+  // Step 1: bigram-cluster near-identical titles → representatives carrying _clusterSources/_clusterMembers.
+  const clusters = clusterStories(pool);
 
-  const seen = new Set();
+  // Step 2 (AI1.9): merge clusters that share an entity+verb-class breaking key but that bigram
+  // clustering missed (differently-worded same-event titles → ONE row with a combined outlet count).
+  const byBK = new Map();
+  const merged = [];
+  for (const c of clusters) {
+    const members = c._clusterMembers || [c];
+    const sources = new Set([...(c._clusterSources || []), ...members.map(m => m && m.source)].filter(Boolean));
+    const bk = breakingClusterKey(c) || members.map(breakingClusterKey).find(Boolean) || '';
+    if (bk && byBK.has(bk)) {
+      const t = byBK.get(bk);
+      t._mem.push(...members);
+      for (const s of sources) t._src.add(s);
+      if (new Date(c.pubDate).getTime() > new Date(t.pubDate).getTime()) t.pubDate = c.pubDate;
+    } else {
+      const copy = { ...c, _mem: [...members], _src: new Set(sources) };
+      if (bk) byBK.set(bk, copy);
+      merged.push(copy);
+    }
+  }
+
+  // Step 3: significance per merged cluster. AI1.9 gate — a strong-term item that is NOT
+  // multi-outlet qualifies ONLY if it has >= 2 distinct outlets OR a CORE outlet (so a lone
+  // "Dispatch audio…" row from one non-core source is NOT Breaking).
   const out = [];
-  all
-    .filter(a => new Date(a.pubDate).getTime() > sixHoursAgo)
-    .sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate))
-    .forEach(a => {
-      const key = keyOf(a);
-      if (seen.has(key)) return;
-      const inWindow2h = new Date(a.pubDate).getTime() > twoHoursAgo;
-      const outlets = inWindow2h ? (outletsByKey.get(key) || 0) : 0;
-      const multiOutlet = outlets >= 3;
-      const strong = hasStrongTerm(a);
-      const trending = !!(trendingKeys && trendingKeys.has && trendingKeys.has(key));
-      if (!multiOutlet && !strong && !trending) return;
-      seen.add(key);
-      const ageMin = Math.max(0, Math.round((now - new Date(a.pubDate).getTime()) / 60000));
-      const why = multiOutlet ? `${outlets} outlets · ${ageMin}m`
-        : strong ? `Breaking · ${ageMin}m`
-        : `Trending · ${ageMin}m`;
-      out.push({ ...a, _breakingWhy: why, _breakingSig: multiOutlet ? 'multi' : strong ? 'strong' : 'trending' });
-    });
+  for (const c of merged) {
+    const members = c._mem || [c];
+    const outletCount = c._src ? c._src.size : 1;
+    const hasCore = members.some(m => rankOf(m && m.source) === 'core');
+    const newestT = Math.max(...members.map(m => new Date(m.pubDate).getTime()).filter(Number.isFinite), new Date(c.pubDate).getTime());
+    const within2h = newestT > twoHoursAgo;
+    const multiOutlet = outletCount >= 3 && within2h;        // the original ≥3-in-2h significance
+    const strong = members.some(hasStrongTerm) || hasStrongTerm(c);
+    const trending = !!(trendingKeys && trendingKeys.has && trendingKeys.has(clusterKey(c.title)));
+    let sig = null;
+    if (multiOutlet) sig = 'multi';
+    else if (strong && (outletCount >= 2 || hasCore)) sig = 'strong';
+    else if (trending && (outletCount >= 2 || hasCore)) sig = 'trending';
+    if (!sig) continue;
+    const ageMin = Math.max(0, Math.round((now - newestT) / 60000));
+    const why = (sig === 'multi' || outletCount >= 2) ? `${outletCount} outlets · ${ageMin}m`
+      : sig === 'strong' ? `Breaking · ${ageMin}m`
+      : `Trending · ${ageMin}m`;
+    const { _mem, _src, ...clean } = c;
+    out.push({ ...clean, _clusterSources: [..._src].slice(0, 8), _breakingWhy: why, _breakingSig: sig, _breakingOutlets: outletCount });
+  }
+  out.sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate));
   return out.slice(0, limit);
 }
