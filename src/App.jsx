@@ -39,7 +39,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment, lazy, Suspense } from 'react';
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
 import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, clusterKey } from './modules/clustering';
-import { opinionLabel } from './modules/opinion';
+import { opinionLabel, contentClass } from './modules/opinion';
 import { SourceImage, hasUsableImage } from './modules/source-image';
 import { ShareControl, buildBriefingExcerpt } from './modules/share';
 import { findConnections } from './modules/connections/connections.js';
@@ -82,7 +82,7 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 import { selectStateOfPlay, filterSopByCategory } from './modules/state-of-play/select.js';
 import { rankHomeTop } from './modules/top-stories/select';
-import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, interleaveByPublisher } from './modules/ranking';
+import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, interleaveByPublisher, ensureGeoMix, DOWNRANK } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord } from './modules/text-match';
@@ -8399,6 +8399,11 @@ const HOUSTON_MAJOR_EVENT = ['hurricane','tropical storm','tropical','flood','fl
   // AI1.10: severe-weather alert terms — these surface the Houston weather story immediately.
   'severe storm','severe storms','severe weather','hail','damaging winds','winter storm','ice storm'];
 const isMajorLocalEvent = a => anyWholeWord(((a && a.title) || ''), HOUSTON_MAJOR_EVENT);
+// AI1.5: geopolitics terms for the News geo-mix soft rule (whole-word; editable constant).
+const GEO_KEYWORDS = ['war','ceasefire','missile','airstrike','strike','sanctions','nato','troops',
+  'invasion','hostage','hostages','nuclear','militia','coup','border','israel','gaza','iran','ukraine',
+  'russia','russian','china','taiwan','korea','hamas','hezbollah','netanyahu','putin','zelensky','hormuz'];
+const isGeoStory = a => anyWholeWord((((a && a.title) || '') + ' ' + ((a && a.desc) || '')), GEO_KEYWORDS);
 const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1) >= 2;
 // Cross-module dedup identity: a normalized title key (same convention as dedupe()),
 // so the same story is caught across modules even when different sources give it
@@ -9050,12 +9055,16 @@ function FeedPage({ cat, ctx }) {
         // AI1.10: a major local event (severe-weather alert etc.) from a local OR core outlet gets a
         // surfacing boost so it leads Top now immediately (the Houston hail/damaging-winds case).
         const majorEventOf = a => isMajorLocalEvent(a) && (() => { const c = coverageOf(a); return c.core >= 1 || c.hasLocal || HOUSTON_SOURCES.includes(a.source); })();
-        const ranked = [...base].map((a, i) => ({ a, i, s: scoreStory(a, { cat, now, majorEvent: majorEventOf(a) }) }))
+        const ranked = [...base].map((a, i) => ({ a, i, s: scoreStory(a, { cat, now, majorEvent: majorEventOf(a), downrank: DOWNRANK[contentClass(a)] || 0 }) }))
           .sort((x, y) => y.s - x.s || x.i - y.i) // score desc, stable by original recency order
           .map(o => o.a);
         // AI1.3: interleave so no single publisher runs more than 3 in a row (Motley Fool ×4 → broken
-        // up, nothing dropped). Freshness is already enforced inside scoreStory (stale items sink).
-        return interleaveByPublisher(ranked, 3);
+        // up, nothing dropped). AI1.5: opinion/lifestyle already sink out of Top now via scoreStory
+        // downrank. Then the News geo-mix soft rule promotes one geopolitics story into the top 5 when
+        // >=2 core outlets carry one (logged under ?debug).
+        let out = interleaveByPublisher(ranked, 3);
+        if (isHome || cat === 'general') out = ensureGeoMix(out, { isGeo: isGeoStory, isCore: a => isCore(a && a.source), topN: 5, onApply: p => { if (DEBUG && typeof window !== 'undefined') console.log('[geo-mix] promoted:', (p.title || '').slice(0, 60)); } });
+        return out;
       },
       [feedItems, topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys, rankV2, cat]);
 

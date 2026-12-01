@@ -1,5 +1,6 @@
 // AI1: screenshot-bug fixtures — these reproduce the Dec-1 cases and must FAIL on main, PASS here.
-import { scoreStory, strictEligible, defaultEligible, interleaveByPublisher, coverageOf } from '../../src/modules/ranking/score.js';
+import { scoreStory, strictEligible, defaultEligible, interleaveByPublisher, coverageOf, ensureGeoMix, DOWNRANK } from '../../src/modules/ranking/score.js';
+import { contentClass, isOpinionOrLifestyle } from '../../src/modules/opinion/index.js';
 import { qualifyBreaking, breakingClusterKey } from '../../src/modules/breaking/index.js';
 import { categoryRelevant, filterSopByCategory } from '../../src/modules/state-of-play/select.js';
 
@@ -89,6 +90,29 @@ const cluster = (title, sources, agoH) => ({ title, source: sources[0], pubDate:
   ok(categoryRelevant({ title: 'anything', cat: 'business' }, 'business', bizKw), 'AI1.4 feed-category is authoritative');
   const filtered = filterSopByCategory([nfl, robot, bizStory], 'business', bizKw);
   ok(filtered.length === 1 && filtered[0].link === 'b1', 'AI1.4 filterSopByCategory drops off-category items');
+}
+
+// ── AI1.5: opinion/lifestyle detection + downrank, and the News geo-mix ──
+{
+  ok(contentClass({ link: 'https://x.com/opinion/take' }) === 'opinion', 'AI1.5 /opinion/ path → opinion');
+  ok(contentClass({ title: 'Analysis: why the vote matters', link: 'https://x.com/a' }) === 'analysis', 'AI1.5 "Analysis:" title → analysis');
+  ok(contentClass({ link: 'https://x.com/lifestyle/best-coats' }) === 'lifestyle', 'AI1.5 /lifestyle/ path → lifestyle');
+  ok(contentClass({ title: 'Senate passes bill', link: 'https://x.com/news/1' }) === null, 'AI1.5 hard-news → null');
+  ok(isOpinionOrLifestyle({ link: 'https://x.com/opinion/x' }) && isOpinionOrLifestyle({ link: 'https://x.com/style/x' }) && !isOpinionOrLifestyle({ title: 'Analysis: x' }), 'AI1.5 opinion+lifestyle excluded; analysis is not hard-excluded');
+  // downrank sinks opinion below a same-coverage hard-news item
+  const news = cluster('Senate passes funding bill', ['CNN', 'Reuters'], 2);
+  const op = cluster('Opinion: the funding fight explained', ['CNN', 'Reuters'], 1);
+  ok(scoreStory(news, { cat: 'general', now: NOW }) > scoreStory(op, { cat: 'general', now: NOW, downrank: DOWNRANK.opinion }), 'AI1.5 opinion downranked below hard news');
+  // geo-mix: no geo in top 5, but 2 core outlets carry geo → promote one into top 5
+  const mk = (title, source) => ({ title, source, link: 'g-' + title + source });
+  const ranked = [mk('Local council meets', 'CNN'), mk('Market dips', 'CNBC'), mk('Weather update', 'KHOU'), mk('Sports recap', 'ESPN'), mk('Recipe ideas', 'NYT'), mk('Israel strikes Iran targets', 'CNN'), mk('Israel-Iran latest', 'Reuters')];
+  const isGeo = a => /israel|iran/i.test(a.title);
+  const isCoreFn = a => ['CNN', 'Reuters', 'CNBC', 'ESPN', 'NYT'].includes(a.source);
+  const mixed = ensureGeoMix(ranked, { isGeo, isCore: isCoreFn, topN: 5 });
+  ok(mixed.slice(0, 5).some(isGeo), 'AI1.5 geo-mix promotes a geopolitics story into the top 5');
+  // but not when only ONE core outlet carries geo
+  const one = ensureGeoMix([mk('A', 'CNN'), mk('B', 'CNBC'), mk('C', 'KHOU'), mk('D', 'ESPN'), mk('E', 'NYT'), mk('Israel news', 'CNN')], { isGeo, isCore: isCoreFn, topN: 5 });
+  ok(!one.slice(0, 5).some(isGeo), 'AI1.5 geo-mix does NOT fire on a single outlet');
 }
 
 console.log(`\nAI1-RANKING — ${fail} failures, ${pass} passed`);

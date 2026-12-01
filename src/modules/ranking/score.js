@@ -64,6 +64,9 @@ export function scoreStory(cluster, ctx = {}) {
   // enough to beat a same-coverage ordinary local story, so the Houston weather alert outranks the
   // routine deputy-crash item. Applied by the caller only for a qualifying local/core outlet.
   const majorEvent = ctx.majorEvent ? 5 : 0;
+  // AI1.5: opinion/lifestyle are pushed out of Top now (large sink, still rank in Latest); analysis is
+  // only mildly downranked. The caller passes the penalty via ctx.downrank.
+  const downrank = Number(ctx.downrank) || 0;
   const fanPenalty = (cov.hasFan && coverage === 0) ? 2 : 0;
   // AI1.2: a stale item (past the category's Top-now freshness window) can NEVER outrank a fresh
   // one in any band that scores by importance — it sinks below every in-window story, no matter
@@ -71,9 +74,35 @@ export function scoreStory(cluster, ctx = {}) {
   // (in Latest). `STALE_SINK` is larger than the max achievable fresh score (coverage 11 + recency 4
   // + boosts), so the ordering is strict.
   const stalePenalty = ageHours > freshWindow(ctx.cat, 'topnow') ? STALE_SINK : 0;
-  return Math.max(0, coverage + recency + followBoost + trending + majorEvent - fanPenalty - stalePenalty);
+  return Math.max(0, coverage + recency + followBoost + trending + majorEvent - fanPenalty - stalePenalty - downrank);
 }
 const STALE_SINK = 100;
+// AI1.5 penalties the caller passes as ctx.downrank: opinion/lifestyle sink out of Top now (but stay
+// in Latest); analysis is only nudged down.
+export const DOWNRANK = { opinion: 50, lifestyle: 50, analysis: 2 };
+
+/**
+ * AI1.5 geo-mix (soft rule): if NO geopolitics item is in the top `topN`, but >= 2 CORE outlets carry
+ * a geo item within `withinHours`, promote the highest-ranked geo item into the top N (swap into the
+ * last top-N slot). Pure: `isGeo(item)` and `isCore(item)` are injected; `onApply` is an optional log
+ * hook. Returns a new array (unchanged when the rule doesn't fire).
+ */
+export function ensureGeoMix(ranked, { isGeo, isCore, topN = 5, onApply } = {}) {
+  const list = [...(ranked || [])];
+  if (!isGeo || list.length <= 1) return list;
+  const top = list.slice(0, topN);
+  if (top.some(isGeo)) return list; // a geo story already leads — nothing to do
+  const geoIdx = list.findIndex(isGeo);
+  if (geoIdx < topN) return list;
+  // Count distinct CORE outlets across all geo items (the "it's genuinely big" gate).
+  const coreOutlets = new Set();
+  for (const a of list) { if (isGeo(a) && isCore && isCore(a)) coreOutlets.add(a.source); }
+  if (coreOutlets.size < 2) return list;
+  const [picked] = list.splice(geoIdx, 1);
+  list.splice(Math.max(0, topN - 1), 0, picked); // place in the last top-N slot
+  if (onApply) onApply(picked);
+  return list;
+}
 
 /** Default Top-now eligibility: real coverage, OR a follow boost. Excludes pure fan/alt/local. */
 export function defaultEligible(cluster, score, ctx = {}) {
