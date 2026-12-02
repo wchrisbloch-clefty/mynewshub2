@@ -85,7 +85,7 @@ import { rankHomeTop } from './modules/top-stories/select';
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, interleaveByPublisher, ensureGeoMix, DOWNRANK } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
-import { anyWholeWord } from './modules/text-match';
+import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
 import { TopicTag } from './modules/topic-tag';
 import { CatIcon, SHOW_CHIP_ICONS } from './modules/cat-icon';
 import { cleanSourceName } from './modules/source-name';
@@ -10006,8 +10006,13 @@ export default function App() {
     return { tab, category, subcategory, entity, label, visibleHeadlines, stateOfPlay };
   }, [tab, activeKw, activeSrc, activeTeam, arts]);
 
+  // ADD-7.6: whole-word keyword match (no substring). Acronym keys (AI, A.I., EV) match CASE-
+  // SENSITIVELY on the TITLE only, so "Your keyword: AI" never lights up "rain"/"Russia"/"Dominion"
+  // or a lowercase "ai"; normal keys match case-insensitively on title + dek.
   const kwMatch = useCallback(
-    (a,cat)=>(kw[cat]||[]).filter(k=>(a.title+(a.desc||'')).toLowerCase().includes(k.toLowerCase())),
+    (a, cat) => (kw[cat] || []).filter(k => k && (isAcronymKey(k)
+      ? caseSensitiveWholeWord(a.title || '', k)
+      : wholeWordMatch((a.title || '') + ' ' + (a.desc || ''), k))),
     [kw]
   );
   const dedupe = arr=>{const seen=new Set();return arr.filter(a=>{const k=a.title.slice(0,60).toLowerCase().replace(/\s+/g,'');if(seen.has(k))return false;seen.add(k);return true;});};

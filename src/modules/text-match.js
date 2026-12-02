@@ -19,3 +19,17 @@ export function wholeWordMatch(text, term) {
 export function anyWholeWord(text, terms) {
   return (terms || []).some(k => wholeWordMatch(text, k));
 }
+
+// ADD-7.6: an acronym-style key (short, all-caps, e.g. AI, A.I., EV) must match CASE-SENSITIVELY on a
+// word boundary, so "AI" matches "AI exports" but never "rain" or lowercase "ai".
+export function isAcronymKey(term) {
+  const t = String(term || '').replace(/\./g, '');
+  return t.length >= 2 && t.length <= 4 && t === t.toUpperCase() && /[A-Z]/.test(t);
+}
+export function caseSensitiveWholeWord(text, term) {
+  const t = String(term || '').trim();
+  if (!t) return false;
+  const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  try { return new RegExp(`(?:^|[^A-Za-z0-9])${esc}(?:[^A-Za-z0-9]|$)`).test(String(text || '')); }
+  catch { return String(text || '').includes(t); }
+}
