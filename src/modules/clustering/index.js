@@ -16,6 +16,7 @@
 // clusterStories preserves every other field via spread.
 
 import { tierRankOf } from '../../../lib/provenance.js';
+import { strongEntityMatch } from './entity.js'; // ADD-7.1: entity+event clustering (Buffett ×5 → ×1)
 
 export const TREND_STOP = new Set([
   'the','and','for','that','with','this','from','have','will','are','was','were',
@@ -75,7 +76,9 @@ export function clusterStories(articles) {
       const b = articles[j];
       const timeDiff = Math.abs(new Date(a.pubDate) - new Date(b.pubDate));
       if (timeDiff > sixHoursMs) continue;
-      if (jaccard(bgA, bigrams(b.title)) >= 0.28) {
+      // ADD-7.1: bigram similarity OR a strong entity+event match (collapses differently-worded
+      // headlines of the same event that bigram clustering missed).
+      if (jaccard(bgA, bigrams(b.title)) >= 0.28 || strongEntityMatch(a, b)) {
         clustered.add(j);
         cluster.push(b);
         clusterSources.add(b.source);
@@ -156,7 +159,8 @@ export function sameStory(a, b) {
   if (inMembers(a, b) || inMembers(b, a)) return true;
   const ka = clusterKey(a.title), kb = clusterKey(b.title);
   if (ka && ka === kb) return true;
-  return jaccard(bigrams(a.title), bigrams(b.title)) >= 0.28;
+  if (jaccard(bigrams(a.title), bigrams(b.title)) >= 0.28) return true;
+  return strongEntityMatch(a, b); // ADD-7.1: entity+event match for differently-worded same-event titles
 }
 
 // Rank clusters by heat, then apply the per-publisher cap. This is the correct

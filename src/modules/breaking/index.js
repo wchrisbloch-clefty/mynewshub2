@@ -17,32 +17,12 @@
 
 import { clusterStories, clusterKey } from '../clustering/index.js';
 import { rankOf } from '../ranking/rank.js';
+import { breakingKey } from '../clustering/entity.js';
 
-// AI1.9: entity + verb-class key so the SAME event from different outlets with differently-worded
-// headlines collapses to ONE Breaking row (two "Michael Caine dies / Sir Michael Caine dead at 91"
-// titles → one cluster). Returns '' unless BOTH a named entity and a known event verb are present,
-// so it never over-merges unrelated stories.
-const HONORIFICS = new Set(['sir', 'mr', 'mrs', 'ms', 'dr', 'sen', 'rep', 'gov', 'pres', 'president', 'the', 'a', 'an']);
-const STOP_CAPS = new Set(['breaking', 'report', 'reports', 'watch', 'opinion', 'analysis', 'live', 'update', 'updates', 'exclusive', 'new', 'video', 'photos', 'just', 'now']);
-const VERB_CLASSES = [
-  { tag: 'death', re: /\b(dies|died|dead|death|passes away|passed away|obituary|killed)\b/i },
-  { tag: 'resign', re: /\b(resigns?|resigned|steps? down|stepped down|ousted)\b/i },
-  { tag: 'arrest', re: /\b(arrested|indicted|charged|detained)\b/i },
-  { tag: 'disaster', re: /\b(earthquake|explosion|evacuat\w+|wildfire|tornado|hurricane|flood\w*)\b/i },
-];
-function entityOf(title) {
-  const caps = (String(title || '').match(/\b[A-Z][a-zA-Z.'’-]+/g) || [])
-    .map(w => w.replace(/[.'’-]+$/, '').toLowerCase())
-    .filter(w => w.length > 1 && !HONORIFICS.has(w) && !STOP_CAPS.has(w));
-  return caps.slice(0, 2).join(' '); // the leading named entity (person/org)
-}
-export function breakingClusterKey(item) {
-  const title = (item && item.title) || '';
-  let vc = '';
-  for (const v of VERB_CLASSES) { if (v.re.test(title)) { vc = v.tag; break; } }
-  const ent = entityOf(title);
-  return (ent && vc) ? `${ent}|${vc}` : '';
-}
+// AI1.9 / ADD-7.1: the entity + verb-class key that collapses the SAME event from different outlets
+// (two "Michael Caine dies / Sir Michael Caine dead" titles → one Breaking row) now lives in the
+// shared clustering/entity.js module (one stoplist, reused by clustering too).
+export const breakingClusterKey = breakingKey;
 
 export const BREAKING_STRONG_TERMS = [
   'death', 'killed', 'dies', 'died', 'resigns', 'resign', 'fired', 'arrested', 'indicted',
