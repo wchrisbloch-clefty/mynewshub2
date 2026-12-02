@@ -169,6 +169,42 @@ await (async () => {
   }
   // cap raised to 16000
   ok(MAX_CHARS === 16000, 'ADD-1.4 text cap raised to 16000');
+
+  // ── ADD-6: Firecrawl non-200 is reported as itself, not swallowed into too-short ──
+  // 402 insufficient-credits → step shows 402(insufficient-credits); final reason stays the direct
+  // failure (bot-blocked), never too-short.
+  {
+    const { doFetch } = scripted({ 'https://ex.com/a': { status: 403, text: '', finalUrl: 'x', contentType: 'text/html' } });
+    const r = await resolveArticleText({ url: 'https://ex.com/a', rssText: 'ex', doFetch, firecrawlOn: true, fcScrape: async () => ({ ok: false, status: 402, errCode: 'insufficient-credits', markdown: '', mdLen: 0, bytes: 120, ms: 40 }) });
+    const fc = r.steps.find(s => s.step === 'firecrawl');
+    ok(fc && fc.status === 402 && fc.reason === '402' && fc.detail === 'insufficient-credits', 'ADD-6 firecrawl 402 → 402(insufficient-credits), not too-short');
+    ok(r.reason === 'bot-blocked' && r.firecrawl === 'ran', 'ADD-6 final reason stays bot-blocked after FC fails');
+  }
+  // firecrawl 200 with < 600 clean chars → the ONLY valid too-short case
+  {
+    const { doFetch } = scripted({ 'https://ex.com/a': { status: 404, text: '', finalUrl: 'x', contentType: 'text/html' } });
+    const r = await resolveArticleText({ url: 'https://ex.com/a', rssText: 'ex', doFetch, firecrawlOn: true, fcScrape: async () => ({ ok: true, status: 200, errCode: '', markdown: 'short', mdLen: 5, bytes: 200, ms: 800 }) });
+    const fc = r.steps.find(s => s.step === 'firecrawl');
+    ok(fc && fc.status === 200 && fc.reason === 'too-short', 'ADD-6 firecrawl 200 + <600 chars → too-short');
+  }
+  // 401 unauthorized surfaces too
+  {
+    const { doFetch } = scripted({ 'https://ex.com/a': { status: 429, text: '', finalUrl: 'x', contentType: 'text/html' } });
+    const r = await resolveArticleText({ url: 'https://ex.com/a', rssText: 'ex', doFetch, firecrawlOn: true, fcScrape: async () => ({ ok: false, status: 401, errCode: 'unauthorized', markdown: '', mdLen: 0, bytes: 90, ms: 30 }) });
+    const fc = r.steps.find(s => s.step === 'firecrawl');
+    ok(fc && fc.reason === '401' && fc.detail === 'unauthorized', 'ADD-6 firecrawl 401 → 401(unauthorized)');
+  }
+  // ADD-6.4: AMP variant with the SAME byte length as direct → same-as-direct (not a distinct step)
+  {
+    const thin = '<html><body><article><p>' + 'x'.repeat(50) + '</p></article></body></html>';
+    const amp = ampVariants('https://ex.com/a')[0];
+    const map = { 'https://ex.com/a': { status: 200, text: thin, finalUrl: 'x', contentType: 'text/html' } };
+    map[amp] = { status: 200, text: thin, finalUrl: amp, contentType: 'text/html' };
+    const { doFetch } = scripted(map);
+    const r = await resolveArticleText({ url: 'https://ex.com/a', rssText: 'ex', doFetch });
+    const ampStep = r.steps.find(s => s.step === 'amp');
+    ok(ampStep && ampStep.reason === 'same-as-direct', 'ADD-6.4 amp identical bytes → same-as-direct');
+  }
 })();
 
 // ADD-1.5 title/dek cleanup

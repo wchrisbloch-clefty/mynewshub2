@@ -199,7 +199,13 @@ export default function DebugOverlayInner() {
       let res;
       try { res = await getArticleText(s.url); } catch (e) { res = { unavailable: true, excerpt: true, reason: 'upstream-error', ms: 0 }; }
       const pass = !!res.text && !res.excerpt;
-      const trail = (res.steps || []).map(st => `${st.step}:${st.reason}${st.chars ? `(${st.chars})` : ''}`).join(' → ');
+      const trail = (res.steps || []).map(st => {
+        let s = `${st.step}:${st.reason}`;
+        if (st.detail) s += `(${st.detail})`;                                   // e.g. firecrawl:402(insufficient-credits)
+        else if (st.step === 'firecrawl' && st.reason === 'ok') s += `(${st.chars}c,${st.ms}ms)`; // firecrawl:ok(4120c,1840ms)
+        else if (st.chars) s += `(${st.chars})`;
+        return s;
+      }).join(' → ');
       out.push({ family: s.family, pass, reason: res.reason, via: res.via || '', chars: res.chars || 0, ms: res.ms || 0, trail, firecrawl: res.firecrawl || '' });
     }
     const run = { at: new Date().toISOString(), pass: out.filter(o => o.pass).length, total: out.length, results: out };

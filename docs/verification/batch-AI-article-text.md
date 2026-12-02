@@ -43,6 +43,34 @@ CB's 3:34 PM test = 3/8 PASS; every failure showed `via:""`, `chars:0`, no step 
 | **Guardian** | bot-blocked (51ms) | RSS `content:encoded` first (when the caller passes it) → direct → **Firecrawl** → excerpt. |
 | **Google News redirect** | js-only (1.7s) | **resolve the publisher URL** (`publisherUrlFromGNews`: follow redirect / `data-n-au` / canonical), run the chain on the publisher, never summarize the Google wrapper; else RSS description. |
 
+## ADD-6 — Firecrawl made honest (Dec-2 "Test article text" showed the cause class)
+The Dec-2 trail showed `… → firecrawl:too-short` finishing in **37–197 ms** — far too fast for a real
+scrape. Root cause confirmed by reading the code: `fcScrape` did `if (!r.ok) return null`, so a fast
+**non-200** (402 credits / 401 / 429 / bad-shape) was swallowed and the resolver recorded it as
+`too-short`. Also two `amp:` steps returned the **same byte count** as `direct` (1987/3036/131236) —
+non-AMP shells re-served, not real AMP pages.
+
+Verified request shape against `docs.firecrawl.dev/api-reference/endpoint/scrape`: `POST /v2/scrape`,
+`Authorization: Bearer`, body `{ url, onlyMainContent, formats:["markdown"] }`, markdown at
+`data.markdown`, documented errors `200/400/402/403/404/429`. Our body used `only_main_content`
+(snake_case) — **fixed to `onlyMainContent`**.
+
+Fix:
+- `fcScrape` now returns a **structured, sanitized** result `{ok,status,errCode,markdown,mdLen,bytes,ms}`
+  — never the key or request headers. A non-200 / `success:false` maps to a named code
+  (402→insufficient-credits, 401→unauthorized, 403→forbidden, 429→rate-limited).
+- The resolver records the Firecrawl step as **itself**: the "Test article text" trail now prints
+  `firecrawl:402(insufficient-credits)`, `firecrawl:401(unauthorized)`, `firecrawl:ok(4120c,1840ms)` —
+  `too-short` **only** on a real 200 with <600 clean chars. When Firecrawl fails, the final reason stays
+  the direct failure (`bot-blocked`/`paywall`), never `too-short`; excerpt mode remains the safe end.
+- **AMP same-as-direct**: a variant whose response byte length equals the direct response is recorded
+  `amp:same-as-direct` and not counted as a distinct step.
+
+Tests: article-text **41/41** (adds 402/401 named, 200+<600→too-short, amp same-as-direct). **NEEDS-DEVICE:**
+one live call per failing family (Reuters/ESPN/Chronicle/Guardian/Google News) from the preview — paste
+the trails here; **CB: check the Firecrawl dashboard balance** (the fast-fail is most consistent with
+402 insufficient-credits or a key not on the Preview env).
+
 ## Acceptance
 - **Fixtures (`article-text` 36/36):** steps[] recorded; `skipped(no-key)` when no key; `firecrawl:ran`
   + step recorded when key present; `skipped(deadline)` near the deadline (fcScrape not called); cap

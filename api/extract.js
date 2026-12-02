@@ -66,22 +66,39 @@ async function doFetch(url, { timeout = 8000 } = {}) {
 }
 
 // Firecrawl markdown scrape (reuses FIRECRAWL_API_KEY; same base as lib/voices). Honors the chain
-// deadline so it never runs past the function limit.
+// deadline. ADD-6: returns a STRUCTURED, sanitized result so a non-200 (402 credits / 401 / 429 / …)
+// is reported as itself, never swallowed into "too-short". NEVER returns the key or request headers.
+// Verified against docs.firecrawl.dev/api-reference/endpoint/scrape: POST /v2/scrape, Bearer auth,
+// body { url, onlyMainContent, formats:["markdown"] }, markdown at data.markdown.
 async function fcScrape(url, deadline) {
   const key = process.env.FIRECRAWL_API_KEY;
-  if (!key) return null;
+  if (!key) return { ok: false, status: 0, errCode: 'no-key', markdown: '', mdLen: 0, bytes: 0, ms: 0 };
   const budget = deadline ? Math.max(2000, Math.min(20000, deadline - Date.now())) : 20000;
-  const r = await fetch('https://api.firecrawl.dev/v2/scrape', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({ url, only_main_content: true, formats: ['markdown'] }),
-    signal: AbortSignal.timeout(budget),
-  });
-  if (!r.ok) return null;
-  const d = await r.json().catch(() => null);
+  const t0 = Date.now();
+  let r;
+  try {
+    r = await fetch('https://api.firecrawl.dev/v2/scrape', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ url, onlyMainContent: true, formats: ['markdown'] }),
+      signal: AbortSignal.timeout(budget),
+    });
+  } catch (e) {
+    const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError';
+    return { ok: false, status: 0, errCode: timedOut ? 'timeout' : 'network', markdown: '', mdLen: 0, bytes: 0, ms: Date.now() - t0 };
+  }
+  const ms = Date.now() - t0;
+  const bodyText = await r.text().catch(() => '');
+  const bytes = bodyText.length;
+  let d = null; try { d = JSON.parse(bodyText); } catch { /* non-JSON error body */ }
+  if (!r.ok || (d && d.success === false)) {
+    const map = { 402: 'insufficient-credits', 401: 'unauthorized', 403: 'forbidden', 404: 'not-found', 429: 'rate-limited', 408: 'timeout', 500: 'server-error' };
+    const errCode = map[r.status] || (d && d.error ? String(d.error).toLowerCase().replace(/[^a-z0-9 .-]/g, '').trim().replace(/\s+/g, '-').slice(0, 40) : `http-${r.status}`);
+    return { ok: false, status: r.status, errCode, markdown: '', mdLen: 0, bytes, ms };
+  }
   const md = d?.data?.markdown || d?.markdown || '';
-  const title = d?.data?.metadata?.title || '';
-  return md ? { text: String(md), title } : null;
+  const title = d?.data?.metadata?.title || d?.metadata?.title || '';
+  return { ok: true, status: 200, errCode: '', markdown: String(md), mdLen: String(md).length, bytes, ms, title };
 }
 
 // ── YouTube captions path (unchanged behavior; mapped to reason codes) ──
