@@ -63,9 +63,11 @@ export function articleTextSessionSummary() {
 const _cache = new Map();
 
 // ── The ONE shared entry. All five actions call this; delete any per-action fetch. ──
-export async function getArticleText(url, { rssText = '', endpoint = '/api/extract', timeout = 30000, fresh = false, signal = null } = {}) {
+export async function getArticleText(url, { rssText = '', endpoint = '/api/extract', timeout = 30000, fresh = false, signal = null, noFirecrawl = false } = {}) {
   if (!url) return { text: '', excerpt: true, reason: 'too-short', via: 'excerpt', copy: reasonCopy('too-short'), title: '', chars: 0, unavailable: true, ms: 0 };
-  if (!fresh && _cache.has(url)) return _cache.get(url);
+  // ADD-9: when noFirecrawl is set we never cache-serve (the Test throttle wants a real, credit-free
+  // run), and the excerpt result of a no-Firecrawl run must not be cached as if it were final.
+  if (!fresh && !noFirecrawl && _cache.has(url)) return _cache.get(url);
   const started = Date.now();
   let j;
   let canceled = false;
@@ -78,7 +80,7 @@ export async function getArticleText(url, { rssText = '', endpoint = '/api/extra
       if (signal.aborted) { canceled = true; ctrl.abort(); }
       else signal.addEventListener('abort', () => { canceled = true; ctrl.abort(); }, { once: true });
     }
-    const qs = `url=${encodeURIComponent(url)}${rssText ? `&rss=${encodeURIComponent(String(rssText).slice(0, 1200))}` : ''}`;
+    const qs = `url=${encodeURIComponent(url)}${rssText ? `&rss=${encodeURIComponent(String(rssText).slice(0, 1200))}` : ''}${noFirecrawl ? '&nofc=1' : ''}`;
     const r = await fetch(`${endpoint}?${qs}`, { signal: ctrl.signal });
     clearTimeout(to);
     j = r.ok ? await r.json() : { error: 'fetch-failed', reason: 'upstream-error' };
@@ -95,19 +97,20 @@ export async function getArticleText(url, { rssText = '', endpoint = '/api/extra
   // ADD-1: per-step detail + Firecrawl status so the caller/report can show which steps ran.
   const steps = Array.isArray(j.steps) ? j.steps : [];
   const firecrawl = j.firecrawl || '';
+  const firecrawlBudget = j.firecrawlBudget || null; // ADD-9: { day, month, dayUsed, monthUsed, dayCap, monthCap, persistent }
 
-  // Full body extracted — cache it for the other actions on this article.
+  // Full body extracted — cache it for the other actions on this article (never when noFirecrawl).
   if (j.text && !j.excerpt) {
-    const out = { text: j.text, excerpt: false, reason, via: j.via || 'direct', copy: '', title: j.title || '', chars: j.chars || j.text.length, kind: j.kind || 'article', steps, firecrawl, unavailable: false, ms };
-    _cache.set(url, out);
+    const out = { text: j.text, excerpt: false, reason, via: j.via || 'direct', copy: '', title: j.title || '', chars: j.chars || j.text.length, kind: j.kind || 'article', steps, firecrawl, firecrawlBudget, unavailable: false, ms };
+    if (!noFirecrawl) _cache.set(url, out);
     return out;
   }
   // Excerpt-mode body (server ran the chain to its last resort, returned title+excerpt text).
   if (j.text && j.excerpt) {
-    return { text: j.text, excerpt: true, reason, via: 'excerpt', copy: reasonCopy(reason, domain), title: j.title || '', chars: j.chars || j.text.length, kind: j.kind || 'article', steps, firecrawl, unavailable: false, ms };
+    return { text: j.text, excerpt: true, reason, via: 'excerpt', copy: reasonCopy(reason, domain), title: j.title || '', chars: j.chars || j.text.length, kind: j.kind || 'article', steps, firecrawl, firecrawlBudget, unavailable: false, ms };
   }
   // Nothing usable server-side — caller may still fall back to its own RSS preview.
-  return { text: '', excerpt: true, reason, via: j.via || '', copy: reasonCopy(reason, domain), title: j.title || '', chars: 0, kind: j.kind || 'article', steps, firecrawl, unavailable: true, ms };
+  return { text: '', excerpt: true, reason, via: j.via || '', copy: reasonCopy(reason, domain), title: j.title || '', chars: 0, kind: j.kind || 'article', steps, firecrawl, firecrawlBudget, unavailable: true, ms };
 }
 
 // Back-compat: the old raw interface. Delegates to the server; callers migrating to

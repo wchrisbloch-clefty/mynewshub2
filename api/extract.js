@@ -19,7 +19,8 @@ process.noDeprecation = true;
 export const config = { maxDuration: 30 };
 const CHAIN_DEADLINE_MS = 26000;
 
-import { resolveArticleText, makeBudget, makeRing, MIN_OK, MAX_CHARS } from '../lib/article-text.js';
+import { resolveArticleText, makeRing, MIN_OK, MAX_CHARS } from '../lib/article-text.js';
+import { makePersistentBudget } from '../lib/fc-budget.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 const ARTICLE_HEADERS = {
@@ -33,7 +34,10 @@ const TTL = 24 * 60 * 60 * 1000; // AI2: successful extracts cached 24h server-s
 
 // Shared across warm invocations of this lambda instance.
 const RING = makeRing(200);
-const BUDGET = makeBudget(40); // <= 40 Firecrawl fetches/day, <= 1 per URL/day
+// ADD-9: PERSISTENT Firecrawl budget — day cap 25, month soft cap 600 — stored in Supabase so the cap
+// holds across lambda instances (was makeBudget(40) in function memory, i.e. 40/day PER instance).
+// Falls back to in-memory automatically if Supabase is unconfigured or any call fails.
+const BUDGET = makePersistentBudget();
 const firecrawlOn = () => !!process.env.FIRECRAWL_API_KEY;
 
 function decodeEntities(s = '') {
@@ -130,6 +134,9 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=1200');
   const url = (req.query.url || '').toString();
   const rssText = (req.query.rss || '').toString();
+  // ADD-9: ?nofc=1 suppresses Firecrawl for THIS request only (used by the debug Test button's
+  // ≤1-per-10-min throttle) — the resolver then stops at the excerpt step, spending no credit.
+  const noFirecrawl = /^(1|true|yes)$/i.test((req.query.nofc || '').toString());
   if (!url) return res.status(200).json({ error: 'no-url', reason: 'too-short' });
 
   const ck = url.toLowerCase();
@@ -148,7 +155,7 @@ export default async function handler(req, res) {
       else data = { text: r.text, title: r.title, source: 'YouTube', kind, chars: r.text.length, reason: 'ok', via: 'captions', excerpt: false };
     } catch { data = { error: 'no-transcript', reason: 'upstream-error', kind }; }
   } else {
-    const r = await resolveArticleText({ url, kind, rssText, doFetch, fcScrape, budget: BUDGET, firecrawlOn: firecrawlOn(), deadline: Date.now() + CHAIN_DEADLINE_MS });
+    const r = await resolveArticleText({ url, kind, rssText, doFetch, fcScrape, budget: BUDGET, firecrawlOn: firecrawlOn() && !noFirecrawl, deadline: Date.now() + CHAIN_DEADLINE_MS });
     // ADD-1: carry steps[] + firecrawl status on EVERY branch — including the empty-text failure that
     // previously returned a bare {error} with no via/steps, so the report can show which steps ran.
     const common = { reason: r.reason, kind, source: r.source, title: r.title || '', steps: r.steps || [], firecrawl: r.firecrawl || 'n/a' };
@@ -164,7 +171,8 @@ export default async function handler(req, res) {
   data.telemetry = RING.summary(); // mirror to client (no new endpoint)
   // `firecrawl` already reflects ran|skipped(no-key|budget|deadline); add the day's budget state.
   if (data.firecrawl == null) data.firecrawl = firecrawlOn() ? 'n/a' : 'skipped(no-key)';
-  data.firecrawlBudget = firecrawlOn() ? BUDGET.state : { off: true };
+  // ADD-9: day + month credits used so far, read from persistent storage (in-memory fallback inside).
+  data.firecrawlBudget = firecrawlOn() ? await BUDGET.state() : { off: true };
 
   // Only cache a real success (never cache excerpt/failure — it may recover later).
   if (data.reason === 'ok' && !data.excerpt) cache.set(ck, { at: Date.now(), data });

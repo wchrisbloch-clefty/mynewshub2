@@ -192,12 +192,23 @@ export default function DebugOverlayInner() {
   // AI2.2: run the 8 sample URLs through the ONE shared getArticleText and show PASS/FAIL+reason.
   const [testing, setTesting] = useState(false);
   const [testRun, setTestRun] = useState(null);
+  // ADD-9: NEVER call Firecrawl for the Test button more than once per 10 minutes. The 8-URL probe
+  // can burn up to 8 credits a tap; a throttled run passes noFirecrawl=1 so it still shows the
+  // resolver chain (direct/AMP/excerpt) but spends ZERO credit, and labels itself (no-fc).
+  const FC_TEST_KEY = 'mh_fc_test_last';
+  const FC_TEST_COOLDOWN = 10 * 60 * 1000;
   const runArticleTest = async () => {
     setTesting(true);
+    let last = 0;
+    try { last = parseInt(localStorage.getItem(FC_TEST_KEY) || '0', 10) || 0; } catch { /* no storage */ }
+    const sinceLast = Date.now() - last;
+    const noFirecrawl = sinceLast < FC_TEST_COOLDOWN; // within 10 min of the last real run → credit-free
     const out = [];
+    let budget = null;
     for (const s of ARTICLE_TEST_URLS) {
       let res;
-      try { res = await getArticleText(s.url); } catch (e) { res = { unavailable: true, excerpt: true, reason: 'upstream-error', ms: 0 }; }
+      try { res = await getArticleText(s.url, { noFirecrawl }); } catch (e) { res = { unavailable: true, excerpt: true, reason: 'upstream-error', ms: 0 }; }
+      if (res.firecrawlBudget) budget = res.firecrawlBudget;
       const pass = !!res.text && !res.excerpt;
       const trail = (res.steps || []).map(st => {
         let s = `${st.step}:${st.reason}`;
@@ -208,7 +219,10 @@ export default function DebugOverlayInner() {
       }).join(' → ');
       out.push({ family: s.family, pass, reason: res.reason, via: res.via || '', chars: res.chars || 0, ms: res.ms || 0, trail, firecrawl: res.firecrawl || '' });
     }
-    const run = { at: new Date().toISOString(), pass: out.filter(o => o.pass).length, total: out.length, results: out };
+    // Only a run that actually used Firecrawl starts the 10-min cooldown.
+    if (!noFirecrawl) { try { localStorage.setItem(FC_TEST_KEY, String(Date.now())); } catch { /* no storage */ } }
+    const cooldownLeft = noFirecrawl ? Math.ceil((FC_TEST_COOLDOWN - sinceLast) / 60000) : 0;
+    const run = { at: new Date().toISOString(), pass: out.filter(o => o.pass).length, total: out.length, results: out, noFirecrawl, cooldownLeft, budget };
     try { window.__articleTest = run; } catch { /* noop */ }
     setTestRun(run);
     setTesting(false);
@@ -248,6 +262,15 @@ export default function DebugOverlayInner() {
       {testRun && (
         <div style={TEST_WRAP}>
           <div style={TEST_HEAD}>article text {testRun.pass}/{testRun.total}</div>
+          {/* ADD-9: Firecrawl credits used today / this month, from persistent budget. */}
+          {testRun.budget && !testRun.budget.off && (
+            <div style={TEST_TRAIL}>
+              fc credits — today {testRun.budget.dayUsed}/{testRun.budget.dayCap} · month {testRun.budget.monthUsed}/{testRun.budget.monthCap}
+              {testRun.budget.persistent === false ? ' (in-mem)' : ''}
+            </div>
+          )}
+          {testRun.budget && testRun.budget.off && <div style={TEST_TRAIL}>fc credits — off (no key)</div>}
+          {testRun.noFirecrawl && <div style={TEST_TRAIL}>no-fc run (credit-free) · wait ~{testRun.cooldownLeft}m for a live Firecrawl test</div>}
           {testRun.results.map((o, i) => (
             <div key={i} style={TEST_ITEM}>
               <div style={TEST_ROW}>

@@ -81,11 +81,11 @@ async function run() {
     const { doFetch } = scripted({ 'https://ex.com/a': { status: 404, text: '', finalUrl: 'x', contentType: 'text/html' } });
     const budget = makeBudget(40);
     const r = await resolveArticleText({ url: 'https://ex.com/a', doFetch, firecrawlOn: true, budget, fcScrape: async () => ({ text: 'f'.repeat(1200) }) });
-    ok(r.reason === 'ok' && r.via === 'firecrawl' && budget.state.count === 1, 'firecrawl fallback + budget spent');
+    ok(r.reason === 'ok' && r.via === 'firecrawl' && budget.state().dayUsed === 1, 'firecrawl fallback + budget spent');
   }
   // budget exhausted → excerpt budget-exhausted, fcScrape NOT called
   {
-    const budget = makeBudget(1); budget.spend('https://other.com'); // 1/1 used
+    const budget = makeBudget(1); budget.check('https://other.com'); // 1/1 day cap used
     const { doFetch } = scripted({ 'https://ex.com/a': { status: 500, text: '', finalUrl: 'x', contentType: 'text/html' } });
     let fcCalled = false;
     const r = await resolveArticleText({ url: 'https://ex.com/a', rssText: 'ex', doFetch, firecrawlOn: true, budget, fcScrape: async () => { fcCalled = true; return { text: 'x'.repeat(1000) }; } });
@@ -108,14 +108,23 @@ async function run() {
 
 await run();
 
-// makeBudget: <=1 per URL/day and <= max/day
+// ADD-9 makeBudget: atomic check+consume, <=1 per URL/day, day cap + monthly soft cap
 {
-  const b = makeBudget(2);
-  ok(b.allow('u1'), 'budget allows first');
-  b.spend('u1');
-  ok(!b.allow('u1'), 'same URL blocked same day');
-  b.spend('u2');
-  ok(!b.allow('u3'), 'daily cap reached');
+  const b = makeBudget(2, 600);
+  const r1 = b.check('u1');
+  ok(r1.allowed && r1.dayUsed === 1 && r1.monthUsed === 1, 'budget allows first, counts day+month');
+  ok(!b.check('u1').allowed && b.check('u1').reason === 'dup', 'same URL blocked same day (dup)');
+  ok(b.check('u2').allowed, 'second distinct URL allowed');
+  const r3 = b.check('u3');
+  ok(!r3.allowed && r3.reason === 'budget-day', 'daily cap (25→2 here) reached → budget-day');
+  ok(b.state().dayUsed === 2 && b.state().dayCap === 2, 'state reports dayUsed/dayCap');
+}
+// ADD-9 monthly soft cap hit before daily cap
+{
+  const b = makeBudget(25, 3); // tiny month cap to exercise it
+  ok(b.check('m1').allowed && b.check('m2').allowed && b.check('m3').allowed, 'first three (month cap 3) allowed');
+  const r = b.check('m4');
+  ok(!r.allowed && r.reason === 'budget-month', 'monthly soft cap reached → budget-month');
 }
 // makeRing summary rates
 {
