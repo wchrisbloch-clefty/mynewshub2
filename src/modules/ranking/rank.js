@@ -17,6 +17,9 @@ export const RANKS = ['core', 'specialist', 'fan', 'alt', 'local'];
 // Sets per rank — compact (no repeated `:'core'` literals). Names are the feed `name` strings in
 // DEFAULT_FEEDS (and the AE1 additions).
 const CORE = new Set([
+  // ADD-7.7: the clean publisher names a Google-News-served item is relabelled to (sourceLabel) must
+  // ALSO resolve to core, so an AP / Reuters / FT item keeps its tier after the "(Google News)" strip.
+  'AP News', 'AP', 'Reuters', 'FT', 'American Petroleum Institute',
   'AP (Google News)', 'Reuters (Google News)', 'CBS News', 'ABC News', 'NBC News', 'CNN',
   'The New York Times', 'Wall Street Journal', 'Politico', 'Axios', 'BBC News', 'NPR News',
   // AH3.3: Fox News → core, for parity with CNN/ABC/CBS/NBC (largest US cable news outlet). NY Post

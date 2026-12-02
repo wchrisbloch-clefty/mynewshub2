@@ -43,7 +43,7 @@ import { opinionLabel, contentClass } from './modules/opinion';
 import { SourceImage, hasUsableImage } from './modules/source-image';
 import { ShareControl, buildBriefingExcerpt } from './modules/share';
 import { findConnections } from './modules/connections/connections.js';
-import { qualifyBreaking, isPromoItem } from './modules/breaking';
+import { qualifyBreaking, isPromoItem, isJunkTitle } from './modules/breaking';
 import { claimConnections, claimAcrossSections } from './modules/dedup/railDedup';
 import { reconcileHeld } from './modules/stable-list/heldList';
 import { partitionSatire } from './modules/satire';
@@ -82,7 +82,7 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 import { selectStateOfPlay, filterSopByCategory } from './modules/state-of-play/select.js';
 import { rankHomeTop } from './modules/top-stories/select';
-import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, interleaveByPublisher, ensureGeoMix, DOWNRANK } from './modules/ranking';
+import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
@@ -8328,6 +8328,12 @@ const GEO_KEYWORDS = ['war','ceasefire','missile','airstrike','strike','sanction
   'invasion','hostage','hostages','nuclear','militia','coup','border','israel','gaza','iran','ukraine',
   'russia','russian','china','taiwan','korea','hamas','hezbollah','netanyahu','putin','zelensky','hormuz'];
 const isGeoStory = a => anyWholeWord((((a && a.title) || '') + ' ' + ((a && a.desc) || '')), GEO_KEYWORDS);
+// ADD-7.7: a Google-News-served source displays as its publisher ("AP (Google News)" → "AP News") and
+// inherits the primary's trust tier — a known core/specialist outlet is 'reported', never 'inferred'/
+// Unverified. rankOf already maps the clean names to core (rank.js CORE).
+const GNEWS_LABEL = { 'AP (Google News)': 'AP News', 'Reuters Business (Google News)': 'Reuters' }; // only where the clean name differs from the plain suffix strip
+const sourceLabel = name => GNEWS_LABEL[name] || String(name || '').replace(/\s*\(Google News\)\s*$/i, '').trim() || name;
+const feedTier = f => { const t = (f && f.tier) || 'reported'; if (t === 'inferred') { const r = rankOf((f && f.name) || ''); if (r === 'core' || r === 'specialist') return 'reported'; } return t; };
 const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1) >= 2;
 // Cross-module dedup identity: a normalized title key (same convention as dedupe()),
 // so the same story is caught across modules even when different sources give it
@@ -10053,14 +10059,14 @@ export default function App() {
       const ok=items.length>0;
       hUpdates[f.name]=ok?(ms<4000?'green':'yellow'):'red';
       fhUpdates[f.name]={code:status||0, ok, reason:reason||'', usedFallback:!!usedFallback};
-      items.forEach(i=>{if(i.title&&i.link)results.push({...i,source:f.name,cat,_tier:f.tier||'reported'});});
+      items.forEach(i=>{if(i.title&&i.link)results.push({...i,source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
     }));
     setHealth(h=>({...h,...hUpdates}));
     setFeedHealth(h=>({...h,...fhUpdates}));
     results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
     // K3: strip promo/sponsored at the SOURCE so no surface (Top Stories, feed, Houston,
     // State of Play, Across, Briefing, Connections) can ever show them. ?debug=1 tallies.
-    const clean = results.filter(a=>!isPromoItem(a));
+    const clean = results.filter(a=>!isPromoItem(a) && !isJunkTitle(a));
     if (DEBUG && typeof window !== 'undefined' && window.__dbg) window.__dbg.promo = (window.__dbg.promo||0) + (results.length - clean.length);
     setArts(a=>({...a,[cat]:clean}));
     setPendingNew(p=>({...p,[cat]:[]}));   // fresh load supersedes any staged items
@@ -10074,7 +10080,7 @@ export default function App() {
     const results=[];
     await Promise.allSettled((feeds[cat]||[]).filter(f=>f.on).map(async f=>{
       const {items}=await fetchRSS(f.url,f.fallbackUrl,f.mergeFallbackUrl);
-      items.forEach(i=>{if(i.title&&i.link)results.push({...i,source:f.name,cat,_tier:f.tier||'reported'});});
+      items.forEach(i=>{if(i.title&&i.link)results.push({...i,source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
     }));
     results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
     return results.filter(a=>!isPromoItem(a)); // K3: background poll is promo-clean too
