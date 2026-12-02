@@ -67,6 +67,10 @@ export const PROMO_PATTERNS = {
     /\bfree bets?\b/, /\bbest bets\b/, /\bhow to bet\b/, /\bpicks and odds\b/, /\bodds and picks\b/,
     /\bparlay\b/, /\bpromoted post\b/, /\bbetting promo\b/, /\bbet now\b/, /\bno-?sweat bet\b/,
     /\bfirst bet\b.*\b(safe|insurance|offer)\b/, /\bodds boost\b/,
+    // AI1.6: trade-publication advertising supplements / paid sections (not news). Conservative,
+    // unambiguous phrases only — a real "Special Report: …" from a wire stays news.
+    /\bcritical power supplement\b/, /\b(advertising|sponsored|paid) supplement\b/,
+    /\bspecial advertising\b/, /\bpaid (post|program|programme|content|feature)\b/, /\badvertorial\b/,
   ],
   host: [
     'draftkings', 'fanduel', 'betmgm', 'caesars', 'bet365', 'pointsbet', 'fanatics',
