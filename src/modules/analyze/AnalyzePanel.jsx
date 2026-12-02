@@ -4,6 +4,7 @@
 // .analyze-* rules in App's GLOBAL_CSS. Lazy-loaded + idle-prefetched by App.
 import { useState, useMemo } from 'react';
 import { X as XIcon } from 'lucide-react';
+import './AnalyzePanel.css'; // ADD-7 diet: the .analyze-* rules moved out of App.jsx GLOBAL_CSS load here
 
 export function AnalyzePanel({ onClose, fetchAISummary }) {
   const [tabType, setTabType] = useState('text'); // 'text' | 'youtube'

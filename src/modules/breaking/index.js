@@ -17,7 +17,34 @@
 
 import { clusterStories, clusterKey } from '../clustering/index.js';
 import { rankOf } from '../ranking/rank.js';
-import { breakingKey } from '../clustering/entity.js';
+import { breakingKey, entityTokens } from '../clustering/entity.js';
+
+// ADD-7.3: Breaking must be a hard-news item — never a question headline (advice columns), a
+// first-person column, or a title with no named subject for the event verb. Fixes the
+// "My husband … when their father dies?" column being tagged BREAKING because "dies" matched.
+const FIRST_PERSON_RE = /^\s*(my |i |i'|we |our |dear |as a |how i |why i |should i )/i;
+export function isHardNewsTitle(a) {
+  const title = (a && a.title) || '';
+  if (/\?\s*$/.test(title)) return false;
+  if (FIRST_PERSON_RE.test(title)) return false;
+  return entityTokens(title).size > 0;
+}
+
+// ADD-7.5: junk titles dropped from time-sensitive bands — a cleaned title of <= 3 words, one that
+// equals its publisher, or a generic placeholder (month-year like "December 2026", Home/Live/
+// Subscribe/Newsletter/Watch Live).
+const MONTHS = 'january|february|march|april|may|june|july|august|september|october|november|december';
+const JUNK_RE = new RegExp(`^\\s*(home|live|watch live|subscribe|newsletter|sign in|log in|menu|more|(${MONTHS})\\s+\\d{4})\\s*$`, 'i');
+export function isJunkTitle(a) {
+  const title = String((a && a.title) || '').trim();
+  if (!title) return true;
+  if (JUNK_RE.test(title)) return true;
+  const words = title.replace(/[^\w\s]/g, ' ').split(/\s+/).filter(Boolean);
+  if (words.length <= 3) return true;
+  const src = String((a && a.source) || '').trim().toLowerCase();
+  if (src && title.toLowerCase() === src) return true;
+  return false;
+}
 
 // AI1.9 / ADD-7.1: the entity + verb-class key that collapses the SAME event from different outlets
 // (two "Michael Caine dies / Sir Michael Caine dead" titles → one Breaking row) now lives in the
@@ -98,7 +125,7 @@ export function hasStrongTerm(item) {
 export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = null, limit = 40 } = {}) {
   const sixHoursAgo = now - 6 * 60 * 60 * 1000;
   const twoHoursAgo = now - 2 * 60 * 60 * 1000;
-  const pool = (articles || []).filter(a => a && a.title && !isPromoItem(a) && new Date(a.pubDate).getTime() > sixHoursAgo);
+  const pool = (articles || []).filter(a => a && a.title && !isPromoItem(a) && !isJunkTitle(a) && new Date(a.pubDate).getTime() > sixHoursAgo);
 
   // Step 1: bigram-cluster near-identical titles → representatives carrying _clusterSources/_clusterMembers.
   const clusters = clusterStories(pool);
@@ -136,10 +163,13 @@ export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = nul
     const multiOutlet = outletCount >= 3 && within2h;        // the original ≥3-in-2h significance
     const strong = members.some(hasStrongTerm) || hasStrongTerm(c);
     const trending = !!(trendingKeys && trendingKeys.has && trendingKeys.has(clusterKey(c.title)));
+    // ADD-7.3: the strong-term and trending paths require a hard-news title (not a question / first-
+    // person / entity-less headline). The multi-outlet path (≥3 outlets) is its own evidence.
+    const hardNews = isHardNewsTitle(c) || members.some(isHardNewsTitle);
     let sig = null;
     if (multiOutlet) sig = 'multi';
-    else if (strong && (outletCount >= 2 || hasCore)) sig = 'strong';
-    else if (trending && (outletCount >= 2 || hasCore)) sig = 'trending';
+    else if (strong && hardNews && (outletCount >= 2 || hasCore)) sig = 'strong';
+    else if (trending && hardNews && (outletCount >= 2 || hasCore)) sig = 'trending';
     if (!sig) continue;
     const ageMin = Math.max(0, Math.round((now - newestT) / 60000));
     const why = (sig === 'multi' || outletCount >= 2) ? `${outletCount} outlets · ${ageMin}m`

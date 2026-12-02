@@ -1,7 +1,7 @@
 // AI1: screenshot-bug fixtures — these reproduce the Dec-1 cases and must FAIL on main, PASS here.
 import { scoreStory, strictEligible, defaultEligible, interleaveByPublisher, coverageOf, ensureGeoMix, DOWNRANK } from '../../src/modules/ranking/score.js';
 import { contentClass, isOpinionOrLifestyle } from '../../src/modules/opinion/index.js';
-import { qualifyBreaking, breakingClusterKey } from '../../src/modules/breaking/index.js';
+import { qualifyBreaking, breakingClusterKey, isHardNewsTitle, isJunkTitle } from '../../src/modules/breaking/index.js';
 import { categoryRelevant, filterSopByCategory } from '../../src/modules/state-of-play/select.js';
 
 let pass = 0, fail = 0;
@@ -114,6 +114,21 @@ const cluster = (title, sources, agoH) => ({ title, source: sources[0], pubDate:
   const one = ensureGeoMix([mk('A', 'CNN'), mk('B', 'CNBC'), mk('C', 'KHOU'), mk('D', 'ESPN'), mk('E', 'NYT'), mk('Israel news', 'CNN')], { isGeo, isCore: isCoreFn, topN: 5 });
   ok(!one.slice(0, 5).some(isGeo), 'AI1.5 geo-mix does NOT fire on a single outlet');
 }
+
+// ── ADD-7.3: an advice-column question headline is NOT Breaking even though "dies" matches ──
+{
+  const advice = item('My husband covers his dad\'s housing costs while his sister lives there rent-free. Can we evict her when their father dies?', 'MarketWatch', 0.5);
+  const real = item('Warren Buffett dies at 96', 'CNN', 0.4);
+  const brk = qualifyBreaking([advice, real], { now: NOW });
+  ok(!brk.some(b => /my husband/i.test(b.title)), 'ADD-7.3 advice-column question NOT Breaking');
+  ok(brk.some(b => /buffett/i.test(b.title)), 'ADD-7.3 real death story IS Breaking');
+  ok(!isHardNewsTitle({ title: 'Can we evict her when their father dies?' }) && !isHardNewsTitle({ title: 'My husband and I disagree' }), 'ADD-7.3 question + first-person are not hard news');
+  ok(isHardNewsTitle({ title: 'Warren Buffett dies at 96' }), 'ADD-7.3 named-subject news is hard news');
+}
+// ── ADD-7.5: junk titles ──
+ok(isJunkTitle({ title: 'December 2026' }) && isJunkTitle({ title: 'Home' }) && isJunkTitle({ title: 'Live' }) && isJunkTitle({ title: 'Subscribe' }), 'ADD-7.5 month-year + placeholders are junk');
+ok(!isJunkTitle({ title: 'US House passes landmark energy permitting bill' }), 'ADD-7.5 real headline is not junk');
+ok(isJunkTitle({ title: 'Reuters', source: 'Reuters' }), 'ADD-7.5 title equal to publisher is junk');
 
 console.log(`\nAI1-RANKING — ${fail} failures, ${pass} passed`);
 console.log(fail === 0 ? 'ALL PASS' : 'FAILURES ABOVE');
