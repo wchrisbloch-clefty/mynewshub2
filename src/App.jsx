@@ -1817,6 +1817,14 @@ body{
 .ss-ticker-inner{display:flex;align-items:center;gap:var(--s4);overflow-x:auto;scrollbar-width:none;padding-right:12px;}
 .ss-ticker-inner::-webkit-scrollbar{display:none;}
 .ss-tk-clipped{display:none;}  /* O6: items the right edge would cut are hidden (whole items only) */
+/* ADD-7.10: "+N" markets overflow cue — a tappable pill at the clipped edge telling the reader more
+   markets exist (the strip clips, it does not scroll). Sibling of .ss-ticker so the ticker mask can't
+   fade it. Tokens only. */
+.ss-tk-more{flex-shrink:0;align-self:center;margin-left:2px;padding:1px var(--s2,6px);cursor:pointer;
+  font-family:inherit;font-size:var(--fs-meta);font-weight:700;letter-spacing:0.02em;
+  color:var(--text3);background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-full);
+  white-space:nowrap;line-height:1.5;}
+.ss-tk-more:hover{color:var(--text);border-color:var(--border-strong);}
 .ss-tk{display:inline-flex;align-items:baseline;gap:6px;flex-shrink:0;
   background:none;border:none;cursor:pointer;font-family:inherit;padding:0;white-space:nowrap;}
 /* D3: ticker + weather share one role scale.
@@ -7098,6 +7106,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
   // ("BLOOM $201.06 −("). Re-fits on container resize AND when quote text changes width
   // (ResizeObserver + MutationObserver — no timers). The fade mask stays as the "more" cue.
   const tickerRef = useRef(null);
+  const [tkMore, setTkMore] = useState(0); // ADD-7.10: how many market tickers are clipped off the right edge
   useEffect(() => {
     const el = tickerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -7108,11 +7117,14 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
       const items = [...el.querySelectorAll('.ss-tk')];
       items.forEach(it => it.classList.remove('ss-tk-clipped'));
       const right = clip.getBoundingClientRect().right - 6;
-      let hide = false;
+      let hide = false, clipped = 0;
       for (const it of items) {
-        if (hide) { it.classList.add('ss-tk-clipped'); continue; }
-        if (it.getBoundingClientRect().right > right) { it.classList.add('ss-tk-clipped'); hide = true; }
+        if (hide) { it.classList.add('ss-tk-clipped'); clipped++; continue; }
+        if (it.getBoundingClientRect().right > right) { it.classList.add('ss-tk-clipped'); hide = true; clipped++; }
       }
+      // ADD-7.10: the strip CLIPS overflow (it doesn't scroll), so without a cue the user can't tell
+      // more markets exist. Surface the hidden count as a "+N" edge cue.
+      setTkMore(clipped);
     };
     fit();
     const ro = new ResizeObserver(fit); ro.observe(el); ro.observe(clip);  // weather loading narrows `clip`
@@ -7191,6 +7203,13 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
               })}
             </div>
           </div>
+          {/* ADD-7.10: overflow cue — the ticker CLIPS whole items past the right edge (the mask fade
+              alone just trails off into empty space), so show how many markets are hidden. Tapping it
+              opens the full markets view. Sibling of .ss-ticker so the ticker's mask doesn't fade it. */}
+          {tkMore > 0 && (
+            <button className="ss-tk-more" title={`${tkMore} more market${tkMore>1?'s':''}`} aria-label={`Show ${tkMore} more markets`}
+              onClick={()=>onTickerClick&&onTickerClick(null)}>+{tkMore}</button>
+          )}
           {/* H1: at >=1100px the Home weather sits on the ticker line, right-aligned, with a
               hairline separator (shared data; hidden <1100px via .ss-weather CSS). */}
           {tab==='general' && weatherData.length > 0 && (
@@ -9357,6 +9376,7 @@ export default function App() {
   const isReadFn = a=>a.link&&readLinks.has(a.link);
 
   const handleTickerClick = t=>{
+    if(!t){ setTab('finance'); return; } // ADD-7.10: the "+N more" overflow cue opens the full markets view
     setSearch(t.label.toLowerCase());
     const catMap={'Bloom Energy':'bloom','Crude Oil':'business','Bitcoin':'finance'};
     if(catMap[t.label])setTab(catMap[t.label]);
