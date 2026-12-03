@@ -81,6 +81,23 @@ const STALE_SINK = 100;
 // in Latest); analysis is only nudged down.
 export const DOWNRANK = { opinion: 50, lifestyle: 50, analysis: 2 };
 
+// ADD-7.9: non-US culture downrank. A US reader's Pop Culture feed should not be led by a UK-only
+// media/celebrity story (e.g. the Huw Edwards / BBC documentary saga) carried by BBC/Guardian. This
+// is a SOFT downrank (score only — never changes a tier, never removes the item; it still shows in
+// Latest), and it fires ONLY on a positive non-US signal so a US culture story on Guardian US is safe.
+const UK_OUTLET_RE = /\b(bbc|guardian|sky news|itv|telegraph|daily mail|the independent|the times|the mirror|channel 4|metro)\b/i;
+const NONUS_CUE_RE = /\b(bbc|itv|itv1|ofcom|britain|british|u\.?k\.?|london|glasgow|scotland|scottish|wales|welsh|northern ireland|westminster|downing street|whitehall|nhs|ofsted|premier league|eastenders|coronation street|strictly|king charles|queen camilla|royal family|duchess|duke of|\bmp\b|\bmps\b|£)\b/i;
+const US_CUE_RE = /\b(u\.?s\.?|america|american|hollywood|nfl|nba|mlb|super bowl|grammys|oscars|billboard|new york|los angeles|california|texas|washington|\$)\b/i;
+const CULTURE_CATS = /^(popculture|comedy|entertainment|culture)$/;
+export function nonUsCultureDownrank(item, { penalty = 30 } = {}) {
+  if (!item) return 0;
+  if (!CULTURE_CATS.test(item.cat || '')) return 0;
+  if (!UK_OUTLET_RE.test(item.source || '')) return 0;
+  const text = ((item.title || '') + ' ' + (item.desc || ''));
+  if (US_CUE_RE.test(text)) return 0;        // explicitly US-centric → don't penalize
+  return NONUS_CUE_RE.test(text) ? penalty : 0; // require a positive non-US signal
+}
+
 /**
  * AI1.5 geo-mix (soft rule): if NO geopolitics item is in the top `topN`, but >= 2 CORE outlets carry
  * a geo item within `withinHours`, promote the highest-ranked geo item into the top N (swap into the

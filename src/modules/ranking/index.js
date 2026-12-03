@@ -1,6 +1,6 @@
 // src/modules/ranking — AE2 importance ranking (Top now / Latest), AE1 source ranks.
 export { RANK_BY_NAME, RANKS, rankOf, isCore, isFan, isAlt, isLocal } from './rank.js';
-export { HALF_LIFE, recencyDecay, clusterMembers, coverageOf, scoreStory, defaultEligible, strictEligible, interleaveByPublisher, ensureGeoMix, DOWNRANK, splitTopNowLatest, legacyOrder } from './score.js';
+export { HALF_LIFE, recencyDecay, clusterMembers, coverageOf, scoreStory, defaultEligible, strictEligible, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, splitTopNowLatest, legacyOrder } from './score.js';
 export { freshWindow, isFresh, ageHoursOf, FRESH_TOPNOW_H, FRESH_STRIP_H } from './freshness.js';
 
 // Ranking mode from the URL (?rank=legacy) or a stored flag. v2 is the default.
