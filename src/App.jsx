@@ -87,6 +87,7 @@ import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
 import { relTime, freshMs } from './modules/freshness'; // ADD-7.4: trustworthy dates + "3y ago" fix
+import { houstonLocalSignal, neighbourhoodBoost } from './modules/houston'; // ADD-8: local relevance + CB neighbourhoods
 import { TopicTag } from './modules/topic-tag';
 import { CatIcon, SHOW_CHIP_ICONS } from './modules/cat-icon';
 import { cleanSourceName } from './modules/source-name';
@@ -8111,12 +8112,18 @@ function FeedPage({ cat, ctx }) {
       const seen = new Set();
       return Object.values(arts || {}).flat()
         .filter(a => HOUSTON_SOURCES.includes(a.source))
+        // ADD-8: a Houston SOURCE is not enough — a syndicated NATIONAL story it re-runs (Epstein,
+        // an Alicia Keys tour) is not Houston-local. Require a real local signal (metro/county/suburb
+        // or a CB neighbourhood) in the title/dek.
+        .filter(a => houstonLocalSignal(a))
         // AF4.1: a local story that passes the Houston gate (>=2 outlets or a major-event term)
         // leaves the strip and flows into the main feed / Top now; the rest stay local-only.
         .filter(a => !houstonGateOpen(a))
         .filter(a => !topStoryKeys.has(storyKey(a)) && !catBreakingKeys.has(storyKey(a)) && !sopShownKeys.has(storyKey(a)))
         .filter(a => { const k = storyKey(a); if (seen.has(k)) return false; seen.add(k); return true; })
-        .sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate))
+        // ADD-8: CB's neighbourhoods lead the strip (Bellaire/West U/River Oaks/Meyerland +3,
+        // Heights/Galleria/Memorial +2), then most-recent first.
+        .sort((a, b) => (neighbourhoodBoost(b).boost - neighbourhoodBoost(a).boost) || (new Date(b.pubDate) - new Date(a.pubDate)))
         .slice(0, 6);
     }, [isHome, arts, topStoryKeys, catBreakingKeys, sopShownKeys]);
     const houstonKeys = useMemo(() => new Set(houstonItems.map(storyKey)), [houstonItems]);
