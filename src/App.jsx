@@ -82,7 +82,7 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 import { selectStateOfPlay, filterSopByCategory } from './modules/state-of-play/select.js';
 import { rankHomeTop } from './modules/top-stories/select';
-import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank } from './modules/ranking';
+import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
@@ -7979,7 +7979,12 @@ function FeedPage({ cat, ctx }) {
     // Stories pool below, so it surfaces only in the feed's "Latest" with its "Alternative
     // perspective" chip (SnapshotCard) — where the Show-alternative-perspective switch can hide it.
     const heroItems=activeFilteredItems.filter(a=>a.img && !isAltSource(a.source));
-    const catLead=heroItems[0]||null;
+    // ADD-8b: hero rule — prefer the highest-scoring cluster carried by >=2 core outlets within 6h,
+    // tie-broken toward a neutral wire headline (AP/Reuters). Falls back to the first image item so
+    // the lead never disappears when nothing yet clears the bar.
+    const _heroNow = Date.now();
+    const catLead = selectHero(heroItems, { now: _heroNow, coverageOf,
+      scoreOf: a => scoreStory(a, { cat, now: _heroNow, majorEvent: isMajorLocalEvent(a) }) }) || heroItems[0] || null;
     const feedItems=catLead?activeFilteredItems.filter(a=>a.link!==catLead.link):activeFilteredItems;
 
     const isHome = cat === 'general';

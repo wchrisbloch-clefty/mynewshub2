@@ -98,6 +98,25 @@ export function nonUsCultureDownrank(item, { penalty = 30 } = {}) {
   return NONUS_CUE_RE.test(text) ? penalty : 0; // require a positive non-US signal
 }
 
+// ADD-8: HERO rule. The page lead should be the highest-scoring cluster that is genuinely a big
+// story RIGHT NOW — carried by >= 2 CORE outlets within the last `withinH` hours — and, for a neutral
+// front page, led by a wire headline (AP/Reuters) when one is in that cluster. `scoreOf` and
+// `coverageOf` are injected (pure). Returns the chosen item, or null when nothing qualifies (the
+// caller then keeps its existing lead — this never regresses to no lead).
+const WIRE_RE = /\b(ap news|associated press|reuters|\bap\b)\b/i;
+export function isNeutralWire(source) { return WIRE_RE.test(String(source || '')); }
+export function selectHero(items, { now = Date.now(), coverageOf, scoreOf, withinH = 6 } = {}) {
+  if (!coverageOf || !scoreOf) return null;
+  const fresh = a => { const t = new Date(a && a.pubDate).getTime(); return Number.isFinite(t) && (now - t) <= withinH * 3600e3 && t <= now + 3600e3; };
+  const q = (items || []).filter(a => fresh(a) && (coverageOf(a).core || 0) >= 2);
+  if (!q.length) return null;
+  // Highest score; tie-break toward a neutral wire headline, then recency.
+  q.sort((a, b) => (scoreOf(b) - scoreOf(a))
+    || ((isNeutralWire(b.source) ? 1 : 0) - (isNeutralWire(a.source) ? 1 : 0))
+    || (new Date(b.pubDate) - new Date(a.pubDate)));
+  return q[0];
+}
+
 /**
  * AI1.5 geo-mix (soft rule): if NO geopolitics item is in the top `topN`, but >= 2 CORE outlets carry
  * a geo item within `withinHours`, promote the highest-ranked geo item into the top N (swap into the
