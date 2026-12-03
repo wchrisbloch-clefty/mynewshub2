@@ -72,6 +72,8 @@ export function buildDeviceReport() {
     try {
       r.articleText = articleTextSessionSummary();
       if (typeof window !== 'undefined' && window.__articleTest) r.articleText.testRun = window.__articleTest;
+      // ADD-7.4: freshness guard — items dropped from Top now for a bad/stale/future date.
+      if (typeof window !== 'undefined' && window.__freshness) r.freshness = window.__freshness;
     } catch { /* extractor not loaded */ }
     // Y3.1: IMAGE SLOTS — the lead + the first 6 image slots, each with src, host, verdict and the
     // matched generic-card pattern. Verdict: usable / generic-card / blank-or-404 / empty / hidden.

@@ -86,6 +86,7 @@ import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf,
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
+import { relTime, freshMs } from './modules/freshness'; // ADD-7.4: trustworthy dates + "3y ago" fix
 import { TopicTag } from './modules/topic-tag';
 import { CatIcon, SHOW_CHIP_ICONS } from './modules/cat-icon';
 import { cleanSourceName } from './modules/source-name';
@@ -895,21 +896,10 @@ async function fetchRSS(url, fallbackUrl, mergeFallbackUrl) {
 // ─── FORMATTERS ───────────────────────────────────────────────────────────────
 // One consistent RELATIVE timestamp format everywhere — never a mix of relative
 // and absolute clock times in the same list (CNBC pattern).
-function fmtDate(d) {
-  if (!d) return '';
-  try {
-    const dt = new Date(d); if (isNaN(dt.getTime())) return '';
-    const diff = Math.floor((Date.now() - dt.getTime()) / 1000);
-    // X4a: a non-breaking space in the relative age so "2h ago" never wraps leaving "ago" orphaned.
-    if (diff < 45)        return 'Just now';
-    if (diff < 3600)      return `${Math.max(1, Math.floor(diff/60))}m ago`;
-    if (diff < 86400)     return `${Math.floor(diff/3600)}h ago`;
-    if (diff < 604800)    return `${Math.floor(diff/86400)}d ago`;
-    if (diff < 2592000)   return `${Math.floor(diff/604800)}w ago`;
-    if (diff < 31536000)  return `${Math.floor(diff/2592000)}mo ago`;
-    return `${Math.floor(diff/31536000)}y ago`;
-  } catch { return ''; }
-}
+// ADD-7.4: delegates to the shared relTime — never a year-scale age (the "3y ago"/epoch-0 bug)
+// and never a future age. Existing fmtDate call sites keep working; logic + tests live in
+// src/modules/freshness.js.
+function fmtDate(d) { return relTime(d); }
 // X5c / O2: a SCHEDULED game shows its kickoff TIME (today -> "7:30 PM"; another day -> "Sun 1:00 PM"),
 // never 0/0 or an "—" placeholder. Falls back to the raw status when there is no parseable date.
 function fmtKickoff(d) {
@@ -8149,9 +8139,13 @@ function FeedPage({ cat, ctx }) {
       const set = new Set();
       if (!rankV2) return set;
       const now = Date.now(); const perPub = {};
+      let _staleDropped = 0;
       for (const a of dedupedFeed) {
-        const ageH = (now - new Date(a.pubDate)) / 3_600_000;
-        if (ageH > 24) continue;
+        // ADD-7.4: a time-sensitive band must trust its dates. freshMs drops a missing/epoch-0/
+        // misparsed date (the "3y ago" items) AND a future-dated item (its negative age used to
+        // slip past the >24h check). Only a plausible date within 24h enters Top now.
+        const t = freshMs(a.pubDate, { now });
+        if (!Number.isFinite(t) || (now - t) > 24 * 3_600_000) { _staleDropped++; continue; }
         const cov = coverageOf(a);
         const realCoverage = cov.core + cov.specialist;
         // AF4.1: a local story is eligible only when the Houston gate is open (>=2 outlets or a
@@ -8165,6 +8159,8 @@ function FeedPage({ cat, ctx }) {
         perPub[pub] = c + 1; set.add(a.link || a);
         if (set.size >= 6) break;
       }
+      // ADD-7.4: surface how many items the freshness guard dropped from Top now, for the ?debug report.
+      if (DEBUG && typeof window !== 'undefined') { try { window.__freshness = { topNowStaleDropped: _staleDropped }; } catch {} }
       return set;
     }, [dedupedFeed, rankV2, isHome]);
     const orderedFeed = useMemo(() => {
