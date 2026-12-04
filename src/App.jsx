@@ -7474,7 +7474,11 @@ const HOUSTON_MAJOR_EVENT = ['hurricane','tropical storm','tropical','flood','fl
   'flash flooding','storm surge','tornado','explosion','refinery fire','evacuation','state of emergency',
   'mass shooting','power outage','grid emergency',
   // AI1.10: severe-weather alert terms — these surface the Houston weather story immediately.
-  'severe storm','severe storms','severe weather','hail','damaging winds','winter storm','ice storm'];
+  'severe storm','severe storms','severe weather','hail','damaging winds','winter storm','ice storm',
+  // ADD-8 review: CB's flood-prone bayous/areas surface a local flood story even before the word
+  // "flood" lands in the headline (a rising-bayou warning).
+  'brays bayou','white oak bayou','buffalo bayou','bayou overflow','meyerland flooding',
+  'river oaks flooding','memorial flooding'];
 const isMajorLocalEvent = a => anyWholeWord(((a && a.title) || ''), HOUSTON_MAJOR_EVENT);
 // AI1.5: geopolitics terms for the News geo-mix soft rule (whole-word; editable constant).
 const GEO_KEYWORDS = ['war','ceasefire','missile','airstrike','strike','sanctions','nato','troops',

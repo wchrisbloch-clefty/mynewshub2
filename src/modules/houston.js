@@ -15,36 +15,55 @@ const norm = s => (' ' + String(s || '').toLowerCase() + ' ');
 // Metro / county / suburb signals that make a story genuinely Houston-local.
 const METRO_RE = /\b(houston|harris county|h-?town|galveston|fort bend|montgomery county|brazoria|sugar land|the woodlands|pearland|baytown|pasadena, ?(tex|tx)|katy, ?(tex|tx)|cypress, ?(tex|tx)|humble, ?(tex|tx)|spring, ?(tex|tx)|conroe|texas medical center|nrg stadium|minute maid|toyota center|bush intercontinental|hobby airport|buffalo bayou)\b/;
 
-// Neighbourhood table: [regex, weight, key]. Regexes are specific to CB's Houston blocks and are
-// matched AFTER the guards have blanked their known false-positive phrases.
+// A POSITIVE Houston/Texas context signal (broader than METRO_RE) — used to confirm that an ambiguous
+// neighbourhood word really refers to CB's Houston block and not a same-named place elsewhere.
+const HOUSTON_CTX_RE = /\b(houston|harris county|h-?town|galveston|fort bend|montgomery county|brazoria|sugar land|the woodlands|pearland|baytown|conroe|texas|\btex\b|\btx\b|brays bayou|white oak bayou|buffalo bayou|texas medical center|nrg stadium|minute maid|toyota center|bush intercontinental|hobby airport|\bh\.?i\.?s\.?d\b|\bisd\b|\b(713|281|832)\b)\b/;
+
+// A COMPETING non-Texas US location — if present, an otherwise-ambiguous neighbourhood word (Bellaire,
+// River Oaks, West U) is NOT CB's. (Memorial/Galleria/Heights don't rely on this — they require a
+// positive Houston signal outright.) Texas is deliberately absent.
+const OTHER_STATE_RE = /\b(alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|milan|london|paris|chicago|d\.?c\.?)\b/;
+
+// Neighbourhood table: [regex, weight, key, mode].
+//   'ctx'   — ambiguous word; counts ONLY with a positive Houston/TX signal in the same text.
+//   'state' — distinctive but duplicated elsewhere; counts UNLESS another state/city is named
+//             (a positive Houston signal always confirms it).
+//   'always'— unique to Houston; always counts.
 const FOCUS = [
-  [/\bbellaire\b/, 3, 'Bellaire'],
-  [/\bwest university(?: place)?\b|\bwest u\b/, 3, 'West University'],
-  [/\briver oaks\b/, 3, 'River Oaks'],
-  [/\bmeyerland\b/, 3, 'Meyerland'],
+  [/\bbellaire\b/, 3, 'Bellaire', 'state'],
+  [/\bwest university(?: place)?\b|\bwest u\b/, 3, 'West University', 'state'],
+  [/\briver oaks\b/, 3, 'River Oaks', 'state'],
+  [/\bmeyerland\b/, 3, 'Meyerland', 'always'],
 ];
 const SECONDARY = [
-  [/\b(the heights|houston heights|greater heights)\b/, 2, 'The Heights'],
-  [/\b(the )?galleria\b/, 2, 'Galleria'],
-  [/\bmemorial\b/, 2, 'Memorial'],
+  [/\b(the heights|houston heights|greater heights)\b/, 2, 'The Heights', 'ctx'],
+  [/\b(the )?galleria\b/, 2, 'Galleria', 'ctx'],
+  [/\bmemorial\b/, 2, 'Memorial', 'ctx'],
 ];
 
 // Blank the known false positives before neighbourhood matching.
 function guard(text) {
   return text
-    .replace(/\bbellaire,\s*ohio\b/g, ' ')      // Bellaire, Ohio ≠ CB's Bellaire, TX
-    .replace(/\bmemorial day\b/g, ' ')           // the holiday, not the neighbourhood
-    .replace(/\bmemorial hermann\b/g, ' ')       // the hospital system, not the neighbourhood
-    .replace(/\bmemorial (day )?weekend\b/g, ' ');
+    .replace(/\blincoln memorial\b/g, ' ')       // DC monument, not the neighbourhood
+    .replace(/\b(vietnam|war|veterans?|holocaust|9\/11|pearl harbor) memorial\b/g, ' ') // monuments
+    .replace(/\bmemorial day\b/g, ' ')           // the holiday
+    .replace(/\bmemorial (day )?weekend\b/g, ' ')
+    .replace(/\bmemorial hermann\b/g, ' ');      // the hospital system
 }
 
 /** CB-neighbourhood boost for a story. Returns { boost, hit } (boost 0 when no in-area match). */
 export function neighbourhoodBoost(item) {
   const raw = norm((item && item.title) + ' ' + ((item && item.desc) || ''));
   const t = guard(raw);
+  const hasCtx = HOUSTON_CTX_RE.test(t);
+  const hasOther = OTHER_STATE_RE.test(t);
   let boost = 0, hit = null;
-  for (const [re, w, key] of [...FOCUS, ...SECONDARY]) {
-    if (re.test(t)) { if (w > boost) { boost = w; hit = key; } }
+  for (const [re, w, key, mode] of [...FOCUS, ...SECONDARY]) {
+    if (!re.test(t)) continue;
+    // mode gates the ambiguity:
+    if (mode === 'ctx' && !hasCtx) continue;                 // Memorial/Galleria/Heights need Houston context
+    if (mode === 'state' && hasOther && !hasCtx) continue;    // Bellaire/River Oaks/West U lose to another state
+    if (w > boost) { boost = w; hit = key; }
   }
   return { boost, hit };
 }
