@@ -72,6 +72,23 @@ and ranked `local`, **UNVERIFIED until CB's device runs the Source test (AE9)**.
 `houstonLocalSignal` gate + `neighbourhoodBoost` then keep only the genuinely hyperlocal items and
 float CB's blocks to the top of the strip.
 
+## Local experience (4b–4e)
+
+- **Customize > Local "Your areas" (4b).** A new "Local" tab in the Customize panel lists CB's seven
+  areas as toggle chips (focus areas tagged "focus"). Stored as `localAreas` (persisted). houston.js
+  gains `ALL_AREAS`, `areaOf(item)` and `followedBoost(item, areas)` — only FOLLOWED areas float to
+  the top of the strip; deselecting one dims its boost but never hides the story. The UI + CSS live in
+  the lazy customize chunk (no initial-chunk cost).
+- **Area chips on rows (4c).** Each Local card shows a neighbourhood chip (`areaOf`) naming CB's area.
+- **Weather chip beside the header (4d).** A compact Houston chip (temp + condition) in the desktop
+  nav-right and the mobile header; taps to Home. Reads the existing `useWeatherData` (first city).
+- **Google-style Local panel (4e).** The Houston strip is now a "Local news · Houston · your areas"
+  panel. On phone (≤640) it renders as a TEXT-ONLY vertical list (images hidden, stacked rows with
+  area/source/time meta); desktop keeps the image cards.
+
+Render check (Playwright, fixtures): header chip renders ("61° Mostly Clear"), the Customize Local tab
+shows all 7 area chips with the 4 focus tags, a toggle flips `aria-pressed`, 0 console errors.
+
 ## Gates
 
 check:tokens PASS · conformance 0 violations · contrast 0 failures · ai1-ranking + ranking PASS ·

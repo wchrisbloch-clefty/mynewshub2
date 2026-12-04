@@ -1825,6 +1825,13 @@ body{
 .ss-ticker-inner{display:flex;align-items:center;gap:var(--s4);overflow-x:auto;scrollbar-width:none;padding-right:12px;}
 .ss-ticker-inner::-webkit-scrollbar{display:none;}
 .ss-tk-clipped{display:none;}  /* O6: items the right edge would cut are hidden (whole items only) */
+/* ADD-8 (4d): compact local weather chip in the header (Houston temp + condition). Tokens only. */
+.nav-wx-chip{display:inline-flex;align-items:baseline;gap:5px;flex-shrink:0;cursor:pointer;font-family:inherit;
+  background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-full);padding:3px 10px;}
+.nav-wx-chip:hover{border-color:var(--accent);}
+.nav-wx-temp{font-size:var(--fs-meta);font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;}
+.nav-wx-desc{font-size:var(--fs-meta);color:var(--text3);}
+.mobile-wx-chip{padding:3px 9px;align-items:center;}
 /* ADD-7.10: "+N" markets overflow cue — a tappable pill at the clipped edge telling the reader more
    markets exist (the strip clips, it does not scroll). Sibling of .ss-ticker so the ticker mask can't
    fade it. Tokens only. */
@@ -1898,13 +1905,20 @@ body{
 .houston-card-meta{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);padding:0 10px;display:flex;gap:5px;flex-wrap:wrap;align-items:center;font-variant-numeric:tabular-nums;} /* Z3: one meta token */
 /* ADD-8 (4c): neighbourhood chip on a Local card — names CB's area (Bellaire, Meyerland …). Tokens only. */
 .houston-area-chip{font-weight:600;color:var(--accent);background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-full);padding:0 7px;line-height:1.6;}
+/* ADD-8 (4e): Google-style "Local news · Houston" location label beside the eyebrow. */
+.houston-loc{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);}
 @media(max-width:640px){
-  /* F1 bug fix: the flex row defaulted to align-items:stretch, so a short-title card
-     stretched to the tallest card and showed a large empty tail of white card background
-     below its meta (the reported "empty white space"). Top-align so each card is sized to
-     its own content — no blank tail, still a horizontal swipe row. Desktop is untouched. */
-  .houston-scroll{scroll-snap-type:x mandatory;align-items:flex-start;}
-  .houston-card{flex-basis:82%;}
+  /* ADD-8 (4e): Google-style LOCAL panel on phone — a text-only vertical list (no images), each
+     headline a full-width row with its area/source/time meta. Replaces the horizontal image scroller. */
+  .houston-scroll{flex-direction:column;gap:0;overflow-x:visible;scroll-snap-type:none;padding-inline:16px;
+    -webkit-mask-image:none;mask-image:none;}
+  .houston-card{flex:1 1 auto;width:100%;flex-direction:column;align-items:stretch;border:none;border-radius:0;
+    border-bottom:1px solid var(--border2);background:none;padding:10px 0;}
+  .houston-card:last-child{border-bottom:none;}
+  .houston-card:hover{border-color:transparent;border-bottom-color:var(--border2);}
+  .houston-img{display:none;} /* text-only on phone */
+  .houston-card-title{font-size:var(--fs-body);padding:0;margin-bottom:4px;-webkit-line-clamp:2;}
+  .houston-card-meta{padding:0;}
 }
 .following-chips{display:flex;gap:8px;flex-wrap:wrap;}
 .following-chip{display:inline-flex;align-items:center;gap:6px;background:var(--accent-bg);border:1px solid var(--border2);border-radius:16px;padding:4px 6px 4px 12px;font-family:var(--font-sans);}
@@ -7251,6 +7265,13 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
           </div>
           <PriorityNav tab={tab} onPick={t=>{setTab(t);setSearch('');}} labels={TAB_LABELS} classes={TAB_CLASS}/>
           <div className="nav-right">
+            {/* ADD-8 (4d): compact local weather chip beside the header — Houston (first city). Taps to Home. */}
+            {weatherData.length>0 && (
+              <button className="nav-wx-chip" onClick={()=>{setTab('general');setSearch('');}} title={`${weatherData[0].name} weather`} aria-label={`${weatherData[0].name} ${weatherData[0].temp}°, ${weatherData[0].desc}`}>
+                <span className="nav-wx-temp tnum">{weatherData[0].temp}°</span>
+                <span className="nav-wx-desc">{weatherData[0].desc}</span>
+              </button>
+            )}
             <div className={`search-wrap ${searchOpenDesktop?'open':''}`}>
               {!searchOpenDesktop && (
                 <button className="nav-icon-btn" title="Search" aria-label="Open search"
@@ -7326,6 +7347,12 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
             <div className="mobile-logo-sub">Daily briefing</div>
           </div>
           <div className="mobile-actions">
+            {/* ADD-8 (4d): compact Houston weather chip beside the mobile header (temp only). */}
+            {weatherData.length>0 && (
+              <button className="nav-wx-chip mobile-wx-chip" onClick={()=>{setTab('general');setSearch('');}} aria-label={`${weatherData[0].name} ${weatherData[0].temp}°, ${weatherData[0].desc}`}>
+                <span className="nav-wx-temp tnum">{weatherData[0].temp}°</span>
+              </button>
+            )}
             {/* F7: toggles the default-collapsed market ticker (mobile only). */}
             <button className={`mobile-icon-btn mobile-ticker-toggle${tickerOpen?' on':''}`} onClick={()=>setTickerOpen(o=>!o)}
               title={tickerOpen?'Hide markets':'Show markets'} aria-label={tickerOpen?'Hide market ticker':'Show market ticker'} aria-pressed={tickerOpen}>
@@ -7540,9 +7567,9 @@ function HoustonRow({ items, onRead, formatDate }) {
   if (!items || items.length < 2) return null;
   return (
     <section className="houston-row">
-      {/* AA2.6: ONE section-heading style — a single eyebrow, like every other section (was a serif
-          "Houston" + uppercase "Local", the two-style the booth flagged). */}
-      <div className="houston-head"><span className="section-label">Houston Local</span></div>
+      {/* ADD-8 (4e): Google-style Local panel — a "Local news" eyebrow with the location. On phone the
+          strip renders as a clean TEXT list (images hidden, stacked) via .houston-row CSS at <=640. */}
+      <div className="houston-head"><span className="section-label">Local news</span><span className="houston-loc">Houston · your areas</span></div>
       <div className="houston-scroll" data-no-swipe>
         {items.map((a, i) => (
           <button key={a.link || i} className="houston-card" onClick={() => onRead(a)}>
