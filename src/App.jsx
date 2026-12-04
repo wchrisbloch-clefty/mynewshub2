@@ -87,7 +87,7 @@ import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
 import { relTime, freshMs } from './modules/freshness'; // ADD-7.4: trustworthy dates + "3y ago" fix
-import { houstonLocalSignal, neighbourhoodBoost } from './modules/houston'; // ADD-8: local relevance + CB neighbourhoods
+import { houstonLocalSignal, neighbourhoodBoost, areaOf, followedBoost, ALL_AREAS } from './modules/houston'; // ADD-8: local relevance + CB neighbourhoods
 import { TopicTag } from './modules/topic-tag';
 import { CatIcon, SHOW_CHIP_ICONS } from './modules/cat-icon';
 import { cleanSourceName } from './modules/source-name';
@@ -1895,7 +1895,9 @@ body{
 .houston-card:hover{border-color:var(--accent);}
 .houston-img{width:100%;aspect-ratio:16/9;object-fit:cover;background:var(--surface2);margin-bottom:8px;}
 .houston-card-title{font-family:var(--font-serif);font-size:var(--fs-body);font-weight:600;line-height:1.35;color:var(--text);padding:0 10px;margin-bottom:6px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
-.houston-card-meta{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);padding:0 10px;display:flex;gap:5px;flex-wrap:wrap;font-variant-numeric:tabular-nums;} /* Z3: one meta token */
+.houston-card-meta{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);padding:0 10px;display:flex;gap:5px;flex-wrap:wrap;align-items:center;font-variant-numeric:tabular-nums;} /* Z3: one meta token */
+/* ADD-8 (4c): neighbourhood chip on a Local card — names CB's area (Bellaire, Meyerland …). Tokens only. */
+.houston-area-chip{font-weight:600;color:var(--accent);background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-full);padding:0 7px;line-height:1.6;}
 @media(max-width:640px){
   /* F1 bug fix: the flex row defaulted to align-items:stretch, so a short-title card
      stretched to the tallest card and showed a large empty tail of white card background
@@ -7546,7 +7548,11 @@ function HoustonRow({ items, onRead, formatDate }) {
           <button key={a.link || i} className="houston-card" onClick={() => onRead(a)}>
             <SourceImage src={a.img} variant="thumb" className="houston-img" alt=""/>
             <div className="houston-card-title">{a.title}</div>
-            <div className="houston-card-meta"><span>{a.source}</span><span>·</span><span>{formatDate(a.pubDate)}</span></div>
+            <div className="houston-card-meta">
+              {/* ADD-8 (4c): area chip — which CB neighbourhood this story is in. */}
+              {areaOf(a) && <span className="houston-area-chip">{areaOf(a)}</span>}
+              <span>{a.source}</span><span>·</span><span>{formatDate(a.pubDate)}</span>
+            </div>
           </button>
         ))}
       </div>
@@ -7793,7 +7799,7 @@ function AuthModal({ onClose, onSend, status, email, setEmail, userId, onSignOut
 function FeedPage({ cat, ctx }) {
   // J3: hoisted to module scope (stable identity) so App re-renders re-render this
   // page instead of remounting it. App-internal values arrive via one ctx object.
-  const { showAlt = true, activeKw, activeSrc, applyPending, arts, breakingItems, briefingExclude, feedHealth, feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed, isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTeams, myTopics, navigate, onRead, onSave, openCustomize, pendingNew, recommended, refreshAll, refreshVoiceSignals, search, setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social, sorted, sourceRecs, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic, unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas, voiceFlagFn, voiceTiles } = ctx;
+  const { showAlt = true, activeKw, activeSrc, applyPending, arts, breakingItems, briefingExclude, feedHealth, feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed, isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTeams, myTopics, navigate, onRead, onSave, openCustomize, pendingNew, recommended, refreshAll, refreshVoiceSignals, search, setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social, sorted, sourceRecs, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic, unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas, voiceFlagFn, voiceTiles, localAreas } = ctx;
     dbgRender('FeedPage'); // J1: render counter
     useEffect(() => dbgMount('FeedPage'), []); // J1: remount counter
     const cc=CATS[cat];
@@ -8139,11 +8145,11 @@ function FeedPage({ cat, ctx }) {
         .filter(a => !houstonGateOpen(a))
         .filter(a => !topStoryKeys.has(storyKey(a)) && !catBreakingKeys.has(storyKey(a)) && !sopShownKeys.has(storyKey(a)))
         .filter(a => { const k = storyKey(a); if (seen.has(k)) return false; seen.add(k); return true; })
-        // ADD-8: CB's neighbourhoods lead the strip (Bellaire/West U/River Oaks/Meyerland +3,
-        // Heights/Galleria/Memorial +2), then most-recent first.
-        .sort((a, b) => (neighbourhoodBoost(b).boost - neighbourhoodBoost(a).boost) || (new Date(b.pubDate) - new Date(a.pubDate)))
+        // ADD-8: the areas CB FOLLOWS (Customize > Local) lead the strip — Bellaire/West U/River
+        // Oaks/Meyerland +3, Heights/Galleria/Memorial +2 — then most-recent first.
+        .sort((a, b) => (followedBoost(b, localAreas) - followedBoost(a, localAreas)) || (new Date(b.pubDate) - new Date(a.pubDate)))
         .slice(0, 6);
-    }, [isHome, arts, topStoryKeys, catBreakingKeys, sopShownKeys]);
+    }, [isHome, arts, topStoryKeys, catBreakingKeys, sopShownKeys, localAreas]);
     const houstonKeys = useMemo(() => new Set(houstonItems.map(storyKey)), [houstonItems]);
     // The main feed excludes everything already placed above it (by title key, so
     // the same story from a different source can't slip back in).
@@ -9043,6 +9049,10 @@ export default function App() {
   }, [addOrUpdateVoice]);
   const [weatherCities, setWeatherCities] = useState(()=>ld('weatherCities', DEFAULT_WEATHER_CITIES));
   const [hiddenIndices, setHiddenIndices] = useState(()=>ld('hiddenIndices',[]));
+  // ADD-8 (4b): Customize > Local "Your areas" — the Houston neighbourhoods CB follows. Default = all
+  // (so the strip is unchanged until edited). Followed areas float to the top of the Local strip.
+  const [localAreas, setLocalAreas] = useState(()=>ld('localAreas', ALL_AREAS));
+  const toggleLocalArea = (name) => setLocalAreas(prev => { const cur = Array.isArray(prev)?prev:ALL_AREAS; const next = cur.includes(name) ? cur.filter(a=>a!==name) : [...cur, name]; sv('localAreas', next); return next; });
   const [briefingExclude, setBriefingExclude] = useState(()=>ld('briefingExclude',['comedy']));
   const [briefingSources, setBriefingSources] = useState(()=>ld('briefingSources',[]));
   const [marketData, setMarketData] = useState({});
@@ -10162,7 +10172,7 @@ export default function App() {
                 setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social,
                 sorted, sourceRecs, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic,
                 unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas,
-                voiceFlagFn, voiceTiles: (voiceSignals[tab] || {}).tiles || [],
+                voiceFlagFn, voiceTiles: (voiceSignals[tab] || {}).tiles || [], localAreas,
               }}/>}
               {tab==='finance'&&<FinancePage/>}
               {tab==='podcasts'&&(
@@ -10236,6 +10246,7 @@ export default function App() {
           aeAdded={Number(ld('feedsAEAdded',0))||0} showAlt={showAlt} onToggleAlt={toggleShowAlt} fetchRSS={fetchRSS}
           social={social} watchlist={watchlist} teams={teams} health={health} arts={arts}
           weatherCities={weatherCities} hiddenIndices={hiddenIndices}
+          localAreas={localAreas} onToggleArea={toggleLocalArea}
           briefingExclude={briefingExclude}
           briefingSources={briefingSources}
           initialTab={panelInitial.tab} initialCat={panelInitial.cat}

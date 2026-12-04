@@ -128,3 +128,11 @@
 }
 .cp-reorder:hover:not(:disabled){border-color:var(--accent);color:var(--accent);}
 .cp-reorder:disabled{opacity:0.3;cursor:default;}
+
+/* ADD-8 (4b): Local "Your areas" chips. Lazy-chunk styles (not in initial GLOBAL_CSS). Tokens only. */
+.cp-areas{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s3);}
+.cp-area-chip{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-family:inherit;
+  font-size:var(--fs-meta);color:var(--text3);background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius-full);padding:5px 11px;}
+.cp-area-chip.on{color:var(--text);border-color:var(--accent);background:var(--surface2);}
+.cp-area-chip .cp-area-tag{font-size:var(--fs-label);color:var(--accent);text-transform:uppercase;letter-spacing:0.04em;font-weight:700;}

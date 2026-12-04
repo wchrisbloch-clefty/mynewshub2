@@ -77,3 +77,19 @@ export function houstonLocalSignal(item) {
 }
 
 export const NEIGHBOURHOODS = { FOCUS: FOCUS.map(x => x[2]), SECONDARY: SECONDARY.map(x => x[2]) };
+
+// ADD-8 (4b/4c): the ordered area list for the Customize > Local "Your areas" setting, and the
+// matched-area name for a story (for the row chip). CB's defaults = all areas, focus first.
+export const ALL_AREAS = [...NEIGHBOURHOODS.FOCUS, ...NEIGHBOURHOODS.SECONDARY];
+export function areaOf(item) { return neighbourhoodBoost(item).hit; }
+
+// Area-aware boost: only areas the reader FOLLOWS float to the top of the strip. Passing no `areas`
+// (or an empty set) means "all areas" (CB's default), so behaviour is unchanged until a reader edits
+// the setting. Never changes houstonLocalSignal — deselecting an area dims its boost, never hides it.
+export function followedBoost(item, areas) {
+  const { boost, hit } = neighbourhoodBoost(item);
+  if (!boost) return 0;
+  if (!areas || (Array.isArray(areas) ? areas.length === 0 : areas.size === 0)) return boost;
+  const has = Array.isArray(areas) ? areas.includes(hit) : areas.has(hit);
+  return has ? boost : 0;
+}
