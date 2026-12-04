@@ -40,6 +40,8 @@ const ALT = new Set(['The Daily Wire', 'ZeroHedge', 'Watcher Guru']);
 const LOCAL = new Set([
   'KHOU Houston', 'Chron.com', 'Houston Public Media', 'ABC13 Houston', 'KPRC Houston',
   'Fox 26 Houston', 'Houston Business Journal',
+  // ADD-8: hyperlocal neighbourhood publishers (Bellaire/West U/River Oaks/Memorial/Meyerland/Heights).
+  'The Buzz Magazines', 'Community Impact', 'Click2Houston',
 ]);
 // Back-compat view for any importer/test that wants the flat map.
 export const RANK_BY_NAME = Object.fromEntries([

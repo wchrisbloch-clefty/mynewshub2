@@ -345,6 +345,13 @@ const DEFAULT_FEEDS = {
     // Houston gate opens (>=2 outlets or a major-event term). AE7 tags them `local` on devices.
     { name:'KHOU Houston',      url:'https://www.khou.com/feeds/syndication/rss/news',                          on:true },
     { name:'Chron.com',         url:'https://www.chron.com/rss/feed/News-270.php',                              on:true },
+    // ADD-8: HYPERLOCAL sources for CB's neighbourhoods (evidence in docs/verification/batch-AI-local-
+    // sources.md). The Buzz Magazines covers Bellaire / West University / River Oaks / Memorial /
+    // Tanglewood; Community Impact runs a "Bellaire–Meyerland–West University" and a "Heights–River
+    // Oaks–Montrose" edition. Fetched via Google-News site-search (reliable RSS; same pattern as the
+    // AP/Reuters feeds), ranked `local`, UNVERIFIED until CB's device runs the Source test (AE9).
+    { name:'The Buzz Magazines', url:'https://news.google.com/rss/search?q=site:thebuzzmagazines.com%20when:14d&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, tier:'inferred' },
+    { name:'Community Impact',   url:'https://news.google.com/rss/search?q=site:communityimpact.com%20when:7d%20(Bellaire%20OR%20Meyerland%20OR%20%22West%20University%22%20OR%20%22River%20Oaks%22%20OR%20Meyerland)&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, tier:'inferred' },
     { name:'Morning Wire',      url:'https://feeds.megaphone.fm/BVDWV8747925072',                               on:true },
     // ── AE1 core NEWS additions (UNVERIFIED until CB's device runs the Source test, AE9) ──
     { name:'AP (Google News)',  url:'https://news.google.com/rss/search?q=when:1d%20site:apnews.com&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, tier:'inferred' },
@@ -7466,7 +7473,9 @@ function RightNowWeather({ cities, data }) {
 
 // ─── HOUSTON (Home-only local news row) ───────────────────────────────────────
 // Filters the already-loaded feed to local Houston sources.
-const HOUSTON_SOURCES = ['KHOU Houston', 'Chron.com', 'Click2Houston', 'Houston Public Media', 'Houston Chronicle'];
+const HOUSTON_SOURCES = ['KHOU Houston', 'Chron.com', 'Click2Houston', 'Houston Public Media', 'Houston Chronicle',
+  // ADD-8: hyperlocal publishers for CB's neighbourhoods.
+  'The Buzz Magazines', 'Community Impact'];
 // AF4.1: a Houston/Harris-County LOCAL story stays in the Houston Local strip unless the Houston
 // gate opens — it is covered by >=2 distinct outlets, OR its headline names a major event. ONE
 // CB-editable list (whole-word / phrase matched, so "flood" doesn't fire on "floodlight").

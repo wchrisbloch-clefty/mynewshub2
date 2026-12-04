@@ -44,12 +44,33 @@ storm/weather, hail, winter storm …) already opens the Houston gate so a weath
 immediately into the main feed/Top now; a Bellaire/Meyerland flood story also carries a FOCUS +3, so
 CB's flood-prone blocks lead the local strip during an event.
 
-## Local sources (unchanged, documented)
+## Local sources
 
-`HOUSTON_SOURCES`: KHOU Houston, Chron.com, Click2Houston, Houston Public Media, Houston Chronicle.
-These feed the strip; ADD-8a adds the relevance gate on top so only genuinely local items from them
-appear, and `rankOf` keeps them in the `local` rank (never counts toward national coverage, gated by
-`houstonGateOpen`).
+Metro: `HOUSTON_SOURCES` = KHOU Houston, Chron.com, Click2Houston, Houston Public Media, Houston
+Chronicle. ADD-8a adds the relevance gate so only genuinely local items from them appear, and `rankOf`
+keeps them `local` (never counts toward national coverage, gated by `houstonGateOpen`).
+
+### New HYPERLOCAL sources for CB's neighbourhoods (found on publisher sites, with evidence)
+
+Both were confirmed by scraping the live publisher sites (Firecrawl, Dec 2026):
+
+1. **The Buzz Magazines** — `thebuzzmagazines.com`. Evidence: the site's sections/schools pages cover
+   **Bellaire** (Bellaire High School), **West University**, **River Oaks**, **Memorial** (Memorial
+   High School) and Tanglewood — i.e. CB's FOCUS + Memorial. The whole publication is these
+   neighbourhoods, so no extra query filter is needed.
+2. **Community Impact** — `communityimpact.com`. Evidence: a dedicated **"Bellaire · Meyerland · West
+   University"** edition (og:description: *"Local news … for Bellaire - Meyerland - West University, TX.
+   Part of the Houston metro."*) and a **"Heights · River Oaks · Montrose"** edition — covering every
+   one of CB's focus + secondary areas. Sample live headlines seen: "Bellaire Little League proposes
+   Feld Park…", "West U implements new pickleball court hours…", "The Galleria gets…".
+
+Both are fetched via **Google-News site-search RSS** (`site:thebuzzmagazines.com` /
+`site:communityimpact.com (Bellaire OR Meyerland OR "West University" OR "River Oaks")`) — the same
+reliable pattern the app already uses for the AP/Reuters feeds — rather than a native `/feed/`
+(Community Impact's per-edition `/feed/` returns 404). They are added `_ae:true, tier:'inferred'`
+and ranked `local`, **UNVERIFIED until CB's device runs the Source test (AE9)**. The ADD-8a
+`houstonLocalSignal` gate + `neighbourhoodBoost` then keep only the genuinely hyperlocal items and
+float CB's blocks to the top of the strip.
 
 ## Gates
 
