@@ -21,6 +21,7 @@ const CHAIN_DEADLINE_MS = 26000;
 
 import { resolveArticleText, makeRing, MIN_OK, MAX_CHARS } from '../lib/article-text.js';
 import { makePersistentBudget } from '../lib/fc-budget.js';
+import { isSafeHttpUrl, safeFetch } from '../lib/url-guard.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 const ARTICLE_HEADERS = {
@@ -57,7 +58,9 @@ const youtubeId = (url) => {
 // chain classifies it as timeout/upstream-error rather than crashing.
 async function doFetch(url, { timeout = 8000 } = {}) {
   try {
-    const r = await fetch(url, { headers: ARTICLE_HEADERS, redirect: 'follow', signal: AbortSignal.timeout(timeout) });
+    // ADD-8 review: SSRF-safe — http/https only, no internal/metadata hosts, each redirect re-checked,
+    // hops capped at 5. An unsafe URL/hop throws here and is reported as status 0 (upstream-error).
+    const r = await safeFetch(url, { headers: ARTICLE_HEADERS, signal: AbortSignal.timeout(timeout) });
     const contentType = r.headers.get('content-type') || '';
     let text = '';
     if (r.ok && /html|xml|text/i.test(contentType)) text = await r.text().catch(() => '');
@@ -77,6 +80,7 @@ async function doFetch(url, { timeout = 8000 } = {}) {
 async function fcScrape(url, deadline) {
   const key = process.env.FIRECRAWL_API_KEY;
   if (!key) return { ok: false, status: 0, errCode: 'no-key', markdown: '', mdLen: 0, bytes: 0, ms: 0 };
+  if (!isSafeHttpUrl(url)) return { ok: false, status: 0, errCode: 'blocked-url', markdown: '', mdLen: 0, bytes: 0, ms: 0 }; // ADD-8 review: never hand an internal URL to Firecrawl
   const budget = deadline ? Math.max(2000, Math.min(20000, deadline - Date.now())) : 20000;
   const t0 = Date.now();
   let r;
@@ -107,7 +111,7 @@ async function fcScrape(url, deadline) {
 
 // ── YouTube captions path (unchanged behavior; mapped to reason codes) ──
 async function fetchText(url, timeout = 9000) {
-  const r = await fetch(url, { headers: ARTICLE_HEADERS, redirect: 'follow', signal: AbortSignal.timeout(timeout) });
+  const r = await safeFetch(url, { headers: ARTICLE_HEADERS, signal: AbortSignal.timeout(timeout) }); // ADD-8 review: SSRF-safe
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.text();
 }
@@ -138,6 +142,10 @@ export default async function handler(req, res) {
   // ≤1-per-10-min throttle) — the resolver then stops at the excerpt step, spending no credit.
   const noFirecrawl = /^(1|true|yes)$/i.test((req.query.nofc || '').toString());
   if (!url) return res.status(200).json({ error: 'no-url', reason: 'too-short' });
+  // ADD-8 review: refuse an unsafe target up front (non-http(s), >2000 chars, localhost/private/
+  // link-local/metadata host). A YouTube id still parses from the raw URL below, so reject only when
+  // it is neither a safe http(s) URL nor a recognizable YouTube link.
+  if (!isSafeHttpUrl(url) && !youtubeId(url)) return res.status(200).json({ error: 'blocked-url', reason: 'upstream-error', kind: req.query.kind || 'article' });
 
   const ck = url.toLowerCase();
   const hit = cache.get(ck);
