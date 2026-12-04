@@ -11,6 +11,8 @@
 // but come from the runtime, not our code.
 process.noDeprecation = true;
 
+import { stripPublisherSuffix } from '../lib/titles.js'; // ADD-7.8: strip " - <Publisher>" from GNews titles
+
 // A real browser UA + Accept headers. Many publishers 403 default/bot agents
 // (the old "NewsBot/1.0" was being blocked across the board).
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
@@ -87,7 +89,7 @@ function parseJsonFeed(body) {
   const arr = d.items || d.entries || d.articles || (Array.isArray(d) ? d : []);
   const out = [];
   for (const it of (arr || []).slice(0, 20)) {
-    const title = decodeEntities(String(it.title || it.headline || '').trim());
+    const title = stripPublisherSuffix(decodeEntities(String(it.title || it.headline || '').trim()));
     if (!title) continue;
     const link = it.url || it.links?.web?.href || (typeof it.link === 'string' ? it.link : it.link?.href) || it.links?.[0]?.href || '';
     const descRaw = it.description || it.summary || it.content_text || it.content || '';
@@ -115,7 +117,7 @@ function parseFeed(body) {
   ];
   const items = [];
   for (const b of blocks.slice(0, 20)) {
-    const title = tag(b, 'title');
+    const title = stripPublisherSuffix(tag(b, 'title'));
     if (!title) continue;                                            // title is the only hard requirement
     const link = pickLink(b);
     const desc = (tag(b, 'description') || tag(b, 'summary') || tag(b, 'content')).slice(0, 300);

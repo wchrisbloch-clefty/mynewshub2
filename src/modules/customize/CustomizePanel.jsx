@@ -8,7 +8,9 @@
 import { useState } from 'react';
 import { ChevronDown, X as XIcon, CheckSquare, Square } from 'lucide-react';
 import { VOICE_PLATFORMS } from '../voices/model';
+import './CustomizePanel.css'; // DIET: the .cp-/.cz- rules moved out of App.jsx GLOBAL_CSS load here (lazy chunk)
 import { rankOf } from '../ranking'; // AG1.3: source rank for the Test-all report
+import { ALL_AREAS, NEIGHBOURHOODS } from '../houston'; // ADD-8 (4b): Local "Your areas" setting
 import { AETHER_PEOPLE, AETHER_X_VOICES } from '../voices/aether-import'; // AG5.2: import roster (lazy)
 import { bulkAccept } from '../voices/bulk-accept'; // AH1: bulk accept-all (lazy chunk)
 import './CustomizePanel.css'; // AG1.3/AG6.1: lazy-chunk styles (kept out of initial GLOBAL_CSS)
@@ -20,7 +22,8 @@ const PLAT_LABELS = { twitter: '𝕏', linkedin: 'in', instagram: 'IG', youtube:
 export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, teams, health, arts, weatherCities, hiddenIndices, briefingExclude, briefingSources, initialTab, initialCat, onClose, onSave,
   voices, onAddVoice, removeVoiceById, reorderVoice, onResolveVoice, onTestVoices, voicesTest, searchKeyPresent,
   seedQueue, onAcceptSeed, onSkipSeed, onFindVoices, onImportAether, onSetVoices, aeAdded = 0, showAlt = true, onToggleAlt, fetchRSS,
-  CATS, INDICES, DEFAULT_WEATHER_CITIES, DEFAULT_SOCIAL, BRIEFING_PRIORITY_SOURCES, SOCIAL_META}) {
+  CATS, INDICES, DEFAULT_WEATHER_CITIES, DEFAULT_SOCIAL, BRIEFING_PRIORITY_SOURCES, SOCIAL_META,
+  localAreas = ALL_AREAS, onToggleArea}) {
   const [lf, setLf] = useState(JSON.parse(JSON.stringify(feeds)));
   const [lk, setLk] = useState(JSON.parse(JSON.stringify(kw)));
   const [la, setLa] = useState([...alerts]);
@@ -155,9 +158,9 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
         <div className="cp-head"><span className="cp-title">Customize</span><button className="cp-x" onClick={onClose}><XIcon size={13} aria-hidden="true"/></button></div>
         <div className="cp-body">
           <div className="cp-sec-tabs">
-            {['keywords','alerts','sources','social','voices','watchlist','teams','datastrip','briefing'].map(t=>(
+            {['keywords','alerts','sources','social','voices','watchlist','teams','local','datastrip','briefing'].map(t=>(
               <button key={t} className={`cp-sec-tab ${secTab===t?'active':''}`} onClick={()=>setSecTab(t)}>
-                {t==='keywords'?'Keywords':t==='alerts'?'Alerts':t==='sources'?'Sources':t==='social'?'Social':t==='voices'?'Voices':t==='watchlist'?'Watchlist':t==='teams'?'Teams':t==='briefing'?'Briefing':'Data Strip'}
+                {t==='keywords'?'Keywords':t==='alerts'?'Alerts':t==='sources'?'Sources':t==='social'?'Social':t==='voices'?'Voices':t==='watchlist'?'Watchlist':t==='teams'?'Teams':t==='local'?'Local':t==='briefing'?'Briefing':'Data Strip'}
               </button>
             ))}
           </div>
@@ -496,6 +499,26 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
             </div>
           )}
 
+          {secTab==='local' && (
+            <div className="cp-sec">
+              <div className="cp-lbl">Your areas</div>
+              <div className="cp-desc">Houston neighbourhoods you follow. Followed areas lead the Houston Local strip and are labelled on each story. Focus areas first, then nearby areas.</div>
+              <div className="cp-areas">
+                {ALL_AREAS.map(name=>{
+                  const on = (localAreas||ALL_AREAS).includes(name);
+                  const focus = NEIGHBOURHOODS.FOCUS.includes(name);
+                  return (
+                    <button key={name} type="button" className={`cp-area-chip ${on?'on':''}`} aria-pressed={on}
+                      onClick={()=>onToggleArea&&onToggleArea(name)}>
+                      {on ? <CheckSquare size={13} aria-hidden="true"/> : <Square size={13} aria-hidden="true"/>}
+                      <span>{name}</span>
+                      {focus && <span className="cp-area-tag">focus</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {secTab==='teams' && (
             <div className="cp-sec">
               <div className="cp-lbl">Favorite Teams</div>

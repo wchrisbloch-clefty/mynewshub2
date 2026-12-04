@@ -16,17 +16,39 @@ export const OPINION_SOURCES = new Set([
 
 const OPINION_PATH_RE  = /\/(opinion|opinions|commentary|editorial|editorials|column|columns|op-ed|oped)(\/|$)/i;
 const ANALYSIS_PATH_RE = /\/(analysis)(\/|$)/i;
+// AI1.5: lifestyle / soft-feature sections, plus "Opinion:" / "Analysis:" title prefixes.
+const LIFESTYLE_PATH_RE = /\/(lifestyle|life-style|style|fashion|living|food|dining|travel|wellness|home-garden|horoscope|celebrity)(\/|$)/i;
+const TITLE_OPINION_RE  = /^\s*(opinion|op-ed|commentary|editorial)\s*[:–—-]/i;
+const TITLE_ANALYSIS_RE = /^\s*analysis\s*[:–—-]/i;
 
-export function opinionLabel(a) {
+// contentClass: 'opinion' | 'analysis' | 'lifestyle' | null. The classifier the label AND the
+// ranking downrank both read (AI1.5 intentionally lets ranking read this, unlike the old invariant —
+// opinion/lifestyle must not lead Top now; analysis is kept but mildly downranked).
+export function contentClass(a) {
   if (!a) return null;
   const url = a.link || a.url || '';
   let path = '';
   try { path = new URL(url, 'https://x.invalid').pathname; } catch { path = String(url); }
-  if (ANALYSIS_PATH_RE.test(path)) return 'Analysis';
-  if (OPINION_PATH_RE.test(path)) return 'Opinion';
+  const title = a.title || '';
+  if (LIFESTYLE_PATH_RE.test(path)) return 'lifestyle';
+  if (ANALYSIS_PATH_RE.test(path) || TITLE_ANALYSIS_RE.test(title)) return 'analysis';
+  if (OPINION_PATH_RE.test(path) || TITLE_OPINION_RE.test(title)) return 'opinion';
   const section = String(a.section || '').toLowerCase();
-  if (section === 'opinion' || section === 'commentary' || section === 'editorial') return 'Opinion';
-  if (section === 'analysis') return 'Analysis';
-  if (a.source && OPINION_SOURCES.has(a.source)) return 'Opinion';
+  if (section === 'lifestyle' || section === 'style') return 'lifestyle';
+  if (section === 'opinion' || section === 'commentary' || section === 'editorial') return 'opinion';
+  if (section === 'analysis') return 'analysis';
+  if (a.source && OPINION_SOURCES.has(a.source)) return 'opinion';
   return null;
+}
+
+export function opinionLabel(a) {
+  const c = contentClass(a);
+  return c === 'opinion' ? 'Opinion' : c === 'analysis' ? 'Analysis' : c === 'lifestyle' ? 'Lifestyle' : null;
+}
+
+// Excluded from Top now (kept in Latest). Opinion + lifestyle lead nothing; analysis is only mildly
+// downranked (see scoreStory), so it is NOT in this hard-exclude set.
+export function isOpinionOrLifestyle(a) {
+  const c = contentClass(a);
+  return c === 'opinion' || c === 'lifestyle';
 }

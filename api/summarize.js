@@ -28,12 +28,17 @@ const MAX_INPUT         = 3000; // chat, chat-open, briefing — content is alre
 const MAX_INPUT_EXTRACT = 7500; // summary|takeaways|explain|bias|related|brief — full article body
 const MAX_INPUT_LARGE   = 5000; // briefing-gen mode
 const EXTRACT_MODES = new Set(['summary', 'takeaways', 'explain', 'bias', 'related', 'brief']);
-const TOKENS = { summary: 320, takeaways: 700, explain: 500, briefing: 400, 'briefing-gen': 700, chat: 300, 'chat-open': 300, bias: 400, related: 400, brief: 300 };
+// ADD-2: summary/takeaways budgets raised for the richer structured output.
+const TOKENS = { summary: 600, takeaways: 850, explain: 500, briefing: 400, 'briefing-gen': 700, chat: 300, 'chat-open': 300, bias: 400, related: 400, brief: 300 };
 
 // Appended to the system prompt ONLY when the client flags this as tier-(b) preview text
 // (extraction failed, we're summarizing a short RSS blurb). Without it the model is still
 // asked for a 3–4 sentence summary of 1–2 sentences of input, so it pads and restates.
 const SNIPPET_CONSTRAINT = '\n\nIMPORTANT: The source text below is a SHORT PREVIEW SNIPPET (an RSS blurb), not the full article. Be brief — at most 2 sentences (or at most 2 bullets). State ONLY what the snippet explicitly says; do not infer, extrapolate, or add any fact not present in it. If it supports only one line, write one. Never pad to reach a length.';
+
+// ADD-2.1: the "Short" toggle. Appended to the summary system prompt when the client asks for the
+// brief variant (default is the full structured brief above).
+const SHORT_CONSTRAINT = '\n\nOUTPUT ONLY the "In short:" line (one sentence) and the "What happened:" section with EXACTLY 3 bullets. Omit "Why it matters", "What\'s next" and "Who said what".';
 
 // ── Body parser ──────────────────────────────────────────────────────────────
 async function readBody(req) {
@@ -63,14 +68,17 @@ function buildSystem(type, mode) {
     return 'You are a sharp morning news briefing writer. Given headlines from multiple news categories, write ONE punchy sentence per category summarizing the single most important story. Be direct, specific, include names and numbers. No filler.\n\nFormat each line as:\nCategory: One sentence summary';
   }
   if (mode === 'takeaways') {
-    return `Extract the key points from this ${verb}. Output ONLY as many bullets as the source genuinely supports — three strong bullets beat six padded ones. Rules:
-- Every bullet must carry a concrete fact NOT already in the headline: a name, a number, a dollar amount, a date, a place, or a direct quote under 15 words.
-- If a fact isn't in the source, OMIT the bullet. Never write a bullet that says information is missing.
-- Never output metadata as a takeaway (episode number, release date, sponsor, host, "the speaker's source of information") — that is not news.
+    // ADD-2.2: 5-8 atomic, self-contained points + a Key facts block (people/orgs/figures/dates/places).
+    return `Extract 5 to 8 atomic, self-contained key points from this ${verb}. Rules:
+- Each point carries ONE concrete fact NOT already in the headline: a name, a number, a dollar amount, a date, a place, or a direct quote under 15 words.
+- Each point must stand alone (a reader who saw only that bullet understands it).
+- If the source genuinely supports fewer than 5 strong points, give what it supports — never pad, never write a bullet that says information is missing.
+- Never output metadata as a point (episode number, release date, sponsor, host) — that is not news.
 - BANNED phrases (never use): "not specified", "not mentioned", "the provided content", "the article does not".
-Format each as:
+Format each point as:
 **1. [Point]** — [one sentence with the concrete fact]
-**2. [Point]** — [one sentence with the concrete fact]`;
+**2. [Point]** — [one sentence with the concrete fact]
+After the numbered points, add one final line starting exactly with "Key facts: " then a comma-separated list of the people, organizations, figures, dates, and places named in the text (from the text only; omit the line if none).`;
   }
   if (mode === 'explain') {
     return `You are an expert news analyst. Explain this ${verb} for someone who wants full context.\n\nStructure your response as:\n**Background** — Context that makes this story important\n**Key Players** — Who is involved and their role\n**What's Happening** — The core development in plain language\n**Wider Impact** — Economic, political, or global implications\n**What to Watch** — One specific development to follow\n\nBe specific. Include names, numbers, and dates. No filler.`;
@@ -90,11 +98,18 @@ Format each as:
   if (mode === 'brief') {
     return `Write a punchy one-paragraph brief on this ${verb}. Lead with the most important fact, include key names and numbers, end with what to watch. No headers.`;
   }
-  return `Write a 3-4 sentence summary of this ${verb}, grounded entirely in the source text:
-- What happened — the concrete event, naming the key people/organizations and any pivotal number.
-- Why it matters — the stakes and context beyond the headline.
-- What's next — ONLY if the source states a specific next step; then end there. If the source states no next step, end after the stakes.
-Never paraphrase the headline. BANNED: filler closers like "as the situation unfolds, it will be crucial to watch for further developments", "only time will tell", "this is a developing story", and the phrase "the provided content". No "this article discusses".`;
+  // ADD-2.1: a thorough, structured brief (not 3-4 sentences). Plain labelled sections, no markdown
+  // symbols, so the reader renders it readably with white-space:pre-line.
+  return `Write a thorough, structured brief of this ${verb}, grounded ENTIRELY in the source text. Use these labelled sections, each starting on its own line, with NO markdown symbols (no **, no #):
+
+In short: one sentence capturing the single most important development, with the key name or number.
+What happened:
+- 4 to 7 bullets (use 6 to 8 if the article is long), each a concrete fact NOT already in the headline: a name, a number, a dollar amount, a date, a place, or a short direct quote. Start each with "- ".
+Why it matters: 1 to 2 sentences on the stakes and context beyond the headline.
+What's next: 1 to 2 sentences ONLY if the source states a specific next step or open question; otherwise omit this whole section.
+Who said what: named people/organizations and their short quotes, ONLY if the article contains them; otherwise omit this whole section.
+
+Rules: every fact must come from the source text — never add outside facts, never pad to reach a length. Never paraphrase the headline. BANNED: "as the situation unfolds", "only time will tell", "this is a developing story", "the provided content", "this article discusses".`;
 }
 
 // ── User content ─────────────────────────────────────────────────────────────
@@ -251,7 +266,9 @@ export default async function handler(req, res) {
   // Tier-(b) preview: client sets `preview:true` when it's summarizing an RSS snippet
   // because extraction failed. Tighten the prompt so the model doesn't pad a blurb.
   const isPreview = !!body.preview && EXTRACT_MODES.has(m);
-  const system = buildSystem(type, m) + (isPreview ? SNIPPET_CONSTRAINT : '');
+  // ADD-2.1: Short vs Detailed (default Detailed). Short only applies to the structured summary.
+  const isShort = body.detail === 'short' && m === 'summary';
+  const system = buildSystem(type, m) + (isPreview ? SNIPPET_CONSTRAINT : '') + (isShort ? SHORT_CONSTRAINT : '');
   const payload = {
     system,
     user:   buildUser(t, c, m),

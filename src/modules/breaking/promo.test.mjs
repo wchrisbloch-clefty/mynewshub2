@@ -17,6 +17,9 @@ const PROMO = [ // these MUST be flagged (isPromoItem === true)
   { id: 'P11', title: 'ESPN BET promo code: odds boost for new users', source: 'ESPN', link: 'https://espnbet.com/offer' },
   { id: 'P12', title: 'Normal-looking headline about tech', source: 'Reuters', link: 'https://example.com/betting/promo/thing' }, // promo via URL shape
   { id: 'P13', title: 'A story', source: 'DraftKings Network', link: 'https://news.example.com/a' }, // promo via source
+  { id: 'P14', title: 'Critical Power Supplement: cooling the AI data center', source: 'Trade Pub', link: 'https://x.com/supplement' }, // AI1.6 trade supplement
+  { id: 'P15', title: 'Advertising Supplement — The Future of Grid Storage', source: 'Energy Trade', link: 'https://x.com/s' }, // AI1.6
+  { id: 'P16', title: 'Advertorial: why this battery wins', source: 'Vendor', link: 'https://x.com/ad' }, // AI1.6
 ];
 
 const NEGATIVE = [ // these MUST survive (isPromoItem === false)
@@ -32,6 +35,8 @@ const NEGATIVE = [ // these MUST survive (isPromoItem === false)
   { id: 'N10', title: 'Senate passes sweeping energy bill', source: 'NPR', link: 'https://npr.org/energy' },
   { id: 'N11', title: 'Apple unveils new chip at fall event', source: 'The Verge', link: 'https://theverge.com/apple' },
   { id: 'N12', title: 'Hurricane Milton makes landfall on Gulf Coast', source: 'NHC', link: 'https://nhc.noaa.gov/milton' },
+  { id: 'N13', title: 'Special Report: Climate summit reaches historic deal', source: 'Reuters', link: 'https://reuters.com/special-report/climate' }, // AI1.6: real "Special Report" stays news
+  { id: 'N14', title: 'Health supplements market grows 12% this year', source: 'CNBC', link: 'https://cnbc.com/supplements' }, // AI1.6: "supplements" in real news is not promo
 ];
 // N9 uses "parlay" which our rule flags; reword it to a real non-promo sentence.
 NEGATIVE[8] = { id: 'N9', title: 'How a series of policy changes reshaped the energy market', source: 'The Atlantic', link: 'https://theatlantic.com/x' };

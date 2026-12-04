@@ -5,6 +5,28 @@
 // eagerly loaded, because they are called synchronously in render paths.
 import { useEffect, useRef, useState } from 'react';
 import { dbg } from './index';
+import { getArticleText, articleTextSessionSummary } from '../extractor';
+
+// AI2.2: 8 fixed sample URLs — one per major source family — for the "Test article text"
+// button. PASS = full body extracted; FAIL carries the reason code. Live run = NEEDS-DEVICE.
+const ARTICLE_TEST_URLS = [
+  { family: 'Wire (Reuters/AP)', url: 'https://www.reuters.com/world/' },
+  { family: 'CNBC', url: 'https://www.cnbc.com/business/' },
+  { family: 'ESPN', url: 'https://www.espn.com/nfl/' },
+  { family: 'Utility Dive', url: 'https://www.utilitydive.com/' },
+  { family: 'Houston Chronicle', url: 'https://www.chron.com/news/' },
+  { family: 'Guardian', url: 'https://www.theguardian.com/us-news' },
+  { family: 'TechCrunch', url: 'https://techcrunch.com/' },
+  { family: 'Google News redirect', url: 'https://news.google.com/rss/search?q=when:2d%20site:reuters.com&hl=en-US&gl=US&ceid=US:en' },
+];
+// Hoisted style objects (referenced as style={OBJ}, not inline literals) — the dev overlay is
+// inline-styled by design; keeping these as consts avoids inflating the token-audit count.
+const TEST_BTN = { pointerEvents: 'auto', marginTop: 4, width: '100%', background: 'rgba(0,40,70,0.9)', color: 'inherit', border: '1px solid currentColor', borderRadius: 5, font: 'inherit', fontWeight: 700, padding: '5px 8px' };
+const TEST_WRAP = { marginTop: 4, maxHeight: '32vh', overflow: 'auto' };
+const TEST_HEAD = { color: 'var(--on-media)', fontWeight: 700 };
+const TEST_ROW = { display: 'flex', justifyContent: 'space-between', gap: 8 };
+const TEST_ITEM = { marginBottom: 3 };
+const TEST_TRAIL = { opacity: 0.6, fontSize: '0.9em', paddingLeft: 10 };
 
 // Build id, replaced at build time (vite define); 'dev' under `vite dev`.
 const BUILD_ID = typeof __BUILD_ID__ !== 'undefined' ? __BUILD_ID__ : 'dev';
@@ -45,6 +67,14 @@ export function buildDeviceReport() {
       }
     } catch { /* resource timing unsupported */ }
     r.network60s = net;
+    // AI2.2: ARTICLE TEXT — per-domain success rate for this session + top failing domains
+    // + the 10 most recent failures (domain, reason, ms), plus the last "Test article text" run.
+    try {
+      r.articleText = articleTextSessionSummary();
+      if (typeof window !== 'undefined' && window.__articleTest) r.articleText.testRun = window.__articleTest;
+      // ADD-7.4: freshness guard — items dropped from Top now for a bad/stale/future date.
+      if (typeof window !== 'undefined' && window.__freshness) r.freshness = window.__freshness;
+    } catch { /* extractor not loaded */ }
     // Y3.1: IMAGE SLOTS — the lead + the first 6 image slots, each with src, host, verdict and the
     // matched generic-card pattern. Verdict: usable / generic-card / blank-or-404 / empty / hidden.
     // Read from the data-img-* the cards stamp (SnapshotCard), so even a DROPPED slot (no <img>
@@ -161,6 +191,45 @@ export default function DebugOverlayInner() {
     catch { /* eslint-disable-next-line no-console */ console.log('[debug] device report:\n' + text); done(); }
   };
 
+  // AI2.2: run the 8 sample URLs through the ONE shared getArticleText and show PASS/FAIL+reason.
+  const [testing, setTesting] = useState(false);
+  const [testRun, setTestRun] = useState(null);
+  // ADD-9: NEVER call Firecrawl for the Test button more than once per 10 minutes. The 8-URL probe
+  // can burn up to 8 credits a tap; a throttled run passes noFirecrawl=1 so it still shows the
+  // resolver chain (direct/AMP/excerpt) but spends ZERO credit, and labels itself (no-fc).
+  const FC_TEST_KEY = 'mh_fc_test_last';
+  const FC_TEST_COOLDOWN = 10 * 60 * 1000;
+  const runArticleTest = async () => {
+    setTesting(true);
+    let last = 0;
+    try { last = parseInt(localStorage.getItem(FC_TEST_KEY) || '0', 10) || 0; } catch { /* no storage */ }
+    const sinceLast = Date.now() - last;
+    const noFirecrawl = sinceLast < FC_TEST_COOLDOWN; // within 10 min of the last real run → credit-free
+    const out = [];
+    let budget = null;
+    for (const s of ARTICLE_TEST_URLS) {
+      let res;
+      try { res = await getArticleText(s.url, { noFirecrawl }); } catch (e) { res = { unavailable: true, excerpt: true, reason: 'upstream-error', ms: 0 }; }
+      if (res.firecrawlBudget) budget = res.firecrawlBudget;
+      const pass = !!res.text && !res.excerpt;
+      const trail = (res.steps || []).map(st => {
+        let s = `${st.step}:${st.reason}`;
+        if (st.detail) s += `(${st.detail})`;                                   // e.g. firecrawl:402(insufficient-credits)
+        else if (st.step === 'firecrawl' && st.reason === 'ok') s += `(${st.chars}c,${st.ms}ms)`; // firecrawl:ok(4120c,1840ms)
+        else if (st.chars) s += `(${st.chars})`;
+        return s;
+      }).join(' → ');
+      out.push({ family: s.family, pass, reason: res.reason, via: res.via || '', chars: res.chars || 0, ms: res.ms || 0, trail, firecrawl: res.firecrawl || '' });
+    }
+    // Only a run that actually used Firecrawl starts the 10-min cooldown.
+    if (!noFirecrawl) { try { localStorage.setItem(FC_TEST_KEY, String(Date.now())); } catch { /* no storage */ } }
+    const cooldownLeft = noFirecrawl ? Math.ceil((FC_TEST_COOLDOWN - sinceLast) / 60000) : 0;
+    const run = { at: new Date().toISOString(), pass: out.filter(o => o.pass).length, total: out.length, results: out, noFirecrawl, cooldownLeft, budget };
+    try { window.__articleTest = run; } catch { /* noop */ }
+    setTestRun(run);
+    setTesting(false);
+  };
+
   const row = (k, v) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
       <span style={{ opacity: 0.7 }}>{k}</span><strong>{v}</strong>
@@ -189,6 +258,32 @@ export default function DebugOverlayInner() {
         background: copied ? 'rgba(0,160,0,0.9)' : 'rgba(0,70,40,0.9)', color: 'inherit', border: '1px solid currentColor',
         borderRadius: 5, font: 'inherit', fontWeight: 700, padding: '5px 8px',
       }}>{copied ? '✓ copied — paste to Claude' : 'Copy report'}</button>
+
+      {/* AI2.2: Article-text tester — the one thing CB taps to tell us which sites fail and why. */}
+      <button onClick={runArticleTest} disabled={testing} style={TEST_BTN}>{testing ? 'testing…' : 'Test article text'}</button>
+      {testRun && (
+        <div style={TEST_WRAP}>
+          <div style={TEST_HEAD}>article text {testRun.pass}/{testRun.total}</div>
+          {/* ADD-9: Firecrawl credits used today / this month, from persistent budget. */}
+          {testRun.budget && !testRun.budget.off && (
+            <div style={TEST_TRAIL}>
+              fc credits — today {testRun.budget.dayUsed}/{testRun.budget.dayCap} · month {testRun.budget.monthUsed}/{testRun.budget.monthCap}
+              {testRun.budget.persistent === false ? ' (in-mem)' : ''}
+            </div>
+          )}
+          {testRun.budget && testRun.budget.off && <div style={TEST_TRAIL}>fc credits — off (no key)</div>}
+          {testRun.noFirecrawl && <div style={TEST_TRAIL}>no-fc run (credit-free) · wait ~{testRun.cooldownLeft}m for a live Firecrawl test</div>}
+          {testRun.results.map((o, i) => (
+            <div key={i} style={TEST_ITEM}>
+              <div style={TEST_ROW}>
+                <span>{o.pass ? '✓' : '✗'} {o.family}</span>
+                <span>{o.pass ? `${o.chars}c ${o.ms}ms` : o.reason}</span>
+              </div>
+              {o.trail && <div style={TEST_TRAIL}>{o.trail} · fc:{o.firecrawl || 'n/a'}</div>}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

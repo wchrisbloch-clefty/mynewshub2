@@ -1,6 +1,6 @@
 // AE6.1: whole-word sub-category matching. The old substring filter lit up short keys INSIDE
 // other words; these lock in that it no longer does.
-import { wholeWordMatch, anyWholeWord } from '../../src/modules/text-match.js';
+import { wholeWordMatch, anyWholeWord, isAcronymKey, caseSensitiveWholeWord } from '../../src/modules/text-match.js';
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); } };
@@ -36,6 +36,14 @@ ok(anyWholeWord('Refinery fire forces evacuation in Pasadena', MAJOR), 'refinery
 ok(anyWholeWord('Grid emergency declared as demand spikes', MAJOR), 'grid emergency opens the gate');
 ok(!anyWholeWord('Houston Auto Show opens at NRG Center this weekend', MAJOR), 'auto show stays local-only (gate shut)');
 ok(!anyWholeWord('City approves new floodlight budget', MAJOR), "'floodlight' does not fire 'flood'");
+
+// ── ADD-7.6: acronym key "AI" — case-sensitive whole-word, no false positives ──
+ok(isAcronymKey('AI') && isAcronymKey('A.I.') && isAcronymKey('EV') && !isAcronymKey('energy') && !isAcronymKey('Trump'), 'ADD-7.6 isAcronymKey');
+ok(caseSensitiveWholeWord('Nvidia unveils new AI chip for data centers', 'AI'), "ADD-7.6 'AI' matches a real AI headline");
+ok(!caseSensitiveWholeWord('Ventura County rain brings flooding risk', 'AI'), "ADD-7.6 'AI' does NOT match 'rain'");
+ok(!caseSensitiveWholeWord('Russia tanks roll toward the border', 'AI'), "ADD-7.6 'AI' does NOT match 'Russia tanks'");
+ok(!caseSensitiveWholeWord('Dominion lawsuits move forward', 'AI'), "ADD-7.6 'AI' does NOT match 'Dominion lawsuits'");
+ok(!caseSensitiveWholeWord('the airplane landed safely', 'AI'), "ADD-7.6 'AI' does NOT match lowercase 'ai' in 'airplane'");
 
 console.log(`\nWHOLEWORD — ${fail} failures, ${pass} passed`);
 console.log(fail === 0 ? 'ALL PASS' : 'FAILURES ABOVE');
