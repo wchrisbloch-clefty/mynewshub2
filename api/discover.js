@@ -79,6 +79,22 @@ export default async function handler(req, res) {
 
   let body;
   try { body = await readBody(req); } catch { return res.status(400).json({ error: 'Bad body' }); }
+
+  // AJ1: web-search ladder (Brave → Firecrawl under the daily cap → handoff buttons). No new api file.
+  if (body.mode === 'search') {
+    const q = String(body.q || '').slice(0, 300);
+    try {
+      const { runWebSearch } = await import('../lib/search-web.js');
+      const out = await runWebSearch(q);
+      res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=1200');
+      return res.status(200).json(out);
+    } catch {
+      // never leave the reader stranded — always hand back the external-search buttons
+      const e = encodeURIComponent(q);
+      return res.status(200).json({ results: [], provider: 'handoff', note: 'Web search unavailable — use the buttons.', capLeft: 0,
+        handoffs: [{ name: 'Google', url: `https://www.google.com/search?q=${e}` }, { name: 'DuckDuckGo', url: `https://duckduckgo.com/?q=${e}` }, { name: 'Bing', url: `https://www.bing.com/search?q=${e}` }] });
+    }
+  }
   const keywords = (Array.isArray(body.keywords) ? body.keywords : []).filter(Boolean).slice(0, 4);
   const followedNorm = (Array.isArray(body.followedSources) ? body.followedSources : []).map(norm).filter(Boolean);
   const category = String(body.category || 'general');

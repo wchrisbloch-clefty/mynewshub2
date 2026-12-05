@@ -16,7 +16,7 @@ const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch
 function clustersFromArticles(articles) {
   const by = new Map();
   for (const a of articles || []) {
-    const k = clusterKey ? clusterKey(a) : (a.title || '').slice(0, 48).toLowerCase();
+    const k = clusterKey ? clusterKey(a.title) : (a.title || '').slice(0, 48).toLowerCase();
     const c = by.get(k) || { key: k, title: a.title || '', outlets: new Set() };
     if (a.source) c.outlets.add(a.source);
     by.set(k, c);

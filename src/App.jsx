@@ -132,6 +132,8 @@ const AlsoMoving = lazy(() => import('./modules/also-moving/AlsoMoving').then(m 
 const TrendingV2Section = lazy(() => import('./modules/trending-v2/TrendingV2Section').then(m => ({ default: m.TrendingV2Section })));
 // AJ3: For You lane — lazy; interest-matched stories with "because you follow X".
 const ForYouLane = lazy(() => import('./modules/interests/ForYouLane').then(m => ({ default: m.ForYouLane })));
+// AJ1: Search v2 full page — lazy (the small search input stays in the initial chunk).
+const SearchV2Panel = lazy(() => import('./modules/search-v2/SearchV2Panel').then(m => ({ default: m.SearchV2Panel })));
 const prefetchLazy = () => { import('./modules/concierge'); import('./modules/voices/ResolveModal'); import('./modules/x-pulse'); import('./modules/analyze/AnalyzePanel'); import('./modules/reader/ArticleReader'); prefetchCustomize(); Object.values(PAGE_IMPORTERS).forEach(f => f()); };
 // Icons: single set (lucide-react), fixed size per context — item 7.
 import { Settings, RefreshCw, Moon, Sun, User,
@@ -7020,7 +7022,7 @@ function Wordmark({ height = 24 }) {
 // the auto-hide-on-scroll-down behavior (mobile only — drives translate).
 function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatOpen,
                  onCustomize, onRefresh, breakingItems, onTickerClick,
-                 isMobile, mobileSearchOpen, onMobileSearchToggle, weatherCities, hiddenIndices,
+                 isMobile, onOpenFullSearch, mobileSearchOpen, onMobileSearchToggle, weatherCities, hiddenIndices,
                  onAnalyze, searchHistory, trendingTopics, onAccount, signedIn,
                  favTeams, onGoToSports}) {
   dbgRender('TopBar'); // J2: confirm scroll re-renders ONLY TopBar, not App/pages
@@ -7280,7 +7282,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
             <div className={`search-wrap ${searchOpenDesktop?'open':''}`}>
               {!searchOpenDesktop && (
                 <button className="nav-icon-btn" title="Search" aria-label="Open search"
-                  onClick={()=>{ setSearchOpenDesktop(true); setSearchFocused(true); }}>
+                  onClick={()=>{ if(onOpenFullSearch){ onOpenFullSearch(); } else { setSearchOpenDesktop(true); setSearchFocused(true); } }}>
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 </button>
               )}
@@ -8779,6 +8781,7 @@ export default function App() {
     sv('myTopics', next); return next;
   });
   const [search, setSearch]     = useState('');
+  const [searchV2, setSearchV2] = useState(false); // AJ1: the elite full-search overlay
   const [dark, setDark]         = useState(()=>{
     // Respect the OS preference on first load (no saved choice yet); once the user
     // toggles, the saved value persists and overrides system (Pass L item 6).
@@ -10144,6 +10147,7 @@ export default function App() {
           onCustomize={()=>openCustomize('keywords','general')} onRefresh={smartRefresh}
           breakingItems={breakingItems} onTickerClick={handleTickerClick}
           isMobile={isMobile}
+          onOpenFullSearch={() => setSearchV2(true)}
           mobileSearchOpen={mobileSearchOpen}
           onMobileSearchToggle={() => setMobileSearchOpen(o => !o)}
           weatherCities={weatherCities}
@@ -10337,6 +10341,13 @@ export default function App() {
       {readerArticle && <Suspense fallback={null}><ArticleReader article={readerArticle} onClose={() => setReaderArticle(null)} onAskInChat={(a)=>setChatContext(a)}
         related={getReaderRelated(readerArticle)} onOpen={(a)=>setReaderArticle(a)}
         fetchAISummary={fetchAISummary} formatDate={fmtDate} previewLabel={PREVIEW_LABEL} TakeawaysContent={TakeawaysContent}/></Suspense>}
+      {/* AJ1: Search v2 — elite full-search overlay (My feed / News / Web / Sources). */}
+      {searchV2 && <Suspense fallback={null}><SearchV2Panel
+        articles={Object.values(arts).flat()}
+        initialQuery={search}
+        onReadItem={(a)=>{ setSearchV2(false); if(a && a.link){ setReaderArticle(a); } }}
+        onFollowSearch={(qq)=>{ toggleTopic(qq); }}
+        onClose={() => setSearchV2(false)}/></Suspense>}
       {/* Perspectives panel (sources + X Pulse + AI key points) */}
       {perspArticle && <PerspectivesPanel article={perspArticle} onClose={() => setPerspArticle(null)}/>}
       {/* Paste & Brief panel */}
