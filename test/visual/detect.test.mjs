@@ -4,7 +4,7 @@
 // default/og-default FILENAME) must read as generic-card (dropped, never shown over the headline).
 // This locks in the Y3.2 tightening: the old patterns matched "default"/"commercial" ANYWHERE in the
 // URL and would have wrongly dropped the first three. Pure-logic test (no browser) over ./detect.
-import { isGenericCard, hasUsableImage, imageVerdict, GENERIC_CARD_UNVERIFIED } from '../../src/modules/source-image/detect.js';
+import { isGenericCard, hasUsableImage, imageVerdict, GENERIC_CARD_UNVERIFIED, isVideoUrl, repeatedImageUrls } from '../../src/modules/source-image/detect.js';
 
 let pass = 0, fail = 0;
 const ok = (cond, msg) => { if (cond) { pass++; } else { fail++; console.log('FAIL ' + msg); } };
@@ -45,6 +45,30 @@ for (const u of FALLBACK) {
 ok(imageVerdict('').verdict === 'empty', 'empty src should be verdict=empty');
 ok(imageVerdict(undefined).verdict === 'empty', 'undefined src should be verdict=empty');
 ok(hasUsableImage('') === false, 'empty src should not be usable');
+
+// ── ADD-3.1: video / stream URLs are not images ──
+ok(isVideoUrl('https://cdn.ex.com/clip.mp4') === true, '.mp4 is a video url');
+ok(isVideoUrl('https://cdn.ex.com/live.m3u8?t=1') === true, '.m3u8 (with query) is a video url');
+ok(isVideoUrl('https://cdn.ex.com/stream.mpd') === true && isVideoUrl('https://cdn.ex.com/v.webm') === true, '.mpd/.webm are video urls');
+ok(isVideoUrl('https://cdn.ex.com/photo.jpg') === false, '.jpg is not a video url');
+ok(hasUsableImage('https://cdn.ex.com/clip.mp4') === false, 'a video url is not a usable image');
+ok(imageVerdict('https://cdn.ex.com/clip.mp4').verdict === 'video-url', 'video url → verdict video-url');
+
+// ── ADD-3.3: generic/stock filename + path tokens ──
+ok(isGenericCard('https://cdn.cnn.com/cnnnext/dam/assets/fox-news-headquarters.jpg') === true, 'CNN fox-news-headquarters.jpg → generic');
+ok(imageVerdict('https://cdn.cnn.com/.../fox-news-headquarters.jpg').verdict === 'generic-card', 'headquarters → verdict generic-card');
+ok(isGenericCard('https://ex.com/img/stock-photo.jpg') === true, 'stock-photo.jpg → generic');
+ok(isGenericCard('https://ex.com/assets/site-banner.png') === true, 'site-banner.png → generic');
+ok(isGenericCard('https://ex.com/logos/espn.png') === true, '/logos/ path segment → generic');
+// must NOT over-match a real media id that merely contains the letters
+ok(isGenericCard('https://i.guim.co.uk/img/media/8f3b2logo9c0a/0_0_3000/master/3000.jpg') === false, 'media id containing "logo" is NOT generic (conservative)');
+
+// ── ADD-3.3: an image repeated across >=3 items ──
+{
+  const items = [{ img: 'a.jpg' }, { img: 'a.jpg' }, { img: 'a.jpg' }, { img: 'b.jpg' }, { img: 'b.jpg' }];
+  const rep = repeatedImageUrls(items);
+  ok(rep.has('a.jpg') && !rep.has('b.jpg'), 'image used 3x flagged, 2x not');
+}
 
 console.log(`\nDETECT — ${pass} assertions passed, ${fail} failed`);
 console.log(fail === 0 ? 'ALL PASS' : 'FAILURES ABOVE');

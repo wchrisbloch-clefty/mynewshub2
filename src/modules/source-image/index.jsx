@@ -15,7 +15,7 @@ import { useState, useEffect } from 'react';
 // Y3.2: the detection logic lives in ./detect (pure, no JSX) so it can be unit-tested in Node
 // (detect.test.mjs). Re-exported here so every existing importer of '../source-image' is unchanged.
 import { hasUsableImage, imgReferrerPolicy, imageVerdict } from './detect';
-export { GENERIC_CARD_PATTERNS, GENERIC_CARD_UNVERIFIED, isGenericCard, hasUsableImage, imageVerdict, imgReferrerPolicy } from './detect';
+export { GENERIC_CARD_PATTERNS, GENERIC_CARD_UNVERIFIED, isGenericCard, hasUsableImage, imageVerdict, imgReferrerPolicy, isVideoUrl, repeatedImageUrls } from './detect';
 
 export function SourceImage({ src, alt = '', variant = 'row', className = '' }) {
   const usable = hasUsableImage(src);
