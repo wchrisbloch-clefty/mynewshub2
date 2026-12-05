@@ -1,0 +1,58 @@
+// AJ2: Trending v2 signal fetchers. All free, no key. Each is injectable (fetchImpl) for tests, so
+// the pure logic is covered in-sandbox; LIVE fetches are NEEDS-DEVICE (no egress here). Results are
+// cached 15 min in sessionStorage, fetched AFTER first paint, abortable on tab hide — NO polling.
+//
+// S1 Google Trends daily RSS (multi-geo)  S2 Wikipedia most-viewed (spike vs 7-day mean)
+// S3 Hacker News top stories (Firebase)    S5 GDELT DOC 2.0 (behind a flag; skipped by default)
+
+export const GEOS = ['US', 'GB', 'CA', 'AU', 'IN', 'DE', 'JP', 'BR', 'MX'];
+const CACHE_MS = 15 * 60e3;
+
+const ssGet = (k) => { try { const r = JSON.parse(sessionStorage.getItem(k) || 'null'); return (r && Date.now() - r.at < CACHE_MS) ? r.v : null; } catch { return null; } };
+const ssSet = (k, v) => { try { sessionStorage.setItem(k, JSON.stringify({ at: Date.now(), v })); } catch { /* private mode */ } };
+
+// S1 — Google Trends daily RSS for one geo → list of trend terms. `fetchText` returns the RSS string.
+export async function googleTrends(geo, { fetchText, signal } = {}) {
+  const key = `tv2_gt_${geo}`; const c = ssGet(key); if (c) return c;
+  const url = `https://trends.google.com/trending/rss?geo=${encodeURIComponent(geo)}`;
+  const xml = await fetchText(url, { signal });
+  const terms = [...String(xml || '').matchAll(/<title>([\s\S]*?)<\/title>/g)]
+    .map((m) => m[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim())
+    .filter((t) => t && !/Daily Search Trends/i.test(t));
+  ssSet(key, terms); return terms;
+}
+
+// S2 — Wikipedia most-viewed yesterday with a spike ratio vs the 7-day mean (fetchJson injected).
+export async function wikipediaTop({ fetchJson, signal, now = Date.now() } = {}) {
+  const key = 'tv2_wiki'; const c = ssGet(key); if (c) return c;
+  const d = (off) => { const t = new Date(now - off * 864e5); return [t.getUTCFullYear(), String(t.getUTCMonth() + 1).padStart(2, '0'), String(t.getUTCDate()).padStart(2, '0')]; };
+  const api = (y, m, day) => `https://api.wikimedia.org/feed/v1/wikipedia/en/featured/${y}/${m}/${day}`;
+  const [y, m, day] = d(1);
+  const j = await fetchJson(api(y, m, day), { signal });
+  const most = (j && j.mostread && j.mostread.articles) || [];
+  const out = most.slice(0, 25).map((a) => ({
+    term: String(a.titles?.normalized || a.title || '').replace(/_/g, ' '),
+    views: a.views || 0,
+    spike: a.view_history && a.view_history.length ? +(a.views / (a.view_history.reduce((s, v) => s + (v.views || 0), 0) / a.view_history.length || 1)).toFixed(2) : null,
+  })).filter((x) => x.term && !/^(Main Page|Special:|Wikipedia:)/.test(x.term));
+  ssSet(key, out); return out;
+}
+
+// S3 — Hacker News top stories (Firebase) → titles (tech/AI). `fetchJson` injected.
+export async function hackerNewsTop({ fetchJson, signal, limit = 30 } = {}) {
+  const key = 'tv2_hn'; const c = ssGet(key); if (c) return c;
+  const ids = await fetchJson('https://hacker-news.firebaseio.com/v0/topstories.json', { signal });
+  const top = (ids || []).slice(0, limit);
+  const stories = await Promise.all(top.slice(0, 15).map((id) => fetchJson(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, { signal }).catch(() => null)));
+  const out = stories.filter(Boolean).map((s) => ({ term: s.title, url: s.url, score: s.score || 0 }));
+  ssSet(key, out); return out;
+}
+
+// S5 — GDELT DOC 2.0 volume spikes. OFF by default (bytes/latency); returns [] unless enabled.
+export async function gdeltSpikes({ enabled = false, fetchJson, signal } = {}) {
+  if (!enabled || !fetchJson) return [];
+  try {
+    const j = await fetchJson('https://api.gdeltproject.org/api/v2/doc/doc?query=domainis:news&mode=timelinevolraw&format=json', { signal });
+    return (j && j.timeline) ? [] : []; // placeholder shape; real spike extraction added when enabled on device
+  } catch { return []; }
+}

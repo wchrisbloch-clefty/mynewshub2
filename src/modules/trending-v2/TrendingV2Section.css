@@ -1,0 +1,21 @@
+/* AJ2: Trending v2 surface. Lazy-chunk styles (kept out of initial GLOBAL_CSS). Tokens only. */
+.tv2 { margin: var(--s5) 0; }
+.tv2-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); }
+.tv2-region { display: inline-flex; gap: 2px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-full); padding: 2px; }
+.tv2-region button { font-family: inherit; font-size: var(--fs-label); font-weight: 700; color: var(--text3); background: none; border: none; border-radius: var(--radius-full); padding: 3px 10px; cursor: pointer; }
+.tv2-region button.on { color: var(--text); background: var(--surface); }
+.tv2-lane { margin-bottom: var(--s3); }
+.tv2-lane-label { font-family: var(--font-sans); font-size: var(--fs-label); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text3); margin-bottom: 6px; }
+.tv2-chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.tv2-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-full); padding: 4px 6px 4px 11px; max-width: 100%; }
+.tv2-chip-term { font-family: inherit; font-size: var(--fs-meta); font-weight: 600; color: var(--text); background: none; border: none; cursor: pointer; padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
+.tv2-why { font-size: var(--fs-label); color: var(--text3); white-space: nowrap; }
+.tv2-star, .tv2-mute { font-family: inherit; font-size: var(--fs-meta); line-height: 1; color: var(--text3); background: none; border: none; cursor: pointer; padding: 0 2px; }
+.tv2-star:hover, .tv2-mute:hover { color: var(--text); }
+.tv2-worldwide .tv2-chip-term { font-weight: 700; }
+/* phone-first: the strip scrolls horizontally, chips never wrap past the edge */
+@media (max-width: 640px) {
+  .tv2-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .tv2-chips::-webkit-scrollbar { display: none; }
+  .tv2-why { display: none; } /* keep phone chips compact; why shows on tap/title */
+}
