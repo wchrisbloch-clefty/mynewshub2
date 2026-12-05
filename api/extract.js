@@ -22,6 +22,7 @@ const CHAIN_DEADLINE_MS = 26000;
 import { resolveArticleText, makeRing, MIN_OK, MAX_CHARS } from '../lib/article-text.js';
 import { makePersistentBudget } from '../lib/fc-budget.js';
 import { isSafeHttpUrl, safeFetch } from '../lib/url-guard.js';
+import { supabaseDebugStatus } from '../lib/supabase-env.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 const ARTICLE_HEADERS = {
@@ -181,8 +182,11 @@ export default async function handler(req, res) {
   if (data.firecrawl == null) data.firecrawl = firecrawlOn() ? 'n/a' : 'skipped(no-key)';
   // ADD-9: day + month credits used so far, read from persistent storage (in-memory fallback inside).
   data.firecrawlBudget = firecrawlOn() ? await BUDGET.state() : { off: true };
+  // AJ5: report-safe Supabase status (booleans + matched variable NAMES only — never a key value).
+  data.supabase = supabaseDebugStatus();
 
   // Only cache a real success (never cache excerpt/failure — it may recover later).
-  if (data.reason === 'ok' && !data.excerpt) cache.set(ck, { at: Date.now(), data });
+  // AJ5: never cache the supabase status onto a long-lived entry (it's env state, not article data).
+  if (data.reason === 'ok' && !data.excerpt) cache.set(ck, { at: Date.now(), data: { ...data, supabase: undefined } });
   return res.status(200).json(data);
 }
