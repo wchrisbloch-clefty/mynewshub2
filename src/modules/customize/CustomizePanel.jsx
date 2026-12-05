@@ -11,6 +11,8 @@ import { VOICE_PLATFORMS } from '../voices/model';
 import './CustomizePanel.css'; // DIET: the .cp-/.cz- rules moved out of App.jsx GLOBAL_CSS load here (lazy chunk)
 import { rankOf } from '../ranking'; // AG1.3: source rank for the Test-all report
 import { ALL_AREAS, NEIGHBOURHOODS } from '../houston'; // ADD-8 (4b): Local "Your areas" setting
+import { interestId } from '../interests/model'; // AJ3: Interests tab
+import { CURATED, CURATED_GROUPS } from '../interests/onboarding';
 import { AETHER_PEOPLE, AETHER_X_VOICES } from '../voices/aether-import'; // AG5.2: import roster (lazy)
 import { bulkAccept } from '../voices/bulk-accept'; // AH1: bulk accept-all (lazy chunk)
 import './CustomizePanel.css'; // AG1.3/AG6.1: lazy-chunk styles (kept out of initial GLOBAL_CSS)
@@ -23,7 +25,8 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
   voices, onAddVoice, removeVoiceById, reorderVoice, onResolveVoice, onTestVoices, voicesTest, searchKeyPresent,
   seedQueue, onAcceptSeed, onSkipSeed, onFindVoices, onImportAether, onSetVoices, aeAdded = 0, showAlt = true, onToggleAlt, fetchRSS,
   CATS, INDICES, DEFAULT_WEATHER_CITIES, DEFAULT_SOCIAL, BRIEFING_PRIORITY_SOURCES, SOCIAL_META,
-  localAreas = ALL_AREAS, onToggleArea}) {
+  localAreas = ALL_AREAS, onToggleArea,
+  interests = [], onCycleInterest, onAddInterest}) {
   const [lf, setLf] = useState(JSON.parse(JSON.stringify(feeds)));
   const [lk, setLk] = useState(JSON.parse(JSON.stringify(kw)));
   const [la, setLa] = useState([...alerts]);
@@ -158,9 +161,9 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
         <div className="cp-head"><span className="cp-title">Customize</span><button className="cp-x" onClick={onClose}><XIcon size={13} aria-hidden="true"/></button></div>
         <div className="cp-body">
           <div className="cp-sec-tabs">
-            {['keywords','alerts','sources','social','voices','watchlist','teams','local','datastrip','briefing'].map(t=>(
+            {['interests','keywords','alerts','sources','social','voices','watchlist','teams','local','datastrip','briefing'].map(t=>(
               <button key={t} className={`cp-sec-tab ${secTab===t?'active':''}`} onClick={()=>setSecTab(t)}>
-                {t==='keywords'?'Keywords':t==='alerts'?'Alerts':t==='sources'?'Sources':t==='social'?'Social':t==='voices'?'Voices':t==='watchlist'?'Watchlist':t==='teams'?'Teams':t==='local'?'Local':t==='briefing'?'Briefing':'Data Strip'}
+                {t==='interests'?'Interests':t==='keywords'?'Keywords':t==='alerts'?'Alerts':t==='sources'?'Sources':t==='social'?'Social':t==='voices'?'Voices':t==='watchlist'?'Watchlist':t==='teams'?'Teams':t==='local'?'Local':t==='briefing'?'Briefing':'Data Strip'}
               </button>
             ))}
           </div>
@@ -499,6 +502,41 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
             </div>
           )}
 
+          {secTab==='interests' && (
+            <div className="cp-sec">
+              <div className="cp-lbl">Interests</div>
+              <div className="cp-desc">Tap an interest to cycle Follow → Love → Mute. Followed interests boost matching stories (Love counts more); muted topics are collapsed. Add from the picker below; CB's suggested picks are marked.</div>
+              {interests.length > 0 && (
+                <div className="cp-areas cp-int-current">
+                  {interests.map(it=>(
+                    <button key={it.id} type="button" className={`cp-area-chip ${it.muted?'muted':it.weight==='love'?'love':'on'}`}
+                      aria-label={`${it.label}: ${it.muted?'muted':it.weight}`} onClick={()=>onCycleInterest&&onCycleInterest(it.id)}>
+                      <span>{it.muted?'🔇':it.weight==='love'?'♥':'✓'}</span>
+                      <span>{it.label}</span>
+                      <span className="cp-area-tag">{it.type}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="cp-lbl cp-int-addlbl">Add interests</div>
+              {CURATED_GROUPS.map(g=>(
+                <div key={g} className="cp-int-group">
+                  <div className="cp-int-grouphead">{g}</div>
+                  <div className="cp-areas">
+                    {CURATED.filter(c=>c.group===g).map(c=>{
+                      const have = interests.some(i=>i.id===interestId(c.type,c.label));
+                      return (
+                        <button key={c.label} type="button" className={`cp-area-chip ${have?'on':''}`} disabled={have}
+                          onClick={()=>onAddInterest&&onAddInterest(c.type,c.label)}>
+                          <span>{have?'✓':'+'}</span><span>{c.label}</span>{c.cb&&!have&&<span className="cp-area-tag">suggested</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           {secTab==='local' && (
             <div className="cp-sec">
               <div className="cp-lbl">Your areas</div>

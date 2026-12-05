@@ -24,7 +24,7 @@ function clustersFromArticles(articles) {
   return [...by.values()].map((c) => ({ key: c.key, title: c.title, outlets: c.outlets.size }));
 }
 
-export function TrendingV2Section({ articles = [], interests = [], onFollow, variant = 'strip' }) {
+export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, variant = 'strip' }) {
   const [region, setRegion] = useState(() => ld('tv2_region', 'US'));
   const [lanes, setLanes] = useState(null);           // { in, beyond } or null (loading)
   const [muted, setMuted] = useState(() => new Set(ld('tv2_muted', [])));
@@ -70,7 +70,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, var
     return () => { clearTimeout(id); abortRef.current && abortRef.current.abort(); document.removeEventListener('visibilitychange', onHide); };
   }, [run]);
 
-  const mute = (term) => { setMuted((p) => { const n = new Set(p); n.add(term); sv('tv2_muted', [...n]); return n; }); };
+  const mute = (term) => { setMuted((p) => { const n = new Set(p); n.add(term); sv('tv2_muted', [...n]); return n; }); if (onMute) onMute(term); /* AJ3: write through to the interests model */ };
   const pickRegion = (r) => { setRegion(r); sv('tv2_region', r); };
 
   if (!lanes || (!lanes.in.length && !lanes.beyond.length)) return null; // silent until there's something
