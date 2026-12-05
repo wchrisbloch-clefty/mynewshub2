@@ -45,6 +45,18 @@ ok(houstonLocalSignal(S('War memorial in Arkansas rededicated')) === false, 'War
 ok(neighbourhoodBoost(S('Heights neighborhood association meets')).boost === 0, 'bare Heights (no Houston) → 0');
 ok(neighbourhoodBoost(S('Memorial neighborhood debates zoning')).boost === 0, 'bare Memorial (no Houston) → 0');
 
+// --- bare "Texas" is NOT a Houston signal; another Texas city keeps the ambiguous word false ---
+ok(houstonLocalSignal(S('Galleria mall opens in Dallas, Texas')) === false, 'Galleria in Dallas, Texas → NOT local (bare Texas is not a Houston signal)');
+ok(neighbourhoodBoost(S('Galleria mall opens in Dallas, Texas')).boost === 0, 'Galleria/Dallas → 0 boost');
+ok(houstonLocalSignal(S('Memorial High School in Frisco, Texas')) === false, 'Memorial HS in Frisco, Texas → NOT local');
+ok(neighbourhoodBoost(S('Memorial High School in Frisco, Texas')).boost === 0, 'Memorial/Frisco → 0 boost');
+// "Memorial Park" is a real Houston park, but with NO Houston signal in the text it stays false (documented):
+// the ambiguous word alone is not enough — a Houston-area term must co-occur.
+ok(houstonLocalSignal(S('Memorial Park trail reopens')) === false, 'Memorial Park trail (no signal) → stays false (documented)');
+ok(neighbourhoodBoost(S('Memorial Park trail reopens')).boost === 0, 'Memorial Park trail → 0 boost');
+// a genuine Houston Memorial story (Houston present) still counts:
+ok(houstonLocalSignal(S('Memorial area flooding closes Houston roads')) === true, 'Memorial + Houston → still local');
+
 // --- GUARDS: Bellaire other-state + Memorial proper-nouns/holiday/hospital ---
 ok(neighbourhoodBoost(S('Bellaire, Michigan approves new budget')).boost === 0, 'Bellaire, Michigan → 0');
 ok(houstonLocalSignal(S('Bellaire, Michigan approves new budget')) === false, 'Bellaire/Michigan → NOT local');

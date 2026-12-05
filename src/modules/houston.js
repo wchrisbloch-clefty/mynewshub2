@@ -15,17 +15,19 @@ const norm = s => (' ' + String(s || '').toLowerCase() + ' ');
 // Metro / county / suburb signals that make a story genuinely Houston-local.
 const METRO_RE = /\b(houston|harris county|h-?town|galveston|fort bend|montgomery county|brazoria|sugar land|the woodlands|pearland|baytown|pasadena, ?(tex|tx)|katy, ?(tex|tx)|cypress, ?(tex|tx)|humble, ?(tex|tx)|spring, ?(tex|tx)|conroe|texas medical center|nrg stadium|minute maid|toyota center|bush intercontinental|hobby airport|buffalo bayou)\b/;
 
-// A POSITIVE Houston/Texas context signal (broader than METRO_RE) — used to confirm that an ambiguous
-// neighbourhood word really refers to CB's Houston block and not a same-named place elsewhere.
-const HOUSTON_CTX_RE = /\b(houston|harris county|h-?town|galveston|fort bend|montgomery county|brazoria|sugar land|the woodlands|pearland|baytown|conroe|texas|\btex\b|\btx\b|brays bayou|white oak bayou|buffalo bayou|texas medical center|nrg stadium|minute maid|toyota center|bush intercontinental|hobby airport|\bh\.?i\.?s\.?d\b|\bisd\b|\b(713|281|832)\b)\b/;
+// A POSITIVE Houston-AREA context signal — used to confirm that an ambiguous neighbourhood word really
+// refers to CB's Houston block and not a same-named place elsewhere. Houston-area terms ONLY: bare
+// "Texas"/"TX" is deliberately NOT a signal (a Dallas or Frisco story is in Texas but not Houston), and
+// neither is a bare "ISD" (every Texas district is an ISD) — only HISD / Houston ISD.
+const HOUSTON_CTX_RE = /\b(houston|harris county|h-?town|galveston|fort bend|montgomery county|brazoria|sugar land|the woodlands|pearland|baytown|conroe|brays bayou|white oak bayou|buffalo bayou|texas medical center|nrg stadium|minute maid|toyota center|bush intercontinental|hobby airport|houston isd|\bhisd\b|\b(713|281|832)\b)\b/;
 
-// A COMPETING non-Texas US location — if present, an otherwise-ambiguous neighbourhood word (Bellaire,
-// River Oaks, West U) is NOT CB's. (Memorial/Galleria/Heights don't rely on this — they require a
-// positive Houston signal outright.) Texas is deliberately absent.
-const OTHER_STATE_RE = /\b(alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|milan|london|paris|chicago|d\.?c\.?)\b/;
+// A COMPETING non-Houston location — if present, an otherwise-ambiguous neighbourhood word (Bellaire,
+// River Oaks, West U) is NOT CB's unless a Houston signal also appears. Other US states, a few world
+// cities, AND major non-Houston TEXAS cities (so "Bellaire … Dallas, Texas" is not CB's Bellaire).
+const OTHER_STATE_RE = /\b(alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|milan|london|paris|chicago|d\.?c\.?|dallas|austin|san antonio|fort worth|el paso|arlington|corpus christi|plano|frisco|lubbock|laredo|irving|mckinney|denton|waco|round rock|amarillo)\b/;
 
 // Neighbourhood table: [regex, weight, key, mode].
-//   'ctx'   — ambiguous word; counts ONLY with a positive Houston/TX signal in the same text.
+//   'ctx'   — ambiguous word; counts ONLY with a positive Houston-AREA signal in the same text.
 //   'state' — distinctive but duplicated elsewhere; counts UNLESS another state/city is named
 //             (a positive Houston signal always confirms it).
 //   'always'— unique to Houston; always counts.
