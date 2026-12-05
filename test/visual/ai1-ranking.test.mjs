@@ -3,6 +3,7 @@ import { scoreStory, strictEligible, defaultEligible, interleaveByPublisher, cov
 import { contentClass, isOpinionOrLifestyle } from '../../src/modules/opinion/index.js';
 import { qualifyBreaking, breakingClusterKey, isHardNewsTitle, isJunkTitle } from '../../src/modules/breaking/index.js';
 import { categoryRelevant, filterSopByCategory } from '../../src/modules/state-of-play/select.js';
+import { interestBoost } from '../../src/modules/interests/model.js'; // AJ3
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); } };
@@ -129,6 +130,21 @@ const cluster = (title, sources, agoH) => ({ title, source: sources[0], pubDate:
 ok(isJunkTitle({ title: 'December 2026' }) && isJunkTitle({ title: 'Home' }) && isJunkTitle({ title: 'Live' }) && isJunkTitle({ title: 'Subscribe' }), 'ADD-7.5 month-year + placeholders are junk');
 ok(!isJunkTitle({ title: 'US House passes landmark energy permitting bill' }), 'ADD-7.5 real headline is not junk');
 ok(isJunkTitle({ title: 'Reuters', source: 'Reuters' }), 'ADD-7.5 title equal to publisher is junk');
+
+// AJ3: interest boost folds into scoreStory via the downrank channel (negative = boost). A followed
+// interest lifts a matching story; Love lifts more (capped +2); a muted interest sinks it.
+{
+  const nowT = NOW;
+  const base = (t) => item(t, 'Reuters', 2);
+  const interests = [{ id: 'topic:energy', type: 'topic', label: 'energy', weight: 'follow' }, { id: 'topic:lng', type: 'topic', label: 'lng', weight: 'love' }];
+  const matchStory = base('Energy and LNG demand surge across the Gulf');
+  const plainStory = base('A routine local council meeting is held');
+  const sc = (st) => scoreStory(st, { cat: 'business', now: nowT, downrank: -interestBoost(st, interests).boost });
+  ok(sc(matchStory) > sc(plainStory), 'AJ3: interest-matched story outranks an unmatched one');
+  const muteInterest = [{ id: 'topic:crypto', type: 'topic', label: 'crypto', weight: 'follow', muted: true }];
+  const cryptoStory = base('Crypto token jumps after listing');
+  ok(scoreStory(cryptoStory, { cat: 'business', now: nowT, downrank: -interestBoost(cryptoStory, muteInterest).boost }) === 0, 'AJ3: muted interest sinks the story to 0');
+}
 
 console.log(`\nAI1-RANKING — ${fail} failures, ${pass} passed`);
 console.log(fail === 0 ? 'ALL PASS' : 'FAILURES ABOVE');

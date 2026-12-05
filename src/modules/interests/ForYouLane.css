@@ -1,0 +1,9 @@
+/* AJ3: For You lane. Lazy-chunk styles (not in initial GLOBAL_CSS). Text rows — no image slots. Tokens only. */
+.foryou { margin: var(--s5) 0; }
+.foryou-head { margin-bottom: var(--s3); }
+.foryou-list { display: flex; flex-direction: column; }
+.foryou-row { text-align: left; background: none; border: none; border-bottom: 1px solid var(--border2); font-family: inherit; cursor: pointer; padding: 10px 0; }
+.foryou-row:last-child { border-bottom: none; }
+.foryou-title { font-family: var(--font-serif); font-size: var(--fs-body); font-weight: 600; line-height: 1.35; color: var(--text); margin-bottom: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.foryou-meta { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.foryou-because { font-weight: 600; color: var(--accent); }
