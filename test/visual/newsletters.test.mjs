@@ -2,7 +2,7 @@
 // dropped, click-tracking links unwrap to the real URL when plain, utm_ params are stripped, sections
 // are attached, blurbs are capped at 240, chrome (unsubscribe/view-in-browser) is skipped, dedupe hash
 // is stable, and NO full body is stored.
-import { parseNewsletter, unwrapTracking, cleanUrl, rawHash, MAX_BLURB } from '../../lib/newsletters.js';
+import { parseNewsletter, unwrapTracking, cleanUrl, rawHash, MAX_BLURB, senderAllowed, MAX_ITEMS } from '../../lib/newsletters.js';
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); } };
@@ -49,6 +49,20 @@ ok(!JSON.stringify(rec).includes('<img') && !JSON.stringify(rec).includes('o.gif
 // dedupe hash: stable for same content, differs when a headline changes
 ok(rec.raw_hash === parseNewsletter(FIXTURE, { publisher: 'API SmartBrief', subject: 'Energy news for Dec 5', receivedAt: 'later' }).raw_hash, 'raw_hash stable across receivedAt (dedupe identical email)');
 ok(rawHash('a') !== rawHash('b'), 'hash differs for different content');
+
+// R3(a): sender allow-list is domain-equality / true-subdomain, never substring.
+ok(senderAllowed('API SmartBrief <news@smartbrief.com>', ['smartbrief.com']) === true, 'exact domain allowed');
+ok(senderAllowed('x@mail.smartbrief.com', ['smartbrief.com']) === true, 'true subdomain allowed');
+ok(senderAllowed('x@smartbrief.com.evil.net', ['smartbrief.com']) === false, 'smartbrief.com.evil.net BLOCKED (not substring)');
+ok(senderAllowed('x@notsmartbrief.com', ['smartbrief.com']) === false, 'notsmartbrief.com blocked');
+ok(senderAllowed('x@evil.com', ['smartbrief.com']) === false, 'unrelated domain blocked');
+ok(senderAllowed('', ['smartbrief.com']) === false, 'empty sender blocked');
+// R3(c): items capped at MAX_ITEMS.
+{
+  let html = ''; for (let i = 0; i < 60; i++) html += `<a href="https://ex.com/${i}">Story number ${i} with a long enough headline</a><p>blurb ${i}</p>`;
+  const rec = parseNewsletter(html, { publisher: 'P' });
+  ok(rec.items.length === MAX_ITEMS, `items capped at ${MAX_ITEMS} (got ${rec.items.length})`);
+}
 
 console.log(`\nNEWSLETTERS — ${fail} failures, ${pass} passed`);
 console.log(fail === 0 ? 'ALL PASS' : 'FAILURES ABOVE');

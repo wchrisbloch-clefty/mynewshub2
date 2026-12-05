@@ -9,6 +9,11 @@
 // returned item is capped at 'reported' tier — found via a wide net, not the reader's
 // curated primaries. Standalone file; does not touch other /api functions.
 
+import { makeQueryCache, makeThrottle, normQuery, originAllowed, clientIp } from '../lib/search-guard.js';
+// R2: warm-instance query cache + per-IP throttle for mode=search (bounded; in-memory by design).
+const _SEARCH_CACHE = makeQueryCache();
+const _SEARCH_THROTTLE = makeThrottle();
+
 async function readBody(req) {
   if (req.body && typeof req.body === 'object' && !req.body.on) return req.body;
   if (typeof req.body === 'string') { try { return JSON.parse(req.body); } catch { return {}; } }
@@ -80,19 +85,26 @@ export default async function handler(req, res) {
   let body;
   try { body = await readBody(req); } catch { return res.status(400).json({ error: 'Bad body' }); }
 
-  // AJ1: web-search ladder (Brave → Firecrawl under the daily cap → handoff buttons). No new api file.
+  // AJ1 + R2: web-search ladder (Brave → Firecrawl under the shared+web caps → handoff buttons). No
+  // new api file. A POST ignores s-maxage, so we cache in-function (10 min), same-site-guard the POST,
+  // and throttle per IP (20/10 min → handoff, never an error) to protect the Brave/Firecrawl quota.
   if (body.mode === 'search') {
     const q = String(body.q || '').slice(0, 300);
+    const e = encodeURIComponent(q);
+    const handoffs = [{ name: 'Google', url: `https://www.google.com/search?q=${e}` }, { name: 'DuckDuckGo', url: `https://duckduckgo.com/?q=${e}` }, { name: 'Bing', url: `https://www.bing.com/search?q=${e}` }];
+    if (q.trim().length < 2) return res.status(200).json({ results: [], provider: 'handoff', note: 'Type at least 2 characters.', capLeft: 0, handoffs });
     try {
+      if (!originAllowed(req.headers)) return res.status(200).json({ results: [], provider: 'handoff', note: 'Open your search outside the hub.', capLeft: 0, handoffs });
+      if (!_SEARCH_THROTTLE.allow(clientIp(req.headers))) return res.status(200).json({ results: [], provider: 'handoff', note: 'Too many searches — use the buttons.', capLeft: 0, handoffs });
+      const ck = normQuery(q);
+      const cached = _SEARCH_CACHE.get(ck);
+      if (cached) return res.status(200).json({ ...cached, cached: true });
       const { runWebSearch } = await import('../lib/search-web.js');
       const out = await runWebSearch(q);
-      res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=1200');
+      if (out.results && out.results.length) _SEARCH_CACHE.set(ck, out); // cache only non-empty
       return res.status(200).json(out);
     } catch {
-      // never leave the reader stranded — always hand back the external-search buttons
-      const e = encodeURIComponent(q);
-      return res.status(200).json({ results: [], provider: 'handoff', note: 'Web search unavailable — use the buttons.', capLeft: 0,
-        handoffs: [{ name: 'Google', url: `https://www.google.com/search?q=${e}` }, { name: 'DuckDuckGo', url: `https://duckduckgo.com/?q=${e}` }, { name: 'Bing', url: `https://www.bing.com/search?q=${e}` }] });
+      return res.status(200).json({ results: [], provider: 'handoff', note: 'Web search unavailable — use the buttons.', capLeft: 0, handoffs });
     }
   }
   const keywords = (Array.isArray(body.keywords) ? body.keywords : []).filter(Boolean).slice(0, 4);

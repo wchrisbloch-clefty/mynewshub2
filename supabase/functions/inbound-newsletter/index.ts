@@ -13,8 +13,28 @@
 
 // deno-lint-ignore-file no-explicit-any
 const MAX_BLURB = 240;
+const MAX_ITEMS = 40;           // R3(c)
+const MAX_BODY = 1_000_000;     // R3(c): ~1 MB request-body cap
 const ALLOW_SENDERS = (Deno.env.get('NEWSLETTER_ALLOW_SENDERS') || 'smartbrief.com')
   .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+
+// R3(a): mirror lib/newsletters.js senderAllowed — domain EQUALITY or true subdomain, never substring.
+function senderAllowed(from: string, allow: string[]): boolean {
+  const m = String(from || '').toLowerCase().match(/<([^>]+)>/);
+  const addr = (m ? m[1] : String(from || '')).toLowerCase().trim();
+  const at = addr.lastIndexOf('@');
+  const domain = (at >= 0 ? addr.slice(at + 1) : addr).replace(/[>\s]+$/, '').replace(/\.$/, '');
+  if (!domain) return false;
+  return allow.some((a) => { const d = a.replace(/^@/, '').replace(/\.$/, ''); return !!d && (domain === d || domain.endsWith('.' + d)); });
+}
+// R3(b): constant-time string compare (no early-return timing leak on the shared secret).
+function timingSafeEqual(a: string, b: string): boolean {
+  const x = String(a || ''), y = String(b || '');
+  if (x.length !== y.length) return false;
+  let out = 0;
+  for (let i = 0; i < x.length; i++) out |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return out === 0;
+}
 
 const fnv1a = (s: string) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16).padStart(8, '0'); };
 const decode = (s: string) => s.replace(/&#x([0-9a-fA-F]+);/g, (_, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch { return _; } }).replace(/&#(\d+);/g, (_, d) => { try { return String.fromCodePoint(parseInt(d, 10)); } catch { return _; } }).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
@@ -35,16 +55,19 @@ function parse(html: string, meta: any) {
     const after = src.slice(m.index + m[0].length, m.index + m[0].length + 1200);
     const blurb = strip((after.split(/<\/(?:p|div|td|tr|table|li)>/i)[0] || '')).slice(0, MAX_BLURB);
     items.push({ headline, url, blurb, section });
+    if (items.length >= MAX_ITEMS) break; // R3(c)
   }
   return { publisher: meta.publisher || 'Newsletter', subject: meta.subject || '', received_at: meta.received_at || new Date().toISOString(), items, raw_hash: fnv1a((meta.publisher || '') + '|' + (meta.subject || '') + '|' + items.map((i) => i.headline).join('|')) };
 }
 
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return new Response('method', { status: 405 });
-  if (req.headers.get('x-inbound-secret') !== Deno.env.get('INBOUND_SECRET')) return new Response('forbidden', { status: 403 });
-  let body: any; try { body = await req.json(); } catch { return new Response('bad json', { status: 400 }); }
-  const from = String(body.from || body.sender || '').toLowerCase();
-  if (!ALLOW_SENDERS.some((s) => from.includes(s))) return new Response('sender not allow-listed', { status: 403 });
+  if (!timingSafeEqual(req.headers.get('x-inbound-secret') || '', Deno.env.get('INBOUND_SECRET') || '')) return new Response('forbidden', { status: 403 }); // R3(b)
+  const raw = await req.text();
+  if (raw.length > MAX_BODY) return new Response('too large', { status: 413 }); // R3(c)
+  let body: any; try { body = JSON.parse(raw); } catch { return new Response('bad json', { status: 400 }); }
+  const from = String(body.from || body.sender || '');
+  if (!senderAllowed(from, ALLOW_SENDERS)) return new Response('sender not allow-listed', { status: 403 }); // R3(a)
   const rec = parse(body.html || body.body || '', { publisher: body.publisher || 'API SmartBrief', subject: body.subject, received_at: body.received_at });
   if (!rec.items.length) return new Response(JSON.stringify({ ok: true, items: 0 }), { status: 200 });
 

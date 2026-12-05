@@ -206,12 +206,13 @@ export default function DebugOverlayInner() {
     const sinceLast = Date.now() - last;
     const noFirecrawl = sinceLast < FC_TEST_COOLDOWN; // within 10 min of the last real run → credit-free
     const out = [];
-    let budget = null, supabase = null;
+    let budget = null, supabase = null, websearch = null;
     for (const s of ARTICLE_TEST_URLS) {
       let res;
       try { res = await getArticleText(s.url, { noFirecrawl }); } catch (e) { res = { unavailable: true, excerpt: true, reason: 'upstream-error', ms: 0 }; }
       if (res.firecrawlBudget) budget = res.firecrawlBudget;
       if (res.supabase) supabase = res.supabase; // AJ5
+      if (res.webSearch) websearch = res.webSearch; // R4
       const pass = !!res.text && !res.excerpt;
       const trail = (res.steps || []).map(st => {
         let s = `${st.step}:${st.reason}`;
@@ -225,7 +226,7 @@ export default function DebugOverlayInner() {
     // Only a run that actually used Firecrawl starts the 10-min cooldown.
     if (!noFirecrawl) { try { localStorage.setItem(FC_TEST_KEY, String(Date.now())); } catch { /* no storage */ } }
     const cooldownLeft = noFirecrawl ? Math.ceil((FC_TEST_COOLDOWN - sinceLast) / 60000) : 0;
-    const run = { at: new Date().toISOString(), pass: out.filter(o => o.pass).length, total: out.length, results: out, noFirecrawl, cooldownLeft, budget, supabase };
+    const run = { at: new Date().toISOString(), pass: out.filter(o => o.pass).length, total: out.length, results: out, noFirecrawl, cooldownLeft, budget, supabase, websearch };
     try { window.__articleTest = run; } catch { /* noop */ }
     setTestRun(run);
     setTesting(false);
@@ -277,6 +278,12 @@ export default function DebugOverlayInner() {
           {testRun.supabase && (
             <div style={TEST_TRAIL}>
               supabase — url:{testRun.supabase.urlPresent?(testRun.supabase.urlVar||'yes'):'no'} · serverKey:{testRun.supabase.serverKeyPresent?(testRun.supabase.serverKeyVar||'yes'):'no'}{testRun.supabase.serverKeyUnsafe?' · UNSAFE(VITE)':''} · {testRun.supabase.budgetMode}
+            </div>
+          )}
+          {/* R4: web-search budget — provider keys present?, web cap used/left, shared fc caps, persistence. */}
+          {testRun.websearch && (
+            <div style={TEST_TRAIL}>
+              web search — brave:{testRun.websearch.braveKey?'yes':'no'} · fc:{testRun.websearch.firecrawlKey?'yes':'no'} · web {testRun.websearch.webUsedToday}/{testRun.websearch.webCap} · fc day {testRun.websearch.firecrawlDay} mo {testRun.websearch.firecrawlMonth} · {testRun.websearch.persistent?'persistent':'in-memory'}
             </div>
           )}
           {testRun.noFirecrawl && <div style={TEST_TRAIL}>no-fc run (credit-free) · wait ~{testRun.cooldownLeft}m for a live Firecrawl test</div>}
