@@ -7,6 +7,7 @@ import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from 'rea
 import { ChevronDown, ExternalLink, Star, Trophy, X as XIcon } from 'lucide-react';
 import { SourceImage } from '../source-image';
 import { StateOfPlay, selectStateOfPlay } from '../state-of-play';
+import { strictEligible } from '../ranking'; // AI1.1: fan hot-takes can't lead Sports SoP
 import { SnapshotCard } from '../snapshot-card';
 import { XPulse } from '../x-pulse';
 import { dbgRender, dbgMount } from '../debug';
@@ -231,7 +232,12 @@ export function SportsPage({ ctx }) {
     // uses (SoP/Top Stories before the feed). The rail + the <=1100 hoist both rank from `feedItems`
     // and so render exactly this same top set, disjoint from the grid/list below.
     const sopRailItems = feedItems; // StateOfPlay selects its top from here
-    const sopTopList = selectStateOfPlay({ items: feedItems, breakingItems: [], gapItems: [] }).top;
+    // AI1.1: a fan hot-take can't lead Sports State of Play. Require ≥1 core outlet + ≥2 outlets
+    // (followed teams are exempt — isTeamFollowed → followBoost). Guarded: if strict filtering
+    // leaves fewer than 3 eligible rows, fall back to the full list so SoP never blanks.
+    const sopEligibleItems = feedItems.filter(a =>
+      strictEligible(a, 0, { cat: 'sports', followBoost: isTeamFollowed && a.team && isTeamFollowed(a.team, sportTab) ? 1 : 0 }));
+    const sopTopList = selectStateOfPlay({ items: sopEligibleItems.length >= 3 ? sopEligibleItems : feedItems, breakingItems: [], gapItems: [] }).top;
     const sopKeys = new Set(sopTopList.map(storyKey));
     const sopHasRows = sopTopList.length >= 3; // the up-front card renders only with a real list
     const feedAfterSop = feedItems.filter(a => !sopKeys.has(storyKey(a)));
