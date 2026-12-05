@@ -127,6 +127,8 @@ const prefetchCustomize = () => import('./modules/customize/CustomizePanel');
 const AcrossOutlets = lazy(() => import('./modules/across-outlets/AcrossOutlets').then(m => ({ default: m.AcrossOutlets })));
 // AG3: "Also moving" strip — lazy (not first paint).
 const AlsoMoving = lazy(() => import('./modules/also-moving/AlsoMoving').then(m => ({ default: m.AlsoMoving })));
+// AJ2: Trending v2 — lazy surface (two lanes + why-lines + region toggle). Engine/signals are inside.
+const TrendingV2Section = lazy(() => import('./modules/trending-v2/TrendingV2Section').then(m => ({ default: m.TrendingV2Section })));
 const prefetchLazy = () => { import('./modules/concierge'); import('./modules/voices/ResolveModal'); import('./modules/x-pulse'); import('./modules/analyze/AnalyzePanel'); import('./modules/reader/ArticleReader'); prefetchCustomize(); Object.values(PAGE_IMPORTERS).forEach(f => f()); };
 // Icons: single set (lucide-react), fixed size per context — item 7.
 import { Settings, RefreshCw, Moon, Sun, User,
@@ -8468,6 +8470,13 @@ function FeedPage({ cat, ctx }) {
             holds State of Play + Trending + Briefing + Across + Sources (Pass J). ── */}
 
         {/* Across MyNewsHub moved into the sidebar (Pass J item 4). */}
+
+        {/* AJ2: Trending v2 — Home strip (two lanes, why-lines, US|World). Lazy; fetches after paint. */}
+        {isHome && !activeKw && !activeSrc && !search && (
+          <Suspense fallback={null}>
+            <TrendingV2Section articles={activeFilteredItems} interests={(myTopics || []).map(t => ({ label: t }))} onFollow={(t) => toggleTopic && toggleTopic(t.term)} variant="strip"/>
+          </Suspense>
+        )}
 
         {/* ── HOME: Houston local row ── */}
         {isHome && !activeKw && !activeSrc && !search && (
