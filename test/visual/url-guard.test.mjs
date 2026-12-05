@@ -44,6 +44,16 @@ ok(isSafeHttpUrl('http://172.15.0.1/') === true, '172.15 (outside private) → s
 ok(isSafeHttpUrl('http://8.8.8.8/') === true, 'public IP → safe');
 ok(isSafeHttpUrl('https://www.reuters.com/world/') === true, 'reuters → safe');
 
+// --- IPv4-mapped IPv6 bypass (new URL() normalizes dotted → hex, e.g. [::ffff:a9fe:a9fe]) ---
+ok(isSafeHttpUrl('http://[::ffff:127.0.0.1]/') === false, '::ffff:127.0.0.1 (loopback) → blocked');
+ok(isSafeHttpUrl('http://[::ffff:169.254.169.254]/') === false, '::ffff:169.254.169.254 (metadata) → blocked');
+ok(isSafeHttpUrl('http://[::ffff:a9fe:a9fe]/') === false, '::ffff:a9fe:a9fe (hex metadata) → blocked');
+ok(isSafeHttpUrl('http://[::ffff:a00:1]/') === false, '::ffff:a00:1 (= 10.0.0.1 private) → blocked');
+ok(isSafeHttpUrl('http://[::ffff:c0a8:1]/') === false, '::ffff:c0a8:1 (= 192.168.0.1 private) → blocked');
+ok(isSafeHttpUrl('http://[::ffff:7f00:1]/') === false, '::ffff:7f00:1 (= 127.0.0.1 loopback) → blocked');
+// a PUBLIC mapped address must stay allowed
+ok(isSafeHttpUrl('http://[::ffff:808:808]/') === true, '::ffff:808:808 (= 8.8.8.8 public) → safe');
+
 // --- safeFetch: validates start + each redirect hop, caps at 5 ---
 const mkResp = (status, location) => ({ status, headers: { get: k => (k.toLowerCase()==='location' ? location : (k.toLowerCase()==='content-type'?'text/html':null)) }, text: async () => 'ok' });
 await (async () => {
@@ -65,6 +75,13 @@ await (async () => {
   let capped = false;
   try { await safeFetch('https://loop.com/again', { fetchImpl }); } catch (e) { capped = e.code === 'too-many-redirects'; }
   ok(capped, 'redirect loop → too-many-redirects (capped at 5)');
+})();
+await (async () => {
+  // a public page that 302s to an IPv4-mapped IPv6 metadata address must be blocked
+  const fetchImpl = async (u) => u.includes('evil.com') ? mkResp(302, 'http://[::ffff:a9fe:a9fe]/') : mkResp(200, null);
+  let blocked = false;
+  try { await safeFetch('https://evil.com/x', { fetchImpl }); } catch (e) { blocked = e.code === 'blocked-url'; }
+  ok(blocked, 'redirect to ::ffff:a9fe:a9fe (mapped metadata) → blocked-url');
 })();
 
 console.log(`\nURL-GUARD — ${fail} failures, ${pass} passed`);
