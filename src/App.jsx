@@ -40,7 +40,7 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fra
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
 import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass } from './modules/opinion';
-import { SourceImage, hasUsableImage } from './modules/source-image';
+import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls } from './modules/source-image';
 import { ShareControl, buildBriefingExcerpt } from './modules/share';
 import { findConnections } from './modules/connections/connections.js';
 import { qualifyBreaking, isPromoItem, isJunkTitle } from './modules/breaking';
@@ -848,28 +848,27 @@ function ld(k, d) {
 function sv(k, v) { try { localStorage.setItem(SK + k, JSON.stringify(v)); } catch {} }
 
 // ─── IMAGE EXTRACTION ─────────────────────────────────────────────────────────
+// ADD-3.1: never return a video/stream URL as the image — try the next candidate instead. A media:
+// content url on a video RSS item is often a .mp4/.m3u8; fall through to og/thumbnail/inline image.
 function extractImage(item, descHTML) {
   if (!item) return '';
-  const mc = item.querySelector('content[url], [*|content][url]');
-  if (mc?.getAttribute('url')) return mc.getAttribute('url');
-  const mt = item.querySelector('thumbnail[url], [*|thumbnail][url]');
-  if (mt?.getAttribute('url')) return mt.getAttribute('url');
-  const enc = item.querySelector('enclosure[type^="image"]');
-  if (enc?.getAttribute('url')) return enc.getAttribute('url');
-  const iu = item.querySelector('image url');
-  if (iu?.textContent) return iu.textContent.trim();
-  if (descHTML) {
-    const m = descHTML.match(/<img[^>]+src=["']([^"']+)["']/i);
-    if (m) return m[1];
-  }
+  const cand = [];
+  const mc = item.querySelector('content[url], [*|content][url]'); if (mc?.getAttribute('url')) cand.push(mc.getAttribute('url'));
+  const mt = item.querySelector('thumbnail[url], [*|thumbnail][url]'); if (mt?.getAttribute('url')) cand.push(mt.getAttribute('url'));
+  const enc = item.querySelector('enclosure[type^="image"]'); if (enc?.getAttribute('url')) cand.push(enc.getAttribute('url'));
+  const iu = item.querySelector('image url'); if (iu?.textContent) cand.push(iu.textContent.trim());
+  if (descHTML) { const m = descHTML.match(/<img[^>]+src=["']([^"']+)["']/i); if (m) cand.push(m[1]); }
+  for (const u of cand) if (u && !isVideoUrl(u)) return u; // first non-video candidate
   return '';
 }
 function extractImageFromJson(i) {
-  if (i.thumbnail && i.thumbnail.length > 10) return i.thumbnail;
-  if (i.enclosure?.link && /\.(jpg|jpeg|png|webp|gif)/i.test(i.enclosure.link)) return i.enclosure.link;
+  const cand = [];
+  if (i.thumbnail && i.thumbnail.length > 10) cand.push(i.thumbnail);
+  if (i.enclosure?.link && /\.(jpg|jpeg|png|webp|gif)/i.test(i.enclosure.link)) cand.push(i.enclosure.link);
   const html = i.content || i.description || '';
-  const m = html.match(/<img[^>]+src=["']([^"']+)["']/i);
-  return m ? m[1] : '';
+  const m = html.match(/<img[^>]+src=["']([^"']+)["']/i); if (m) cand.push(m[1]);
+  for (const u of cand) if (u && !isVideoUrl(u)) return u; // ADD-3.1: skip video URLs
+  return '';
 }
 
 // ─── RSS FETCH ────────────────────────────────────────────────────────────────
@@ -952,6 +951,17 @@ async function fetchWeatherCity(city) {
 }
 async function fetchAllWeather(cities) {
   return (await Promise.all(cities.map(fetchWeatherCity))).filter(Boolean);
+}
+// ADD-5.3: ONE batched quote call per refresh (was ~19 /api/quote requests). Returns a {sym:{price,
+// chg,pct}} map; callers map it onto their symbol list. Falls back to {} on failure (callers degrade).
+async function fetchQuotes(syms) {
+  const list = [...new Set((syms || []).filter(Boolean))];
+  if (!list.length) return {};
+  try {
+    const r = await fetchWithTimeout(`/api/quote?syms=${encodeURIComponent(list.join(','))}`, 9000);
+    if (r.ok) { const d = await r.json(); return d.quotes || {}; }
+  } catch {}
+  return {};
 }
 async function fetchQuote(sym) {
   try {
@@ -2025,6 +2035,16 @@ body:not(.dark) .pill-bar{
   max-width:1400px;margin:0 auto;
   display:flex;align-items:center;gap:0;
   height:54px;padding:0 24px;
+}
+/* ADD-5.2: trim the DESKTOP (>=1281) sticky header — was ~214px at 1366 (24% of viewport). Safe trims
+   only (paddings + the scores band min-height down to its loaded height), no control removed, no CLS
+   regression. Pointer-layout controls stay 32px with >=8px gaps. Reaching the <=140px target would
+   require dropping the scores or weather band from the sticky header, which the spec forbids
+   ("without removing controls"), so this is a partial reduction — see batch-AK report. */
+@media(min-width:1281px){
+  .nav-bar-inner{height:46px;}
+  .topbar-scores{min-height:84px;}
+  .topbar-scores .home-scores{padding:2px var(--s4) 3px;}
 }
 .logo-wrap{flex-shrink:0;line-height:1;padding-right:20px;border-right:1px solid var(--border);}
 /* Source Serif 4 for logo — TIME-magazine DNA */
@@ -4628,6 +4648,12 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
   padding:3px 10px;cursor:pointer;transition:background 0.12s;
 }
 .article-reader-ask:hover{background:var(--surface2);border-color:var(--accent);}
+/* ADD-5.1: the close button is absolute top-right; reserve its area on the source row so the Ask chip
+   (margin-left:auto) never slides under it — the overlap seen on iPad when the story has no image. */
+.article-reader-source{padding-right:52px;}
+@media(min-width:641px) and (max-width:1280px){ /* iPad: 44px touch target for close */
+  .article-reader-close{width:44px;height:44px;font-size:var(--fs-lead);}
+}
 /* F9: Related — compact text rows from existing category/cluster data (no new fetch). */
 .article-reader-related{margin-top:22px;border-top:1px solid var(--border);padding-top:16px;}
 .article-reader-related-row{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;
@@ -4843,7 +4869,11 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 @media(max-width:640px){
   .toh-strip{margin-bottom:22px;}
   .toh-card-lead{aspect-ratio:4/3;}
-  .toh-card-lead .toh-title{font-size:var(--fs-hero);font-weight:700;line-height:1.15;-webkit-line-clamp:3;}
+  /* AI1.8: at 390 a long 3-line fs-hero headline overflowed the bottom-anchored body and the TOP line
+     was clipped by the image crop. Clamp to 2 complete lines and clip the body (not the headline) so
+     the hero headline is always whole — never a cut-off top line. */
+  .toh-card-lead .toh-title{font-size:var(--fs-hero);font-weight:700;line-height:1.15;-webkit-line-clamp:2;}
+  .toh-card-lead .toh-body{overflow:hidden;}
   .toh-compact-thumb{width:88px;height:66px;}
   .toh-compact-row{min-height:66px;}
 }
@@ -5217,10 +5247,14 @@ function AudioListen({ text, title }) {
 // scoreboard looks like one component everywhere (Pass G item 6). Each strip
 // prepares `_leagueLabel` + `_fav` on the game before handing it here.
 const SCORE_LEAGUE_LABEL = { nfl:'NFL', nba:'NBA', mlb:'MLB', cfb:'CFB', cbb:'CBB' };
+// ADD-5.4: the scoreboard strip loaded ~30 ESPN logo images, breaking the phone image budget. On
+// phone (<=640) render the abbreviation placeholder only — NO <img>, so nothing is fetched; iPad/
+// desktop keep the lazy logo within their image budget.
+const PHONE_NO_LOGO = () => typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width:640px)').matches;
 // H2: consistent circular abbreviation fallback when a team logo image fails/blocks.
 function ScoreLogo({ url, abbr }) {
   const [err, setErr] = useState(false);
-  if (!url || err) return <span className="score-tile-logo score-tile-logo-ph" aria-hidden="true">{(abbr || '').replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase()}</span>;
+  if (!url || err || PHONE_NO_LOGO()) return <span className="score-tile-logo score-tile-logo-ph" aria-hidden="true">{(abbr || '').replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase()}</span>;
   return <img className="score-tile-logo" src={url} alt="" loading="lazy" onError={() => setErr(true)}/>;
 }
 // AA1: calm scores. A live game shows its period/clock when the data has it ("Q3 4:12", "Top 7",
@@ -5733,10 +5767,20 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
     setLoading(false);
   }, [arts, dateStr]);
 
-  // F4: NO automatic generation (cost guardrail). On mount, load today's cached
-  // briefing if one exists; generation happens ONLY on the button press below.
+  // AI1.7(a): auto-generate ONCE on the first open of the day when no briefing exists yet. Cost guard:
+  // a per-day 'briefingAutoTried' flag ensures at most ONE auto request per day even if it fails, and
+  // a cached briefing for today short-circuits it. Progress shows via `loading`; on failure the manual
+  // button below remains the fallback. Manual Refresh is unchanged.
   useEffect(() => {
-    try { const c = ld('briefingCache', null); if (c && c.date === new Date().toDateString()) { setBody(c.body || ''); setBullets(c.bullets || []); setTs(c.ts || null); } } catch {}
+    try {
+      const today = new Date().toDateString();
+      const c = ld('briefingCache', null);
+      if (c && c.date === today) { setBody(c.body || ''); setBullets(c.bullets || []); setTs(c.ts || null); return; }
+      if (ld('briefingAutoTried', '') !== today) {
+        sv('briefingAutoTried', today);                 // mark BEFORE the request → at most once/day
+        generate();                                      // single request, respects the existing cost guard
+      }
+    } catch {}
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -5916,14 +5960,14 @@ function Scoreboard({compact=false, favTeams}) {
       <div key={g.id} className={`sb-game ${isFav?'fav':''} ${live?'live':''}`} onClick={()=>g.link&&window.open(g.link,'_blank')}>
         <div className="sb-game-row">
           <div className="sb-side">
-            {g.awayLogo&&<img className="sb-logo" src={g.awayLogo} alt="" onError={e=>e.target.style.display='none'}/>}
+            {g.awayLogo&&!PHONE_NO_LOGO()&&<img className="sb-logo" src={g.awayLogo} alt="" loading="lazy" onError={e=>e.target.style.display='none'}/>}
             <span className="sb-abbr">{g.awayAbbr||g.awayName}</span>
           </div>
           <span className={`sb-num ${awayWin?'winner':final?'loser':''}`}>{g.awayScore||'—'}</span>
         </div>
         <div className="sb-game-row">
           <div className="sb-side">
-            {g.homeLogo&&<img className="sb-logo" src={g.homeLogo} alt="" onError={e=>e.target.style.display='none'}/>}
+            {g.homeLogo&&!PHONE_NO_LOGO()&&<img className="sb-logo" src={g.homeLogo} alt="" loading="lazy" onError={e=>e.target.style.display='none'}/>}
             <span className="sb-abbr">{g.homeAbbr||g.homeName}</span>
           </div>
           <span className={`sb-num ${homeWin?'winner':final?'loser':''}`}>{g.homeScore||'—'}</span>
@@ -7092,11 +7136,12 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
     // whole app on every ticker tick).
     const allSyms = [...TICKERS.map(t=>t.sym), ...INDICES.map(i=>i.sym)];
     let live = true;
-    Promise.all(allSyms.map(sym => fetchQuote(sym).then(q => [sym, q]).catch(()=>[sym,null])))
-      .then(pairs => {
+    // ADD-5.3: one batched /api/quote?syms= call (was one request per symbol).
+    fetchQuotes(allSyms)
+      .then(map => {
         if (!live) return;
         const next = {};
-        for (const [sym, q] of pairs) if (q) next[sym] = q;
+        for (const sym of allSyms) if (map[sym]) next[sym] = map[sym];
         if (Object.keys(next).length) setQuotes(prev => ({ ...prev, ...next }));
       });
     return () => { live = false; };
@@ -9321,6 +9366,8 @@ export default function App() {
     // State of Play, Across, Briefing, Connections) can ever show them. ?debug=1 tallies.
     const clean = results.filter(a=>!isPromoItem(a) && !isJunkTitle(a));
     if (DEBUG && typeof window !== 'undefined' && window.__dbg) window.__dbg.promo = (window.__dbg.promo||0) + (results.length - clean.length);
+    // ADD-3.3: an image reused across >=3 items is a shared stock/placeholder → treat as missing.
+    const rep = repeatedImageUrls(clean); if (rep.size) clean.forEach(a=>{ if(a.img && rep.has(a.img)) a.img=''; });
     setArts(a=>({...a,[cat]:clean}));
     setPendingNew(p=>({...p,[cat]:[]}));   // fresh load supersedes any staged items
     setLastUpdated(prev => ({...prev, [cat]: Date.now()}));
@@ -9336,7 +9383,9 @@ export default function App() {
       items.forEach(i=>{if(i.title&&i.link)results.push({...i,source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
     }));
     results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
-    return results.filter(a=>!isPromoItem(a)); // K3: background poll is promo-clean too
+    const clean = results.filter(a=>!isPromoItem(a)); // K3: background poll is promo-clean too
+    const rep = repeatedImageUrls(clean); if (rep.size) clean.forEach(a=>{ if(a.img && rep.has(a.img)) a.img=''; }); // ADD-3.3
+    return clean;
   },[feeds]);
 
   // v46: "N new stories" — prepend staged articles for a category and jump to top.
@@ -9373,8 +9422,7 @@ export default function App() {
   const loadMarketData = useCallback(async ()=>{
     setMarketLoading(true);
     const allSyms=[...INDICES.map(i=>i.sym),...watchlist.map(w=>w.sym)];
-    const results={};
-    await Promise.allSettled(allSyms.map(async sym=>{const q=await fetchQuote(sym);if(q)results[sym]=q;}));
+    const results = await fetchQuotes(allSyms); // ADD-5.3: one batched call
     setMarketData(prev=>({...prev,...results}));
     setMarketLoading(false);
   },[watchlist]);
