@@ -45,6 +45,10 @@
   --navy:#0d1b2e;--navy-light:#1d2d4a;
   /* Market direction (identical in both themes by design) */
   --pos:#0f9d58;--neg:#d02f2f;
+  /* AI5.1: signal tokens — freshness + coverage breadth (the "live intelligence" layer). Not red
+     (red is Breaking only). --signal reads AA on --surface; --signal-coverage fills coverage pips;
+     --signal-dim is the faded end of the freshness dot. */
+  --signal:#1f7a6b;--signal-coverage:#2f6a9e;--signal-dim:#b7c0c8;
   /* P1: category colour system (muted slate/earth, harmonised with the navy brand). Two uses
      ONLY — --cat-X-text for eyebrow/label text (>=4.5:1 on --surface), --cat-X-bar for 3px
      stripes/ticks (>=3:1). Never on body text, buttons or backgrounds. No two neighbours alike.
@@ -154,6 +158,7 @@
   --amber:#f0b429;
   --navy:#0a121e;--navy-light:#0f1a2a;
   --pos:#3ecf8e;--neg:#f0533f;
+  --signal:#4fb3a0;--signal-coverage:#6aa6df;--signal-dim:#3a444d; /* AI5.1 dark */
   /* P1 dark: lighter muted versions (text >=4.5:1 on dark --surface, bar >=3:1). */
   --cat-general-text:#9fb3c6;--cat-general-bar:#7f99af;
   --cat-business-text:#c6a98d;--cat-business-bar:#a98a6a;
