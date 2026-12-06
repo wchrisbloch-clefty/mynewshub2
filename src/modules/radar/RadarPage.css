@@ -1,0 +1,18 @@
+/* AI3: Radar — lazy-chunk styles (not in initial GLOBAL_CSS). TEXT-ONLY, tokens only. */
+.radar { max-width: 760px; margin: 0 auto; padding: var(--s4) var(--s4) var(--s6); }
+.radar-head { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: var(--s4); }
+.radar-sub { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); }
+.radar-block { margin-bottom: var(--s5); border-top: 1px solid var(--border2); padding-top: var(--s3); }
+.radar-block-head { display: flex; align-items: center; gap: var(--s3); font-family: var(--font-sans); font-size: var(--fs-label); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text3); margin-bottom: var(--s2); }
+.radar-run, .radar-add { margin-left: auto; font-family: inherit; font-size: var(--fs-label); font-weight: 700; color: var(--accent); background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-full); padding: 3px 10px; cursor: pointer; }
+.radar-add { margin-left: var(--s2); }
+.radar-empty { color: var(--text3); font-size: var(--fs-body); padding: var(--s2) 0 var(--s3); }
+.radar-row { display: flex; align-items: baseline; gap: var(--s2); width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border2); padding: 9px 0; cursor: pointer; font-family: inherit; }
+.radar-row:last-child { border-bottom: none; }
+.radar-row-title { font-family: var(--font-serif); font-size: var(--fs-body); font-weight: 600; color: var(--text); text-decoration: none; flex: 1; min-width: 0; }
+a.radar-row-title:hover { color: var(--accent); }
+.radar-row-reason { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); white-space: nowrap; }
+.radar-tag { font-size: var(--fs-label); font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--cat-tech-text); white-space: nowrap; }
+.radar-cover { font-size: var(--fs-body); color: var(--text2); margin-bottom: var(--s2); }
+.radar-voices-cat { margin-top: var(--s2); }
+.radar-voices-catname { font-size: var(--fs-label); color: var(--text3); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; margin: var(--s2) 0 2px; }

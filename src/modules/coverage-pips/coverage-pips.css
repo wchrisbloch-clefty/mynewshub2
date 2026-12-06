@@ -1,0 +1,10 @@
+/* AI5.4: coverage pips + freshness dot. Bundled into the main CSS (not the JS cap). Tokens only. */
+.cov-pips { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; }
+.cov-fresh { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: var(--signal-dim); }
+.cov-fresh.f3 { background: var(--signal); }
+.cov-fresh.f2 { background: color-mix(in srgb, var(--signal) 66%, var(--signal-dim)); }
+.cov-fresh.f1 { background: color-mix(in srgb, var(--signal) 33%, var(--signal-dim)); }
+.cov-fresh.f0 { background: var(--signal-dim); }
+.cov-dots { display: inline-flex; gap: 2px; }
+.cov-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong); }
+.cov-dot.on { background: var(--signal-coverage); }
