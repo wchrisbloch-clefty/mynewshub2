@@ -33,7 +33,7 @@ async function timed(fn) {
   catch { return { ok: false, count: 0, ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0), data: [] }; }
 }
 
-export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, variant = 'strip' }) {
+export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip' }) {
   const [region, setRegion] = useState(() => ld('tv2_region', 'US'));
   const [lanes, setLanes] = useState(null);           // { in, beyond } or null (loading)
   const [status, setStatus] = useState('loading');     // 'loading' | 'ok' | 'error'
@@ -139,7 +139,9 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
             <div className="tv2-lane-label">In your world</div>
             {inLane.length > 0
               ? <div className="tv2-chips">{inLane.map((t) => Chip(t, false))}</div>
-              : <div className="tv2-empty">{TRENDING_COPY.inEmpty}</div>}
+              : (interests.length < 3 && onSetInterests
+                  ? <button className="tv2-setint" onClick={onSetInterests}>Set your interests →</button>
+                  : <div className="tv2-empty">{TRENDING_COPY.inEmpty}</div>)}
           </div>
           {(variant === 'page' || beyondLane.length > 0) && (
             <div className="tv2-lane">

@@ -8561,7 +8561,7 @@ function FeedPage({ cat, ctx }) {
         {/* AJ2: Trending v2 — Home strip (two lanes, why-lines, US|World). Lazy; fetches after paint. */}
         {isHome && !activeKw && !activeSrc && !search && (
           <Suspense fallback={null}>
-            <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} variant="strip"/>
+            <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip"/>
           </Suspense>
         )}
 
@@ -10346,7 +10346,8 @@ export default function App() {
                 <Suspense fallback={null}>
                   <TrendingV2Section variant="page" articles={Object.values(arts).flat()} interests={interests}
                     onFollow={(t)=>{ if(t&&t.term) toggleTopic(t.term); }}
-                    onMute={(term)=>setInterestFlag(interestId('topic', term), { muted: true })}/>
+                    onMute={(term)=>setInterestFlag(interestId('topic', term), { muted: true })}
+                    onSetInterests={()=>openCustomize('interests')}/>
                 </Suspense>
               )}
               {tab==='radar'&&(

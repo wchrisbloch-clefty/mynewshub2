@@ -437,7 +437,8 @@ export function MobileHome({ ctx }) {
           articles={trendingArticles}
           interests={ctx.interests || []}
           onFollow={(t) => ctx.toggleTopic && t && t.term && ctx.toggleTopic(t.term)}
-          onSeeAll={() => ctx.navigate && ctx.navigate('trending')}/>
+          onSeeAll={() => ctx.navigate && ctx.navigate('trending')}
+          onSetInterests={() => ctx.openCustomize && ctx.openCustomize('interests')}/>
       </Suspense>
 
       {/* O2: Live Scores moved to the TOP of the scrolling header stack (match iPad order:
