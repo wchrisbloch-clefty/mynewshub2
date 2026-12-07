@@ -89,17 +89,23 @@ export function buildDeviceReport() {
       const host = u => { try { return new URL(u, location.href).host; } catch { return ''; } };
       const seen = new Set();
       const nodes = [];
-      const lead = document.querySelector('.snap-lead[data-img-src], .mh-lead .snap-card[data-img-src]');
+      // AN5: the lead is the desktop Top-of-Hub hero (.toh-card-lead) OR the phone/iPad snap lead —
+      // whichever this breakpoint renders. Both stamp data-img-*. Picking the real hero stops the
+      // scanner mislabelling a text-only State-of-Play .snap-card as "lead: empty".
+      const lead = document.querySelector('.toh-card-lead[data-img-src], .snap-lead[data-img-src], .mh-lead .snap-card[data-img-src]');
       if (lead) { nodes.push(lead); seen.add(lead); }
-      for (const el of document.querySelectorAll('.snap-card[data-img-src]')) {
+      for (const el of document.querySelectorAll('.toh-card-lead[data-img-src], .snap-card[data-img-src]')) {
         if (seen.has(el)) continue; seen.add(el); nodes.push(el);
         if (nodes.length >= 7) break;
       }
       let unverifiedSeen = false;
       r.images = nodes.slice(0, 7).map((el, i) => {
         const src = el.getAttribute('data-img-src') || '';
-        const img = el.querySelector('img.snap-hero-img, img.snap-thumb');
+        const img = el.querySelector('img.snap-hero-img, img.snap-thumb, img.src-img');
         let verdict = el.getAttribute('data-img-state') || 'empty';
+        // AN5: a slot that rendered the DESIGNED fallback (AL9 publisher-mark tile) is a 'tile',
+        // not 'empty' — it is a filled, intentional slot (no <img src=""> exists in the DOM).
+        if (el.querySelector('.src-img-ph')) verdict = 'tile';
         // Confirm the runtime load state from the live <img> where one is present.
         if (img && verdict === 'usable' && img.complete && img.naturalWidth === 0) verdict = 'blank-or-404';
         const unver = el.getAttribute('data-img-unverified') === '1';

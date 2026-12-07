@@ -40,7 +40,7 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fra
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
 import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass } from './modules/opinion';
-import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls } from './modules/source-image';
+import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 import { CoveragePips } from './modules/coverage-pips'; // AI5.4: coverage pips + freshness dot
 import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/wx.js'; // AL1/AN1: one weather fetch + header-band glyph
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
@@ -7733,6 +7733,9 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
   if (stories.length < 1) return null;
   const hero = stories[0];
   const heroBadge = catBadge(hero);
+  // AN5: stamp the REAL desktop hero's image decision so the ?debug image scanner reads THIS slot
+  // as the lead (it used to find a text-only SoP .snap-card and mislabel it "lead: empty").
+  const tohImgVerdict = imageVerdict(hero && hero.img);
   const textHeads = stories.slice(1, 3);   // L2 left: 2 text-only headlines under the hero
   const compact = stories.slice(3, 6);     // L2 right: 3 compact rows (image left or text)
   return (
@@ -7744,9 +7747,10 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
           No boxed grid; exactly one hero-weight element (.toh-card-lead). */}
       <div className="toh-grid">
         <div className="toh-lead-col">
-          <article className={`toh-card toh-card-lead${!hero.img ? ' toh-card-noimg' : ''}`} onClick={() => onRead(hero)}>
+          <article className={`toh-card toh-card-lead${!hero.img ? ' toh-card-noimg' : ''}`} onClick={() => onRead(hero)}
+            data-img-src={hero.img || ''} data-img-state={tohImgVerdict.verdict} data-img-pattern={tohImgVerdict.pattern || ''} data-img-unverified={tohImgVerdict.unverified ? '1' : ''}>
             <div className="toh-img-ph"><span className="ph-label">{hero.source}</span></div>
-            <SourceImage src={hero.img} variant="lead" className="toh-img" alt=""/>
+            <SourceImage src={hero.img} variant="lead" className="toh-img" alt="" source={hero.source} cat={hero.cat}/>
             <div className="toh-grad"/>
             <div className="toh-body">
               {/* S13: the topic moves INTO the meta line (first token, category colour) instead of a
