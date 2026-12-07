@@ -32,8 +32,34 @@ export const GENERIC_CARD_PATTERNS = [
 // live publisher response in-sandbox (no feed egress). Surfaced in the ?debug=1 image report.
 export const GENERIC_CARD_UNVERIFIED = true;
 
-export function isGenericCard(src) { return !!src && GENERIC_CARD_PATTERNS.some(re => re.test(src)); }
-export function hasUsableImage(src) { return !!src && !isGenericCard(src); }
+// ADD-3.3: broader generic/stock tokens — only as a whole FILENAME stem or a dedicated PATH SEGMENT
+// (same conservative shape as above, so a real media id containing these letters is NOT dropped).
+// Catches e.g. CNN's ".../fox-news-headquarters.jpg", ".../stock-photo.jpg", ".../site-banner.png".
+const GENERIC_TOKEN = '(?:headquarters|logo|placeholder|default|stock|sprite|banner|generic)';
+const GENERIC_TOKEN_PATTERNS = [
+  new RegExp(`/[a-z0-9-]*${GENERIC_TOKEN}[a-z0-9-]*\\.${IMG_EXT}(?:[?#]|$)`, 'i'), // filename stem contains the token
+  new RegExp(`/${GENERIC_TOKEN}s?/`, 'i'),                                          // dedicated path segment
+];
+
+// ADD-3.1: video/stream URLs are not images — reject so extraction falls through to the next candidate.
+const VIDEO_RE = /\.(?:m3u8|mp4|mpd|webm|m4v|mov|ts|avi|mkv)(?:[?#]|$)/i;
+export function isVideoUrl(src) { return !!src && VIDEO_RE.test(src); }
+
+export function isGenericCard(src) {
+  if (!src) return false;
+  return GENERIC_CARD_PATTERNS.some(re => re.test(src)) || GENERIC_TOKEN_PATTERNS.some(re => re.test(src));
+}
+export function hasUsableImage(src) { return !!src && !isVideoUrl(src) && !isGenericCard(src); }
+
+// ADD-3.3: an image URL repeated across >= `min` items is a shared stock/placeholder → treat as
+// missing. PURE: returns a Set of the offending URLs given the item list.
+export function repeatedImageUrls(items, min = 3) {
+  const count = new Map();
+  for (const it of items || []) { const u = it && it.img; if (u) count.set(u, (count.get(u) || 0) + 1); }
+  const out = new Set();
+  for (const [u, n] of count) if (n >= min) out.add(u);
+  return out;
+}
 
 // Hosts that need NO referrer to serve a cross-site hotlinked image.
 const NO_REFERRER_HOSTS = /(guim\.co\.uk|theguardian\.com|thespun\.com|nypost\.com|wp\.com|wordpress\.com)/i;
@@ -43,6 +69,10 @@ export function imgReferrerPolicy(src) { return NO_REFERRER_HOSTS.test(src || ''
 // load time (onError / naturalWidth===0), so the report pairs this with the live <img> state.
 export function imageVerdict(src) {
   if (!src) return { verdict: 'empty', pattern: null, unverified: false };
+  if (isVideoUrl(src)) return { verdict: 'video-url', pattern: VIDEO_RE.source, unverified: false }; // ADD-3.4
+  // NOTE: the shipped verdict string is 'generic-card' (X1/Y3.2); ADD-3.4 wrote "generic". We keep the
+  // shipped string so the existing overlay/data-img-state contract + detect.test stay intact.
   for (const re of GENERIC_CARD_PATTERNS) if (re.test(src)) return { verdict: 'generic-card', pattern: re.source, unverified: GENERIC_CARD_UNVERIFIED };
+  for (const re of GENERIC_TOKEN_PATTERNS) if (re.test(src)) return { verdict: 'generic-card', pattern: re.source, unverified: false }; // ADD-3.4
   return { verdict: 'usable', pattern: null, unverified: false };
 }
