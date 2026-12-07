@@ -53,7 +53,7 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
     return (
       <div className="ba-item">
         <div className="ba-main" onClick={()=>onRead(a)}>
-          <div className="gf-thumb"><SourceImage src={a.img} variant="thumb" className="cover-img" alt=""/></div>
+          <div className="gf-thumb"><SourceImage src={a.img} variant="thumb" className="cover-img" alt="" source={a.source} cat={a.cat}/></div>
           <div className="gf-body">
             <div className="gf-title">{a.title}</div>
             <div className="gf-meta">

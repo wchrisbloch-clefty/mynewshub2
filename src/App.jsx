@@ -2003,15 +2003,22 @@ body:not(.dark) .pill-bar{
   display:flex;align-items:center;gap:0;
   height:54px;padding:0 24px;
 }
-/* ADD-5.2: trim the DESKTOP (>=1281) sticky header — was ~214px at 1366 (24% of viewport). Safe trims
-   only (paddings + the scores band min-height down to its loaded height), no control removed, no CLS
-   regression. Pointer-layout controls stay 32px with >=8px gaps. Reaching the <=140px target would
-   require dropping the scores or weather band from the sticky header, which the spec forbids
-   ("without removing controls"), so this is a partial reduction — see batch-AK report. */
+/* AL6: trim the DESKTOP (>=1281) header to <=140px (was ~180 after ADD-5.2 / the AL1 band removals;
+   CB saw 219). NO control removed — weather now lives in the header chip (AL1), and the scores band
+   is compacted to a single tight row (smaller tile padding + logos + line-heights), not dropped. The
+   markets strip (~30px) and the 46px nav are unchanged. Pointer controls stay 32px with >=8px gaps,
+   touch layouts (<=1280) keep 44px. No CLS: the band min-height matches the compacted content. */
 @media(min-width:1281px){
-  .nav-bar-inner{height:46px;}
-  .topbar-scores{min-height:84px;}
-  .topbar-scores .home-scores{padding:2px var(--s4) 3px;}
+  .nav-bar-inner{height:44px;}
+  .status-strip{height:26px;}
+  .topbar-scores{min-height:52px;}
+  .topbar-scores .home-scores{padding:2px var(--s4);display:flex;align-items:center;gap:10px;}
+  .topbar-scores .home-scores-head{margin:0;flex:0 0 auto;}
+  .topbar-scores .home-scores-scroll{flex:1;min-width:0;}
+  .topbar-scores .score-tile{padding:1px 9px;min-width:104px;}
+  .topbar-scores .score-tile-side{gap:5px;line-height:1.1;}
+  .topbar-scores .score-tile-logo{width:14px;height:14px;}
+  .topbar-scores .score-tile-status{margin-top:0;line-height:1;font-size:var(--fs-label);}
 }
 .logo-wrap{flex-shrink:0;line-height:1;padding-right:20px;border-right:1px solid var(--border);}
 /* Source Serif 4 for logo — TIME-magazine DNA */
@@ -3648,7 +3655,13 @@ body:not(.dark) .pill-bar{
    positioning class (.cover-img / .toh-img / .fc-thumb / .houston-img …), so size, position and
    radius come from the site; .src-img only pins object-fit and .src-img-ph only the --navy field. */
 .src-img{object-fit:cover;display:block;}
-.src-img-ph{background:var(--navy);border-radius:inherit;}
+/* AL9 (AI1.7b/AI5.5): designed image fallback. The LEAD/hero field stays dark (white headline over
+   it, O7 contrast); a THUMB with no usable image is a publisher-mark tile on a token field, never a
+   blank --navy block. Tokens only. */
+.src-img-ph{background:var(--navy);border-radius:inherit;display:flex;align-items:center;justify-content:center;overflow:hidden;}
+.src-img-ph--thumb{background:linear-gradient(135deg,var(--surface2),var(--surface));border:1px solid var(--border2);}
+.src-img-ph--thumb:empty{border:none;background:var(--surface2);} /* no mark → plain token field, not an empty bordered box */
+.src-img-ph-mark{font-family:var(--font-serif);font-weight:700;font-size:var(--fs-lead);letter-spacing:0.02em;color:var(--text3);}
 /* Ensure the card-image containers clip the absolute CoverImg to their rounded box. */
 .gn-card-img{position:relative;overflow:hidden;}
 .gf-thumb{position:relative;overflow:hidden;}
@@ -4776,6 +4789,9 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 }
 .toh-card-lead .toh-body{position:absolute;inset:0;padding:16px 18px;display:flex;flex-direction:column;justify-content:flex-end;}
 .toh-card-lead .toh-title{font-family:var(--font-serif);font-size:var(--fs-lead);font-weight:700;color:var(--on-media);line-height:1.16;margin:0 0 5px;text-shadow:0 1px 4px rgba(0,0,0,0.7);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;}
+/* AL7: desktop/iPad hero also reflows a long headline down one token (never truncate). */
+.toh-card-lead .toh-title.is-long{font-size:var(--fs-headline);line-height:1.2;-webkit-line-clamp:6;}
+.toh-card-lead .toh-title.is-xlong{font-size:var(--fs-subhead);line-height:1.25;-webkit-line-clamp:7;}
 .toh-card-lead .toh-meta{font-size:var(--fs-meta);color:rgba(255,255,255,0.72);font-weight:600;font-family:var(--font-sans);} /* Z3: one meta token */
 /* G7f item 2: no-image lead — typographic (D5 style), NOT a giant watermark. Surface
    card, small-caps source kicker + oversized serif headline in ink. */
@@ -4835,10 +4851,13 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 @media(max-width:640px){
   .toh-strip{margin-bottom:22px;}
   .toh-card-lead{aspect-ratio:4/3;}
-  /* AI1.8: at 390 a long 3-line fs-hero headline overflowed the bottom-anchored body and the TOP line
-     was clipped by the image crop. Clamp to 2 complete lines and clip the body (not the headline) so
-     the hero headline is always whole — never a cut-off top line. */
-  .toh-card-lead .toh-title{font-size:var(--fs-hero);font-weight:700;line-height:1.15;-webkit-line-clamp:2;}
+  /* AL7 (replaces the AI1.8 2-line clip): at 390 a long hero headline is REFLOWED, not truncated —
+     the font steps down one token for long titles (.is-long / .is-xlong, set by character count),
+     and the clamp is raised so the WHOLE headline shows within the bottom-anchored body. Never a
+     cut-off top line, never an ellipsis on the hero. */
+  .toh-card-lead .toh-title{font-size:var(--fs-hero);font-weight:700;line-height:1.14;-webkit-line-clamp:4;}
+  .toh-card-lead .toh-title.is-long{font-size:var(--fs-lead);line-height:1.16;-webkit-line-clamp:6;}
+  .toh-card-lead .toh-title.is-xlong{font-size:var(--fs-headline);line-height:1.2;-webkit-line-clamp:8;}
   .toh-card-lead .toh-body{overflow:hidden;}
   .toh-compact-thumb{width:88px;height:66px;}
   .toh-compact-row{min-height:66px;}
@@ -7569,7 +7588,7 @@ function HoustonRow({ items, onRead, formatDate }) {
       <div className="houston-scroll" data-no-swipe>
         {items.map((a, i) => (
           <button key={a.link || i} className="houston-card" onClick={() => onRead(a)}>
-            <SourceImage src={a.img} variant="thumb" className="houston-img" alt=""/>
+            <SourceImage src={a.img} variant="thumb" className="houston-img" alt="" source={a.source} cat={a.cat}/>
             <div className="houston-card-title">{a.title}</div>
             <div className="houston-card-meta">
               {/* ADD-8 (4c): area chip — which CB neighbourhood this story is in. */}
@@ -7607,7 +7626,7 @@ function AcrossHub({ sections, onRead, onSeeAll, formatDate }) {
             <div key={a.link || i} className="gf-item" onClick={() => onRead(a)}>
               <div className="gf-thumb-wrap">
                 <div className="gf-thumb-ph"/>
-                <SourceImage src={a.img} variant="thumb" className="gf-thumb-img" alt=""/>
+                <SourceImage src={a.img} variant="thumb" className="gf-thumb-img" alt="" source={a.source} cat={a.cat}/>
               </div>
               <div className="gf-body">
                 <div className="gf-title">{a.title}</div>
@@ -7686,7 +7705,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {/* S13: the topic moves INTO the meta line (first token, category colour) instead of a
                   separate eyebrow, so every Top Stories row shows its topic in one consistent place
                   and the element count per row does not grow. */}
-              <h3 className="toh-title">{hero.title}</h3>
+              <h3 className={`toh-title${(hero.title || '').length > 90 ? ' is-long' : ''}${(hero.title || '').length > 140 ? ' is-xlong' : ''}`}>{hero.title}</h3>
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
                 {(() => { const c = coverageOf(hero); const o = (c.core||0)+(c.specialist||0); const ageMin = hero.pubDate ? Math.round((Date.now()-new Date(hero.pubDate).getTime())/60000) : null; return (o>0||ageMin!=null) ? <> · <CoveragePips outlets={o} ageMin={ageMin}/></> : null; })()}
@@ -9431,16 +9450,29 @@ export default function App() {
   }; });
 
   useEffect(()=>{
-    // D6: fetch everything once on load. No 120s scores poll, no 3-min category
-    // poll — the only auto-refresh is the gated live-scores exception below, and
-    // every page has a manual "Updated Nm ago" refresh control.
-    Object.keys(DEFAULT_FEEDS).forEach(c=>loadCat(c));
-    PODCAST_FEEDS.forEach(p=>loadPod(p));
+    // D6/AL5: fetch everything once on load — but STAGGERED, not all at once. The old
+    // `Object.keys(DEFAULT_FEEDS).forEach(loadCat)` fired every category's feeds together
+    // (~7 categories × ~20 feeds + fallbacks/merged ≈ 149 /api/feed calls in one burst),
+    // saturating the main thread and the network at the exact moment of first paint (that is
+    // the More-tab lag window too). Now: the VISIBLE category loads first (time-to-first-story),
+    // then the rest fan out AFTER idle in small batches of 2 categories. No setInterval, no poll;
+    // coverage is unchanged (every category still loads). Scores + markets (a few calls, needed
+    // for the header) load once up front.
+    const t0 = (typeof performance !== 'undefined') ? performance.now() : Date.now();
+    const ric = window.requestIdleCallback || (fn => setTimeout(fn, 250));
+    const firstCat = (tab && DEFAULT_FEEDS[tab]) ? tab : 'general';
+    const rest = Object.keys(DEFAULT_FEEDS).filter(c => c !== firstCat);
+    Promise.resolve(loadCat(firstCat)).then(() => {
+      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.firstStoryMs = Math.round(((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0); } catch {} }
+    });
+    let i = 0;
+    const pump = () => { const batch = rest.slice(i, i + 2); if (!batch.length) return; batch.forEach(c => loadCat(c)); i += 2; ric(pump); };
+    ric(pump);                                   // background categories after idle, 2 at a time
+    ric(() => PODCAST_FEEDS.forEach(p => loadPod(p)));
     configureScores(fetchAllScores); // I1: wire the store's fetcher, then load once
     loadScores();
     loadMarketData(); // preload so RightNowStrip + watchlist widgets have ticker data
     // G4: warm the lazy chunks on idle so they open instantly after first paint (no poll).
-    const ric = window.requestIdleCallback || (fn => setTimeout(fn, 1200));
     ric(() => prefetchLazy());
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);

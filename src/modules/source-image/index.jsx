@@ -17,14 +17,34 @@ import { useState, useEffect } from 'react';
 import { hasUsableImage, imgReferrerPolicy, imageVerdict } from './detect';
 export { GENERIC_CARD_PATTERNS, GENERIC_CARD_UNVERIFIED, isGenericCard, hasUsableImage, imageVerdict, imgReferrerPolicy, isVideoUrl, repeatedImageUrls } from './detect';
 
-export function SourceImage({ src, alt = '', variant = 'row', className = '' }) {
+// AL9 (AI1.7b + AI5.5): publisher initials for the designed image fallback. "Morning Wire" → "MW",
+// "Reuters" → "RE"; keeps to 2 chars, upper. Used ONLY in slots already allowed an image (variant
+// lead/thumb) — a text-only row still renders nothing (GLOBAL RULE A: no fallback tile in a text row).
+function sourceMark(name) {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '';
+  const letters = words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2);
+  return letters.toUpperCase();
+}
+
+export function SourceImage({ src, alt = '', variant = 'row', className = '', source = '', cat = '' }) {
   const usable = hasUsableImage(src);
   const [failed, setFailed] = useState(!usable);
   useEffect(() => { setFailed(!usable); }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
   const onLoad = e => { if (!e.currentTarget.naturalWidth) setFailed(true); };
   if (failed) {
     if (variant === 'row') return null; // text-only row — caller omits the column, no blank indent
-    return <div className={`src-img-ph ${className}`} aria-hidden="true"/>; // --navy block, no source text
+    // AL9: a DESIGNED fallback — the publisher's mark on a category-tinted token field, never a
+    // blank --navy block. The tile sits only in a slot already allowed an image (lead/thumb).
+    // The lead/hero slot keeps a DARK field (the caller draws a white headline over it — O7
+    // contrast). Thumbs get the light, designed publisher-mark tile.
+    const mark = sourceMark(source);
+    const kind = variant === 'lead' ? 'src-img-ph--lead' : 'src-img-ph--thumb';
+    return (
+      <div className={`src-img-ph ${kind} ${className}`} data-cat={cat || undefined} role="img" aria-label={source ? `${source} (no image)` : undefined}>
+        {mark && variant !== 'lead' && <span className="src-img-ph-mark">{mark}</span>}
+      </div>
+    );
   }
   return <img className={`src-img ${className}`} src={src} alt={alt} loading="lazy"
     referrerPolicy={imgReferrerPolicy(src)} onError={() => setFailed(true)} onLoad={onLoad}/>;

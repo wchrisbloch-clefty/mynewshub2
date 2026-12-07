@@ -54,6 +54,15 @@ ok(isSafeHttpUrl('http://[::ffff:7f00:1]/') === false, '::ffff:7f00:1 (= 127.0.0
 // a PUBLIC mapped address must stay allowed
 ok(isSafeHttpUrl('http://[::ffff:808:808]/') === true, '::ffff:808:808 (= 8.8.8.8 public) → safe');
 
+// --- AL8: NAT64 (64:ff9b::/96) — new URL() normalizes the dotted IPv4 to a hex pair ---
+ok(isSafeHttpUrl('http://[64:ff9b::a9fe:a9fe]/') === false, '64:ff9b::a9fe:a9fe (= 169.254.169.254 metadata) → blocked');
+ok(isSafeHttpUrl('http://[64:ff9b::169.254.169.254]/') === false, '64:ff9b::169.254.169.254 (dotted → metadata) → blocked');
+ok(isSafeHttpUrl('http://[64:ff9b::7f00:1]/') === false, '64:ff9b::7f00:1 (= 127.0.0.1 loopback) → blocked');
+ok(isSafeHttpUrl('http://[64:ff9b:0:0:0:0:a9fe:a9fe]/') === false, '64:ff9b:0:0:0:0:a9fe:a9fe (expanded → metadata) → blocked');
+ok(isSafeHttpUrl('http://[64:ff9b::c0a8:1]/') === false, '64:ff9b::c0a8:1 (= 192.168.0.1 private) → blocked');
+// a PUBLIC NAT64 embed must stay allowed
+ok(isSafeHttpUrl('http://[64:ff9b::808:808]/') === true, '64:ff9b::808:808 (= 8.8.8.8 public) → safe');
+
 // --- safeFetch: validates start + each redirect hop, caps at 5 ---
 const mkResp = (status, location) => ({ status, headers: { get: k => (k.toLowerCase()==='location' ? location : (k.toLowerCase()==='content-type'?'text/html':null)) }, text: async () => 'ok' });
 await (async () => {

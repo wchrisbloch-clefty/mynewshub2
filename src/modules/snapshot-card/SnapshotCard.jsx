@@ -61,7 +61,9 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
               {a.isAlert && <span className="snap-live">● LIVE</span>}
               <span className="snap-hero-time">{formatDate(a.pubDate)}</span>
             </div>
-            <h3 className="snap-title snap-hero-title">{a.title}</h3>
+            {/* AL7: long hero headlines step the font down one token (CSS .is-long) so the WHOLE
+                title shows within the 16/9 overlay — never a clipped line or ellipsis. */}
+            <h3 className={`snap-title snap-hero-title${(a.title || '').length > 90 ? ' is-long' : ''}${(a.title || '').length > 140 ? ' is-xlong' : ''}`}>{a.title}</h3>
           </div>
         </div>
       )}
