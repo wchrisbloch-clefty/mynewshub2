@@ -9,6 +9,29 @@
 // a title-based key so the same story from a different outlet can't slip back in). These
 // helpers MUTATE the shared `used` set as they claim, so call them in order.
 
+// AN4: a CLUSTER-aware claim. storyKey is title-based, so the same event from two outlets with
+// slightly different headlines ("French billionaire slapped…" vs "…Arnault slapped…") has two
+// keys and slips past a key-only Set — that is why a story showed in BOTH Top Stories and State
+// of Play. This claim also matches by cluster identity (sameStory: shared members OR bigram-
+// Jaccard ≥ 0.28 OR entity+event), so the higher surface claims the cluster and the lower one
+// skips it. reps is bounded to the few shown items (breaking + top), so has() stays cheap.
+export function makeClusterClaim(keyOf, sameStory) {
+  const keys = new Set();
+  const reps = [];
+  const api = {
+    claim(item) { if (item) { const k = keyOf(item); if (k) keys.add(k); reps.push(item); } return item; },
+    claimAll(items) { (items || []).forEach(i => api.claim(i)); return api; },
+    has(item) {
+      if (!item) return false;
+      const k = keyOf(item);
+      if (k && keys.has(k)) return true;
+      return typeof sameStory === 'function' ? reps.some(r => sameStory(item, r)) : false;
+    },
+    get size() { return reps.length; },
+  };
+  return api;
+}
+
 // Claim a flat list: keep only stories whose key isn't already used, marking kept keys.
 export function claim(items, used, keyOf) {
   const out = [];

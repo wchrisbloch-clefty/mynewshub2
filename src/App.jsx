@@ -47,7 +47,7 @@ const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); /
 import { ShareControl, buildBriefingExcerpt } from './modules/share';
 import { findConnections } from './modules/connections/connections.js';
 import { qualifyBreaking, isPromoItem, isJunkTitle } from './modules/breaking';
-import { claimConnections, claimAcrossSections } from './modules/dedup/railDedup';
+import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
 import { reconcileHeld } from './modules/stable-list/heldList';
 import { partitionSatire } from './modules/satire';
 import { rankByVelocity, signalFor } from '../lib/voices/velocity';
@@ -8197,15 +8197,22 @@ function FeedPage({ cat, ctx }) {
     // AF2.3: alt sources never enter State of Play either (it is a promoted lead-like module; alt
     // never leads/counts coverage). Excluded here so an alt item falls through to the feed's Latest,
     // where SnapshotCard carries the "Alternative perspective" chip and the Show-alt switch hides it.
+    // AN4: cluster-aware claim — Top Stories (and the breaking rows shown above SoP) claim their
+    // CLUSTERS, so a near-identical headline of the same event from another outlet can't reappear
+    // in State of Play (the "French billionaire…" / "Tesla–SpaceX merger" double-listing). Breaking
+    // outranks Top Stories but, being claimed here, never shows twice either.
+    const topClaim = useMemo(
+      () => makeClusterClaim(storyKey, sameStory).claimAll([...catBreaking, ...topStoryItems]),
+      [catBreaking, topStoryItems]);
     const sopSourceItems = useMemo(
       () => {
-        const base = activeFilteredItems.filter(a => !topStoryKeys.has(storyKey(a)) && !isPromoItem(a) && !isAltSource(a.source));
+        const base = activeFilteredItems.filter(a => !topClaim.has(a) && !isPromoItem(a) && !isAltSource(a.source));
         // AI1.4: on a category page, State of Play requires the item belong to that category (feed
         // category OR a whole-word keyword match) — an off-category story (NFL-player on Business,
         // humanoid-robot on Energy) can't lead. Home stays cross-category.
         return isHome ? base : filterSopByCategory(base, cat, kw[cat] || DEFAULT_KW[cat] || []);
       },
-      [activeFilteredItems, topStoryKeys, isHome, cat, kw]);
+      [activeFilteredItems, topClaim, isHome, cat, kw]);
     // The numbered State-of-Play rows — ranked by the SAME pure selector the component uses, so
     // what we claim for dedup is exactly what SoP shows. (Breaking is held/claimed above via
     // catBreaking.) Coverage-gap rows are NOT claimed: they come from fetchDiscover — stories none
