@@ -1763,15 +1763,6 @@ body{
   max-width:1400px;margin:0 auto;height:100%;
   display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:var(--s3);padding:0 var(--s4);
 }
-/* Home weather stacked under the ticker: full-bleed bar, content contained to the
-   same max-width, flush (no card chrome). */
-.topbar-wx{background:var(--surface);border-bottom:1px solid var(--border2);}
-/* N7c: reserve the EXACT loaded weather-band height per breakpoint — it wraps to ~45px on phones
-   but is a single 26px row at 641–899px, so the old flat 49px reserve over-reserved at tablet
-   widths and the band shrank ~23px when weather arrived (the 820 header shove). */
-.topbar-wx-reserve{min-height:27px;} /* W3: match the band's real rendered height (27px incl. 1px border; <=32px O8) so the band resolving never moves main by the 1px reserve gap */
-@media(min-width:641px){ .topbar-wx-reserve{min-height:27px;} }
-.topbar-wx .rnw-card{max-width:1400px;margin:0 auto;padding:0 var(--s4);border:none;border-radius:0;background:none;}
 /* Scoreboard band in the top bar (below weather, above nav — Pass G item 3).
    Dark ESPN theme so the homepage strip matches the Sports-page strip (item 6). */
 .topbar-scores{background:var(--bg);border-bottom:1px solid var(--border2);} /* Y2: flat band — page canvas, no grey tint, hairline bottom */
@@ -1807,15 +1798,8 @@ body{
   .topbar-scores .score-tile-team,.topbar-scores .score-tile-score{font-size:var(--fs-label);}
   .topbar-scores .score-tile-logo{width:13px;height:13px;}
   .topbar-scores .score-tile-status{font-size:var(--fs-label);margin-top:0;}
-  /* Z4: weather merged INTO the scores band on phone — compact "Right Now" chip pinned left,
-     scores scroll to its right. One band; the band min-height absorbs it (no extra height). */
+  /* AM: weather is the header chip now — the old in-band .tbs-wx weather skin is gone. */
   .topbar-scores{display:flex;align-items:stretch;}
-  .tbs-wx{flex:0 0 auto;display:flex;align-items:center;max-width:120px;border-right:1px solid var(--border2);}
-  .tbs-wx .rnw-card{background:none;border:none;border-radius:0;margin:0;padding:0;overflow:hidden;}
-  .tbs-wx .rnw-row{flex-wrap:nowrap;gap:6px;padding:0 var(--s3);min-height:0;overflow:hidden;align-items:center;}
-  .tbs-wx .rnw-label,.tbs-wx .rnw-caret,.tbs-wx .rnw-desc,.tbs-wx .rnw-forecast{display:none;} /* chip: city + temp only, not expandable */
-  .tbs-wx .rnw-cities{flex-wrap:nowrap;gap:6px;overflow:hidden;}
-  .tbs-wx .rnw-city-item:not(:first-child){display:none;}
   .topbar-scores .home-scores{flex:1;min-width:0;}
 }
 /* N5: when the iPad-portrait-sections flag is on, MobileHome shows scores in its own body, so
@@ -1828,25 +1812,8 @@ body{
   content:'';position:absolute;top:0;right:0;bottom:0;width:34px;pointer-events:none;
   background:linear-gradient(90deg,transparent,var(--surface2));
 }
-.topbar-wx .rnw-row{padding:5px 0;} /* G7f item 7: trimmed weather band padding */
-.topbar-wx .rnw-forecast{padding-left:var(--s4);padding-right:var(--s4);}
-
-/* ── I0.1: weather ON the ticker line at >=900px (covers iPad landscape 1024-1366) ───────────────────────────────
-   Inline weather is hidden by default (stacked band shows); at >=900px the band
-   hides and the inline weather appears right-aligned on the ticker line, divided by
-   a hairline. D3 token roles (label/value/change) are unchanged. The forecast opens
-   as an absolute dropdown so the 30px strip never grows. */
-.ss-weather{display:none;}
-@media(min-width:900px){
-  .topbar-wx{display:none;}                 /* band off — merged onto the ticker line */
-  .ss-weather{display:flex;align-items:center;flex-shrink:0;padding-left:14px;border-left:1px solid var(--border);height:100%;}
-  .ss-weather .rnw-card{background:none;border:none;border-radius:0;margin:0;overflow:visible;position:relative;}
-  .ss-weather .rnw-row{width:auto;padding:0;gap:10px;}
-  .ss-weather .rnw-cities{gap:var(--s3);flex:0 0 auto;overflow:visible;}
-  .ss-weather .rnw-forecast{position:absolute;top:calc(100% + 8px);right:0;width:min(380px,80vw);
-    background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
-    box-shadow:var(--shadow-lg);padding:10px 14px;z-index:400;}
-}
+/* AM: the ticker-line weather skins (.topbar-wx/.ss-weather) are gone — the header WeatherChip
+   carries weather on every breakpoint now. Dead CSS removed from GLOBAL_CSS. */
 .ss-flag{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;
   font-family:var(--font-sans);font-size:var(--fs-eyebrow);font-weight:700;letter-spacing:0.08em;
   border:none;background:none;padding:0;}
@@ -1868,7 +1835,7 @@ body{
   background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-full);padding:3px 10px;
   min-height:32px;box-sizing:border-box;white-space:nowrap;}
 .nav-wx-chip:hover{border-color:var(--accent);}
-.nav-wx-chip.wx-severe{border-color:var(--red);}
+.nav-wx-chip.wx-severe{border-color:var(--amber);} /* AM: amber warning, not red (red = Breaking only) */
 .wx-city{display:inline-flex;align-items:baseline;gap:5px;}
 .wx-sep{color:var(--text3);padding:0 2px;}
 .nav-wx-temp{font-size:var(--fs-meta);font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;}
@@ -1904,42 +1871,9 @@ body{
 .ss-tk-chg.up{color:var(--pos);}
 .ss-tk-chg.down{color:var(--neg);}
 .ss-tk-closed{color:var(--text3);font-weight:500;} /* AA4.4: neutral "Closed", not a faded/disabled tile */
-/* (Weather chip removed from the strip in Part B — now the Home RightNowWeather card.) */
-
-/* ═══ HOME: Right Now weather card + Houston local row (Part B) ═══ */
-.rnw-card{background:var(--surface);border:1px solid var(--border2);border-radius:var(--radius);margin-bottom:var(--s4);overflow:hidden;}
-.rnw-row{width:100%;display:flex;align-items:center;gap:var(--s3);padding:12px var(--s4);background:none;border:none;cursor:pointer;font-family:var(--font-sans);text-align:left;}
-.rnw-label{font-family:var(--font-sans);font-size:var(--fs-eyebrow);font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--text3);flex-shrink:0;}
-.rnw-city{font-size:var(--fs-meta);font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:0.04em;}
-.rnw-temp{font-size:var(--fs-body);font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;}
-.rnw-desc{font-size:var(--fs-meta);color:var(--text2);}
-.rnw-caret{color:var(--text3);flex-shrink:0;transition:transform 0.15s;margin-left:auto;}
-.rnw-caret.open{transform:rotate(180deg);}
-/* Multi-city: Houston + Louisville side by side in the one row. */
-.rnw-cities{display:flex;align-items:center;gap:var(--s4);flex:1;min-width:0;overflow:hidden;}
-.rnw-city-item{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap;}
-.rnw-city-fc{padding-top:6px;}
-.rnw-city-fc + .rnw-city-fc{border-top:1px solid var(--border);margin-top:6px;}
-.rnw-city-fc-head{font-size:var(--fs-meta);font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.05em;padding:4px 0 2px;}
-.rnw-forecast{border-top:1px solid var(--border2);padding:4px var(--s4) 10px;}
-.rnw-day{display:flex;align-items:center;gap:var(--s3);padding:7px 0;border-bottom:1px solid var(--border2);}
-.rnw-day:last-child{border-bottom:none;}
-.rnw-day-name{font-size:var(--fs-meta);font-weight:700;color:var(--text);width:52px;flex-shrink:0;}
-.rnw-day-desc{font-size:var(--fs-meta);color:var(--text3);}
-.rnw-day-temp{font-size:var(--fs-body);color:var(--text);margin-left:auto;}
-.rnw-day-lo{color:var(--text3);}
-@media(max-width:640px){
-  .rnw-row{flex-wrap:wrap;gap:var(--s2) var(--s3);}
-  .rnw-cities{flex-wrap:wrap;gap:var(--s2) var(--s3);}
-  /* O8: the header "Right Now" band is ONE compact line (<=32px) — cities inline, tap the caret
-     to expand the forecast (unchanged). Only the header copy; the in-body weather card keeps wrap. */
-  .topbar-wx .rnw-row{flex-wrap:nowrap;gap:var(--s3);padding:5px var(--s3);overflow:hidden;align-items:center;min-height:0;position:relative;}
-  /* keep a 44px tap area (expand forecast) without inflating the 32px band — invisible ::after */
-  .topbar-wx .rnw-row::after{content:'';position:absolute;inset:-7px 0;}
-  .topbar-wx .rnw-cities{flex-wrap:nowrap;gap:var(--s3);overflow:hidden;}
-  /* AL1: the S5a "hide every city but the first in the header band" rule is removed — weather now
-     lives in the header WeatherChip (both cities) + WeatherSheet, not the .topbar-wx band. */
-}
+/* AL1/AM: the Home "Right Now" weather card (.rnw-*) + its header-band skins (.topbar-wx/.tbs-wx/
+   .ss-weather) were retired — weather is the header WeatherChip + lazy WeatherSheet now. Their dead
+   CSS is removed here (it was shipping in the GLOBAL_CSS string = initial JS). */
 .houston-row{margin-bottom:var(--s4);}
 .houston-head{display:flex;align-items:baseline;gap:8px;margin-bottom:10px;}
 /* Horizontal scroll strip (Pass H item 3) — a compact rail instead of a full-width
@@ -2196,7 +2130,7 @@ body:not(.dark) .pill-bar{
    bars + content) grows from 1400 to 1560 at >=1440px so the main column gets wider
    instead of sitting small between big margins. The 2.1/1 grid keeps line length sane. */
 @media (min-width:1440px){
-  .status-strip-inner,.nav-bar-inner,.page,.topbar-wx .rnw-card,.topbar-scores .home-scores{max-width:1560px;}
+  .status-strip-inner,.nav-bar-inner,.page,.topbar-scores .home-scores{max-width:1560px;}
 }
 .feed-col{display:flex;flex-direction:column;gap:0;min-width:0;} /* min-width:0 so the column shrinks to its grid track instead of its content width */
 /* D5 fix 1: mobile State-of-Play slot sits inside the feed, directly under the lead.
@@ -3998,7 +3932,6 @@ body{overscroll-behavior-y:contain;}
      (breaking signal still shows) so the ticker + weather get the room. */
   .status-strip{height:34px;}
   .status-strip-inner{padding:0 var(--s3);gap:var(--s2);}
-  .topbar-wx .rnw-card{padding:0 var(--s3);}
   .ss-flag-markets{display:none;}
 
   /* F7: default-collapsed market ticker — the header toggle reclaims the ~34px strip. */
@@ -5092,14 +5025,14 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
      grew a ~29px dead gap (none of which reproduced in Chromium desktop emulation). They now
      keep a COMPACT visual box and take the 44px tap target from an invisible ::after hit-area
      (the Ask/Save pattern), so neighbours never move. Effective target stays >=44px. */
-  .ss-tk,.rnw-row,.sop-ask,.sop-row-menu-btn,.fc-read-link,.fc-act,.fc-ellipsis-btn{position:relative;}
+  .ss-tk,.sop-ask,.sop-row-menu-btn,.fc-read-link,.fc-act,.fc-ellipsis-btn{position:relative;}
   /* The ticker items and the ticker-line weather live in the slim ~30px Markets strip. A 44px
      LAYOUT box there is what crossed the bands (the N1 bug), and a 44px hit-area would overflow
      14px into the Scores band above and the nav below, causing mis-taps. So these get the largest
      target the band allows (fills the strip, ~30px) — a documented slim-strip exception for these
      low-priority convenience links, exactly as the pre-S1 comment intended. Vertical-only inset so
      the ::after never adds horizontal scrollWidth or page overflow. */
-  .ss-tk::after,.rnw-row::after{content:"";position:absolute;inset:-8px 0;}
+  .ss-tk::after{content:"";position:absolute;inset:-8px 0;}
   /* Rail / feed-foot controls (not in a measured strip) extend both ways to reach 44x44. */
   .sop-ask::after,.sop-row-menu-btn::after,.fc-read-link::after,.fc-act::after,.fc-ellipsis-btn::after{content:"";position:absolute;inset:-12px -10px;}
 }
@@ -6981,7 +6914,9 @@ function LastUpdated({ timestamp, onRefresh }) {
 // overflow — guaranteeing every destination is reachable in ≤2 interactions at
 // any width. Keyboard: More opens/closes on Enter/click and Esc; items are buttons.
 const NAV_PRIMARY = ['general','business','bloom','tech','sports','health','popculture','briefing','podcasts'];
-const NAV_ALWAYS_MORE = ['sources','saved'];
+// AM: Trending (AL2) and Radar (C2) are destinations with no primary-nav chip, so they ALWAYS live
+// in the desktop/iPad More menu (like Sources/Saved) — otherwise they were unreachable there.
+const NAV_ALWAYS_MORE = ['sources','saved','trending','radar'];
 const NAV_MORE_RESERVE = 172; // px kept free for the More ▾ button when measuring
 
 function PriorityNav({ tab, onPick, labels, classes }) {

@@ -16,7 +16,9 @@
 .wxs-now-temp{font-size:var(--fs-hero);font-weight:700;line-height:1;}
 .wxs-now-desc{color:var(--text2);font-size:var(--fs-body);}
 .wxs-now-sub{color:var(--text3);font-size:var(--fs-meta);margin-top:3px;}
-.wxs-severe{display:inline-block;margin-top:8px;padding:2px 9px;border-radius:999px;background:var(--red);color:var(--on-media);font-size:var(--fs-meta);font-weight:600;}
+/* AM: severe-weather uses AMBER (warning), not red — red is reserved for Breaking. --on-accent
+   flips with the theme so the ink contrasts on both the light-mode and dark-mode amber values. */
+.wxs-severe{display:inline-block;margin-top:8px;padding:2px 9px;border-radius:999px;background:var(--amber);color:var(--on-accent);font-size:var(--fs-meta);font-weight:600;}
 .wxs-days{margin-top:10px;display:grid;gap:4px;}
 .wxs-day{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:baseline;font-size:var(--fs-meta);}
 .wxs-day-name{color:var(--text2);min-width:42px;}
