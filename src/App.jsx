@@ -41,6 +41,7 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fra
 import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass } from './modules/opinion';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls } from './modules/source-image';
+import { CoveragePips } from './modules/coverage-pips'; // AI5.4: coverage pips + freshness dot
 import { ShareControl, buildBriefingExcerpt } from './modules/share';
 import { findConnections } from './modules/connections/connections.js';
 import { qualifyBreaking, isPromoItem, isJunkTitle } from './modules/breaking';
@@ -134,6 +135,8 @@ const TrendingV2Section = lazy(() => import('./modules/trending-v2/TrendingV2Sec
 const ForYouLane = lazy(() => import('./modules/interests/ForYouLane').then(m => ({ default: m.ForYouLane })));
 // AJ1: Search v2 full page — lazy (the small search input stays in the initial chunk).
 const SearchV2Panel = lazy(() => import('./modules/search-v2/SearchV2Panel').then(m => ({ default: m.SearchV2Panel })));
+// AI3: Radar tab — lazy chunk (0 bytes on first paint).
+const RadarPage = lazy(() => import('./modules/radar/RadarPage').then(m => ({ default: m.RadarPage })));
 const prefetchLazy = () => { import('./modules/concierge'); import('./modules/voices/ResolveModal'); import('./modules/x-pulse'); import('./modules/analyze/AnalyzePanel'); import('./modules/reader/ArticleReader'); prefetchCustomize(); Object.values(PAGE_IMPORTERS).forEach(f => f()); };
 // Icons: single set (lucide-react), fixed size per context — item 7.
 import { Settings, RefreshCw, Moon, Sun, User,
@@ -7120,7 +7123,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
   // "More" chip opens a sheet holding Briefing/Podcasts/Sources/Saved.
   const [searchOpenDesktop, setSearchOpenDesktop] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
-  const MORE_SHEET_TABS = ['briefing','podcasts','sources','saved'];
+  const MORE_SHEET_TABS = ['briefing','radar','podcasts','sources','saved']; // AI3: Radar in More (phone) + a top chip
   useEffect(() => {
     if (!moreSheetOpen) return;
     const onKey = e => { if (e.key === 'Escape') setMoreSheetOpen(false); };
@@ -7743,7 +7746,10 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                   separate eyebrow, so every Top Stories row shows its topic in one consistent place
                   and the element count per row does not grow. */}
               <h3 className="toh-title">{hero.title}</h3>
-              <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{hero.source} · {fmtDate(hero.pubDate)}</div>
+              <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{hero.source} · {fmtDate(hero.pubDate)}
+                {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
+                {(() => { const c = coverageOf(hero); const o = (c.core||0)+(c.specialist||0); const ageMin = hero.pubDate ? Math.round((Date.now()-new Date(hero.pubDate).getTime())/60000) : null; return (o>0||ageMin!=null) ? <> · <CoveragePips outlets={o} ageMin={ageMin}/></> : null; })()}
+              </div>
             </div>
           </article>
           {textHeads.length > 0 && (
@@ -10285,6 +10291,13 @@ export default function App() {
                 onMuteInterest: (term) => setInterestFlag(interestId('topic', term), { muted: true }),
               }}/>}
               {tab==='finance'&&<FinancePage/>}
+              {tab==='radar'&&(
+                <Suspense fallback={null}>
+                  <RadarPage articles={Object.values(arts).flat()} interests={interests} voices={voices}
+                    onAddKeyword={(title)=>{ const kw=(title||'').split(/\s+/).slice(0,3).join(' '); if(kw) toggleTopic(kw); }}
+                    onOpenItem={(t)=>{ if(t&&t.matchedKey){ /* open the cluster via search */ setSearch((t.term||'').toLowerCase()); setTab('general'); } }}/>
+                </Suspense>
+              )}
               {tab==='podcasts'&&(
                 <Suspense fallback={<PodPageSkeleton/>}>
                   <PodcastsPage
