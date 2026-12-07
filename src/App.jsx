@@ -2198,6 +2198,17 @@ body:not(.dark) .pill-bar{
   font-size:var(--fs-meta);font-weight:700;color:var(--text3);
   text-transform:uppercase;letter-spacing:0.1em;
 }
+/* AI5.3: the page title carries its CATEGORY ACCENT (--cat-<cat>-text, AA on light+dark), so News,
+   Business, Energy, AI & Tech and Sports read as one product with five accents. The inner
+   LastUpdated stamp keeps its own neutral colour. */
+.page-header[data-cat="general"]{color:var(--cat-general-text);}
+.page-header[data-cat="business"]{color:var(--cat-business-text);}
+.page-header[data-cat="finance"]{color:var(--cat-finance-text);}
+.page-header[data-cat="bloom"]{color:var(--cat-bloom-text);}
+.page-header[data-cat="tech"]{color:var(--cat-tech-text);}
+.page-header[data-cat="sports"]{color:var(--cat-sports-text);}
+.page-header[data-cat="health"]{color:var(--cat-health-text);}
+.page-header[data-cat="popculture"]{color:var(--cat-popculture-text);}
 .page-customize-btn{ /* X3: SecondaryButton look — 1px --border, transparent, radius-md */
   background:transparent;border:1px solid var(--border);color:var(--text3);
   font-size:var(--fs-body);font-weight:500;cursor:pointer;font-family:inherit;
@@ -8582,7 +8593,7 @@ function FeedPage({ cat, ctx }) {
         )}
 
             <div className="page-header-row phr-desktop">
-              <span className="page-header" style={{fontFamily:'var(--font-sans)'}}>
+              <span className="page-header" data-cat={cat} style={{fontFamily:'var(--font-sans)'}}>
                 {cc.label}{feedItems.length>0?` — ${feedItems.length} articles`:''}
                 {/* D6: per-page refresh — always present (shows "Refresh" before the first stamp). */}
                 <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => { loadCat(cat); refreshVoiceSignals(cat); }}/></span>
@@ -8661,7 +8672,7 @@ function FeedPage({ cat, ctx }) {
                       article that used to be the feed lead is simply the first normal row. */}
                   {!activeKw && !activeSrc && !search && (
                     <div className="page-header-row phr-mobile">
-                      <span className="page-header" style={{fontFamily:'var(--font-sans)'}}>
+                      <span className="page-header" data-cat={cat} style={{fontFamily:'var(--font-sans)'}}>
                         {cc.label}{feedItems.length>0?` — ${feedItems.length} articles`:''}
                         <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => loadCat(cat)}/></span>
                       </span>
