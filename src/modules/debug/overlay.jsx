@@ -27,6 +27,7 @@ const TEST_HEAD = { color: 'var(--on-media)', fontWeight: 700 };
 const TEST_ROW = { display: 'flex', justifyContent: 'space-between', gap: 8 };
 const TEST_ITEM = { marginBottom: 3 };
 const TEST_TRAIL = { opacity: 0.6, fontSize: '0.9em', paddingLeft: 10 };
+const FIX_HINT = { color: 'var(--accent)', marginTop: 2 }; // AL4: plain-words next-step line
 
 // Build id, replaced at build time (vite define); 'dev' under `vite dev`.
 const BUILD_ID = typeof __BUILD_ID__ !== 'undefined' ? __BUILD_ID__ : 'dev';
@@ -283,6 +284,8 @@ export default function DebugOverlayInner() {
           {testRun.supabase && (
             <div style={TEST_TRAIL}>
               supabase — url:{testRun.supabase.urlPresent?(testRun.supabase.urlVar||'yes'):'no'} · serverKey:{testRun.supabase.serverKeyPresent?(testRun.supabase.serverKeyVar||'yes'):'no'}{testRun.supabase.serverKeyUnsafe?' · UNSAFE(VITE)':''} · {testRun.supabase.budgetMode}
+              {/* AL4: plain-words next step when the budget is NOT persistent (e.g. CB's "add SUPABASE_URL"). */}
+              {testRun.supabase.fix && <div style={FIX_HINT}>→ {testRun.supabase.fix}</div>}
             </div>
           )}
           {/* R4: web-search budget — provider keys present?, web cap used/left, shared fc caps, persistence. */}
