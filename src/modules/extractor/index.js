@@ -99,19 +99,20 @@ export async function getArticleText(url, { rssText = '', endpoint = '/api/extra
   const firecrawl = j.firecrawl || '';
   const firecrawlBudget = j.firecrawlBudget || null; // ADD-9: { day, month, dayUsed, monthUsed, dayCap, monthCap, persistent }
   const supabase = j.supabase || null; // AJ5: report-safe Supabase status (booleans + var names only)
+  const webSearch = j.webSearch || null; // R4: report-safe web-search status
 
   // Full body extracted — cache it for the other actions on this article (never when noFirecrawl).
   if (j.text && !j.excerpt) {
-    const out = { text: j.text, excerpt: false, reason, via: j.via || 'direct', copy: '', title: j.title || '', chars: j.chars || j.text.length, kind: j.kind || 'article', steps, firecrawl, firecrawlBudget, supabase, unavailable: false, ms };
+    const out = { text: j.text, excerpt: false, reason, via: j.via || 'direct', copy: '', title: j.title || '', chars: j.chars || j.text.length, kind: j.kind || 'article', steps, firecrawl, firecrawlBudget, supabase, webSearch, unavailable: false, ms };
     if (!noFirecrawl) _cache.set(url, out);
     return out;
   }
   // Excerpt-mode body (server ran the chain to its last resort, returned title+excerpt text).
   if (j.text && j.excerpt) {
-    return { text: j.text, excerpt: true, reason, via: 'excerpt', copy: reasonCopy(reason, domain), title: j.title || '', chars: j.chars || j.text.length, kind: j.kind || 'article', steps, firecrawl, firecrawlBudget, supabase, unavailable: false, ms };
+    return { text: j.text, excerpt: true, reason, via: 'excerpt', copy: reasonCopy(reason, domain), title: j.title || '', chars: j.chars || j.text.length, kind: j.kind || 'article', steps, firecrawl, firecrawlBudget, supabase, webSearch, unavailable: false, ms };
   }
   // Nothing usable server-side — caller may still fall back to its own RSS preview.
-  return { text: '', excerpt: true, reason, via: j.via || '', copy: reasonCopy(reason, domain), title: j.title || '', chars: 0, kind: j.kind || 'article', steps, firecrawl, firecrawlBudget, supabase, unavailable: true, ms };
+  return { text: '', excerpt: true, reason, via: j.via || '', copy: reasonCopy(reason, domain), title: j.title || '', chars: 0, kind: j.kind || 'article', steps, firecrawl, firecrawlBudget, supabase, webSearch, unavailable: true, ms };
 }
 
 // Back-compat: the old raw interface. Delegates to the server; callers migrating to

@@ -88,6 +88,7 @@ import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub key
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
 import { relTime, freshMs } from './modules/freshness'; // ADD-7.4: trustworthy dates + "3y ago" fix
 import { houstonLocalSignal, neighbourhoodBoost, areaOf, followedBoost, ALL_AREAS } from './modules/houston'; // ADD-8: local relevance + CB neighbourhoods
+import { getInterests, cycleMeta, setMeta, interestBoost, interestId } from './modules/interests/model'; // AJ3: unified interests
 import { TopicTag } from './modules/topic-tag';
 import { CatIcon, SHOW_CHIP_ICONS } from './modules/cat-icon';
 import { cleanSourceName } from './modules/source-name';
@@ -129,6 +130,10 @@ const AcrossOutlets = lazy(() => import('./modules/across-outlets/AcrossOutlets'
 const AlsoMoving = lazy(() => import('./modules/also-moving/AlsoMoving').then(m => ({ default: m.AlsoMoving })));
 // AJ2: Trending v2 — lazy surface (two lanes + why-lines + region toggle). Engine/signals are inside.
 const TrendingV2Section = lazy(() => import('./modules/trending-v2/TrendingV2Section').then(m => ({ default: m.TrendingV2Section })));
+// AJ3: For You lane — lazy; interest-matched stories with "because you follow X".
+const ForYouLane = lazy(() => import('./modules/interests/ForYouLane').then(m => ({ default: m.ForYouLane })));
+// AJ1: Search v2 full page — lazy (the small search input stays in the initial chunk).
+const SearchV2Panel = lazy(() => import('./modules/search-v2/SearchV2Panel').then(m => ({ default: m.SearchV2Panel })));
 const prefetchLazy = () => { import('./modules/concierge'); import('./modules/voices/ResolveModal'); import('./modules/x-pulse'); import('./modules/analyze/AnalyzePanel'); import('./modules/reader/ArticleReader'); prefetchCustomize(); Object.values(PAGE_IMPORTERS).forEach(f => f()); };
 // Icons: single set (lucide-react), fixed size per context — item 7.
 import { Settings, RefreshCw, Moon, Sun, User,
@@ -7017,7 +7022,7 @@ function Wordmark({ height = 24 }) {
 // the auto-hide-on-scroll-down behavior (mobile only — drives translate).
 function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatOpen,
                  onCustomize, onRefresh, breakingItems, onTickerClick,
-                 isMobile, mobileSearchOpen, onMobileSearchToggle, weatherCities, hiddenIndices,
+                 isMobile, onOpenFullSearch, mobileSearchOpen, onMobileSearchToggle, weatherCities, hiddenIndices,
                  onAnalyze, searchHistory, trendingTopics, onAccount, signedIn,
                  favTeams, onGoToSports}) {
   dbgRender('TopBar'); // J2: confirm scroll re-renders ONLY TopBar, not App/pages
@@ -7277,7 +7282,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
             <div className={`search-wrap ${searchOpenDesktop?'open':''}`}>
               {!searchOpenDesktop && (
                 <button className="nav-icon-btn" title="Search" aria-label="Open search"
-                  onClick={()=>{ setSearchOpenDesktop(true); setSearchFocused(true); }}>
+                  onClick={()=>{ if(onOpenFullSearch){ onOpenFullSearch(); } else { setSearchOpenDesktop(true); setSearchFocused(true); } }}>
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 </button>
               )}
@@ -7828,7 +7833,7 @@ function AuthModal({ onClose, onSend, status, email, setEmail, userId, onSignOut
 function FeedPage({ cat, ctx }) {
   // J3: hoisted to module scope (stable identity) so App re-renders re-render this
   // page instead of remounting it. App-internal values arrive via one ctx object.
-  const { showAlt = true, activeKw, activeSrc, applyPending, arts, breakingItems, briefingExclude, feedHealth, feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed, isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTeams, myTopics, navigate, onRead, onSave, openCustomize, pendingNew, recommended, refreshAll, refreshVoiceSignals, search, setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social, sorted, sourceRecs, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic, unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas, voiceFlagFn, voiceTiles, localAreas } = ctx;
+  const { showAlt = true, activeKw, activeSrc, applyPending, arts, breakingItems, briefingExclude, feedHealth, feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed, isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTeams, myTopics, navigate, onRead, onSave, openCustomize, pendingNew, recommended, refreshAll, refreshVoiceSignals, search, setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social, sorted, sourceRecs, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic, unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas, voiceFlagFn, voiceTiles, localAreas, interests = [], onMuteInterest } = ctx;
     dbgRender('FeedPage'); // J1: render counter
     useEffect(() => dbgMount('FeedPage'), []); // J1: remount counter
     const cc=CATS[cat];
@@ -8197,7 +8202,10 @@ function FeedPage({ cat, ctx }) {
         // AI1.10: a major local event (severe-weather alert etc.) from a local OR core outlet gets a
         // surfacing boost so it leads Top now immediately (the Houston hail/damaging-winds case).
         const majorEventOf = a => isMajorLocalEvent(a) && (() => { const c = coverageOf(a); return c.core >= 1 || c.hasLocal || HOUSTON_SOURCES.includes(a.source); })();
-        const ranked = [...base].map((a, i) => ({ a, i, s: scoreStory(a, { cat, now, majorEvent: majorEventOf(a), downrank: (DOWNRANK[contentClass(a)] || 0) + nonUsCultureDownrank(a) }) })) // ADD-7.9: non-US culture soft downrank
+        // AJ3: interest boost folds into the downrank channel as a NEGATIVE (a boost), capped +2; a
+        // muted interest returns -100 → downrank +100 → the story sinks (collapses), unless it's
+        // Breaking-class. Never raises a tier.
+        const ranked = [...base].map((a, i) => ({ a, i, s: scoreStory(a, { cat, now, majorEvent: majorEventOf(a), downrank: (DOWNRANK[contentClass(a)] || 0) + nonUsCultureDownrank(a) - interestBoost(a, interests, { hardNews: !!(a.isAlert || a._breaking || isMajorLocalEvent(a)) }).boost }) }))
           .sort((x, y) => y.s - x.s || x.i - y.i) // score desc, stable by original recency order
           .map(o => o.a);
         // AI1.3: interleave so no single publisher runs more than 3 in a row (Motley Fool ×4 → broken
@@ -8474,7 +8482,16 @@ function FeedPage({ cat, ctx }) {
         {/* AJ2: Trending v2 — Home strip (two lanes, why-lines, US|World). Lazy; fetches after paint. */}
         {isHome && !activeKw && !activeSrc && !search && (
           <Suspense fallback={null}>
-            <TrendingV2Section articles={activeFilteredItems} interests={(myTopics || []).map(t => ({ label: t }))} onFollow={(t) => toggleTopic && toggleTopic(t.term)} variant="strip"/>
+            <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} variant="strip"/>
+          </Suspense>
+        )}
+
+        {/* AJ3: For You — interest-matched stories, deduped against Top Stories + Breaking. */}
+        {isHome && !activeKw && !activeSrc && !search && interests.length > 0 && (
+          <Suspense fallback={null}>
+            <ForYouLane articles={activeFilteredItems} interests={interests}
+              excludeKeys={new Set([...(topStoryKeys || []), ...(catBreakingKeys || [])])}
+              storyKey={storyKey} onRead={onRead} formatDate={fmtDate} cap={8}/>
           </Suspense>
         )}
 
@@ -8764,6 +8781,7 @@ export default function App() {
     sv('myTopics', next); return next;
   });
   const [search, setSearch]     = useState('');
+  const [searchV2, setSearchV2] = useState(false); // AJ1: the elite full-search overlay
   const [dark, setDark]         = useState(()=>{
     // Respect the OS preference on first load (no saved choice yet); once the user
     // toggles, the saved value persists and overrides system (Pass L item 6).
@@ -9089,6 +9107,12 @@ export default function App() {
   // (so the strip is unchanged until edited). Followed areas float to the top of the Local strip.
   const [localAreas, setLocalAreas] = useState(()=>ld('localAreas', ALL_AREAS));
   const toggleLocalArea = (name) => setLocalAreas(prev => { const cur = Array.isArray(prev)?prev:ALL_AREAS; const next = cur.includes(name) ? cur.filter(a=>a!==name) : [...cur, name]; sv('localAreas', next); return next; });
+  // AJ3: Interests — a small meta map (weight/muted/alert) layered over the EXISTING stores. The
+  // unified list is derived (getInterests); writes go to meta + the existing stores, never a migration.
+  const [interestMeta, setInterestMeta] = useState(()=>ld('interestMeta', {}));
+  const interests = useMemo(() => getInterests({ myTopics, teams: myTeams, voices, places: localAreas, meta: interestMeta }), [myTopics, myTeams, voices, localAreas, interestMeta]);
+  const cycleInterest = (id) => setInterestMeta(prev => { const next = cycleMeta(prev, id); sv('interestMeta', next); return next; });
+  const setInterestFlag = (id, patch) => setInterestMeta(prev => { const next = setMeta(prev, id, patch); sv('interestMeta', next); return next; });
   const [briefingExclude, setBriefingExclude] = useState(()=>ld('briefingExclude',['comedy']));
   const [briefingSources, setBriefingSources] = useState(()=>ld('briefingSources',[]));
   const [marketData, setMarketData] = useState({});
@@ -10123,6 +10147,7 @@ export default function App() {
           onCustomize={()=>openCustomize('keywords','general')} onRefresh={smartRefresh}
           breakingItems={breakingItems} onTickerClick={handleTickerClick}
           isMobile={isMobile}
+          onOpenFullSearch={() => setSearchV2(true)}
           mobileSearchOpen={mobileSearchOpen}
           onMobileSearchToggle={() => setMobileSearchOpen(o => !o)}
           weatherCities={weatherCities}
@@ -10208,7 +10233,8 @@ export default function App() {
                 setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social,
                 sorted, sourceRecs, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic,
                 unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas,
-                voiceFlagFn, voiceTiles: (voiceSignals[tab] || {}).tiles || [], localAreas,
+                voiceFlagFn, voiceTiles: (voiceSignals[tab] || {}).tiles || [], localAreas, interests,
+                onMuteInterest: (term) => setInterestFlag(interestId('topic', term), { muted: true }),
               }}/>}
               {tab==='finance'&&<FinancePage/>}
               {tab==='podcasts'&&(
@@ -10283,6 +10309,7 @@ export default function App() {
           social={social} watchlist={watchlist} teams={teams} health={health} arts={arts}
           weatherCities={weatherCities} hiddenIndices={hiddenIndices}
           localAreas={localAreas} onToggleArea={toggleLocalArea}
+          interests={interests} onCycleInterest={cycleInterest} onAddInterest={(type,label)=>{ if(type==='place'){ /* places live in localAreas */ if(!(localAreas||[]).includes(label)) toggleLocalArea(label); } else { toggleTopic(label); } }}
           briefingExclude={briefingExclude}
           briefingSources={briefingSources}
           initialTab={panelInitial.tab} initialCat={panelInitial.cat}
@@ -10314,6 +10341,13 @@ export default function App() {
       {readerArticle && <Suspense fallback={null}><ArticleReader article={readerArticle} onClose={() => setReaderArticle(null)} onAskInChat={(a)=>setChatContext(a)}
         related={getReaderRelated(readerArticle)} onOpen={(a)=>setReaderArticle(a)}
         fetchAISummary={fetchAISummary} formatDate={fmtDate} previewLabel={PREVIEW_LABEL} TakeawaysContent={TakeawaysContent}/></Suspense>}
+      {/* AJ1: Search v2 — elite full-search overlay (My feed / News / Web / Sources). */}
+      {searchV2 && <Suspense fallback={null}><SearchV2Panel
+        articles={Object.values(arts).flat()}
+        initialQuery={search}
+        onReadItem={(a)=>{ setSearchV2(false); if(a && a.link){ setReaderArticle(a); } }}
+        onFollowSearch={(qq)=>{ toggleTopic(qq); }}
+        onClose={() => setSearchV2(false)}/></Suspense>}
       {/* Perspectives panel (sources + X Pulse + AI key points) */}
       {perspArticle && <PerspectivesPanel article={perspArticle} onClose={() => setPerspArticle(null)}/>}
       {/* Paste & Brief panel */}

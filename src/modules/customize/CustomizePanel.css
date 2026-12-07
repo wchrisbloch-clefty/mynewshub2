@@ -136,3 +136,14 @@
   border-radius:var(--radius-full);padding:5px 11px;}
 .cp-area-chip.on{color:var(--text);border-color:var(--accent);background:var(--surface2);}
 .cp-area-chip .cp-area-tag{font-size:var(--fs-label);color:var(--accent);text-transform:uppercase;letter-spacing:0.04em;font-weight:700;}
+
+/* AJ3: Interests tab — Love / Muted chip states (lazy chunk; tokens only). */
+.cp-area-chip.love { color: var(--text); border-color: var(--accent); }
+.cp-area-chip.muted { color: var(--text3); border-color: var(--border); opacity: 0.6; text-decoration: line-through; }
+.cp-area-chip:disabled { opacity: 0.55; cursor: default; }
+
+/* AJ3: Interests tab layout classes (replace inline styles; lazy chunk; tokens only). */
+.cp-int-current { margin-bottom: var(--s4); }
+.cp-int-addlbl { font-size: var(--fs-meta); }
+.cp-int-group { margin-top: var(--s3); }
+.cp-int-grouphead { font-size: var(--fs-label); color: var(--text3); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; margin-bottom: 4px; }
