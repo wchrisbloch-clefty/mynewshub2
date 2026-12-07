@@ -1765,10 +1765,7 @@ body{
   background:var(--surface);border-bottom:1px solid var(--border2);
   font-family:var(--font-sans);
 }
-/* S2: Band 2 is ONE grid — [MARKETS label auto][ticker 1fr][RIGHT NOW weather auto] — vertically
-   centered in a single row, so the label, the ticker values and the weather share one baseline and
-   no cell can push past the band. (The weather's left divider is its own border-left.) Contained to
-   the same max-width as the nav/content below it. */
+/* S2: Band 2 is ONE grid — [Markets label][ticker 1fr][weather auto] on one baseline. */
 .status-strip-inner{
   max-width:1400px;margin:0 auto;height:100%;
   display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:var(--s3);padding:0 var(--s4);
@@ -4745,11 +4742,12 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
    (641–899px; loaded ~736 at iPad portrait). The .toh-reserve placeholder (shown for the
    brief fully-empty moment before the first pick) uses the same heights. Mobile category
    pages (<=640) keep their short 1-col strip (no reserve); the phone Home uses <MobileHome/>. */
-.toh-strip{min-height:400px;}
+/* AN7: loaded .toh-strip = natural height; the min-height reserve lives only on .toh-reserve
+   (pre-load CLS). The old .toh-strip min-height left ~110px dead space when content was short. */
 .toh-reserve{min-height:400px;margin-bottom:28px;}
-@media(min-width:641px) and (max-width:899px){ .toh-strip,.toh-reserve{min-height:720px;} }
-@media(min-width:1280px){ .toh-strip,.toh-reserve{min-height:410px;} } /* loaded ~408 at 1440 */
-@media(max-width:640px){ .toh-strip{min-height:0;} .toh-reserve{display:none;} }
+@media(min-width:641px) and (max-width:899px){ .toh-reserve{min-height:720px;} }
+@media(min-width:1280px){ .toh-reserve{min-height:410px;} } /* loaded ~408 at 1440 */
+@media(max-width:640px){ .toh-reserve{display:none;} }
 /* Q4: reserve the sidebar State of Play (desktop 2-col) the same way as the hoisted copy,
    so its cross-category breaking growth does not shove the rail modules below it. The
    desktop sidebar copy shows more ranked rows (~327px loaded) than the iPad hoist (~257px). */
