@@ -16,8 +16,10 @@
 //
 // Desktop/iPad are untouched: App renders this ONLY when isMobile && Home. New code lives
 // here, not in App.jsx (beyond the one-line wiring). Data arrives via the `ctx` pattern.
-import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
+import { useEffect, useMemo, useRef, useState, Fragment, lazy, Suspense } from 'react';
 import { SnapshotCard } from '../snapshot-card';
+// AL2: Trending strip on phone Home, directly under Top stories (CB scrolls, not hunts). Lazy.
+const TrendingV2Section = lazy(() => import('../trending-v2/TrendingV2Section').then(m => ({ default: m.TrendingV2Section })));
 import { SectionSkeleton, SectionError } from '../section-state';
 import { TopicTag } from '../topic-tag';
 import { hasUsableImage, imgReferrerPolicy } from '../source-image';
@@ -350,6 +352,8 @@ export function MobileHome({ ctx }) {
   // gated on `committed`, the breaking strip (0-3 rows) appears in the same frame Top Stories does.
   const hasBreaking = committed && model.breaking.length > 0;
   const generalLoaded = !!(lastUpdated && lastUpdated.general != null);
+  // AL2: flattened feed for the Trending strip's own-cluster ("Heating up") fallback.
+  const trendingArticles = useMemo(() => Object.values(ctx.arts || {}).flat(), [ctx.arts]);
 
   return (
     <div className="page mobile-home" data-mobile-home="1">
@@ -423,6 +427,16 @@ export function MobileHome({ ctx }) {
             </>
           : <SectionSkeleton rows={TOP_SHOWN} thumbRows={2} footer label="Top stories"/>}
       </section>
+
+      {/* AL2: Trending strip — directly under Top stories on phone (two lanes, why-lines, US|World,
+          "See all" → full Trending page). Lazy; fetches after paint; never silent. */}
+      <Suspense fallback={null}>
+        <TrendingV2Section variant="strip"
+          articles={trendingArticles}
+          interests={ctx.interests || []}
+          onFollow={(t) => ctx.toggleTopic && t && t.term && ctx.toggleTopic(t.term)}
+          onSeeAll={() => ctx.navigate && ctx.navigate('trending')}/>
+      </Suspense>
 
       {/* O2: Live Scores moved to the TOP of the scrolling header stack (match iPad order:
           Scores → Markets/weather → nav), so it is no longer rendered here mid-page. */}

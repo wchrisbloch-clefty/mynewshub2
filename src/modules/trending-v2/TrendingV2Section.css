@@ -19,3 +19,21 @@
   .tv2-chips::-webkit-scrollbar { display: none; }
   .tv2-why { display: none; } /* keep phone chips compact; why shows on tap/title */
 }
+
+/* AL2 — never-silent states, See-all, page variant, debug block. Tokens only. */
+.tv2-seeall { font-family: inherit; font-size: var(--fs-label); font-weight: 700; color: var(--accent); background: none; border: none; cursor: pointer; padding: 0; white-space: nowrap; }
+.tv2-empty, .tv2-error { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); padding: 4px 0; }
+.tv2-error { display: flex; align-items: center; gap: 8px; }
+.tv2-retry { font-family: inherit; font-size: var(--fs-meta); font-weight: 700; color: var(--accent); background: none; border: 1px solid var(--border); border-radius: var(--radius-full); padding: 2px 10px; min-height: 28px; cursor: pointer; }
+.tv2-sk-label { width: 84px; height: 10px; background: var(--surface2); border-radius: var(--radius-sm); }
+.tv2-sk-chip { width: 92px; height: 26px; background: var(--surface2); border-color: transparent; }
+.tv2-chip.tv2-heating { border-style: dashed; }
+.tv2-debug { margin-top: var(--s3); padding: 8px 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: var(--fs-label); color: var(--text3); white-space: pre-wrap; overflow-x: auto; }
+/* page variant: roomier, chips wrap (no horizontal scroll on the full page). */
+.tv2-page { max-width: 900px; }
+.tv2-page .tv2-head { margin-bottom: var(--s4); }
+.tv2-page .tv2-lane { margin-bottom: var(--s5); }
+@media (max-width: 640px) {
+  .tv2-page .tv2-chips { flex-wrap: wrap; overflow: visible; }
+  .tv2-page .tv2-why { display: inline; }
+}

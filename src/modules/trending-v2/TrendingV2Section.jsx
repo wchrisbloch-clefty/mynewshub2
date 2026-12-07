@@ -1,18 +1,20 @@
-// AJ2: Trending v2 surface (LAZY). Renders two labelled lanes — "In your world" and "Beyond your
-// world" (discovery) — each chip carrying its WHY ("Google Trends US + 14 outlets"), with a US|World
-// region toggle (persisted) and Follow / Not-interested on discovery chips. Fetches signals AFTER
-// first paint, caches 15 min (signals.js), aborts on unmount / tab hide. No polling.
+// AJ2 + AL2: Trending surface (LAZY). Two labelled lanes — "In your world" and "Beyond your
+// world" — each chip with its WHY, a US|World region toggle (persisted), Follow / Not-interested.
+// AL2: NEVER silent — skeleton while loading; a retry + our own "Heating up" clusters when every
+// external signal fails; an honest message when a lane is empty. A ?debug block (per-signal
+// ok/count/ms, lane sizes, region, cache age) is published to window.__tv2debug and the Copy report.
+// variant="strip" (Home) or "page" (the full Trending page). Fetches after first paint; no polling.
 import { useEffect, useRef, useState, useCallback } from 'react';
 import './TrendingV2Section.css';
 import { buildTrends } from './index.js';
-import { googleTrends, wikipediaTop, hackerNewsTop, GEOS } from './signals.js';
+import { wikipediaTop, hackerNewsTop } from './signals.js';
 import { clusterKey } from '../clustering';
+import { trendingStatus, heatingUp, cacheAgeMin, TRENDING_COPY } from './view.js';
 
 const WORLD_GEOS = ['US', 'GB', 'CA', 'AU', 'IN', 'DE', 'JP', 'BR', 'MX'];
 const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
 const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private */ } };
 
-// Clusters from the loaded feed: group by clusterKey, count distinct outlets.
 function clustersFromArticles(articles) {
   const by = new Map();
   for (const a of articles || []) {
@@ -24,56 +26,67 @@ function clustersFromArticles(articles) {
   return [...by.values()].map((c) => ({ key: c.key, title: c.title, outlets: c.outlets.size }));
 }
 
-export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, variant = 'strip' }) {
+// Time one signal fetch → { ok, count, ms }.
+async function timed(fn) {
+  const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  try { const r = await fn(); const arr = Array.isArray(r) ? r : []; return { ok: true, count: arr.length, ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0), data: arr }; }
+  catch { return { ok: false, count: 0, ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0), data: [] }; }
+}
+
+export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, variant = 'strip' }) {
   const [region, setRegion] = useState(() => ld('tv2_region', 'US'));
   const [lanes, setLanes] = useState(null);           // { in, beyond } or null (loading)
+  const [status, setStatus] = useState('loading');     // 'loading' | 'ok' | 'error'
+  const [debug, setDebug] = useState(null);
   const [muted, setMuted] = useState(() => new Set(ld('tv2_muted', [])));
+  const [nonce, setNonce] = useState(0);               // retry
   const abortRef = useRef(null);
 
   const run = useCallback(async () => {
     const ctrl = new AbortController(); abortRef.current = ctrl;
     const signal = ctrl.signal;
+    setStatus('loading');
     const fetchJson = async (u) => { const r = await fetch(u, { signal }); return r.ok ? r.json() : null; };
-    // Google Trends RSS is CORS-blocked → go through the app proxy, which returns {items:[{title}]}.
     const proxyTerms = async (geo) => {
-      try {
-        const u = `/api/feed?url=${encodeURIComponent(`https://trends.google.com/trending/rss?geo=${geo}`)}`;
-        const r = await fetch(u, { signal }); if (!r.ok) return [];
-        const j = await r.json(); return (j.items || []).map((i) => ({ term: i.title, geo }));
-      } catch { return []; }
+      const u = `/api/feed?url=${encodeURIComponent(`https://trends.google.com/trending/rss?geo=${geo}`)}`;
+      const r = await fetch(u, { signal }); if (!r.ok) throw new Error('gt');
+      const j = await r.json(); return (j.items || []).map((i) => ({ term: i.title, geo }));
     };
     try {
       const geos = region === 'World' ? WORLD_GEOS.slice(0, 5) : ['US'];
-      const [gtLists, wiki, hn] = await Promise.all([
-        Promise.all(geos.map(proxyTerms)),
-        wikipediaTop({ fetchJson, signal }).catch(() => []),
-        hackerNewsTop({ fetchJson, signal }).catch(() => []),
+      const [gt, wiki, hn] = await Promise.all([
+        timed(() => Promise.all(geos.map(proxyTerms)).then((l) => l.flat())),
+        timed(() => wikipediaTop({ fetchJson, signal })),
+        timed(() => hackerNewsTop({ fetchJson, signal })),
       ]);
       if (signal.aborted) return;
-      const gtrends = gtLists.flat();
       const clusters = clustersFromArticles(articles);
-      // velocity ring (sessionStorage), refreshed on each build (no polling)
       let ring = []; try { ring = JSON.parse(sessionStorage.getItem('tv2_ring') || '[]'); } catch { /* */ }
-      const built = buildTrends({ signals: { gtrends, wikipedia: wiki, hn }, clusters, interests, ring, caps: { beyond: 6 } });
-      setLanes({
-        in: built.in.filter((t) => !muted.has(t.term)),
-        beyond: built.beyond.filter((t) => !muted.has(t.term)),
-      });
-    } catch { if (!signal.aborted) setLanes({ in: [], beyond: [] }); }
-  }, [region, articles, interests, muted]);
+      const built = buildTrends({ signals: { gtrends: gt.data, wikipedia: wiki.data, hn: hn.data }, clusters, interests, ring, caps: { beyond: 6 } });
+      const sig = { googleTrends: { ok: gt.ok, count: gt.count, ms: gt.ms }, wikipedia: { ok: wiki.ok, count: wiki.count, ms: wiki.ms }, hn: { ok: hn.ok, count: hn.count, ms: hn.ms } };
+      const st = trendingStatus(sig);
+      const inLane = built.in.filter((t) => !muted.has(t.term));
+      const beyondLane = built.beyond.filter((t) => !muted.has(t.term));
+      // When every external signal failed, carry the lanes with our own clusters so the surface
+      // is never empty (the "Heating up" fallback).
+      const heating = st === 'error' ? heatingUp(clusters) : [];
+      const dbg = { status: st, signals: sig, region, laneIn: inLane.length, laneBeyond: beyondLane.length, heating: heating.length, cacheAgeMin: cacheAgeMin(Number(sessionStorage.getItem('tv2_at')) || null) };
+      try { sessionStorage.setItem('tv2_at', String(Date.now())); } catch { /* */ }
+      if (typeof window !== 'undefined') window.__tv2debug = dbg;
+      setDebug(dbg); setStatus(st);
+      setLanes({ in: inLane, beyond: beyondLane, heating });
+    } catch { if (!signal.aborted) { setStatus('error'); setLanes({ in: [], beyond: [], heating: heatingUp(clustersFromArticles(articles)) }); } }
+  }, [region, articles, interests, muted, nonce]);
 
   useEffect(() => {
-    // fetch AFTER first paint
     const id = setTimeout(run, 50);
     const onHide = () => { if (document.hidden && abortRef.current) abortRef.current.abort(); };
     document.addEventListener('visibilitychange', onHide);
     return () => { clearTimeout(id); abortRef.current && abortRef.current.abort(); document.removeEventListener('visibilitychange', onHide); };
   }, [run]);
 
-  const mute = (term) => { setMuted((p) => { const n = new Set(p); n.add(term); sv('tv2_muted', [...n]); return n; }); if (onMute) onMute(term); /* AJ3: write through to the interests model */ };
+  const mute = (term) => { setMuted((p) => { const n = new Set(p); n.add(term); sv('tv2_muted', [...n]); return n; }); if (onMute) onMute(term); };
   const pickRegion = (r) => { setRegion(r); sv('tv2_region', r); };
-
-  if (!lanes || (!lanes.in.length && !lanes.beyond.length)) return null; // silent until there's something
 
   const Chip = (t, canMute) => (
     <span key={t.term} className={`tv2-chip tv2-${t.tier}`}>
@@ -84,6 +97,17 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
     </span>
   );
 
+  const Skeleton = () => (
+    <div className="tv2-lane" aria-hidden="true">
+      <div className="tv2-lane-label tv2-sk-label"/>
+      <div className="tv2-chips">{[0,1,2,3,4].map((i) => <span key={i} className="tv2-chip tv2-sk-chip"/>)}</div>
+    </div>
+  );
+
+  const inLane = lanes ? lanes.in : [];
+  const beyondLane = lanes ? lanes.beyond : [];
+  const heating = lanes ? (lanes.heating || []) : [];
+
   return (
     <section className={`tv2 tv2-${variant}`} data-no-swipe>
       <div className="tv2-head">
@@ -92,18 +116,48 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
           <button className={region === 'US' ? 'on' : ''} role="tab" aria-selected={region === 'US'} onClick={() => pickRegion('US')}>US</button>
           <button className={region === 'World' ? 'on' : ''} role="tab" aria-selected={region === 'World'} onClick={() => pickRegion('World')}>World</button>
         </div>
+        {variant === 'strip' && onSeeAll && <button className="tv2-seeall" onClick={onSeeAll}>See all →</button>}
       </div>
-      {lanes.in.length > 0 && (
+
+      {status === 'loading' && <Skeleton/>}
+
+      {status === 'error' && (
         <div className="tv2-lane">
-          <div className="tv2-lane-label">In your world</div>
-          <div className="tv2-chips">{lanes.in.map((t) => Chip(t, false))}</div>
+          <div className="tv2-error">{TRENDING_COPY.errorRetry} <button className="tv2-retry" onClick={() => setNonce((n) => n + 1)}>Retry</button></div>
+          {heating.length > 0 && (
+            <>
+              <div className="tv2-lane-label">Heating up</div>
+              <div className="tv2-chips">{heating.map((t) => Chip(t, false))}</div>
+            </>
+          )}
         </div>
       )}
-      {lanes.beyond.length > 0 && (
-        <div className="tv2-lane">
-          <div className="tv2-lane-label">Beyond your world</div>
-          <div className="tv2-chips">{lanes.beyond.map((t) => Chip(t, true))}</div>
-        </div>
+
+      {status === 'ok' && (
+        <>
+          <div className="tv2-lane">
+            <div className="tv2-lane-label">In your world</div>
+            {inLane.length > 0
+              ? <div className="tv2-chips">{inLane.map((t) => Chip(t, false))}</div>
+              : <div className="tv2-empty">{TRENDING_COPY.inEmpty}</div>}
+          </div>
+          {(variant === 'page' || beyondLane.length > 0) && (
+            <div className="tv2-lane">
+              <div className="tv2-lane-label">Beyond your world</div>
+              {beyondLane.length > 0
+                ? <div className="tv2-chips">{beyondLane.map((t) => Chip(t, true))}</div>
+                : <div className="tv2-empty">{TRENDING_COPY.beyondEmpty}</div>}
+            </div>
+          )}
+        </>
+      )}
+
+      {variant === 'page' && debug && typeof window !== 'undefined' && window.location && /[?&]debug=1/.test(window.location.search) && (
+        <pre className="tv2-debug">{`trending · region ${debug.region} · in ${debug.laneIn} · beyond ${debug.laneBeyond}`}
+{`google-trends: ${debug.signals.googleTrends.ok ? 'ok' : 'FAIL'} ${debug.signals.googleTrends.count} ${debug.signals.googleTrends.ms}ms`}
+{`wikipedia: ${debug.signals.wikipedia.ok ? 'ok' : 'FAIL'} ${debug.signals.wikipedia.count} ${debug.signals.wikipedia.ms}ms`}
+{`hacker-news: ${debug.signals.hn.ok ? 'ok' : 'FAIL'} ${debug.signals.hn.count} ${debug.signals.hn.ms}ms`}
+{`cache age: ${debug.cacheAgeMin == null ? '—' : debug.cacheAgeMin + 'm'}`}</pre>
       )}
     </section>
   );

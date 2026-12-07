@@ -7138,7 +7138,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
   // "More" chip opens a sheet holding Briefing/Podcasts/Sources/Saved.
   const [searchOpenDesktop, setSearchOpenDesktop] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
-  const MORE_SHEET_TABS = ['briefing','radar','podcasts','sources','saved']; // AI3: Radar in More (phone) + a top chip
+  const MORE_SHEET_TABS = ['briefing','trending','radar','podcasts','sources','saved']; // AI3 Radar + AL2 Trending in More
   useEffect(() => {
     if (!moreSheetOpen) return;
     const onKey = e => { if (e.key === 'Escape') setMoreSheetOpen(false); };
@@ -7170,7 +7170,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
   // NAV_PRIMARY; Sources/Saved always live in the More menu (NAV_ALWAYS_MORE).
   // A6: one name for the home category — "News" (not "General") in the desktop nav, matching
   // the chips and page titles (CATS.general.label is already "News"). Internal key stays `general`.
-  const TAB_LABELS = {general:'News',business:'Business & Markets',bloom:'Energy',finance:'Markets',tech:'AI & Tech',health:'Health',popculture:'Pop Culture',podcasts:'Podcasts',sources:'Sources',saved:'Saved',briefing:'Briefing'};
+  const TAB_LABELS = {general:'News',business:'Business & Markets',bloom:'Energy',finance:'Markets',tech:'AI & Tech',health:'Health',popculture:'Pop Culture',podcasts:'Podcasts',sources:'Sources',saved:'Saved',briefing:'Briefing',trending:'Trending',radar:'Radar'};
   const TAB_CLASS  = {general:'t-general',sports:'t-sports',business:'t-business',finance:'t-finance',bloom:'t-bloom',tech:'t-tech',popculture:'t-popculture',podcasts:'t-podcasts'};
 
   // v24a Mobile chip bar per user: General · Business · Markets · Energy · Sports · Pop Culture
@@ -8509,7 +8509,7 @@ function FeedPage({ cat, ctx }) {
         {/* AJ2: Trending v2 — Home strip (two lanes, why-lines, US|World). Lazy; fetches after paint. */}
         {isHome && !activeKw && !activeSrc && !search && (
           <Suspense fallback={null}>
-            <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} variant="strip"/>
+            <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} variant="strip"/>
           </Suspense>
         )}
 
@@ -10267,6 +10267,13 @@ export default function App() {
                 onMuteInterest: (term) => setInterestFlag(interestId('topic', term), { muted: true }),
               }}/>}
               {tab==='finance'&&<FinancePage/>}
+              {tab==='trending'&&(
+                <Suspense fallback={null}>
+                  <TrendingV2Section variant="page" articles={Object.values(arts).flat()} interests={interests}
+                    onFollow={(t)=>{ if(t&&t.term) toggleTopic(t.term); }}
+                    onMute={(term)=>setInterestFlag(interestId('topic', term), { muted: true })}/>
+                </Suspense>
+              )}
               {tab==='radar'&&(
                 <Suspense fallback={null}>
                   <RadarPage articles={Object.values(arts).flat()} interests={interests} voices={voices}
