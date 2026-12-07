@@ -505,7 +505,7 @@ export function SportsPage({ ctx }) {
               <div className="gn-row" style={{marginBottom:'24px'}}>
                 {gridCards.map((a, i) => (
                   <article key={i} className="gn-card" onClick={()=>onRead(a)}>
-                    <div className="gn-card-img"><SourceImage src={a.img} variant="thumb" className="cover-img" alt=""/></div>
+                    <div className="gn-card-img"><SourceImage src={a.img} variant="thumb" className="cover-img" alt="" source={a.source} cat={a.cat}/></div>
                     <h3 className="gn-card-title">{a.title}</h3>
                     <div className="gn-card-meta">
                       <span className="gn-card-source">{a.source}</span>

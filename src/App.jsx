@@ -3655,7 +3655,13 @@ body:not(.dark) .pill-bar{
    positioning class (.cover-img / .toh-img / .fc-thumb / .houston-img …), so size, position and
    radius come from the site; .src-img only pins object-fit and .src-img-ph only the --navy field. */
 .src-img{object-fit:cover;display:block;}
-.src-img-ph{background:var(--navy);border-radius:inherit;}
+/* AL9 (AI1.7b/AI5.5): designed image fallback. The LEAD/hero field stays dark (white headline over
+   it, O7 contrast); a THUMB with no usable image is a publisher-mark tile on a token field, never a
+   blank --navy block. Tokens only. */
+.src-img-ph{background:var(--navy);border-radius:inherit;display:flex;align-items:center;justify-content:center;overflow:hidden;}
+.src-img-ph--thumb{background:linear-gradient(135deg,var(--surface2),var(--surface));border:1px solid var(--border2);}
+.src-img-ph--thumb:empty{border:none;background:var(--surface2);} /* no mark → plain token field, not an empty bordered box */
+.src-img-ph-mark{font-family:var(--font-serif);font-weight:700;font-size:var(--fs-lead);letter-spacing:0.02em;color:var(--text3);}
 /* Ensure the card-image containers clip the absolute CoverImg to their rounded box. */
 .gn-card-img{position:relative;overflow:hidden;}
 .gf-thumb{position:relative;overflow:hidden;}
@@ -7582,7 +7588,7 @@ function HoustonRow({ items, onRead, formatDate }) {
       <div className="houston-scroll" data-no-swipe>
         {items.map((a, i) => (
           <button key={a.link || i} className="houston-card" onClick={() => onRead(a)}>
-            <SourceImage src={a.img} variant="thumb" className="houston-img" alt=""/>
+            <SourceImage src={a.img} variant="thumb" className="houston-img" alt="" source={a.source} cat={a.cat}/>
             <div className="houston-card-title">{a.title}</div>
             <div className="houston-card-meta">
               {/* ADD-8 (4c): area chip — which CB neighbourhood this story is in. */}
@@ -7620,7 +7626,7 @@ function AcrossHub({ sections, onRead, onSeeAll, formatDate }) {
             <div key={a.link || i} className="gf-item" onClick={() => onRead(a)}>
               <div className="gf-thumb-wrap">
                 <div className="gf-thumb-ph"/>
-                <SourceImage src={a.img} variant="thumb" className="gf-thumb-img" alt=""/>
+                <SourceImage src={a.img} variant="thumb" className="gf-thumb-img" alt="" source={a.source} cat={a.cat}/>
               </div>
               <div className="gf-body">
                 <div className="gf-title">{a.title}</div>
