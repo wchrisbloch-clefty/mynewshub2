@@ -42,6 +42,7 @@ import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntit
 import { opinionLabel, contentClass } from './modules/opinion';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 import { CoveragePips } from './modules/coverage-pips'; // AI5.4: coverage pips + freshness dot
+import { CoverageStack } from './modules/coverage-stack'; // AI4.1: hero coverage stack (other outlets)
 import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/wx.js'; // AL1/AN1: one weather fetch + header-band glyph
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
 import { ShareControl, buildBriefingExcerpt } from './modules/share';
@@ -7701,7 +7702,7 @@ function AcrossHub({ sections, onRead, onSeeAll, formatDate }) {
 // ChatBot now lives in ./modules/concierge
 
 // ─── TOP OF HOUR STRIP ────────────────────────────────────────────────────────
-function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat = null, kwFor = null }) {
+function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat = null, kwFor = null, onFull = null }) {
   // X2c: hide the category label when it equals the page's own category (redundant — "ENERGY" on
   // every Energy row). X2b: on the mixed Home strip show the label only when the story's text
   // confirms the category (never a contradicting guess). Keeps it when the topic differs.
@@ -7769,6 +7770,9 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
                 {(() => { const c = coverageOf(hero); const o = (c.core||0)+(c.specialist||0); const ageMin = hero.pubDate ? Math.round((Date.now()-new Date(hero.pubDate).getTime())/60000) : null; return (o>0||ageMin!=null) ? <> · <CoveragePips outlets={o} ageMin={ageMin}/></> : null; })()}
               </div>
+              {/* AI4.1: coverage stack — 2–3 other outlets covering the SAME cluster + Full coverage. */}
+              <CoverageStack item={hero} relTime={fmtDate} isAlt={isAltSource} tierLabel={(t)=>TIER_LABEL[t]||t}
+                onFull={onFull ? (e)=>{ e && e.stopPropagation && e.stopPropagation(); onFull(hero); } : null}/>
             </div>
           </article>
           {textHeads.length > 0 && (
@@ -8504,7 +8508,7 @@ function FeedPage({ cat, ctx }) {
           // (or the load has settled), then drop in the full set at once — so the strip never
           // renders a growing partial list that shoves its own rows as late feeds arrive.
           (topStoriesCommitted || !isLoading) && topStoryItems.length
-            ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoryItems} pageCat={null} kwFor={kwMatch}/>
+            ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoryItems} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (isLoading && <div className="toh-reserve" aria-hidden="true"/>)
         )}
 
@@ -8519,7 +8523,7 @@ function FeedPage({ cat, ctx }) {
             through here, so they unify together. */}
         {!activeKw && !activeSrc && !isHome && (
           catLead && (topStoriesCommitted || !isLoading)
-            ? <TopOfHourStrip stories={topStoryItems} catLead={catLead} arts={arts} onRead={onRead} pageCat={cat} kwFor={kwMatch}/>
+            ? <TopOfHourStrip stories={topStoryItems} catLead={catLead} arts={arts} onRead={onRead} pageCat={cat} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (isLoading && <div className="toh-reserve" aria-hidden="true"/>)
         )}
 

@@ -1,0 +1,14 @@
+/* AI4.1 coverage stack — text-only sub-lines under the hero. Tokens only. Bundles into main CSS. */
+.cov-stack { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.cov-stack-row { display: inline-flex; align-items: baseline; gap: 6px; font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); min-width: 0; }
+.cov-stack-src { color: var(--text2); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+.cov-stack-dot { color: var(--text3); }
+.cov-stack-time { color: var(--text3); white-space: nowrap; }
+.cov-stack-tier { font-size: var(--fs-label); font-weight: 700; letter-spacing: 0.02em; color: var(--text3); }
+.cov-stack-full { align-self: flex-start; margin-top: 4px; font-family: var(--font-sans); font-size: var(--fs-label); font-weight: 700; color: var(--accent); background: none; border: none; padding: 2px 0; cursor: pointer; min-height: 32px; }
+.cov-stack-full:hover { text-decoration: underline; }
+/* phone shows 2 sub-lines (GLOBAL RULE A default), iPad/desktop 3. */
+@media (max-width: 640px) { .cov-stack-row-2 { display: none; } }
+/* On the dark hero overlay the stack sits below the scrim in the body — keep on-media contrast. */
+.toh-card-lead .cov-stack-src, .toh-card-lead .cov-stack-time, .toh-card-lead .cov-stack-dot, .toh-card-lead .cov-stack-tier { color: var(--on-media); opacity: 0.88; }
+.toh-card-lead .cov-stack-full { color: var(--on-media); }
