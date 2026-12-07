@@ -24,6 +24,56 @@ export function makeProxyFetch(fetchWithTimeout) {
   };
 }
 
+// AN6: ONE POST to /api/feed for up to 12 feeds → Map(url → {items,status,error}). Reduces the
+// first-load fan-out from ~147 function invocations to ≤20. Returns null on transport failure so
+// the caller can fall back to per-feed GET.
+export function makeBatchFetch(fetchWithTimeout) {
+  return async (urls) => {
+    try {
+      const r = await fetchWithTimeout('/api/feed', 12000, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls }),
+      });
+      if (!r.ok) return null;
+      const d = await r.json();
+      const map = new Map();
+      for (const res of (d.results || [])) map.set(res.url, { items: res.items || [], status: res.status || 0, error: res.error });
+      return map;
+    } catch { return null; }
+  };
+}
+
+// AN6: the batch already tried the PRIMARY url; when it came back empty, try ONLY the fallback
+// (never re-fetch the primary) so an empty feed costs at most ONE extra request, not two or three.
+export async function fetchFallbackOnly(url, { fallbackUrl, mergeFallbackUrl, gnews, doFetch, primaryStatus = 0 } = {}) {
+  const fb = fallbackUrl || mergeFallbackUrl || (gnews ? gnews(url) : '');
+  if (!fb || fb === url) return { items: [], status: primaryStatus, usedFallback: false, reason: `unavailable${primaryStatus ? ` (${primaryStatus})` : ''}` };
+  try { const r = await doFetch(fb); const items = (r && r.items) || []; if (items.length) return { items, status: 200, usedFallback: true, via: 'Google News', reason: '' }; }
+  catch { /* fall through */ }
+  return { items: [], status: primaryStatus, usedFallback: true, reason: 'no items' };
+}
+
+// AN6: load a whole category's feeds with FEW requests, from this LAZY chunk (keeps the orchestration
+// out of the initial bundle). Simple feeds → batched POSTs of ≤12 primary URLs; a batch-empty feed
+// tries ONLY its fallback; thin-MERGE feeds keep the per-feed path. Returns Map(feed → result).
+export async function loadFeeds(feeds, { doFetch, batch, gnews } = {}) {
+  const out = new Map();
+  const simple = (feeds || []).filter(f => !f.mergeFallbackUrl);
+  const complex = (feeds || []).filter(f => f.mergeFallbackUrl);
+  const per = f => fetchWithFallback(f.url, { fallbackUrl: f.fallbackUrl, mergeFallbackUrl: f.mergeFallbackUrl, gnews, doFetch });
+  if (!batch) { await Promise.all((feeds || []).map(async f => out.set(f, await per(f)))); return out; }
+  for (let i = 0; i < simple.length; i += 12) {
+    const chunk = simple.slice(i, i + 12);
+    const res = await batch(chunk.map(f => f.url));
+    await Promise.all(chunk.map(async f => {
+      const r = res && res.get(f.url);
+      if (r && r.items && r.items.length) out.set(f, { items: r.items, status: r.status || 200, usedFallback: false, reason: '' });
+      else out.set(f, await fetchFallbackOnly(f.url, { fallbackUrl: f.fallbackUrl, mergeFallbackUrl: f.mergeFallbackUrl, gnews, doFetch, primaryStatus: (r && r.status) || 0 }));
+    }));
+  }
+  await Promise.all(complex.map(async f => out.set(f, await per(f))));
+  return out;
+}
+
 function dedupeByLink(items) {
   const seen = new Set(); const out = [];
   for (const i of items || []) { const k = i && i.link; if (k && seen.has(k)) continue; if (k) seen.add(k); out.push(i); }

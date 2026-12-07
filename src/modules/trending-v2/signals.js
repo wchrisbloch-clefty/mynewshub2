@@ -38,13 +38,18 @@ export async function wikipediaTop({ fetchJson, signal, now = Date.now() } = {})
   ssSet(key, out); return out;
 }
 
-// S3 — Hacker News top stories (Firebase) → titles (tech/AI). `fetchJson` injected.
+// S3 — Hacker News top stories (Firebase) → titles. AN2: widen to the top 30 and keep ONLY
+// tech / AI / energy / business hits (HN's front page is mostly dev-trivia and show-HN noise).
+const HN_TOPIC_RE = /\b(ai|a\.i\.|artificial intelligence|llm|gpt|openai|anthropic|model|chip|chips|semiconductor|nvidia|gpu|quantum|robot|software|startup|startups|funding|raises|acqui|ipo|stock|market|markets|earnings|revenue|energy|solar|nuclear|battery|grid|oil|gas|google|apple|microsoft|amazon|meta|tesla|crypto|bitcoin)\b/i;
 export async function hackerNewsTop({ fetchJson, signal, limit = 30 } = {}) {
   const key = 'tv2_hn'; const c = ssGet(key); if (c) return c;
   const ids = await fetchJson('https://hacker-news.firebaseio.com/v0/topstories.json', { signal });
   const top = (ids || []).slice(0, limit);
-  const stories = await Promise.all(top.slice(0, 15).map((id) => fetchJson(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, { signal }).catch(() => null)));
-  const out = stories.filter(Boolean).map((s) => ({ term: s.title, url: s.url, score: s.score || 0 }));
+  const stories = await Promise.all(top.map((id) => fetchJson(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, { signal }).catch(() => null)));
+  const out = stories.filter(Boolean)
+    .filter((s) => (s.score || 0) >= 50 && HN_TOPIC_RE.test(s.title || ''))
+    .slice(0, 12)
+    .map((s) => ({ term: s.title, url: s.url, score: s.score || 0 }));
   ssSet(key, out); return out;
 }
 

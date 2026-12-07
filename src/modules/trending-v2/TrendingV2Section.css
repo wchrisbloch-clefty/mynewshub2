@@ -37,3 +37,7 @@
   .tv2-page .tv2-chips { flex-wrap: wrap; overflow: visible; }
   .tv2-page .tv2-why { display: inline; }
 }
+
+/* AN2: "Set your interests" CTA shown when In-your-world is empty and the reader follows <3 things. */
+.tv2-setint { font-family: inherit; font-size: var(--fs-meta); font-weight: 700; color: var(--accent); background: none; border: 1px solid var(--border); border-radius: var(--radius-full); padding: 4px 12px; min-height: 32px; cursor: pointer; }
+.tv2-setint:hover { border-color: var(--accent); }

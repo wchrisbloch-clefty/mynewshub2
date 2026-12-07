@@ -40,14 +40,14 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fra
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
 import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass } from './modules/opinion';
-import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls } from './modules/source-image';
+import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 import { CoveragePips } from './modules/coverage-pips'; // AI5.4: coverage pips + freshness dot
-import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere } from './modules/weather/wx.js'; // AL1: one weather fetch for all cities
+import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/wx.js'; // AL1/AN1: one weather fetch + header-band glyph
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
 import { ShareControl, buildBriefingExcerpt } from './modules/share';
 import { findConnections } from './modules/connections/connections.js';
 import { qualifyBreaking, isPromoItem, isJunkTitle } from './modules/breaking';
-import { claimConnections, claimAcrossSections } from './modules/dedup/railDedup';
+import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
 import { reconcileHeld } from './modules/stable-list/heldList';
 import { partitionSatire } from './modules/satire';
 import { rankByVelocity, signalFor } from '../lib/voices/velocity';
@@ -920,10 +920,20 @@ async function fetchWithTimeout(url, ms=8000, opts={}) {
 }
 // AH2: the fallback rule, GNews helper AND the /api/feed proxy fetch all live in a lazy chunk (the
 // first fetch is after first paint; the import is cached), so they stay out of the initial bundle.
-let _ff = null, _doFetch = null;
+let _ff = null, _doFetch = null, _batch = null;
+async function ensureFeedFetch() {
+  if (!_ff) { try { _ff = await import('./modules/feed-fetch'); _doFetch = _ff.makeProxyFetch(fetchWithTimeout); _batch = _ff.makeBatchFetch(fetchWithTimeout); } catch { return false; } }
+  return true;
+}
 async function fetchRSS(url, fallbackUrl, mergeFallbackUrl) {
-  if (!_ff) { try { _ff = await import('./modules/feed-fetch'); _doFetch = _ff.makeProxyFetch(fetchWithTimeout); } catch { return { items: [], usedFallback: false, reason: 'unavailable', status: 0 }; } }
+  if (!await ensureFeedFetch()) return { items: [], usedFallback: false, reason: 'unavailable', status: 0 };
   return _ff.fetchWithFallback(url, { fallbackUrl, mergeFallbackUrl, gnews: _ff.gnewsFallback, doFetch: _doFetch });
+}
+// AN6: batched category load — orchestration lives in the lazy feed-fetch chunk (out of the
+// initial bundle); this is a thin wrapper that supplies the proxy GET + batch POST fetchers.
+async function fetchFeedsBatched(feeds) {
+  if (!await ensureFeedFetch()) return new Map();
+  return _ff.loadFeeds(feeds, { doFetch: _doFetch, batch: _batch, gnews: _ff.gnewsFallback });
 }
 
 // ─── FORMATTERS ───────────────────────────────────────────────────────────────
@@ -1755,14 +1765,28 @@ body{
   background:var(--surface);border-bottom:1px solid var(--border2);
   font-family:var(--font-sans);
 }
-/* S2: Band 2 is ONE grid — [MARKETS label auto][ticker 1fr][RIGHT NOW weather auto] — vertically
-   centered in a single row, so the label, the ticker values and the weather share one baseline and
-   no cell can push past the band. (The weather's left divider is its own border-left.) Contained to
-   the same max-width as the nav/content below it. */
+/* S2: Band 2 is ONE grid — [Markets label][ticker 1fr][weather auto] on one baseline. */
 .status-strip-inner{
   max-width:1400px;margin:0 auto;height:100%;
   display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:var(--s3);padding:0 var(--s4);
 }
+.ss-right{display:flex;align-items:center;gap:var(--s3);min-width:0;}
+/* AN1: weather at the right of the Markets band (≥768). Compact cells on the ticker baseline —
+   no capsule, border on hover/focus only. Tokens only. Phone (<768) hides it (own chip shows). */
+.ss-wx{display:none;}
+@media(min-width:768px){
+  .ss-wx{display:inline-flex;align-items:baseline;gap:7px;flex-shrink:0;cursor:pointer;font-family:inherit;
+    background:none;border:1px solid transparent;border-radius:var(--radius-full);padding:2px 6px;white-space:nowrap;}
+  .ss-wx:hover,.ss-wx:focus-visible{border-color:var(--border);outline:none;}
+}
+.ss-wx-dot{align-self:center;width:6px;height:6px;border-radius:50%;background:var(--amber);flex-shrink:0;}
+.ss-wx-city{display:inline-flex;align-items:baseline;gap:4px;}
+.ss-wx-sep{align-self:center;width:1px;height:12px;background:var(--border);margin:0 2px;display:inline-block;}
+.ss-wx-nm,.ss-wx-ab{font-size:var(--fs-meta);font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.04em;}
+.ss-wx-nm{display:none;}
+.ss-wx-temp{font-size:var(--fs-meta);font-weight:700;color:var(--text);}
+.ss-wx-gl{font-size:var(--fs-meta);color:var(--text2);line-height:1;}
+@media(min-width:1440px){ .ss-wx-nm{display:inline;} .ss-wx-ab{display:none;} }
 /* Scoreboard band in the top bar (below weather, above nav — Pass G item 3).
    Dark ESPN theme so the homepage strip matches the Sports-page strip (item 6). */
 .topbar-scores{background:var(--bg);border-bottom:1px solid var(--border2);} /* Y2: flat band — page canvas, no grey tint, hairline bottom */
@@ -2101,8 +2125,9 @@ body:not(.dark) .pill-bar{
 /* U4: ONE secondary button language — Analyze (.nav-btn-brief) and Customize (.nav-btn-blue)
    share it: 1px --border, transparent, --radius-md, body/medium. Customize loses its navy fill;
    the ONLY accent-filled element in the header is now the active nav pill. See .nav-btn-brief. */
-/* AA4.3: Analyze + Customize are the SAME ghost icon buttons as the rest of the header up to 1280;
-   only at >=1281 do they grow a border + text label. 0 boxed buttons in the header at <=1280. */
+/* AA4.3 + AN1: Analyze + Customize are ghost ICON buttons up to 1439 (label hidden); only at
+   >=1440 do they grow a border + text label. This reclaims header width for the category tabs at
+   iPad/desktop <1440 (1194/1366), where the labels were pushing tabs into More. */
 .nav-btn-blue,.nav-btn-brief{
   background:transparent;border:none;color:var(--text3);position:relative;
   border-radius:var(--radius-sm);width:36px;height:36px;padding:0;cursor:pointer;
@@ -2111,14 +2136,11 @@ body:not(.dark) .pill-bar{
   display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;
 }
 .nav-btn-blue::after,.nav-btn-brief::after{content:'';position:absolute;inset:-4px;} /* 36+8 = 44px hit */
+/* AN1: Analyze + Customize stay ICON-ONLY at every width (tooltip kept via title). Showing the
+   text labels — even only at ≥1440 — widened nav-right enough to push 2 category tabs into More,
+   failing the hard "9 tabs at 1440" acceptance. Icons keep the nav row narrow so the tabs win. */
 .nav-btn-label{display:none;}
-@media(min-width:1281px){
-  .nav-btn-blue,.nav-btn-brief{width:auto;height:auto;padding:7px 13px;border:1px solid var(--border);border-radius:var(--radius-md);color:var(--text2);}
-  .nav-btn-blue::after,.nav-btn-brief::after{content:none;}
-  .nav-btn-label{display:inline;}
-}
 @media(hover:hover){ .nav-btn-blue:hover,.nav-btn-brief:hover{color:var(--text);background:var(--surface2);} }
-@media(hover:hover) and (min-width:1281px){ .nav-btn-blue:hover,.nav-btn-brief:hover{border-color:var(--border-strong);background:transparent;} }
 
 /* ═══════════════════════════════════════════
    PAGE SHELL
@@ -4720,11 +4742,12 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
    (641–899px; loaded ~736 at iPad portrait). The .toh-reserve placeholder (shown for the
    brief fully-empty moment before the first pick) uses the same heights. Mobile category
    pages (<=640) keep their short 1-col strip (no reserve); the phone Home uses <MobileHome/>. */
-.toh-strip{min-height:400px;}
+/* AN7: loaded .toh-strip = natural height; the min-height reserve lives only on .toh-reserve
+   (pre-load CLS). The old .toh-strip min-height left ~110px dead space when content was short. */
 .toh-reserve{min-height:400px;margin-bottom:28px;}
-@media(min-width:641px) and (max-width:899px){ .toh-strip,.toh-reserve{min-height:720px;} }
-@media(min-width:1280px){ .toh-strip,.toh-reserve{min-height:410px;} } /* loaded ~408 at 1440 */
-@media(max-width:640px){ .toh-strip{min-height:0;} .toh-reserve{display:none;} }
+@media(min-width:641px) and (max-width:899px){ .toh-reserve{min-height:720px;} }
+@media(min-width:1280px){ .toh-reserve{min-height:410px;} } /* loaded ~408 at 1440 */
+@media(max-width:640px){ .toh-reserve{display:none;} }
 /* Q4: reserve the sidebar State of Play (desktop 2-col) the same way as the hoisted copy,
    so its cross-category breaking growth does not shove the rail modules below it. The
    desktop sidebar copy shows more ranked rows (~327px loaded) than the iPad hoist (~257px). */
@@ -6936,7 +6959,8 @@ const NAV_PRIMARY = ['general','business','bloom','tech','sports','health','popc
 // AM: Trending (AL2) and Radar (C2) are destinations with no primary-nav chip, so they ALWAYS live
 // in the desktop/iPad More menu (like Sources/Saved) — otherwise they were unreachable there.
 const NAV_ALWAYS_MORE = ['sources','saved','trending','radar'];
-const NAV_MORE_RESERVE = 172; // px kept free for the More ▾ button when measuring
+const NAV_MORE_RESERVE = 104; // AN1: px kept free for the "More (N) ▾" button (was 172 — too wide,
+// it was forcing primary tabs into More even at 1440; the button is ~96px, so 104 covers it + a gap)
 
 function PriorityNav({ tab, onPick, labels, classes }) {
   const wrapRef = useRef(null);
@@ -7277,11 +7301,15 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
           {/* ADD-7.10: overflow cue — the ticker CLIPS whole items past the right edge (the mask fade
               alone just trails off into empty space), so show how many markets are hidden. Tapping it
               opens the full markets view. Sibling of .ss-ticker so the ticker's mask doesn't fade it. */}
-          {tkMore > 0 && (
-            <button className="ss-tk-more" title={`${tkMore} more market${tkMore>1?'s':''}`} aria-label={`Show ${tkMore} more markets`}
-              onClick={()=>onTickerClick&&onTickerClick(null)}>+{tkMore}</button>
-          )}
-          {/* AL1: ticker-line weather removed — the header WeatherChip carries weather now. */}
+          <div className="ss-right">
+            {tkMore > 0 && (
+              <button className="ss-tk-more" title={`${tkMore} more market${tkMore>1?'s':''}`} aria-label={`Show ${tkMore} more markets`}
+                onClick={()=>onTickerClick&&onTickerClick(null)}>+{tkMore}</button>
+            )}
+            {/* AN1: weather sits at the RIGHT of the Markets band on desktop/iPad (≥768), freeing the
+                nav row for the category tabs. Hidden <768 (phone keeps its own compact chip). */}
+            <WeatherBand data={weatherData} onOpen={()=>setWxSheet(true)}/>
+          </div>
         </div>
       </div>
     </div>
@@ -7298,8 +7326,8 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
           </div>
           <PriorityNav tab={tab} onPick={t=>{setTab(t);setSearch('');}} labels={TAB_LABELS} classes={TAB_CLASS}/>
           <div className="nav-right">
-            {/* AL1: header weather chip — BOTH cities, always visible, taps to the WeatherSheet. */}
-            <WeatherChip data={weatherData} onOpen={()=>setWxSheet(true)}/>
+            {/* AN1: weather moved OUT of the nav row to the Markets band (WeatherBand above) so the
+                category tabs have room. The nav row is now logo · tabs · More · search · actions. */}
             <div className={`search-wrap ${searchOpenDesktop?'open':''}`}>
               {!searchOpenDesktop && (
                 <button className="nav-icon-btn" title="Search" aria-label="Open search"
@@ -7512,6 +7540,33 @@ function WeatherChip({ data, onOpen, mobile }) {
   );
 }
 
+// AN1: weather lives at the RIGHT end of the Markets band on desktop/iPad (≥768) — out of the nav
+// row, where it was eating the width PriorityNav needed for the category tabs. Compact cells on the
+// ticker baseline: city (small-caps --text3) · temp (tnum bold --text) · a condition GLYPH only
+// (full word in the title + the sheet) · a 6px amber dot when severe. No capsule, border on
+// hover/focus only. Tap opens the shared lazy WeatherSheet. Full city name ≥1440, abbr below.
+function WeatherBand({ data, onOpen }) {
+  if (!data || !data.length) return null;
+  const severe = data.some(wxSevere);
+  const label = data.map(w => `${w.name} ${w.temp} degrees ${w.desc}`).join(', ');
+  return (
+    <button className={`ss-wx${severe ? ' ss-wx-severe' : ''}`} onClick={onOpen}
+      title={data.map(w => `${w.name} ${w.temp}° ${w.desc}`).join(' · ')}
+      aria-label={`Weather: ${label}. Open details`}>
+      {severe && <span className="ss-wx-dot" aria-hidden="true"/>}
+      {data.map((w, i) => (
+        <span key={i} className="ss-wx-city">
+          {i > 0 && <span className="ss-wx-sep" aria-hidden="true"/>}
+          <span className="ss-wx-nm">{w.name}</span>
+          <span className="ss-wx-ab">{w.abbr}</span>
+          <span className="ss-wx-temp tnum">{w.temp}°</span>
+          <span className="ss-wx-gl" aria-hidden="true">{conditionGlyph(w.code)}</span>
+        </span>
+      ))}
+    </button>
+  );
+}
+
 // AL1: RightNowWeather (the old Home band card) retired — the header WeatherChip + lazy
 // WeatherSheet are the single weather surface, on every tab, both cities.
 
@@ -7686,6 +7741,9 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
   if (stories.length < 1) return null;
   const hero = stories[0];
   const heroBadge = catBadge(hero);
+  // AN5: stamp the REAL desktop hero's image decision so the ?debug image scanner reads THIS slot
+  // as the lead (it used to find a text-only SoP .snap-card and mislabel it "lead: empty").
+  const tohImgVerdict = imageVerdict(hero && hero.img);
   const textHeads = stories.slice(1, 3);   // L2 left: 2 text-only headlines under the hero
   const compact = stories.slice(3, 6);     // L2 right: 3 compact rows (image left or text)
   return (
@@ -7697,9 +7755,10 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
           No boxed grid; exactly one hero-weight element (.toh-card-lead). */}
       <div className="toh-grid">
         <div className="toh-lead-col">
-          <article className={`toh-card toh-card-lead${!hero.img ? ' toh-card-noimg' : ''}`} onClick={() => onRead(hero)}>
+          <article className={`toh-card toh-card-lead${!hero.img ? ' toh-card-noimg' : ''}`} onClick={() => onRead(hero)}
+            data-img-src={hero.img || ''} data-img-state={tohImgVerdict.verdict} data-img-pattern={tohImgVerdict.pattern || ''} data-img-unverified={tohImgVerdict.unverified ? '1' : ''}>
             <div className="toh-img-ph"><span className="ph-label">{hero.source}</span></div>
-            <SourceImage src={hero.img} variant="lead" className="toh-img" alt=""/>
+            <SourceImage src={hero.img} variant="lead" className="toh-img" alt="" source={hero.source} cat={hero.cat}/>
             <div className="toh-grad"/>
             <div className="toh-body">
               {/* S13: the topic moves INTO the meta line (first token, category colour) instead of a
@@ -8150,15 +8209,22 @@ function FeedPage({ cat, ctx }) {
     // AF2.3: alt sources never enter State of Play either (it is a promoted lead-like module; alt
     // never leads/counts coverage). Excluded here so an alt item falls through to the feed's Latest,
     // where SnapshotCard carries the "Alternative perspective" chip and the Show-alt switch hides it.
+    // AN4: cluster-aware claim — Top Stories (and the breaking rows shown above SoP) claim their
+    // CLUSTERS, so a near-identical headline of the same event from another outlet can't reappear
+    // in State of Play (the "French billionaire…" / "Tesla–SpaceX merger" double-listing). Breaking
+    // outranks Top Stories but, being claimed here, never shows twice either.
+    const topClaim = useMemo(
+      () => makeClusterClaim(storyKey, sameStory).claimAll([...catBreaking, ...topStoryItems]),
+      [catBreaking, topStoryItems]);
     const sopSourceItems = useMemo(
       () => {
-        const base = activeFilteredItems.filter(a => !topStoryKeys.has(storyKey(a)) && !isPromoItem(a) && !isAltSource(a.source));
+        const base = activeFilteredItems.filter(a => !topClaim.has(a) && !isPromoItem(a) && !isAltSource(a.source));
         // AI1.4: on a category page, State of Play requires the item belong to that category (feed
         // category OR a whole-word keyword match) — an off-category story (NFL-player on Business,
         // humanoid-robot on Energy) can't lead. Home stays cross-category.
         return isHome ? base : filterSopByCategory(base, cat, kw[cat] || DEFAULT_KW[cat] || []);
       },
-      [activeFilteredItems, topStoryKeys, isHome, cat, kw]);
+      [activeFilteredItems, topClaim, isHome, cat, kw]);
     // The numbered State-of-Play rows — ranked by the SAME pure selector the component uses, so
     // what we claim for dedup is exactly what SoP shows. (Breaking is held/claimed above via
     // catBreaking.) Coverage-gap rows are NOT claimed: they come from fetchDiscover — stories none
@@ -8493,7 +8559,7 @@ function FeedPage({ cat, ctx }) {
         {/* AJ2: Trending v2 — Home strip (two lanes, why-lines, US|World). Lazy; fetches after paint. */}
         {isHome && !activeKw && !activeSrc && !search && (
           <Suspense fallback={null}>
-            <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} variant="strip"/>
+            <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip"/>
           </Suspense>
         )}
 
@@ -9318,13 +9384,18 @@ export default function App() {
   const loadCat = useCallback(async (cat)=>{
     setLoading(l=>({...l,[cat]:true}));
     const results=[],hUpdates={},fhUpdates={};
-    await Promise.allSettled((feeds[cat]||[]).filter(f=>f.on).map(async f=>{
-      const t0=Date.now();const{items,status,reason,usedFallback}=await fetchRSS(f.url,f.fallbackUrl,f.mergeFallbackUrl);const ms=Date.now()-t0;
+    // AN6: batch the category's feeds (≤12 primary URLs per /api/feed POST) instead of one GET each.
+    const on=(feeds[cat]||[]).filter(f=>f.on);
+    const t0=Date.now();
+    const byFeed=await fetchFeedsBatched(on);
+    const ms=Date.now()-t0;
+    on.forEach(f=>{
+      const {items=[],status,reason,usedFallback}=byFeed.get(f)||{};
       const ok=items.length>0;
       hUpdates[f.name]=ok?(ms<4000?'green':'yellow'):'red';
       fhUpdates[f.name]={code:status||0, ok, reason:reason||'', usedFallback:!!usedFallback};
       items.forEach(i=>{if(i.title&&i.link)results.push({...i,source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
-    }));
+    });
     setHealth(h=>({...h,...hUpdates}));
     setFeedHealth(h=>({...h,...fhUpdates}));
     results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
@@ -9468,7 +9539,12 @@ export default function App() {
     let i = 0;
     const pump = () => { const batch = rest.slice(i, i + 2); if (!batch.length) return; batch.forEach(c => loadCat(c)); i += 2; ric(pump); };
     ric(pump);                                   // background categories after idle, 2 at a time
-    ric(() => PODCAST_FEEDS.forEach(p => loadPod(p)));
+    // AN6: batch the 9 podcast feeds into ONE /api/feed call at first load (was 9 separate GETs).
+    ric(async () => {
+      PODCAST_FEEDS.forEach(p => setPodLoading(l => ({ ...l, [p.name]: true })));
+      const by = await fetchFeedsBatched(PODCAST_FEEDS);
+      PODCAST_FEEDS.forEach(p => { const r = by.get(p); if (r) setPodEps(prev => ({ ...prev, [p.name]: (r.items || []).map(e => ({ ...e, show: p.name, host: p.host, emoji: p.emoji })) })); setPodLoading(l => ({ ...l, [p.name]: false })); });
+    });
     configureScores(fetchAllScores); // I1: wire the store's fetcher, then load once
     loadScores();
     loadMarketData(); // preload so RightNowStrip + watchlist widgets have ticker data
@@ -10268,7 +10344,8 @@ export default function App() {
                 <Suspense fallback={null}>
                   <TrendingV2Section variant="page" articles={Object.values(arts).flat()} interests={interests}
                     onFollow={(t)=>{ if(t&&t.term) toggleTopic(t.term); }}
-                    onMute={(term)=>setInterestFlag(interestId('topic', term), { muted: true })}/>
+                    onMute={(term)=>setInterestFlag(interestId('topic', term), { muted: true })}
+                    onSetInterests={()=>openCustomize('interests')}/>
                 </Suspense>
               )}
               {tab==='radar'&&(

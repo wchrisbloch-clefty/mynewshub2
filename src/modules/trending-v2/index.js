@@ -27,10 +27,16 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
     terms.set(k, cur);
   };
   for (const g of signals.gtrends || []) add(g.term, 'gtrends', { gtrends: g.geo || 'US' });
-  for (const w of signals.wikipedia || []) add(w.term, 'wikipedia', w.spike ? { wikipedia: `+${Math.round((w.spike - 1) * 100)}%` } : { wikipedia: 'top' });
+  // AN2: carry Wikipedia views + spike so a wiki-ONLY term can be corroboration-gated and ranked
+  // (not just dumped alphabetically). Drop list/disambiguation/non-article titles.
+  for (const w of signals.wikipedia || []) {
+    if (isWikiNoise(w.term)) continue;
+    add(w.term, 'wikipedia', { wikipedia: (w.spike && w.spike > 1) ? `+${Math.round((w.spike - 1) * 100)}%` : 'top', wikiViews: w.views || 0, wikiSpike: w.spike || 0 });
+  }
   for (const h of signals.hn || []) add(h.term, 'hn', { hn: true });
   for (const d of signals.gdelt || []) add(d.term, 'gdelt', { gdelt: true });
 
+  const EXT = new Set(['gtrends', 'wikipedia', 'hn', 'gdelt']);
   const out = [];
   for (const t of terms.values()) {
     // match to a feed cluster (best = most entity overlap, here first match is fine for ranking)
@@ -40,19 +46,41 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
     const vel = matched ? velocityFor(ring, matched.key, nowCount, now) : 0;
     const sig = new Set(t.signals);
     if (vel >= 3) { sig.add('velocity'); t.detail.velocity = nowCount; }
+    const extCount = [...sig].filter((s) => EXT.has(s)).length;
+    // AN2: a WIKIPEDIA-ONLY term (no Google-Trends / HN / GDELT agreement and no ≥2-outlet news
+    // cluster) is noise UNLESS it is genuinely spiking — require ratio ≥ 2 (it is already top-25 by
+    // views). Everything with real corroboration passes as before.
+    const wikiOnly = extCount === 1 && sig.has('wikipedia') && !(matched && nowCount >= 2);
+    if (wikiOnly && !((t.detail.wikiSpike || 0) >= 2)) continue;
     const sc = scoreTrend([...sig]);
     if (sc.rank === 0) continue; // nothing credible
+    const views = t.detail.wikiViews || 0, spike = t.detail.wikiSpike || 0;
     const trend = {
       term: t.term, tier: sc.tier, label: sc.label, rank: sc.rank,
       why: whyLine(t.detail), signals: [...sig],
       matchedKey: matched ? matched.key : null, matchedTitle: matched ? matched.title : '',
-      velocity: vel,
+      velocity: vel, extCount, wikiOnly,
+      // AN2 Beyond ranking score: independent-signal count dominates; then log(views)×ratio; then velocity.
+      score: extCount * 1000 + (views > 0 ? Math.log10(1 + views) * Math.max(1, spike) : 0) + Math.min(vel, 20),
     };
     trend.lane = assignLane(trend, { interests });
     out.push(trend);
   }
-  out.sort((a, b) => b.rank - a.rank || b.velocity - a.velocity || a.term.localeCompare(b.term));
-  const inLane = out.filter((t) => t.lane === 'in');
-  const beyond = out.filter((t) => t.lane === 'beyond').slice(0, caps.beyond || 6); // discovery capped
+  // In-your-world keeps the credibility sort. Beyond ranks by the AN2 score (NOT alphabetically).
+  const inLane = out.filter((t) => t.lane === 'in').sort((a, b) => b.rank - a.rank || b.velocity - a.velocity || b.score - a.score);
+  let beyond = out.filter((t) => t.lane === 'beyond').sort((a, b) => b.score - a.score || b.rank - a.rank);
+  // AN2: wiki-only discovery items are capped at 2 so Beyond is not a Wikipedia dump.
+  let wikiSeen = 0;
+  beyond = beyond.filter((t) => !t.wikiOnly || ++wikiSeen <= 2).slice(0, caps.beyond || 6);
   return { in: inLane, beyond };
+}
+
+// AN2: Wikipedia list / disambiguation / non-article namespace titles are never real trends.
+export function isWikiNoise(term) {
+  const t = String(term || '').trim();
+  if (!t) return true;
+  if (/^(List of|Lists of|Index of|Outline of)\b/i.test(t)) return true;
+  if (/\(disambiguation\)\s*$/i.test(t)) return true;
+  if (/^(Portal|Category|Template|Help|Draft|File|Wikipedia|Special|Module|Talk):/i.test(t)) return true;
+  return false;
 }

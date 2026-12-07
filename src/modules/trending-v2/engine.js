@@ -60,7 +60,9 @@ export function whyLine(signalDetail = {}) {
 // ── Lanes ───────────────────────────────────────────────────────────────────────
 // "In your world" = matches an interest/follow label, or a Houston/energy focus term. Everything else
 // that is trending but matches NOTHING the reader follows goes to "Beyond your world" (discovery).
-const FOCUS_RE = /\b(houston|harris county|bellaire|meyerland|river oaks|west university|energy|oil|gas|lng|refinery|pipeline|ercot|grid)\b/i;
+// AN2: CB's standing focus areas — matched against trends even without an explicit follow, so
+// "In your world" is rarely empty. Houston/energy + AI & tech + Kentucky/Louisville + his teams.
+const FOCUS_RE = /\b(houston|harris county|bellaire|meyerland|river oaks|west university|energy|oil|gas|lng|refinery|pipeline|ercot|grid|a\.?i\.?|artificial intelligence|openai|anthropic|nvidia|semiconductor|kentucky|louisville|rockets|texans|astros|dallas stars)\b/i;
 export function assignLane(trend, { interests = [] } = {}) {
   const text = (trend.term || '') + ' ' + (trend.matchedTitle || '');
   const labels = (interests || []).map((i) => String(i.label || i).toLowerCase()).filter(Boolean);

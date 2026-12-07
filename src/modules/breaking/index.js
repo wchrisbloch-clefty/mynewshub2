@@ -35,10 +35,29 @@ export function isHardNewsTitle(a) {
 // Subscribe/Newsletter/Watch Live).
 const MONTHS = 'january|february|march|april|may|june|july|august|september|october|november|december';
 const JUNK_RE = new RegExp(`^\\s*(home|live|watch live|subscribe|newsletter|sign in|log in|menu|more|(${MONTHS})\\s+\\d{4})\\s*$`, 'i');
+// AN3: magazine-issue / edition / table-of-contents / index titles are NOT news. Two signals:
+//  (1) a "<Month> <Year>" that is its own dash/pipe-delimited segment — the issue-naming pattern
+//      ("SportzBuzz - December 2026 - The Buzz Magazines", "The Memorial Buzz | November 2026");
+//  (2) a whole-word edition/index phrase anywhere in the title.
+const ISSUE_SEGMENT_RE = new RegExp(`(?:^|[-–—|:·]\\s*)(?:${MONTHS})\\s+\\d{4}(?:\\s*[-–—|:·]|\\s*$)`, 'i');
+const ISSUE_PHRASE_RE = new RegExp(`\\b(digital edition|print edition|this week'?s edition|newsletter signup|sign up for (?:our|the) newsletter|podcast episodes|calendar of events|obituaries?(?:\\s+index)?|table of contents|in this issue|subscribe (?:today|now|to)|current issue|latest issue|\\d{4}\\s+issue|the\\s+(?:${MONTHS})\\s+issue)\\b`, 'i');
+export function isIssueOrIndexTitle(title) {
+  const t = String(title || '');
+  return ISSUE_SEGMENT_RE.test(t) || ISSUE_PHRASE_RE.test(t);
+}
+// AN3: hyperlocal community-magazine sources are LOCAL-ONLY — they belong in the Houston Local
+// strip, never in State of Play / Breaking / Top Stories, and they never raise a trust tier.
+// Matched by clean publisher name (Google-News suffixes already stripped upstream by sourceLabel).
+const LOCAL_ONLY_SOURCES = new Set(['the buzz magazines', 'community impact']);
+export function isLocalOnlySource(name) {
+  return LOCAL_ONLY_SOURCES.has(String(name || '').trim().toLowerCase());
+}
+
 export function isJunkTitle(a) {
   const title = String((a && a.title) || '').trim();
   if (!title) return true;
   if (JUNK_RE.test(title)) return true;
+  if (isIssueOrIndexTitle(title)) return true; // AN3: issue/edition/TOC index pages
   const words = title.replace(/[^\w\s]/g, ' ').split(/\s+/).filter(Boolean);
   if (words.length <= 3) return true;
   const src = String((a && a.source) || '').trim().toLowerCase();
@@ -125,7 +144,7 @@ export function hasStrongTerm(item) {
 export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = null, limit = 40 } = {}) {
   const sixHoursAgo = now - 6 * 60 * 60 * 1000;
   const twoHoursAgo = now - 2 * 60 * 60 * 1000;
-  const pool = (articles || []).filter(a => a && a.title && !isPromoItem(a) && !isJunkTitle(a) && new Date(a.pubDate).getTime() > sixHoursAgo);
+  const pool = (articles || []).filter(a => a && a.title && !isPromoItem(a) && !isJunkTitle(a) && !isLocalOnlySource(a.source) && new Date(a.pubDate).getTime() > sixHoursAgo);
 
   // Step 1: bigram-cluster near-identical titles → representatives carrying _clusterSources/_clusterMembers.
   const clusters = clusterStories(pool);

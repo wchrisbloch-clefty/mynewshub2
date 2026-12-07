@@ -103,7 +103,9 @@ function StandardRow({ a, fmtDate, onRead, onPerspectives }) {
           )}
         </span>
       </span>
-      {!imgErr && (
+      {/* AN5: render the <img> ONLY when there is a usable src — never an <img src=""> in the DOM
+          (the caller already gates StandardRow on hasUsableImage, this is belt-and-braces). */}
+      {!imgErr && hasUsableImage(a.img) && (
         <span className="mh-standard-thumb">
           <img src={a.img} loading="lazy" decoding="async" alt="" referrerPolicy={imgReferrerPolicy(a.img)}
             onError={() => setImgErr(true)} onLoad={e => { if (!e.currentTarget.naturalWidth) setImgErr(true); }} />
@@ -435,7 +437,8 @@ export function MobileHome({ ctx }) {
           articles={trendingArticles}
           interests={ctx.interests || []}
           onFollow={(t) => ctx.toggleTopic && t && t.term && ctx.toggleTopic(t.term)}
-          onSeeAll={() => ctx.navigate && ctx.navigate('trending')}/>
+          onSeeAll={() => ctx.navigate && ctx.navigate('trending')}
+          onSetInterests={() => ctx.openCustomize && ctx.openCustomize('interests')}/>
       </Suspense>
 
       {/* O2: Live Scores moved to the TOP of the scrolling header stack (match iPad order:
