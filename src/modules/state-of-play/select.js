@@ -8,7 +8,7 @@
 // deduped against each other by clusterKey (the shared cluster-identity normalization).
 import { rankClusters, sameStory } from '../clustering/index.js';
 import { isSatire } from '../satire/index.js';
-import { isPromoItem } from '../breaking/index.js';
+import { isPromoItem, isJunkTitle, isLocalOnlySource } from '../breaking/index.js';
 import { anyWholeWord } from '../text-match.js';
 
 // AI1.4: State of Play must require the item BELONG to the page's category — its feed category OR a
@@ -27,7 +27,7 @@ export function filterSopByCategory(items, cat, catKeywords = []) {
 
 export function selectStateOfPlay({ items = [], breakingItems = [], gapItems = [] } = {}) {
   // Satire (I0.8) AND promo/sponsored (K3) are excluded from State of Play by rule.
-  const clean = arr => (arr || []).filter(a => !isSatire(a) && !isPromoItem(a));
+  const clean = arr => (arr || []).filter(a => !isSatire(a) && !isPromoItem(a) && !isJunkTitle(a) && !isLocalOnlySource(a.source)); // AN3: drop issue/TOC + local-only mags from SoP
   items = clean(items); breakingItems = clean(breakingItems); gapItems = clean(gapItems);
   // Breaking rows fold in at the TOP (top 3).
   const breaking = breakingItems.slice(0, 3);

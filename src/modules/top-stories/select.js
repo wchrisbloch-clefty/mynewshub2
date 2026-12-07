@@ -1,7 +1,7 @@
 // Z1: selectTopStories (below) composes these with the shared clustering + filter helpers.
 import { capByPublisher, rankClusters, sameStory } from '../clustering/index.js';
 import { isSatire } from '../satire/index.js';
-import { isPromoItem } from '../breaking/index.js';
+import { isPromoItem, isJunkTitle, isLocalOnlySource } from '../breaking/index.js';
 import { rankOf } from '../ranking/rank.js';
 
 // AF3.1: ONE ranking. Top Stories now scores like scoreStory (AE2) — distinct-outlet coverage
@@ -77,7 +77,7 @@ export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = 
 //   breaking: the breaking items to dedupe against (a breaking story never repeats in the list)
 //   minOutlets: the non-general eligibility threshold (Z2 raises it to 3)
 export function selectTopStories({ general = [], allCats = [], breaking = [], max = 6, minOutlets = 2 } = {}) {
-  const clean = arr => (arr || []).filter(a => a && a.title && a.link && !isPromoItem(a) && !isSatire(a));
+  const clean = arr => (arr || []).filter(a => a && a.title && a.link && !isPromoItem(a) && !isSatire(a) && !isJunkTitle(a) && !isLocalOnlySource(a.source)); // AN3: no issue/TOC titles, no local-only mags
   // A TITLE key (matching the app's storyKey) collapses multi-outlet variants of ONE story to a
   // single row and guarantees the breaking↔Top-stories dedup holds even when the breaking item and
   // the pool item are clustered differently (sameStory can miss across _clusterMembers).
