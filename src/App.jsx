@@ -4776,6 +4776,9 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 }
 .toh-card-lead .toh-body{position:absolute;inset:0;padding:16px 18px;display:flex;flex-direction:column;justify-content:flex-end;}
 .toh-card-lead .toh-title{font-family:var(--font-serif);font-size:var(--fs-lead);font-weight:700;color:var(--on-media);line-height:1.16;margin:0 0 5px;text-shadow:0 1px 4px rgba(0,0,0,0.7);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;}
+/* AL7: desktop/iPad hero also reflows a long headline down one token (never truncate). */
+.toh-card-lead .toh-title.is-long{font-size:var(--fs-headline);line-height:1.2;-webkit-line-clamp:6;}
+.toh-card-lead .toh-title.is-xlong{font-size:var(--fs-subhead);line-height:1.25;-webkit-line-clamp:7;}
 .toh-card-lead .toh-meta{font-size:var(--fs-meta);color:rgba(255,255,255,0.72);font-weight:600;font-family:var(--font-sans);} /* Z3: one meta token */
 /* G7f item 2: no-image lead — typographic (D5 style), NOT a giant watermark. Surface
    card, small-caps source kicker + oversized serif headline in ink. */
@@ -4835,10 +4838,13 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 @media(max-width:640px){
   .toh-strip{margin-bottom:22px;}
   .toh-card-lead{aspect-ratio:4/3;}
-  /* AI1.8: at 390 a long 3-line fs-hero headline overflowed the bottom-anchored body and the TOP line
-     was clipped by the image crop. Clamp to 2 complete lines and clip the body (not the headline) so
-     the hero headline is always whole — never a cut-off top line. */
-  .toh-card-lead .toh-title{font-size:var(--fs-hero);font-weight:700;line-height:1.15;-webkit-line-clamp:2;}
+  /* AL7 (replaces the AI1.8 2-line clip): at 390 a long hero headline is REFLOWED, not truncated —
+     the font steps down one token for long titles (.is-long / .is-xlong, set by character count),
+     and the clamp is raised so the WHOLE headline shows within the bottom-anchored body. Never a
+     cut-off top line, never an ellipsis on the hero. */
+  .toh-card-lead .toh-title{font-size:var(--fs-hero);font-weight:700;line-height:1.14;-webkit-line-clamp:4;}
+  .toh-card-lead .toh-title.is-long{font-size:var(--fs-lead);line-height:1.16;-webkit-line-clamp:6;}
+  .toh-card-lead .toh-title.is-xlong{font-size:var(--fs-headline);line-height:1.2;-webkit-line-clamp:8;}
   .toh-card-lead .toh-body{overflow:hidden;}
   .toh-compact-thumb{width:88px;height:66px;}
   .toh-compact-row{min-height:66px;}
@@ -7686,7 +7692,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {/* S13: the topic moves INTO the meta line (first token, category colour) instead of a
                   separate eyebrow, so every Top Stories row shows its topic in one consistent place
                   and the element count per row does not grow. */}
-              <h3 className="toh-title">{hero.title}</h3>
+              <h3 className={`toh-title${(hero.title || '').length > 90 ? ' is-long' : ''}${(hero.title || '').length > 140 ? ' is-xlong' : ''}`}>{hero.title}</h3>
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
                 {(() => { const c = coverageOf(hero); const o = (c.core||0)+(c.specialist||0); const ageMin = hero.pubDate ? Math.round((Date.now()-new Date(hero.pubDate).getTime())/60000) : null; return (o>0||ageMin!=null) ? <> · <CoveragePips outlets={o} ageMin={ageMin}/></> : null; })()}
