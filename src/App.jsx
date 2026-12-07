@@ -9444,16 +9444,29 @@ export default function App() {
   }; });
 
   useEffect(()=>{
-    // D6: fetch everything once on load. No 120s scores poll, no 3-min category
-    // poll — the only auto-refresh is the gated live-scores exception below, and
-    // every page has a manual "Updated Nm ago" refresh control.
-    Object.keys(DEFAULT_FEEDS).forEach(c=>loadCat(c));
-    PODCAST_FEEDS.forEach(p=>loadPod(p));
+    // D6/AL5: fetch everything once on load — but STAGGERED, not all at once. The old
+    // `Object.keys(DEFAULT_FEEDS).forEach(loadCat)` fired every category's feeds together
+    // (~7 categories × ~20 feeds + fallbacks/merged ≈ 149 /api/feed calls in one burst),
+    // saturating the main thread and the network at the exact moment of first paint (that is
+    // the More-tab lag window too). Now: the VISIBLE category loads first (time-to-first-story),
+    // then the rest fan out AFTER idle in small batches of 2 categories. No setInterval, no poll;
+    // coverage is unchanged (every category still loads). Scores + markets (a few calls, needed
+    // for the header) load once up front.
+    const t0 = (typeof performance !== 'undefined') ? performance.now() : Date.now();
+    const ric = window.requestIdleCallback || (fn => setTimeout(fn, 250));
+    const firstCat = (tab && DEFAULT_FEEDS[tab]) ? tab : 'general';
+    const rest = Object.keys(DEFAULT_FEEDS).filter(c => c !== firstCat);
+    Promise.resolve(loadCat(firstCat)).then(() => {
+      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.firstStoryMs = Math.round(((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0); } catch {} }
+    });
+    let i = 0;
+    const pump = () => { const batch = rest.slice(i, i + 2); if (!batch.length) return; batch.forEach(c => loadCat(c)); i += 2; ric(pump); };
+    ric(pump);                                   // background categories after idle, 2 at a time
+    ric(() => PODCAST_FEEDS.forEach(p => loadPod(p)));
     configureScores(fetchAllScores); // I1: wire the store's fetcher, then load once
     loadScores();
     loadMarketData(); // preload so RightNowStrip + watchlist widgets have ticker data
     // G4: warm the lazy chunks on idle so they open instantly after first paint (no poll).
-    const ric = window.requestIdleCallback || (fn => setTimeout(fn, 1200));
     ric(() => prefetchLazy());
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
