@@ -1,0 +1,29 @@
+/* AL1 — weather detail surface. Bottom sheet on phone, centered popover ≥700px. Tokens only. */
+.wxs-scrim{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;}
+.wxs-sheet{background:var(--surface);color:var(--text);width:100%;max-width:560px;border-radius:14px 14px 0 0;
+  border:1px solid var(--border);box-shadow:0 -8px 32px rgba(0,0,0,.28);max-height:82vh;overflow:auto;padding:14px 16px 22px;}
+.wxs-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;}
+.wxs-title{font-weight:700;font-size:var(--fs-lead);}
+.wxs-close{min-width:44px;min-height:44px;border:0;background:none;color:var(--text2);font-size:var(--fs-lead);cursor:pointer;border-radius:8px;}
+.wxs-close:hover{background:var(--surface-2);color:var(--text);}
+.wxs-empty{padding:28px 4px;text-align:center;color:var(--text3);}
+.wxs-cities{display:grid;grid-template-columns:1fr;gap:14px;}
+.wxs-city{border:1px solid var(--border);border-radius:12px;padding:12px 13px;background:var(--surface-2);}
+.wxs-city-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
+.wxs-city-name{font-weight:700;font-size:var(--fs-body);}
+.wxs-city-time{color:var(--text3);font-size:var(--fs-meta);}
+.wxs-now{display:flex;align-items:baseline;gap:8px;margin-top:4px;}
+.wxs-now-temp{font-size:var(--fs-hero);font-weight:700;line-height:1;}
+.wxs-now-desc{color:var(--text2);font-size:var(--fs-body);}
+.wxs-now-sub{color:var(--text3);font-size:var(--fs-meta);margin-top:3px;}
+.wxs-severe{display:inline-block;margin-top:8px;padding:2px 9px;border-radius:999px;background:var(--red);color:var(--on-media);font-size:var(--fs-meta);font-weight:600;}
+.wxs-days{margin-top:10px;display:grid;gap:4px;}
+.wxs-day{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:baseline;font-size:var(--fs-meta);}
+.wxs-day-name{color:var(--text2);min-width:42px;}
+.wxs-day-desc{color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.wxs-day-lo{color:var(--text3);}
+@media(min-width:700px){
+  .wxs-scrim{align-items:center;}
+  .wxs-sheet{border-radius:14px;max-height:78vh;}
+  .wxs-cities{grid-template-columns:1fr 1fr;}
+}
