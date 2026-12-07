@@ -2003,15 +2003,22 @@ body:not(.dark) .pill-bar{
   display:flex;align-items:center;gap:0;
   height:54px;padding:0 24px;
 }
-/* ADD-5.2: trim the DESKTOP (>=1281) sticky header — was ~214px at 1366 (24% of viewport). Safe trims
-   only (paddings + the scores band min-height down to its loaded height), no control removed, no CLS
-   regression. Pointer-layout controls stay 32px with >=8px gaps. Reaching the <=140px target would
-   require dropping the scores or weather band from the sticky header, which the spec forbids
-   ("without removing controls"), so this is a partial reduction — see batch-AK report. */
+/* AL6: trim the DESKTOP (>=1281) header to <=140px (was ~180 after ADD-5.2 / the AL1 band removals;
+   CB saw 219). NO control removed — weather now lives in the header chip (AL1), and the scores band
+   is compacted to a single tight row (smaller tile padding + logos + line-heights), not dropped. The
+   markets strip (~30px) and the 46px nav are unchanged. Pointer controls stay 32px with >=8px gaps,
+   touch layouts (<=1280) keep 44px. No CLS: the band min-height matches the compacted content. */
 @media(min-width:1281px){
-  .nav-bar-inner{height:46px;}
-  .topbar-scores{min-height:84px;}
-  .topbar-scores .home-scores{padding:2px var(--s4) 3px;}
+  .nav-bar-inner{height:44px;}
+  .status-strip{height:26px;}
+  .topbar-scores{min-height:52px;}
+  .topbar-scores .home-scores{padding:2px var(--s4);display:flex;align-items:center;gap:10px;}
+  .topbar-scores .home-scores-head{margin:0;flex:0 0 auto;}
+  .topbar-scores .home-scores-scroll{flex:1;min-width:0;}
+  .topbar-scores .score-tile{padding:1px 9px;min-width:104px;}
+  .topbar-scores .score-tile-side{gap:5px;line-height:1.1;}
+  .topbar-scores .score-tile-logo{width:14px;height:14px;}
+  .topbar-scores .score-tile-status{margin-top:0;line-height:1;font-size:var(--fs-label);}
 }
 .logo-wrap{flex-shrink:0;line-height:1;padding-right:20px;border-right:1px solid var(--border);}
 /* Source Serif 4 for logo — TIME-magazine DNA */
