@@ -123,8 +123,12 @@ const PM = { markets: [
   { question: 'Will an LNG export expansion be approved this quarter?', probability: 71, source: 'Polymarket', url:'#', matched:false },
   { question: 'Will the regional bank merger close before year end?', probability: 55, source: 'Kalshi', url:'#', matched:true },
 ]};
-export async function installRealFixtures(page, { emptyCats = [], failCats = [], noScores = false, delayMax = 0 } = {}) {
+export async function installRealFixtures(page, { emptyCats = [], failCats = [], noScores = false, delayMax = 0, batchStub = false } = {}) {
   const D = () => delayMax ? new Promise(res=>setTimeout(res, Math.random()*delayMax)) : Promise.resolve();
+  let _stubN = 0; // AN6: distinct id per batch-stub item so uncatalogued feeds don't cluster together
+  // AN6: `batchStub` (fan-out probe only) makes an uncatalogued POST url return ONE generic item, so
+  // the batched fan-out COUNT can be measured honestly (like prod, where feeds return items). Off by
+  // default so conformance/contrast/etc. see the real curated fixtures (no stub-inflated clusters).
   await page.route('**/api/**', async r => { await D(); return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify({ items: [], status:200 }) }); });
   await page.route('**api.open-meteo.com**', async r => { await D(); return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify({ current:{ temperature_2m:61, weathercode:1, windspeed_10m:7, apparent_temperature:60 }, daily:{ time:['2026-11-04','2026-11-05','2026-11-06'], temperature_2m_max:[66,70,64], temperature_2m_min:[55,57,52], weather_code:[1,2,61] } }) }); });
   await page.route('**site.api.espn.com**', async r => { await D(); const u=r.request().url(); if(/\/scoreboard/.test(u)){ const m=u.match(/sports\/[^/]+\/([^/]+)\/scoreboard/); return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify(noScores?{events:[]}:scoresJSON(m?m[1]:'')) }); } return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify({ articles: [] }) }); });
@@ -137,20 +141,40 @@ export async function installRealFixtures(page, { emptyCats = [], failCats = [],
   await page.route('**/api/quote**', async r => { await D(); const s=new URL(r.request().url()).searchParams.get('sym')||'X'; return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify({ price:200+s.length, chg:-1.2, pct:-0.6 }) }); });
   await page.route('**/api/prediction-markets**', async r => { await D(); return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify(PM) }); });
   await page.route('**/api/signals**', async r => { await D(); return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify({ items: [], results: [] }) }); });
-  await page.route('**/api/feed**', async r => { await D(); const u=new URL(r.request().url()); const feedUrl=u.searchParams.get('url')||'';
-    // Z5: podcast feeds (megaphone / libsyn) return real-shape episodes — one with LONG show notes,
-    // one with SHORT (<120 char) notes, one with NONE — each with a media URL, so the Podcasts page
-    // can exercise the summary source ladder and the full action set.
+  // Per-URL feed resolver (shared by the single-url GET and the AN6 batch POST). Returns {items,status}.
+  const resolveFeed = (feedUrl) => {
     if (/feeds\.megaphone\.fm|\.libsyn\.com/.test(feedUrl)) {
       const eps = [
         { title: 'Episode 412 — The State of AI, Markets, and the Election Fallout', link: 'https://ex.com/pod/412', audio: 'https://ex.com/pod/412.mp3', pubDate: iso(-120), duration: '1:42:00', desc: 'A wide-ranging conversation covering the macro picture, the latest AI model releases, what the election means for regulation, and a long listener-questions segment at the end that runs well past the usual length for this show.' },
         { title: 'Episode 411 — Quick Hits on the Week in Tech', link: 'https://ex.com/pod/411', audio: 'https://ex.com/pod/411.mp3', pubDate: iso(-1560), duration: '58:00', desc: 'Short recap of the week.' },
         { title: 'Episode 410 — No Show Notes This Week', link: 'https://ex.com/pod/410', audio: 'https://ex.com/pod/410.mp3', pubDate: iso(-3000), duration: '2:05:00', desc: '' },
       ];
-      return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify({ items: eps, status:200 }) });
+      return { items: eps, status: 200 };
     }
-    // Z1: general is multi-publisher — route each general feed URL to its slice of the headlines.
-    if (feedUrl in GENERAL_FEED_IDX) { if (!emptyCats.includes('general') && !failCats.includes('general')) return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify({ items: generalItemsForFeed(GENERAL_FEED_IDX[feedUrl]), status:200 }) }); return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify({ items:[], status:200 }) }); }
-    const cat=urlToCat[feedUrl]; if(cat&&failCats.includes(cat)) return r.fulfill({ status:500, contentType:'application/json', body: JSON.stringify({ items:[], status:503 }) }); if(cat&&!emptyCats.includes(cat)) return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify({ items: catItems(cat), status:200 }) }); return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify({ items: [], status:200 }) }); });
+    if (feedUrl in GENERAL_FEED_IDX) {
+      if (!emptyCats.includes('general') && !failCats.includes('general')) return { items: generalItemsForFeed(GENERAL_FEED_IDX[feedUrl]), status: 200 };
+      return { items: [], status: 200 };
+    }
+    const cat = urlToCat[feedUrl];
+    if (cat && failCats.includes(cat)) return { items: [], status: 503 };
+    if (cat && !emptyCats.includes(cat)) return { items: catItems(cat), status: 200 };
+    return { items: [], status: 200 };
+  };
+  await page.route('**/api/feed**', async r => { await D();
+    // AN6: batch POST — { urls:[…] } → { results:[{url, items, status}] }.
+    if (r.request().method() === 'POST') {
+      let urls = [];
+      try { urls = (JSON.parse(r.request().postData() || '{}').urls) || []; } catch { urls = []; }
+      // Like prod, most feeds return SOME item in the batch; an uncatalogued URL gets a generic
+      // stub item (so the client doesn't fall through to a per-feed GET — that lets the fan-out
+      // COUNT be measured honestly instead of being inflated by fixture misses). GET path unchanged.
+      const results = urls.map(u => { const f = resolveFeed(u); if (batchStub && !f.items.length && f.status === 200) { const w = u.replace(/https?:\/\//, '').replace(/[^a-z0-9]+/gi, ' ').trim().split(' ').filter(Boolean).slice(0, 6).join(' '); f.items = [{ title: `${w} dispatch ${(_stubN++)}`, link: `${u}#stub${_stubN}`, pubDate: iso(-30), desc: '', img: '' }]; } return { url: u, ...f }; });
+      return r.fulfill({ status:200, contentType:'application/json', body: JSON.stringify({ results }) });
+    }
+    const feedUrl = new URL(r.request().url()).searchParams.get('url') || '';
+    const { items, status } = resolveFeed(feedUrl);
+    const httpStatus = status === 503 ? 500 : 200; // the GET path surfaced a 500 on a failed category
+    return r.fulfill({ status: httpStatus, contentType:'application/json', body: JSON.stringify({ items, status }) });
+  });
 }
 export { PRIMARY, LABEL };

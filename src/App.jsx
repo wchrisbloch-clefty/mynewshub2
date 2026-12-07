@@ -920,10 +920,20 @@ async function fetchWithTimeout(url, ms=8000, opts={}) {
 }
 // AH2: the fallback rule, GNews helper AND the /api/feed proxy fetch all live in a lazy chunk (the
 // first fetch is after first paint; the import is cached), so they stay out of the initial bundle.
-let _ff = null, _doFetch = null;
+let _ff = null, _doFetch = null, _batch = null;
+async function ensureFeedFetch() {
+  if (!_ff) { try { _ff = await import('./modules/feed-fetch'); _doFetch = _ff.makeProxyFetch(fetchWithTimeout); _batch = _ff.makeBatchFetch(fetchWithTimeout); } catch { return false; } }
+  return true;
+}
 async function fetchRSS(url, fallbackUrl, mergeFallbackUrl) {
-  if (!_ff) { try { _ff = await import('./modules/feed-fetch'); _doFetch = _ff.makeProxyFetch(fetchWithTimeout); } catch { return { items: [], usedFallback: false, reason: 'unavailable', status: 0 }; } }
+  if (!await ensureFeedFetch()) return { items: [], usedFallback: false, reason: 'unavailable', status: 0 };
   return _ff.fetchWithFallback(url, { fallbackUrl, mergeFallbackUrl, gnews: _ff.gnewsFallback, doFetch: _doFetch });
+}
+// AN6: batched category load — orchestration lives in the lazy feed-fetch chunk (out of the
+// initial bundle); this is a thin wrapper that supplies the proxy GET + batch POST fetchers.
+async function fetchFeedsBatched(feeds) {
+  if (!await ensureFeedFetch()) return new Map();
+  return _ff.loadFeeds(feeds, { doFetch: _doFetch, batch: _batch, gnews: _ff.gnewsFallback });
 }
 
 // ─── FORMATTERS ───────────────────────────────────────────────────────────────
@@ -9376,13 +9386,18 @@ export default function App() {
   const loadCat = useCallback(async (cat)=>{
     setLoading(l=>({...l,[cat]:true}));
     const results=[],hUpdates={},fhUpdates={};
-    await Promise.allSettled((feeds[cat]||[]).filter(f=>f.on).map(async f=>{
-      const t0=Date.now();const{items,status,reason,usedFallback}=await fetchRSS(f.url,f.fallbackUrl,f.mergeFallbackUrl);const ms=Date.now()-t0;
+    // AN6: batch the category's feeds (≤12 primary URLs per /api/feed POST) instead of one GET each.
+    const on=(feeds[cat]||[]).filter(f=>f.on);
+    const t0=Date.now();
+    const byFeed=await fetchFeedsBatched(on);
+    const ms=Date.now()-t0;
+    on.forEach(f=>{
+      const {items=[],status,reason,usedFallback}=byFeed.get(f)||{};
       const ok=items.length>0;
       hUpdates[f.name]=ok?(ms<4000?'green':'yellow'):'red';
       fhUpdates[f.name]={code:status||0, ok, reason:reason||'', usedFallback:!!usedFallback};
       items.forEach(i=>{if(i.title&&i.link)results.push({...i,source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
-    }));
+    });
     setHealth(h=>({...h,...hUpdates}));
     setFeedHealth(h=>({...h,...fhUpdates}));
     results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
@@ -9526,7 +9541,12 @@ export default function App() {
     let i = 0;
     const pump = () => { const batch = rest.slice(i, i + 2); if (!batch.length) return; batch.forEach(c => loadCat(c)); i += 2; ric(pump); };
     ric(pump);                                   // background categories after idle, 2 at a time
-    ric(() => PODCAST_FEEDS.forEach(p => loadPod(p)));
+    // AN6: batch the 9 podcast feeds into ONE /api/feed call at first load (was 9 separate GETs).
+    ric(async () => {
+      PODCAST_FEEDS.forEach(p => setPodLoading(l => ({ ...l, [p.name]: true })));
+      const by = await fetchFeedsBatched(PODCAST_FEEDS);
+      PODCAST_FEEDS.forEach(p => { const r = by.get(p); if (r) setPodEps(prev => ({ ...prev, [p.name]: (r.items || []).map(e => ({ ...e, show: p.name, host: p.host, emoji: p.emoji })) })); setPodLoading(l => ({ ...l, [p.name]: false })); });
+    });
     configureScores(fetchAllScores); // I1: wire the store's fetcher, then load once
     loadScores();
     loadMarketData(); // preload so RightNowStrip + watchlist widgets have ticker data

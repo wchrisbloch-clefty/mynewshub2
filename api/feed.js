@@ -12,6 +12,14 @@
 process.noDeprecation = true;
 
 import { stripPublisherSuffix } from '../lib/titles.js'; // ADD-7.8: strip " - <Publisher>" from GNews titles
+import { isSafeHttpUrl } from '../lib/url-guard.js'; // AN6: SSRF-guard every batched URL
+import { makeThrottle, clientIp } from '../lib/search-guard.js'; // AN6: per-IP batch throttle (as discover)
+
+// AN6: batch mode limits — keep one serverless invocation bounded.
+const BATCH_MAX = 12;        // feeds per batch request
+const BATCH_CONCURRENCY = 6; // simultaneous upstream fetches
+const BATCH_TIMEOUT = 6000;  // per-feed, single attempt
+const _batchThrottle = makeThrottle(60, 10 * 60e3); // 60 batch calls / 10 min / IP (each pulls ≤12 feeds)
 
 // A real browser UA + Accept headers. Many publishers 403 default/bot agents
 // (the old "NewsBot/1.0" was being blocked across the board).
@@ -149,9 +157,56 @@ async function fetchFeed(target) {
   return { ok: false, ...last };
 }
 
+// AN6: lean single-attempt fetch for batch mode (the single-url GET keeps its retry/backoff).
+async function fetchFeedOnce(target) {
+  try {
+    const r = await fetch(target, { headers: FEED_HEADERS, redirect: 'follow', signal: AbortSignal.timeout(BATCH_TIMEOUT) });
+    if (r.ok) return { ok: true, text: await r.text() };
+    return { ok: false, status: r.status, err: `HTTP ${r.status}` };
+  } catch (e) { return { ok: false, status: 0, err: e?.name === 'TimeoutError' ? 'timeout' : (e?.message || 'network') }; }
+}
+// Bounded-concurrency map.
+async function pool(items, limit, fn) {
+  const out = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (i < items.length) { const idx = i++; out[idx] = await fn(items[idx]); }
+  }));
+  return out;
+}
+// AN6: one batched result for a single feed url — never throws, mirrors the GET shape per feed.
+async function fetchOneBatched(target) {
+  if (!isSafeHttpUrl(target)) return { url: target, items: [], error: 'blocked', status: 0 };
+  const r = await fetchFeedOnce(target);
+  if (!r.ok) { console.error(`[feed:batch] ${hostOf(target)} FAIL status=${r.status} (${r.err})`); return { url: target, items: [], error: r.err, status: r.status }; }
+  let items = [];
+  try { items = parseFeed(r.text); } catch (e) { console.error(`[feed:batch] ${hostOf(target)} PARSE-ERROR ${e?.message}`); }
+  return { url: target, items, status: 200 };
+}
+
 export default async function handler(req, res) {
-  const { url } = req.query;
   res.setHeader('Access-Control-Allow-Origin', '*');
+
+  // ── AN6: BATCH MODE ── POST { urls:[…] } → { results:[{url, items|error, status}] }. Reduces
+  // the first-load fan-out from ~147 function invocations to ≤20 (visible category in one call,
+  // the rest in idle batches). url-guarded + per-IP throttled; the GET single-url mode is unchanged.
+  if (req.method === 'POST') {
+    let body = req.body;
+    if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = null; } }
+    const urls = Array.isArray(body?.urls) ? body.urls.filter(u => typeof u === 'string').slice(0, BATCH_MAX) : null;
+    if (!urls || !urls.length) return res.status(400).json({ error: 'POST body must be { urls:[…] }', results: [] });
+    const ip = clientIp(req.headers || {});
+    if (!_batchThrottle(ip)) return res.status(200).json({ results: urls.map(u => ({ url: u, items: [], error: 'throttled', status: 429 })), throttled: true });
+    res.setHeader('Cache-Control', 'no-store'); // POST is per-request; the GET path keeps the CDN cache
+    try {
+      const results = await pool(urls, BATCH_CONCURRENCY, fetchOneBatched);
+      return res.status(200).json({ results });
+    } catch (err) {
+      console.error(`[feed:batch] EXCEPTION ${err?.message}`);
+      return res.status(200).json({ results: urls.map(u => ({ url: u, items: [], error: 'exception', status: 0 })) });
+    }
+  }
+
+  const { url } = req.query;
   res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
   if (!url) return res.status(400).json({ error: 'No url provided', items: [], status: 400 });
   const target = decodeURIComponent(url);
