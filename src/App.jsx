@@ -42,6 +42,8 @@ import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntit
 import { opinionLabel, contentClass } from './modules/opinion';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls } from './modules/source-image';
 import { CoveragePips } from './modules/coverage-pips'; // AI5.4: coverage pips + freshness dot
+import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere } from './modules/weather/wx.js'; // AL1: one weather fetch for all cities
+const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
 import { ShareControl, buildBriefingExcerpt } from './modules/share';
 import { findConnections } from './modules/connections/connections.js';
 import { qualifyBreaking, isPromoItem, isJunkTitle } from './modules/breaking';
@@ -122,8 +124,24 @@ const BriefingPage = lazy(() => import('./modules/briefing/BriefingPage').then(m
 const SportsPage = lazy(() => import('./modules/sports/SportsPage').then(m => ({ default: m.SportsPage })));
 const StateOfPlayPage = lazy(() => import('./modules/state-of-play-page/StateOfPlayPage').then(m => ({ default: m.StateOfPlayPage })));
 const DesignPage = lazy(() => import('./modules/design-page/DesignPage').then(m => ({ default: m.DesignPage }))); // U7: URL-only /design
-const PAGE_IMPORTERS = { podcasts: () => import('./modules/podcasts/PodcastsPage'), sources: () => import('./modules/sources/SourcesPage'), briefing: () => import('./modules/briefing/BriefingPage'), sports: () => import('./modules/sports/SportsPage') };
+const PAGE_IMPORTERS = { podcasts: () => import('./modules/podcasts/PodcastsPage'), sources: () => import('./modules/sources/SourcesPage'), briefing: () => import('./modules/briefing/BriefingPage'), sports: () => import('./modules/sports/SportsPage'),
+  // AL3: More-menu destinations prefetch too (were missing → first open paid the chunk cost).
+  trending: () => import('./modules/trending-v2/TrendingV2Section'), radar: () => import('./modules/radar/RadarPage') };
 export const prefetchPage = (name) => { const f = PAGE_IMPORTERS[name]; if (f) f(); };
+// AL3: debug-only interaction timing (pointerdown → next 2 animation frames) + long-task capture.
+// Zero cost when ?debug is off (guarded by DEBUG). Results land in window.__dbg.interaction and
+// window.__dbg.longtasks for the Copy report. `DEBUG` is defined in ./modules/debug.
+let _ltWired = false;
+function markInteraction(label) {
+  if (!DEBUG || typeof performance === 'undefined') return;
+  if (!_ltWired && typeof PerformanceObserver !== 'undefined') {
+    _ltWired = true;
+    try { const po = new PerformanceObserver((l) => { try { window.__dbg = window.__dbg || {}; const a = window.__dbg.longtasks = window.__dbg.longtasks || []; for (const e of l.getEntries()) a.push(Math.round(e.duration)); } catch {} }); po.observe({ entryTypes: ['longtask'] }); } catch {}
+  }
+  const t0 = performance.now();
+  const done = () => { try { window.__dbg = window.__dbg || {}; const m = window.__dbg.interaction = window.__dbg.interaction || {}; m[label] = Math.round(performance.now() - t0); } catch {} };
+  requestAnimationFrame(() => requestAnimationFrame(done));
+}
 const prefetchCustomize = () => import('./modules/customize/CustomizePanel');
 // AG2: "Right now across outlets" glance — lazy (not first paint).
 const AcrossOutlets = lazy(() => import('./modules/across-outlets/AcrossOutlets').then(m => ({ default: m.AcrossOutlets })));
@@ -832,8 +850,6 @@ const DEFAULT_WEATHER_CITIES = [
   { name:'Louisville', lat:38.2527, lon:-85.7585, tz:'America/New_York', slug:'Louisville+KY' },
 ];
 
-const WX_CODES  = {0:'Clear',1:'Mostly Clear',2:'Partly Cloudy',3:'Overcast',45:'Foggy',48:'Icy Fog',51:'Light Drizzle',53:'Drizzle',55:'Heavy Drizzle',61:'Light Rain',63:'Rain',65:'Heavy Rain',71:'Light Snow',73:'Snow',75:'Heavy Snow',80:'Showers',81:'Heavy Showers',95:'Thunderstorm',99:'Severe Storm'};
-const WX_EMOJI = {0:'',1:'',2:'',3:'',45:'',48:'',51:'',53:'',55:'',61:'',63:'',65:'',71:'',73:'',75:'',80:'',81:'',95:'',99:''};
 
 // ─── STORAGE ─────────────────────────────────────────────────────────────────
 function ld(k, d) {
@@ -940,20 +956,22 @@ function fmtDuration(s) {
 }
 
 // ─── WEATHER / QUOTES / SCORES ───────────────────────────────────────────────
-async function fetchWeatherCity(city) {
-  try {
-    const r = await fetchWithTimeout(`https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current=temperature_2m,weathercode,windspeed_10m,apparent_temperature&daily=temperature_2m_max,temperature_2m_min,weather_code&forecast_days=3&temperature_unit=fahrenheit&windspeed_unit=mph&timezone=${encodeURIComponent(city.tz)}`);
-    const d = await r.json(), c = d.current;
-    const daily = (d.daily?.time || []).map((t, i) => ({
-      day: new Date(`${t}T00:00`).toLocaleDateString('en-US', { weekday: 'short' }),
-      hi: Math.round(d.daily.temperature_2m_max[i]), lo: Math.round(d.daily.temperature_2m_min[i]),
-      code: d.daily.weather_code[i], desc: WX_CODES[d.daily.weather_code[i]] || '',
-    }));
-    return {name:city.name, slug:city.slug, temp:Math.round(c.temperature_2m), feels:Math.round(c.apparent_temperature ?? c.temperature_2m), code:c.weathercode, wind:Math.round(c.windspeed_10m), desc:WX_CODES[c.weathercode]||'Unknown', emoji:WX_EMOJI[c.weathercode]||'', daily};
-  } catch { return null; }
-}
+// AL1: ONE Open-Meteo call for ALL cities (comma-separated coords), cached 15 min in
+// sessionStorage and reused by every surface — no per-city request, no polling.
+const WX_CACHE_MS = 15 * 60 * 1000;
 async function fetchAllWeather(cities) {
-  return (await Promise.all(cities.map(fetchWeatherCity))).filter(Boolean);
+  const use = (cities && cities.length ? cities : DEFAULT_WEATHER_CITIES).slice(0, 2);
+  const ck = 'wx:' + use.map(c => c.slug).join('|');
+  try {
+    const raw = sessionStorage.getItem(ck);
+    if (raw) { const o = JSON.parse(raw); if (o && Date.now() - o.t < WX_CACHE_MS && Array.isArray(o.d)) return o.d; }
+  } catch {}
+  try {
+    const r = await fetchWithTimeout(buildMergedUrl(use));
+    const list = parseMerged(await r.json(), use);
+    try { sessionStorage.setItem(ck, JSON.stringify({ t: Date.now(), d: list })); } catch {}
+    return list;
+  } catch { return []; }
 }
 // ADD-5.3: ONE batched quote call per refresh (was ~19 /api/quote requests). Returns a {sym:{price,
 // chg,pct}} map; callers map it onto their symbol list. Falls back to {} on failure (callers degrade).
@@ -1745,15 +1763,6 @@ body{
   max-width:1400px;margin:0 auto;height:100%;
   display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:var(--s3);padding:0 var(--s4);
 }
-/* Home weather stacked under the ticker: full-bleed bar, content contained to the
-   same max-width, flush (no card chrome). */
-.topbar-wx{background:var(--surface);border-bottom:1px solid var(--border2);}
-/* N7c: reserve the EXACT loaded weather-band height per breakpoint — it wraps to ~45px on phones
-   but is a single 26px row at 641–899px, so the old flat 49px reserve over-reserved at tablet
-   widths and the band shrank ~23px when weather arrived (the 820 header shove). */
-.topbar-wx-reserve{min-height:27px;} /* W3: match the band's real rendered height (27px incl. 1px border; <=32px O8) so the band resolving never moves main by the 1px reserve gap */
-@media(min-width:641px){ .topbar-wx-reserve{min-height:27px;} }
-.topbar-wx .rnw-card{max-width:1400px;margin:0 auto;padding:0 var(--s4);border:none;border-radius:0;background:none;}
 /* Scoreboard band in the top bar (below weather, above nav — Pass G item 3).
    Dark ESPN theme so the homepage strip matches the Sports-page strip (item 6). */
 .topbar-scores{background:var(--bg);border-bottom:1px solid var(--border2);} /* Y2: flat band — page canvas, no grey tint, hairline bottom */
@@ -1789,15 +1798,8 @@ body{
   .topbar-scores .score-tile-team,.topbar-scores .score-tile-score{font-size:var(--fs-label);}
   .topbar-scores .score-tile-logo{width:13px;height:13px;}
   .topbar-scores .score-tile-status{font-size:var(--fs-label);margin-top:0;}
-  /* Z4: weather merged INTO the scores band on phone — compact "Right Now" chip pinned left,
-     scores scroll to its right. One band; the band min-height absorbs it (no extra height). */
+  /* AM: weather is the header chip now — the old in-band .tbs-wx weather skin is gone. */
   .topbar-scores{display:flex;align-items:stretch;}
-  .tbs-wx{flex:0 0 auto;display:flex;align-items:center;max-width:120px;border-right:1px solid var(--border2);}
-  .tbs-wx .rnw-card{background:none;border:none;border-radius:0;margin:0;padding:0;overflow:hidden;}
-  .tbs-wx .rnw-row{flex-wrap:nowrap;gap:6px;padding:0 var(--s3);min-height:0;overflow:hidden;align-items:center;}
-  .tbs-wx .rnw-label,.tbs-wx .rnw-caret,.tbs-wx .rnw-desc,.tbs-wx .rnw-forecast{display:none;} /* chip: city + temp only, not expandable */
-  .tbs-wx .rnw-cities{flex-wrap:nowrap;gap:6px;overflow:hidden;}
-  .tbs-wx .rnw-city-item:not(:first-child){display:none;}
   .topbar-scores .home-scores{flex:1;min-width:0;}
 }
 /* N5: when the iPad-portrait-sections flag is on, MobileHome shows scores in its own body, so
@@ -1810,25 +1812,8 @@ body{
   content:'';position:absolute;top:0;right:0;bottom:0;width:34px;pointer-events:none;
   background:linear-gradient(90deg,transparent,var(--surface2));
 }
-.topbar-wx .rnw-row{padding:5px 0;} /* G7f item 7: trimmed weather band padding */
-.topbar-wx .rnw-forecast{padding-left:var(--s4);padding-right:var(--s4);}
-
-/* ── I0.1: weather ON the ticker line at >=900px (covers iPad landscape 1024-1366) ───────────────────────────────
-   Inline weather is hidden by default (stacked band shows); at >=900px the band
-   hides and the inline weather appears right-aligned on the ticker line, divided by
-   a hairline. D3 token roles (label/value/change) are unchanged. The forecast opens
-   as an absolute dropdown so the 30px strip never grows. */
-.ss-weather{display:none;}
-@media(min-width:900px){
-  .topbar-wx{display:none;}                 /* band off — merged onto the ticker line */
-  .ss-weather{display:flex;align-items:center;flex-shrink:0;padding-left:14px;border-left:1px solid var(--border);height:100%;}
-  .ss-weather .rnw-card{background:none;border:none;border-radius:0;margin:0;overflow:visible;position:relative;}
-  .ss-weather .rnw-row{width:auto;padding:0;gap:10px;}
-  .ss-weather .rnw-cities{gap:var(--s3);flex:0 0 auto;overflow:visible;}
-  .ss-weather .rnw-forecast{position:absolute;top:calc(100% + 8px);right:0;width:min(380px,80vw);
-    background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
-    box-shadow:var(--shadow-lg);padding:10px 14px;z-index:400;}
-}
+/* AM: the ticker-line weather skins (.topbar-wx/.ss-weather) are gone — the header WeatherChip
+   carries weather on every breakpoint now. Dead CSS removed from GLOBAL_CSS. */
 .ss-flag{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;
   font-family:var(--font-sans);font-size:var(--fs-eyebrow);font-weight:700;letter-spacing:0.08em;
   border:none;background:none;padding:0;}
@@ -1845,13 +1830,28 @@ body{
 .ss-ticker-inner{display:flex;align-items:center;gap:var(--s4);overflow-x:auto;scrollbar-width:none;padding-right:12px;}
 .ss-ticker-inner::-webkit-scrollbar{display:none;}
 .ss-tk-clipped{display:none;}  /* O6: items the right edge would cut are hidden (whole items only) */
-/* ADD-8 (4d): compact local weather chip in the header (Houston temp + condition). Tokens only. */
-.nav-wx-chip{display:inline-flex;align-items:baseline;gap:5px;flex-shrink:0;cursor:pointer;font-family:inherit;
-  background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-full);padding:3px 10px;}
+/* AL1: header weather chip — BOTH cities, always visible, responsive by breakpoint. Tokens only. */
+.nav-wx-chip{display:inline-flex;align-items:baseline;gap:6px;flex-shrink:0;cursor:pointer;font-family:inherit;
+  background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-full);padding:3px 10px;
+  min-height:32px;box-sizing:border-box;white-space:nowrap;}
 .nav-wx-chip:hover{border-color:var(--accent);}
+.nav-wx-chip.wx-severe{border-color:var(--amber);} /* AM: amber warning, not red (red = Breaking only) */
+.wx-city{display:inline-flex;align-items:baseline;gap:5px;}
+.wx-sep{color:var(--text3);padding:0 2px;}
 .nav-wx-temp{font-size:var(--fs-meta);font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;}
 .nav-wx-desc{font-size:var(--fs-meta);color:var(--text3);}
-.mobile-wx-chip{padding:3px 9px;align-items:center;}
+/* Default (phone + iPad/desktop <1100): show the abbreviation + temp, hide full name + desc. */
+.wx-nm{display:none;}
+.wx-ab{font-size:var(--fs-meta);font-weight:600;color:var(--text2);}
+.nav-wx-chip .nav-wx-desc{display:none;}
+@media(min-width:1100px){
+  .wx-nm{display:inline;font-size:var(--fs-meta);font-weight:600;color:var(--text2);}
+  .wx-ab{display:none;}
+  .nav-wx-chip .nav-wx-desc{display:inline;}
+}
+/* Phone: two compact pills on ONE 32px line; the 2nd city shrinks to temp-only before it clips. */
+.mobile-wx-chip{padding:3px 9px;align-items:center;min-height:32px;max-width:46vw;overflow:hidden;}
+@media(max-width:420px){ .mobile-wx-chip .wx-city:nth-child(2) .wx-ab{display:none;} }
 /* ADD-7.10: "+N" markets overflow cue — a tappable pill at the clipped edge telling the reader more
    markets exist (the strip clips, it does not scroll). Sibling of .ss-ticker so the ticker mask can't
    fade it. Tokens only. */
@@ -1871,45 +1871,9 @@ body{
 .ss-tk-chg.up{color:var(--pos);}
 .ss-tk-chg.down{color:var(--neg);}
 .ss-tk-closed{color:var(--text3);font-weight:500;} /* AA4.4: neutral "Closed", not a faded/disabled tile */
-/* (Weather chip removed from the strip in Part B — now the Home RightNowWeather card.) */
-
-/* ═══ HOME: Right Now weather card + Houston local row (Part B) ═══ */
-.rnw-card{background:var(--surface);border:1px solid var(--border2);border-radius:var(--radius);margin-bottom:var(--s4);overflow:hidden;}
-.rnw-row{width:100%;display:flex;align-items:center;gap:var(--s3);padding:12px var(--s4);background:none;border:none;cursor:pointer;font-family:var(--font-sans);text-align:left;}
-.rnw-label{font-family:var(--font-sans);font-size:var(--fs-eyebrow);font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--text3);flex-shrink:0;}
-.rnw-city{font-size:var(--fs-meta);font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:0.04em;}
-.rnw-temp{font-size:var(--fs-body);font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;}
-.rnw-desc{font-size:var(--fs-meta);color:var(--text2);}
-.rnw-caret{color:var(--text3);flex-shrink:0;transition:transform 0.15s;margin-left:auto;}
-.rnw-caret.open{transform:rotate(180deg);}
-/* Multi-city: Houston + Louisville side by side in the one row. */
-.rnw-cities{display:flex;align-items:center;gap:var(--s4);flex:1;min-width:0;overflow:hidden;}
-.rnw-city-item{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap;}
-.rnw-city-fc{padding-top:6px;}
-.rnw-city-fc + .rnw-city-fc{border-top:1px solid var(--border);margin-top:6px;}
-.rnw-city-fc-head{font-size:var(--fs-meta);font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.05em;padding:4px 0 2px;}
-.rnw-forecast{border-top:1px solid var(--border2);padding:4px var(--s4) 10px;}
-.rnw-day{display:flex;align-items:center;gap:var(--s3);padding:7px 0;border-bottom:1px solid var(--border2);}
-.rnw-day:last-child{border-bottom:none;}
-.rnw-day-name{font-size:var(--fs-meta);font-weight:700;color:var(--text);width:52px;flex-shrink:0;}
-.rnw-day-desc{font-size:var(--fs-meta);color:var(--text3);}
-.rnw-day-temp{font-size:var(--fs-body);color:var(--text);margin-left:auto;}
-.rnw-day-lo{color:var(--text3);}
-@media(max-width:640px){
-  .rnw-row{flex-wrap:wrap;gap:var(--s2) var(--s3);}
-  .rnw-cities{flex-wrap:wrap;gap:var(--s2) var(--s3);}
-  /* O8: the header "Right Now" band is ONE compact line (<=32px) — cities inline, tap the caret
-     to expand the forecast (unchanged). Only the header copy; the in-body weather card keeps wrap. */
-  .topbar-wx .rnw-row{flex-wrap:nowrap;gap:var(--s3);padding:5px var(--s3);overflow:hidden;align-items:center;min-height:0;position:relative;}
-  /* keep a 44px tap area (expand forecast) without inflating the 32px band — invisible ::after */
-  .topbar-wx .rnw-row::after{content:'';position:absolute;inset:-7px 0;}
-  .topbar-wx .rnw-cities{flex-wrap:nowrap;gap:var(--s3);overflow:hidden;}
-  /* S5a: in the one-line HEADER band, show only the FIRST city in full (HOUSTON 69° Clear) so it
-     never clips mid-word ("LOUISVILLE 6…"). The other cities stay one tap away in the forecast the
-     caret expands. The in-body Right Now card (not .topbar-wx) still shows every city. */
-  .topbar-wx .rnw-city-item{flex-shrink:0;}
-  .topbar-wx .rnw-city-item:not(:first-child){display:none;}
-}
+/* AL1/AM: the Home "Right Now" weather card (.rnw-*) + its header-band skins (.topbar-wx/.tbs-wx/
+   .ss-weather) were retired — weather is the header WeatherChip + lazy WeatherSheet now. Their dead
+   CSS is removed here (it was shipping in the GLOBAL_CSS string = initial JS). */
 .houston-row{margin-bottom:var(--s4);}
 .houston-head{display:flex;align-items:baseline;gap:8px;margin-bottom:10px;}
 /* Horizontal scroll strip (Pass H item 3) — a compact rail instead of a full-width
@@ -2166,7 +2130,7 @@ body:not(.dark) .pill-bar{
    bars + content) grows from 1400 to 1560 at >=1440px so the main column gets wider
    instead of sitting small between big margins. The 2.1/1 grid keeps line length sane. */
 @media (min-width:1440px){
-  .status-strip-inner,.nav-bar-inner,.page,.topbar-wx .rnw-card,.topbar-scores .home-scores{max-width:1560px;}
+  .status-strip-inner,.nav-bar-inner,.page,.topbar-scores .home-scores{max-width:1560px;}
 }
 .feed-col{display:flex;flex-direction:column;gap:0;min-width:0;} /* min-width:0 so the column shrinks to its grid track instead of its content width */
 /* D5 fix 1: mobile State-of-Play slot sits inside the feed, directly under the lead.
@@ -3968,7 +3932,6 @@ body{overscroll-behavior-y:contain;}
      (breaking signal still shows) so the ticker + weather get the room. */
   .status-strip{height:34px;}
   .status-strip-inner{padding:0 var(--s3);gap:var(--s2);}
-  .topbar-wx .rnw-card{padding:0 var(--s3);}
   .ss-flag-markets{display:none;}
 
   /* F7: default-collapsed market ticker — the header toggle reclaims the ~34px strip. */
@@ -5062,14 +5025,14 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
      grew a ~29px dead gap (none of which reproduced in Chromium desktop emulation). They now
      keep a COMPACT visual box and take the 44px tap target from an invisible ::after hit-area
      (the Ask/Save pattern), so neighbours never move. Effective target stays >=44px. */
-  .ss-tk,.rnw-row,.sop-ask,.sop-row-menu-btn,.fc-read-link,.fc-act,.fc-ellipsis-btn{position:relative;}
+  .ss-tk,.sop-ask,.sop-row-menu-btn,.fc-read-link,.fc-act,.fc-ellipsis-btn{position:relative;}
   /* The ticker items and the ticker-line weather live in the slim ~30px Markets strip. A 44px
      LAYOUT box there is what crossed the bands (the N1 bug), and a 44px hit-area would overflow
      14px into the Scores band above and the nav below, causing mis-taps. So these get the largest
      target the band allows (fills the strip, ~30px) — a documented slim-strip exception for these
      low-priority convenience links, exactly as the pre-S1 comment intended. Vertical-only inset so
      the ::after never adds horizontal scrollWidth or page overflow. */
-  .ss-tk::after,.rnw-row::after{content:"";position:absolute;inset:-8px 0;}
+  .ss-tk::after{content:"";position:absolute;inset:-8px 0;}
   /* Rail / feed-foot controls (not in a measured strip) extend both ways to reach 44x44. */
   .sop-ask::after,.sop-row-menu-btn::after,.fc-read-link::after,.fc-act::after,.fc-ellipsis-btn::after{content:"";position:absolute;inset:-12px -10px;}
 }
@@ -6632,7 +6595,8 @@ function MenuSheet({ tab, onTabChange, onClose, onCustomize, onRefresh, dark, se
         {items.map(it => (
           <button key={it.key}
             className={`menu-sheet-item ${tab===it.key?'active':''}`}
-            onClick={() => { onTabChange(it.key); onClose(); }}>
+            onPointerDown={() => prefetchPage(it.key)}
+            onClick={() => { markInteraction('more.pick'); onTabChange(it.key); onClose(); }}>
             <span className="menu-sheet-item-emoji">{it.emoji}</span>
             <span className="menu-sheet-item-label">{it.label}</span>
             <span className="menu-sheet-item-chevron">›</span>
@@ -6950,7 +6914,9 @@ function LastUpdated({ timestamp, onRefresh }) {
 // overflow — guaranteeing every destination is reachable in ≤2 interactions at
 // any width. Keyboard: More opens/closes on Enter/click and Esc; items are buttons.
 const NAV_PRIMARY = ['general','business','bloom','tech','sports','health','popculture','briefing','podcasts'];
-const NAV_ALWAYS_MORE = ['sources','saved'];
+// AM: Trending (AL2) and Radar (C2) are destinations with no primary-nav chip, so they ALWAYS live
+// in the desktop/iPad More menu (like Sources/Saved) — otherwise they were unreachable there.
+const NAV_ALWAYS_MORE = ['sources','saved','trending','radar'];
 const NAV_MORE_RESERVE = 172; // px kept free for the More ▾ button when measuring
 
 function PriorityNav({ tab, onPick, labels, classes }) {
@@ -6967,8 +6933,13 @@ function PriorityNav({ tab, onPick, labels, classes }) {
   useLayoutEffect(() => {
     const wrap = wrapRef.current, measure = measureRef.current;
     if (!wrap || !measure) return;
-    const compute = () => {
+    let lastW = -1;
+    const compute = (force) => {
       const avail = wrap.clientWidth;
+      // AL3: the fit depends only on WIDTH — skip recompute when width is unchanged (the
+      // ResizeObserver also fires on height/sub-pixel changes), so we don't thrash setState.
+      if (!force && avail === lastW) return;
+      lastW = avail;
       const btns = Array.from(measure.children);
       let used = 0, fit = 0;
       for (let i = 0; i < btns.length; i++) {
@@ -6978,8 +6949,8 @@ function PriorityNav({ tab, onPick, labels, classes }) {
       }
       setVisibleCount(fit);
     };
-    compute();
-    const ro = new ResizeObserver(compute);
+    compute(true);
+    const ro = new ResizeObserver(() => compute(false));
     ro.observe(wrap);
     return () => ro.disconnect();
   }, [labels]);
@@ -7015,14 +6986,16 @@ function PriorityNav({ tab, onPick, labels, classes }) {
       <div className="nav-more">
         <button ref={moreBtnRef} className={`nav-tab nav-more-btn ${activeInMore?'active':''}`}
           aria-haspopup="menu" aria-expanded={menuOpen}
-          onClick={()=>setMenuOpen(o=>!o)}>
+          onPointerEnter={()=>moreItems.forEach(prefetchPage)} onFocus={()=>moreItems.forEach(prefetchPage)}
+          onClick={()=>{ markInteraction('more.open'); setMenuOpen(o=>!o); }}>
           More{moreItems.length?` (${moreItems.length})`:''} <ChevronDown size={13} aria-hidden="true" style={{verticalAlign:'-2px'}}/>
         </button>
         {menuOpen && (
           <div className="nav-more-menu" role="menu" ref={menuRef}>
             {moreItems.map(t => (
               <button key={t} role="menuitem" className={`nav-more-item ${isActive(t)?'active':''}`}
-                onClick={()=>{ onPick(t); setMenuOpen(false); }}>
+                onPointerEnter={()=>prefetchPage(t)} onFocus={()=>prefetchPage(t)} onPointerDown={()=>prefetchPage(t)}
+                onClick={()=>{ markInteraction('more.pick'); onPick(t); setMenuOpen(false); }}>
                 {lbl(t)}
               </button>
             ))}
@@ -7067,6 +7040,9 @@ function Wordmark({ height = 24 }) {
 // Renders BOTH desktop (whisper + nav) AND mobile (compact header + chip bar)
 // in DOM. CSS media queries decide which is visible. `hidden` prop drives
 // the auto-hide-on-scroll-down behavior (mobile only — drives translate).
+// AL3: stable (module-scope) tab label/class maps — see note at their use in TopBar.
+const TAB_LABELS_M = {general:'News',business:'Business & Markets',bloom:'Energy',finance:'Markets',tech:'AI & Tech',health:'Health',popculture:'Pop Culture',podcasts:'Podcasts',sources:'Sources',saved:'Saved',briefing:'Briefing',trending:'Trending',radar:'Radar'};
+const TAB_CLASS_M  = {general:'t-general',sports:'t-sports',business:'t-business',finance:'t-finance',bloom:'t-bloom',tech:'t-tech',popculture:'t-popculture',podcasts:'t-podcasts'};
 function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatOpen,
                  onCustomize, onRefresh, breakingItems, onTickerClick,
                  isMobile, onOpenFullSearch, mobileSearchOpen, onMobileSearchToggle, weatherCities, hiddenIndices,
@@ -7116,14 +7092,15 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
   // strip at the top of a phone screen). Persisted; desktop always shows the ticker.
   const [tickerOpen, setTickerOpen] = useState(() => ld('tickerOpen', false));
   useEffect(() => { sv('tickerOpen', tickerOpen); }, [tickerOpen]);
-  // H1: fetch Home weather ONCE here; render it both on the ticker line (>=1100px) and in
-  // the stacked band (<1100px) from this shared data — only one is visible per breakpoint.
-  const weatherData = useWeatherData(weatherCities, tab !== 'general');
+  // AL1: fetch weather ONCE here for EVERY tab (no skip); the header chip, the Home band and
+  // the ticker line all read this one dataset. Tap the chip → shared WeatherSheet.
+  const weatherData = useWeatherData(weatherCities);
+  const [wxSheet, setWxSheet] = useState(false);
   // D1: desktop search collapses to an icon (reclaims width for the nav); mobile
   // "More" chip opens a sheet holding Briefing/Podcasts/Sources/Saved.
   const [searchOpenDesktop, setSearchOpenDesktop] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
-  const MORE_SHEET_TABS = ['briefing','radar','podcasts','sources','saved']; // AI3: Radar in More (phone) + a top chip
+  const MORE_SHEET_TABS = ['briefing','trending','radar','podcasts','sources','saved']; // AI3 Radar + AL2 Trending in More
   useEffect(() => {
     if (!moreSheetOpen) return;
     const onKey = e => { if (e.key === 'Escape') setMoreSheetOpen(false); };
@@ -7155,8 +7132,9 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
   // NAV_PRIMARY; Sources/Saved always live in the More menu (NAV_ALWAYS_MORE).
   // A6: one name for the home category — "News" (not "General") in the desktop nav, matching
   // the chips and page titles (CATS.general.label is already "News"). Internal key stays `general`.
-  const TAB_LABELS = {general:'News',business:'Business & Markets',bloom:'Energy',finance:'Markets',tech:'AI & Tech',health:'Health',popculture:'Pop Culture',podcasts:'Podcasts',sources:'Sources',saved:'Saved',briefing:'Briefing'};
-  const TAB_CLASS  = {general:'t-general',sports:'t-sports',business:'t-business',finance:'t-finance',bloom:'t-bloom',tech:'t-tech',popculture:'t-popculture',podcasts:'t-podcasts'};
+  // AL3: TAB_LABELS/TAB_CLASS hoisted to module scope (stable identity) so PriorityNav's
+  // width-measuring layout effect — keyed on `labels` — no longer re-runs every TopBar render.
+  const TAB_LABELS = TAB_LABELS_M, TAB_CLASS = TAB_CLASS_M;
 
   // v24a Mobile chip bar per user: General · Business · Markets · Energy · Sports · Pop Culture
   // Briefing lives in the More menu; surfaced via teaser on General page.
@@ -7240,13 +7218,8 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
     <div className={`header-scroll ${tickerOpen?'':'ticker-collapsed'}`}>
       {tab==='general' && (
         <div className="topbar-scores">
-          {/* Z4: on phone, weather is merged INTO the scores band (one band) — a compact
-              "Right Now" chip pinned left, scores scroll to its right. The band's own
-              min-height absorbs it, so weather resolving no longer adds a 2nd band (−27px
-              chrome) or a reserve shift. 641-899px keeps the standalone band below. */}
-          {isMobile && weatherData.length > 0 && (
-            <div className="tbs-wx"><RightNowWeather data={weatherData}/></div>
-          )}
+          {/* AL1: weather is no longer duplicated in the scores band — the always-visible header
+              WeatherChip (+ WeatherSheet) is the single weather surface on every tab. */}
           <ActiveScoresBar favTeams={favTeams} onGoToSports={onGoToSports}/>
         </div>
       )}
@@ -7289,23 +7262,9 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
             <button className="ss-tk-more" title={`${tkMore} more market${tkMore>1?'s':''}`} aria-label={`Show ${tkMore} more markets`}
               onClick={()=>onTickerClick&&onTickerClick(null)}>+{tkMore}</button>
           )}
-          {/* H1: at >=1100px the Home weather sits on the ticker line, right-aligned, with a
-              hairline separator (shared data; hidden <1100px via .ss-weather CSS). */}
-          {tab==='general' && weatherData.length > 0 && (
-            <div className="ss-weather"><RightNowWeather data={weatherData}/></div>
-          )}
+          {/* AL1: ticker-line weather removed — the header WeatherChip carries weather now. */}
         </div>
       </div>
-      {/* Home weather band (<900px, where it is NOT merged onto the ticker line). R2: reserve the
-          band's height until the weather resolves so it doesn't pop in and shove the page down
-          (the band is display:none >=900, so this reserve is phone/narrow-tablet only). */}
-      {/* Z4: phone (<=640) merges weather into the scores band above, so the standalone band
-          is only for 641-899px (where scores are also shown but not merged). */}
-      {tab==='general' && !isMobile && (
-        weatherData.length > 0
-          ? <div className="topbar-wx"><RightNowWeather data={weatherData}/></div>
-          : <div className="topbar-wx topbar-wx-reserve" aria-hidden="true"/>
-      )}
     </div>
 
     {/* L1: STICKY block — only the nav (and, on mobile, the pinned chips). */}
@@ -7320,13 +7279,8 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
           </div>
           <PriorityNav tab={tab} onPick={t=>{setTab(t);setSearch('');}} labels={TAB_LABELS} classes={TAB_CLASS}/>
           <div className="nav-right">
-            {/* ADD-8 (4d): compact local weather chip beside the header — Houston (first city). Taps to Home. */}
-            {weatherData.length>0 && (
-              <button className="nav-wx-chip" onClick={()=>{setTab('general');setSearch('');}} title={`${weatherData[0].name} weather`} aria-label={`${weatherData[0].name} ${weatherData[0].temp}°, ${weatherData[0].desc}`}>
-                <span className="nav-wx-temp tnum">{weatherData[0].temp}°</span>
-                <span className="nav-wx-desc">{weatherData[0].desc}</span>
-              </button>
-            )}
+            {/* AL1: header weather chip — BOTH cities, always visible, taps to the WeatherSheet. */}
+            <WeatherChip data={weatherData} onOpen={()=>setWxSheet(true)}/>
             <div className={`search-wrap ${searchOpenDesktop?'open':''}`}>
               {!searchOpenDesktop && (
                 <button className="nav-icon-btn" title="Search" aria-label="Open search"
@@ -7403,11 +7357,8 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
           </div>
           <div className="mobile-actions">
             {/* ADD-8 (4d): compact Houston weather chip beside the mobile header (temp only). */}
-            {weatherData.length>0 && (
-              <button className="nav-wx-chip mobile-wx-chip" onClick={()=>{setTab('general');setSearch('');}} aria-label={`${weatherData[0].name} ${weatherData[0].temp}°, ${weatherData[0].desc}`}>
-                <span className="nav-wx-temp tnum">{weatherData[0].temp}°</span>
-              </button>
-            )}
+            {/* AL1: phone weather — both cities as two compact pills, taps to the WeatherSheet. */}
+            <WeatherChip data={weatherData} mobile onOpen={()=>setWxSheet(true)}/>
             {/* F7: toggles the default-collapsed market ticker (mobile only). */}
             <button className={`mobile-icon-btn mobile-ticker-toggle${tickerOpen?' on':''}`} onClick={()=>setTickerOpen(o=>!o)}
               title={tickerOpen?'Hide markets':'Show markets'} aria-label={tickerOpen?'Hide market ticker':'Show market ticker'} aria-pressed={tickerOpen}>
@@ -7461,7 +7412,8 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
           {/* D1: More chip → sheet with Briefing/Podcasts/Sources/Saved. */}
           <button className={`chip chip-more ${MORE_SHEET_TABS.includes(tab)?'active':''}`}
             aria-haspopup="menu" aria-expanded={moreSheetOpen}
-            onClick={()=>setMoreSheetOpen(true)}>
+            onPointerDown={()=>MORE_SHEET_TABS.forEach(prefetchPage)}
+            onClick={()=>{ markInteraction('more.open'); setMoreSheetOpen(true); }}>
             More <ChevronDown size={13} aria-hidden="true" style={{verticalAlign:'-2px'}}/>
           </button>
         </div>
@@ -7476,7 +7428,8 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
               {MORE_SHEET_TABS.map(t=>(
                 <button key={t} role="menuitem"
                   className={`more-sheet-item ${tab===t?'active':''}`}
-                  onClick={()=>{ setTab(t); setMoreSheetOpen(false); }}>
+                  onPointerDown={()=>prefetchPage(t)}
+                  onClick={()=>{ markInteraction('more.pick'); setTab(t); setMoreSheetOpen(false); }}>
                   {TAB_LABELS[t]||(t.charAt(0).toUpperCase()+t.slice(1))}
                 </button>
               ))}
@@ -7491,6 +7444,8 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
     </div>
     {/* L1: scores + markets/weather now live in the non-sticky header-scroll block ABOVE
         the nav (see top of this component); the old home-subbands block is retired. */}
+    {/* AL1: ONE weather detail surface, lazy — opened by either header chip. */}
+    {wxSheet && <Suspense fallback={null}><WeatherSheet data={weatherData} onClose={()=>setWxSheet(false)}/></Suspense>}
     </>
   );
 }
@@ -7500,60 +7455,46 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
 // one-line local conditions, tap to expand a 3-day forecast.
 // H1: weather fetch lifted into a hook so the Home weather can render in TWO places
 // (the >=1100px ticker line AND the <1100px stacked band) from ONE fetch — no duplication.
+// AL1: fetch once after first paint via the shared 15-min cache. `skip` is only used by
+// RightNowWeather when a parent already passed shared data (no duplicate fetch); the header
+// hook never skips, so weather now loads on EVERY tab.
 function useWeatherData(cities, skip = false) {
   const use = (cities && cities.length ? cities : DEFAULT_WEATHER_CITIES).slice(0, 2);
   const [list, setList] = useState([]);
   useEffect(() => {
     if (skip) return;
     let live = true;
-    Promise.all(use.map(c => fetchWeatherCity(c))).then(r => { if (live) setList(r.filter(Boolean)); });
+    fetchAllWeather(use).then(r => { if (live) setList(r); });
     return () => { live = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(use.map(c => c.name)), skip]);
+  }, [JSON.stringify(use.map(c => c.slug)), skip]);
   return list;
 }
 
-// `data` (optional) lets a parent pass shared weather so the component is presentational;
-// without it, it self-fetches (back-compat).
-function RightNowWeather({ cities, data }) {
-  const self = useWeatherData(cities, !!data);
-  const list = data || self;
-  const [open, setOpen] = useState(false);
-  if (!list.length) return null;
+// AL1: the always-visible header chip. BOTH cities, responsive via CSS (full name+desc ≥1100,
+// abbr+temp below). Phone shows two compact pills on one line. Tap → shared WeatherSheet.
+function WeatherChip({ data, onOpen, mobile }) {
+  if (!data || !data.length) return null;
+  const severe = data.some(wxSevere);
+  const label = data.map(w => `${w.name} ${w.temp} degrees ${w.desc}`).join(', ');
   return (
-    <div className={`rnw-card ${open ? 'open' : ''}`}>
-      <button className="rnw-row" onClick={() => setOpen(o => !o)} aria-expanded={open}>
-        <span className="rnw-label">Right Now</span>
-        <div className="rnw-cities">
-          {list.map((wx, i) => (
-            <span key={i} className="rnw-city-item">
-              <span className="rnw-city">{wx.name}</span>
-              <span className="rnw-temp tnum">{wx.temp}°</span>
-              <span className="rnw-desc">{wx.desc}</span>
-            </span>
-          ))}
-        </div>
-        <svg className={`rnw-caret ${open ? 'open' : ''}`} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-      </button>
-      {open && (
-        <div className="rnw-forecast">
-          {list.map((wx, ci) => (
-            <div key={ci} className="rnw-city-fc">
-              <div className="rnw-city-fc-head">{wx.name} · Feels {wx.feels}° · Wind {wx.wind} mph</div>
-              {(wx.daily || []).map((d, i) => (
-                <div key={i} className="rnw-day">
-                  <span className="rnw-day-name">{i === 0 ? 'Today' : d.day}</span>
-                  <span className="rnw-day-desc">{d.desc}</span>
-                  <span className="rnw-day-temp tnum"><strong>{d.hi}°</strong> <span className="rnw-day-lo">{d.lo}°</span></span>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+    <button className={`nav-wx-chip${mobile ? ' mobile-wx-chip' : ''}${severe ? ' wx-severe' : ''}`}
+      onClick={onOpen} title="Weather" aria-label={`Weather: ${label}. Open details`}>
+      {data.map((w, i) => (
+        <span key={i} className="wx-city">
+          {i > 0 && <span className="wx-sep" aria-hidden="true">·</span>}
+          <span className="wx-nm">{w.name}</span>
+          <span className="wx-ab">{w.abbr}</span>
+          <span className="nav-wx-temp tnum">{w.temp}°</span>
+          <span className="nav-wx-desc">{w.desc}</span>
+        </span>
+      ))}
+    </button>
   );
 }
+
+// AL1: RightNowWeather (the old Home band card) retired — the header WeatherChip + lazy
+// WeatherSheet are the single weather surface, on every tab, both cities.
 
 // ─── HOUSTON (Home-only local news row) ───────────────────────────────────────
 // Filters the already-loaded feed to local Houston sources.
@@ -8533,7 +8474,7 @@ function FeedPage({ cat, ctx }) {
         {/* AJ2: Trending v2 — Home strip (two lanes, why-lines, US|World). Lazy; fetches after paint. */}
         {isHome && !activeKw && !activeSrc && !search && (
           <Suspense fallback={null}>
-            <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} variant="strip"/>
+            <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} variant="strip"/>
           </Suspense>
         )}
 
@@ -10291,6 +10232,13 @@ export default function App() {
                 onMuteInterest: (term) => setInterestFlag(interestId('topic', term), { muted: true }),
               }}/>}
               {tab==='finance'&&<FinancePage/>}
+              {tab==='trending'&&(
+                <Suspense fallback={null}>
+                  <TrendingV2Section variant="page" articles={Object.values(arts).flat()} interests={interests}
+                    onFollow={(t)=>{ if(t&&t.term) toggleTopic(t.term); }}
+                    onMute={(term)=>setInterestFlag(interestId('topic', term), { muted: true })}/>
+                </Suspense>
+              )}
               {tab==='radar'&&(
                 <Suspense fallback={null}>
                   <RadarPage articles={Object.values(arts).flat()} interests={interests} voices={voices}
