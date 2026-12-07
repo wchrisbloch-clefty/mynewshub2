@@ -46,6 +46,11 @@ export function buildDeviceReport() {
     r.longFrames = dbg.longFrames;
     r.swipe = { navs: dbg.swipeNavs, ignored: dbg.swipeIgnored, reasons: { ...dbg.swipeReasons } };
     r.coverage = (typeof window !== 'undefined' && window.__dbg && window.__dbg.coverage) || null;
+    // AL3: More-menu interaction timing (pointerdown → 2 rAF, ms) + any long tasks captured.
+    r.interaction = (typeof window !== 'undefined' && window.__dbg && window.__dbg.interaction) || null;
+    r.interactionLongTasks = (typeof window !== 'undefined' && window.__dbg && window.__dbg.longtasks) || null;
+    // AL2: Trending signal health (per-signal ok/count/ms, lane sizes, region, cache age).
+    r.trending = (typeof window !== 'undefined' && window.__tv2debug) || null;
     const main = document.querySelector('.hub-main');
     r.headerHeight = main ? Math.round(main.getBoundingClientRect().top + window.scrollY) : null;
     // controls smaller than 44px in either dimension (ticker items excluded — known exception).

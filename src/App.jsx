@@ -124,8 +124,24 @@ const BriefingPage = lazy(() => import('./modules/briefing/BriefingPage').then(m
 const SportsPage = lazy(() => import('./modules/sports/SportsPage').then(m => ({ default: m.SportsPage })));
 const StateOfPlayPage = lazy(() => import('./modules/state-of-play-page/StateOfPlayPage').then(m => ({ default: m.StateOfPlayPage })));
 const DesignPage = lazy(() => import('./modules/design-page/DesignPage').then(m => ({ default: m.DesignPage }))); // U7: URL-only /design
-const PAGE_IMPORTERS = { podcasts: () => import('./modules/podcasts/PodcastsPage'), sources: () => import('./modules/sources/SourcesPage'), briefing: () => import('./modules/briefing/BriefingPage'), sports: () => import('./modules/sports/SportsPage') };
+const PAGE_IMPORTERS = { podcasts: () => import('./modules/podcasts/PodcastsPage'), sources: () => import('./modules/sources/SourcesPage'), briefing: () => import('./modules/briefing/BriefingPage'), sports: () => import('./modules/sports/SportsPage'),
+  // AL3: More-menu destinations prefetch too (were missing → first open paid the chunk cost).
+  trending: () => import('./modules/trending-v2/TrendingV2Section'), radar: () => import('./modules/radar/RadarPage') };
 export const prefetchPage = (name) => { const f = PAGE_IMPORTERS[name]; if (f) f(); };
+// AL3: debug-only interaction timing (pointerdown → next 2 animation frames) + long-task capture.
+// Zero cost when ?debug is off (guarded by DEBUG). Results land in window.__dbg.interaction and
+// window.__dbg.longtasks for the Copy report. `DEBUG` is defined in ./modules/debug.
+let _ltWired = false;
+function markInteraction(label) {
+  if (!DEBUG || typeof performance === 'undefined') return;
+  if (!_ltWired && typeof PerformanceObserver !== 'undefined') {
+    _ltWired = true;
+    try { const po = new PerformanceObserver((l) => { try { window.__dbg = window.__dbg || {}; const a = window.__dbg.longtasks = window.__dbg.longtasks || []; for (const e of l.getEntries()) a.push(Math.round(e.duration)); } catch {} }); po.observe({ entryTypes: ['longtask'] }); } catch {}
+  }
+  const t0 = performance.now();
+  const done = () => { try { window.__dbg = window.__dbg || {}; const m = window.__dbg.interaction = window.__dbg.interaction || {}; m[label] = Math.round(performance.now() - t0); } catch {} };
+  requestAnimationFrame(() => requestAnimationFrame(done));
+}
 const prefetchCustomize = () => import('./modules/customize/CustomizePanel');
 // AG2: "Right now across outlets" glance — lazy (not first paint).
 const AcrossOutlets = lazy(() => import('./modules/across-outlets/AcrossOutlets').then(m => ({ default: m.AcrossOutlets })));
@@ -6646,7 +6662,8 @@ function MenuSheet({ tab, onTabChange, onClose, onCustomize, onRefresh, dark, se
         {items.map(it => (
           <button key={it.key}
             className={`menu-sheet-item ${tab===it.key?'active':''}`}
-            onClick={() => { onTabChange(it.key); onClose(); }}>
+            onPointerDown={() => prefetchPage(it.key)}
+            onClick={() => { markInteraction('more.pick'); onTabChange(it.key); onClose(); }}>
             <span className="menu-sheet-item-emoji">{it.emoji}</span>
             <span className="menu-sheet-item-label">{it.label}</span>
             <span className="menu-sheet-item-chevron">›</span>
@@ -6981,8 +6998,13 @@ function PriorityNav({ tab, onPick, labels, classes }) {
   useLayoutEffect(() => {
     const wrap = wrapRef.current, measure = measureRef.current;
     if (!wrap || !measure) return;
-    const compute = () => {
+    let lastW = -1;
+    const compute = (force) => {
       const avail = wrap.clientWidth;
+      // AL3: the fit depends only on WIDTH — skip recompute when width is unchanged (the
+      // ResizeObserver also fires on height/sub-pixel changes), so we don't thrash setState.
+      if (!force && avail === lastW) return;
+      lastW = avail;
       const btns = Array.from(measure.children);
       let used = 0, fit = 0;
       for (let i = 0; i < btns.length; i++) {
@@ -6992,8 +7014,8 @@ function PriorityNav({ tab, onPick, labels, classes }) {
       }
       setVisibleCount(fit);
     };
-    compute();
-    const ro = new ResizeObserver(compute);
+    compute(true);
+    const ro = new ResizeObserver(() => compute(false));
     ro.observe(wrap);
     return () => ro.disconnect();
   }, [labels]);
@@ -7029,14 +7051,16 @@ function PriorityNav({ tab, onPick, labels, classes }) {
       <div className="nav-more">
         <button ref={moreBtnRef} className={`nav-tab nav-more-btn ${activeInMore?'active':''}`}
           aria-haspopup="menu" aria-expanded={menuOpen}
-          onClick={()=>setMenuOpen(o=>!o)}>
+          onPointerEnter={()=>moreItems.forEach(prefetchPage)} onFocus={()=>moreItems.forEach(prefetchPage)}
+          onClick={()=>{ markInteraction('more.open'); setMenuOpen(o=>!o); }}>
           More{moreItems.length?` (${moreItems.length})`:''} <ChevronDown size={13} aria-hidden="true" style={{verticalAlign:'-2px'}}/>
         </button>
         {menuOpen && (
           <div className="nav-more-menu" role="menu" ref={menuRef}>
             {moreItems.map(t => (
               <button key={t} role="menuitem" className={`nav-more-item ${isActive(t)?'active':''}`}
-                onClick={()=>{ onPick(t); setMenuOpen(false); }}>
+                onPointerEnter={()=>prefetchPage(t)} onFocus={()=>prefetchPage(t)} onPointerDown={()=>prefetchPage(t)}
+                onClick={()=>{ markInteraction('more.pick'); onPick(t); setMenuOpen(false); }}>
                 {lbl(t)}
               </button>
             ))}
@@ -7081,6 +7105,9 @@ function Wordmark({ height = 24 }) {
 // Renders BOTH desktop (whisper + nav) AND mobile (compact header + chip bar)
 // in DOM. CSS media queries decide which is visible. `hidden` prop drives
 // the auto-hide-on-scroll-down behavior (mobile only — drives translate).
+// AL3: stable (module-scope) tab label/class maps — see note at their use in TopBar.
+const TAB_LABELS_M = {general:'News',business:'Business & Markets',bloom:'Energy',finance:'Markets',tech:'AI & Tech',health:'Health',popculture:'Pop Culture',podcasts:'Podcasts',sources:'Sources',saved:'Saved',briefing:'Briefing',trending:'Trending',radar:'Radar'};
+const TAB_CLASS_M  = {general:'t-general',sports:'t-sports',business:'t-business',finance:'t-finance',bloom:'t-bloom',tech:'t-tech',popculture:'t-popculture',podcasts:'t-podcasts'};
 function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatOpen,
                  onCustomize, onRefresh, breakingItems, onTickerClick,
                  isMobile, onOpenFullSearch, mobileSearchOpen, onMobileSearchToggle, weatherCities, hiddenIndices,
@@ -7170,8 +7197,9 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
   // NAV_PRIMARY; Sources/Saved always live in the More menu (NAV_ALWAYS_MORE).
   // A6: one name for the home category — "News" (not "General") in the desktop nav, matching
   // the chips and page titles (CATS.general.label is already "News"). Internal key stays `general`.
-  const TAB_LABELS = {general:'News',business:'Business & Markets',bloom:'Energy',finance:'Markets',tech:'AI & Tech',health:'Health',popculture:'Pop Culture',podcasts:'Podcasts',sources:'Sources',saved:'Saved',briefing:'Briefing',trending:'Trending',radar:'Radar'};
-  const TAB_CLASS  = {general:'t-general',sports:'t-sports',business:'t-business',finance:'t-finance',bloom:'t-bloom',tech:'t-tech',popculture:'t-popculture',podcasts:'t-podcasts'};
+  // AL3: TAB_LABELS/TAB_CLASS hoisted to module scope (stable identity) so PriorityNav's
+  // width-measuring layout effect — keyed on `labels` — no longer re-runs every TopBar render.
+  const TAB_LABELS = TAB_LABELS_M, TAB_CLASS = TAB_CLASS_M;
 
   // v24a Mobile chip bar per user: General · Business · Markets · Energy · Sports · Pop Culture
   // Briefing lives in the More menu; surfaced via teaser on General page.
@@ -7449,7 +7477,8 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
           {/* D1: More chip → sheet with Briefing/Podcasts/Sources/Saved. */}
           <button className={`chip chip-more ${MORE_SHEET_TABS.includes(tab)?'active':''}`}
             aria-haspopup="menu" aria-expanded={moreSheetOpen}
-            onClick={()=>setMoreSheetOpen(true)}>
+            onPointerDown={()=>MORE_SHEET_TABS.forEach(prefetchPage)}
+            onClick={()=>{ markInteraction('more.open'); setMoreSheetOpen(true); }}>
             More <ChevronDown size={13} aria-hidden="true" style={{verticalAlign:'-2px'}}/>
           </button>
         </div>
@@ -7464,7 +7493,8 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
               {MORE_SHEET_TABS.map(t=>(
                 <button key={t} role="menuitem"
                   className={`more-sheet-item ${tab===t?'active':''}`}
-                  onClick={()=>{ setTab(t); setMoreSheetOpen(false); }}>
+                  onPointerDown={()=>prefetchPage(t)}
+                  onClick={()=>{ markInteraction('more.pick'); setTab(t); setMoreSheetOpen(false); }}>
                   {TAB_LABELS[t]||(t.charAt(0).toUpperCase()+t.slice(1))}
                 </button>
               ))}
