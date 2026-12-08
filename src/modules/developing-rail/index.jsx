@@ -15,9 +15,11 @@ export function DevelopingRail({ items, onRead, isCore, keyOf, max = 5, now }) {
       <ul className="dev-rail-list">
         {rows.map((r, i) => (
           <li key={i} className={`dev-rail-row${r.breaking ? ' dev-rail-breaking' : ''}`}>
-            <button className="dev-rail-link" onClick={() => onRead && onRead(r._item)}>
+            <button className="dev-rail-link" onClick={() => onRead && onRead(r._item)} title={`Developing — ${r.why}`}>
               {r.breaking && <span className="dev-rail-brk">Breaking</span>}
               <span className="dev-rail-title">{r.title}</span>
+              {/* AP7: show the independent source count (corroboration), then the age. */}
+              {r.outlets > 1 && <span className="dev-rail-src">{r.outlets} sources</span>}
               <span className="dev-rail-time tnum">{r.ageMin < 1 ? 'now' : `${r.ageMin}m`}</span>
             </button>
           </li>

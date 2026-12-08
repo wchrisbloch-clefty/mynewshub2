@@ -109,6 +109,7 @@ function MarketsSurface(props) { return <Suspense fallback={null}><MarketsSurfac
 import { parseRoute, buildPath } from './modules/routing';
 import { migrateFeedsZ2, migrateFeedsAE, FEEDS_MIG_V } from './modules/feeds-migrate';
 import { PROMPT_VERSION } from '../lib/ai-models.js';
+import { cleanTitle, dekIsRedundant } from '../lib/titles.js'; // AP5/AP4: suffix stripping + dek-repeat guard
 import { TIER_LABEL, tagProvenance, TierBadge } from './modules/provenance';
 const ChatBot = lazy(() => import('./modules/concierge').then(m => ({ default: m.ChatBot })));
 const AnalyzePanel = lazy(() => import('./modules/analyze/AnalyzePanel').then(m => ({ default: m.AnalyzePanel })));
@@ -952,6 +953,14 @@ function trimDek(s, max = 150) {
   if (!t || t.length <= max) return t;
   const cut = t.slice(0, max); const i = cut.lastIndexOf(' ');
   return (i > 60 ? cut.slice(0, i) : cut).replace(/[\s,;:.–—-]+$/, '') + '…';
+}
+// AP4: a hero dek that NEVER just repeats the headline. Normalize case/punctuation/whitespace; drop
+// the dek when it equals, starts with, or is contained by the title, when overlap ≥ 0.8, or when it
+// is the title plus a trailing publisher token (cleanTitle strips that first). Empty → no dek shown.
+function dekFor(title, desc, source) {
+  const cleaned = cleanTitle(String(desc || '').replace(/\s+/g, ' ').trim(), source); // strip trailing publisher
+  if (!cleaned || dekIsRedundant(title, cleaned)) return '';
+  return trimDek(cleaned);
 }
 // X5c / O2: a SCHEDULED game shows its kickoff TIME (today -> "7:30 PM"; another day -> "Sun 1:00 PM"),
 // never 0/0 or an "—" placeholder. Falls back to the raw status when there is no parseable date.
@@ -4813,7 +4822,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
    narrow widths and caps its HEIGHT at wide ones (crop stays landscape): that keeps the
    left column's total height nearly width-independent, so it lands within ~40px of the
    fixed-height compact column (L2) across 1024–1440 instead of ballooning past it. */
-.toh-lead-col .toh-card-lead{align-self:stretch;width:100%;max-height:210px;}
+.toh-lead-col .toh-card-lead{align-self:stretch;width:100%;}
 .toh-lead-col .toh-card-lead .toh-img{object-fit:cover;}
 .toh-side{display:flex;flex-direction:column;min-width:0;}
 /* Q4: reserve the Top Stories right column (3 compact rows) so the rows filling in — and
@@ -4823,7 +4832,8 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
   border-radius:var(--radius);overflow:hidden;cursor:pointer;
   transition:transform 0.2s,box-shadow 0.2s;
 }
-.toh-card:hover{transform:translateY(-1px);box-shadow:var(--shadow-md);}
+/* AP8: hover guarded so a tap on touch (iPad) leaves no sticky grey fill. */
+@media(hover:hover){ .toh-card:hover{transform:translateY(-1px);box-shadow:var(--shadow-md);} }
 .toh-card::before{content:none;}
 .toh-img{object-fit:cover;object-position:center top;display:block;width:100%;height:100%;}
 .toh-img-ph{
@@ -4839,7 +4849,8 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
    side rail — on iPad landscape (1180–1366px, all above the 1024 breakpoint) that made
    a tall, near-portrait box and the top-biased crop read as a face close-up. 16:9 +
    align-self:start keeps the cinematic shape and opts the lead out of the stretch. */
-.toh-card-lead{position:relative;display:block;background:var(--surface2);aspect-ratio:16/9;align-self:start;}
+/* AP4: lead grows to fit the whole headline (body in flow drives height; image fills behind). */
+.toh-card-lead{position:relative;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;background:var(--surface2);min-height:210px;align-self:start;}
 .toh-card-lead .toh-img,.toh-card-lead .toh-img-ph{position:absolute;inset:0;background-size:cover;background-position:center top;}
 /* I0.5 exception: the hero lead overlays a white headline + white category badge,
    so its placeholder (shown only if the lead image URL fails) must stay a dark
@@ -4850,11 +4861,12 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
   position:absolute;inset:0;
   background:linear-gradient(to top,rgba(0,0,0,0.92) 0%,rgba(0,0,0,0.45) 45%,rgba(0,0,0,0.06) 100%);
 }
-.toh-card-lead .toh-body{position:absolute;inset:0;padding:16px 18px;display:flex;flex-direction:column;justify-content:flex-end;}
-.toh-card-lead .toh-title{font-family:var(--font-serif);font-size:var(--fs-lead);font-weight:700;color:var(--on-media);line-height:1.16;margin:0 0 5px;text-shadow:0 1px 4px rgba(0,0,0,0.7);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;}
-/* AL7: desktop/iPad hero also reflows a long headline down one token (never truncate). */
-.toh-card-lead .toh-title.is-long{font-size:var(--fs-headline);line-height:1.2;-webkit-line-clamp:6;}
-.toh-card-lead .toh-title.is-xlong{font-size:var(--fs-subhead);line-height:1.25;-webkit-line-clamp:7;}
+.toh-card-lead .toh-body{position:relative;z-index:1;padding:16px 18px;display:flex;flex-direction:column;justify-content:flex-end;}
+/* AP4: body scrim grows with the headline → white stays ≥4.5:1 over the image. */
+.toh-card-lead:not(.toh-card-noimg) .toh-body{background:linear-gradient(to top,rgba(0,0,0,0.90) 0%,rgba(0,0,0,0.55) 55%,rgba(0,0,0,0) 100%);padding-top:44px;}
+.toh-card-lead .toh-title{font-family:var(--font-serif);font-size:var(--fs-lead);font-weight:700;color:var(--on-media);line-height:1.16;margin:0 0 5px;text-shadow:0 1px 4px rgba(0,0,0,0.7);}
+.toh-card-lead .toh-title.is-long{font-size:var(--fs-headline);line-height:1.2;}
+.toh-card-lead .toh-title.is-xlong{font-size:var(--fs-subhead);line-height:1.25;}
 .toh-card-lead .toh-meta{font-size:var(--fs-meta);color:rgba(255,255,255,0.72);font-weight:600;font-family:var(--font-sans);} /* Z3: one meta token */
 /* AI4.4: hero dek — one feed sentence, max 2 lines, on-media over the image / ink on the no-image card. */
 .toh-card-lead .toh-dek{font-family:var(--font-sans);font-size:var(--fs-body);line-height:1.4;color:var(--on-media);opacity:0.92;margin:0 0 6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 3px rgba(0,0,0,0.6);}
@@ -4863,8 +4875,8 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
    card, small-caps source kicker + oversized serif headline in ink. */
 .toh-card-noimg{background:var(--surface);border:1px solid var(--border);}
 .toh-card-noimg .toh-img,.toh-card-noimg .toh-img-ph,.toh-card-noimg .toh-grad{display:none;}
-.toh-card-noimg .toh-body{position:absolute;inset:0;justify-content:center;padding:22px 24px;}
-.toh-card-noimg .toh-title{color:var(--text);text-shadow:none;font-size:var(--fs-hero);line-height:1.1;-webkit-line-clamp:5;}
+.toh-card-noimg .toh-body{position:relative;justify-content:center;padding:22px 24px;}
+.toh-card-noimg .toh-title{color:var(--text);text-shadow:none;font-size:var(--fs-hero);line-height:1.1;}
 .toh-card-noimg .toh-meta{color:var(--text3);}
 .toh-meta{font-size:var(--fs-meta);color:var(--text3);font-weight:500;font-family:var(--font-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;} /* X4a */
 
@@ -4876,7 +4888,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
   background:none;border:none;border-top:1px solid var(--border2);
   padding:12px 0;font-family:inherit;transition:background 0.12s;
 }
-.toh-text-row:hover{background:var(--surface2);}
+@media(hover:hover){ .toh-text-row:hover{background:var(--surface2);} }
 .toh-text-title{
   font-family:var(--font-serif);font-size:var(--fs-subhead);font-weight:700;color:var(--text);
   line-height:1.24;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
@@ -4895,7 +4907,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 /* Q4: a fixed 3-line title box so a compact row is the SAME height whether the pick that
    streams in has a 1- or 3-line headline — the picks churning no longer shift the rows. */
 @media(min-width:900px){ .toh-compact-title{min-height:3.72em;} }
-.toh-compact-row:hover{background:var(--surface2);}
+@media(hover:hover){ .toh-compact-row:hover{background:var(--surface2);} }
 .toh-compact-thumb{
   width:112px;height:84px;aspect-ratio:4/3;flex-shrink:0;object-fit:cover;
   border-radius:8px;background:var(--ph-field);
@@ -4911,20 +4923,15 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
    rows beneath. The two columns (1024/1180/1280/1440) stay side-by-side above this. */
 @media(max-width:899px){
   .toh-grid{grid-template-columns:1fr;gap:16px;}
-  .toh-card-lead{min-height:0;aspect-ratio:16/9;}
+  .toh-card-lead{min-height:190px;} /* AP4: grows, no fixed ratio */
   .toh-card-lead .toh-title{font-size:var(--fs-lead);}
 }
 @media(max-width:640px){
   .toh-strip{margin-bottom:22px;}
-  .toh-card-lead{aspect-ratio:4/3;}
-  /* AL7 (replaces the AI1.8 2-line clip): at 390 a long hero headline is REFLOWED, not truncated —
-     the font steps down one token for long titles (.is-long / .is-xlong, set by character count),
-     and the clamp is raised so the WHOLE headline shows within the bottom-anchored body. Never a
-     cut-off top line, never an ellipsis on the hero. */
-  .toh-card-lead .toh-title{font-size:var(--fs-hero);font-weight:700;line-height:1.14;-webkit-line-clamp:4;}
-  .toh-card-lead .toh-title.is-long{font-size:var(--fs-lead);line-height:1.16;-webkit-line-clamp:6;}
-  .toh-card-lead .toh-title.is-xlong{font-size:var(--fs-headline);line-height:1.2;-webkit-line-clamp:8;}
-  .toh-card-lead .toh-body{overflow:hidden;}
+  .toh-card-lead{min-height:200px;} /* AP4: grows, no fixed ratio */
+  .toh-card-lead .toh-title{font-size:var(--fs-hero);font-weight:700;line-height:1.14;}
+  .toh-card-lead .toh-title.is-long{font-size:var(--fs-lead);line-height:1.16;}
+  .toh-card-lead .toh-title.is-xlong{font-size:var(--fs-headline);line-height:1.2;}
   .toh-compact-thumb{width:88px;height:66px;}
   .toh-compact-row{min-height:66px;}
 }
@@ -7823,10 +7830,10 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                   separate eyebrow, so every Top Stories row shows its topic in one consistent place
                   and the element count per row does not grow. */}
               <h3 className={`toh-title${(hero.title || '').length > 90 ? ' is-long' : ''}${(hero.title || '').length > 140 ? ' is-xlong' : ''}`}>{hero.title}</h3>
-              {/* AI4.4: one-line dek from the feed description (word-boundary trim). Shown ONLY when
-                  the headline is short enough to leave room — a long headline keeps the whole title
-                  (AL7) rather than clipping to make space for a dek. */}
-              {(hero.title || '').length <= 85 && trimDek(hero.desc) && <p className="toh-dek">{trimDek(hero.desc)}</p>}
+              {/* AP4: one-line dek from the feed description, suppressed when it just repeats the
+                  headline (equals / starts-with / ≥0.8 overlap / title+publisher). The card now grows
+                  to show the WHOLE headline, so the dek no longer needs a title-length guard. */}
+              {(() => { const d = dekFor(hero.title, hero.desc, hero.source); return d ? <p className="toh-dek">{d}</p> : null; })()}
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
                 {(() => { const c = coverageOf(hero); const o = (c.core||0)+(c.specialist||0); const ageMin = hero.pubDate ? Math.round((Date.now()-new Date(hero.pubDate).getTime())/60000) : null; return (o>0||ageMin!=null) ? <> · <CoveragePips outlets={o} ageMin={ageMin}/></> : null; })()}
@@ -8781,7 +8788,7 @@ function FeedPage({ cat, ctx }) {
                 {pcWebLoading && <div style={{fontSize:'var(--fs-meta)',color:'var(--text3)',fontStyle:'italic',padding:'10px 0'}}>Searching the web…</div>}
                 {pcWebResults.map((r,i) => (
                   <a key={i} className="web-result" href={r.link} target="_blank" rel="noreferrer">
-                    <div className="web-result-title">{r.title}</div>
+                    <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
                     {r.desc && <div className="web-result-desc">{r.desc.slice(0,160)}</div>}
                     <div className="web-result-src">{r.source}{r.pubDate && <span className="web-result-date"> · {fmtDate(r.pubDate)}</span>}</div>
                   </a>
@@ -8796,7 +8803,7 @@ function FeedPage({ cat, ctx }) {
                 {enWebLoading && <div style={{fontSize:'var(--fs-meta)',color:'var(--text3)',fontStyle:'italic',padding:'10px 0'}}>Searching the web…</div>}
                 {enWebResults.map((r,i) => (
                   <a key={i} className="web-result" href={r.link} target="_blank" rel="noreferrer">
-                    <div className="web-result-title">{r.title}</div>
+                    <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
                     {r.desc && <div className="web-result-desc">{r.desc.slice(0,160)}</div>}
                     <div className="web-result-src">{r.source}{r.pubDate && <span className="web-result-date"> · {fmtDate(r.pubDate)}</span>}</div>
                   </a>
@@ -8811,7 +8818,7 @@ function FeedPage({ cat, ctx }) {
                 {webLoading && <div style={{fontSize:'var(--fs-meta)',color:'var(--text3)',fontStyle:'italic',padding:'10px 0'}}>Searching the web…</div>}
                 {webResults.filter(r => !isPromoItem(r)).map((r,i) => ( /* K3 */
                   <a key={i} className="web-result" href={r.link} target="_blank" rel="noreferrer">
-                    <div className="web-result-title">{r.title}</div>
+                    <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
                     {r.desc && <div className="web-result-desc">{r.desc.slice(0, 160)}</div>}
                     <div className="web-result-src">
                       {r.source}
@@ -8853,7 +8860,7 @@ function FeedPage({ cat, ctx }) {
                 {srcWebLoading && <div style={{fontSize:'var(--fs-meta)',color:'var(--text3)',fontStyle:'italic',padding:'10px 0'}}>Searching the web…</div>}
                 {srcWebResults.map((r,i) => (
                   <a key={i} className="web-result" href={r.link} target="_blank" rel="noreferrer">
-                    <div className="web-result-title">{r.title}</div>
+                    <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
                     {r.desc && <div className="web-result-desc">{r.desc.slice(0,160)}</div>}
                     <div className="web-result-src">{r.source}{r.pubDate && <span className="web-result-date"> · {fmtDate(r.pubDate)}</span>}</div>
                   </a>
@@ -9401,7 +9408,10 @@ export default function App() {
         console.log(`[satire] before ${all.length} → after ${rest.length} (held back ${satire.length}):`);
         for (const s of satire) console.log(`[satire]   "${s.title}" — source: ${s.source || 'unknown'} (${s.link || ''})`);
       }
-      return qualifyBreaking(rest, { now: Date.now() });
+      const q = qualifyBreaking(rest, { now: Date.now() });
+      // AP6 debug: publish the WHY behind every Breaking label (sig path, outlets, tier, cue).
+      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.breaking = q.map(b => ({ title: b.title, source: b.source, why: b._breakingWhy, detail: b._breakingWhyDetail || null, sources: b._clusterSources || [] })); } catch {} }
+      return q;
     },
     [arts]
   );
@@ -9475,7 +9485,7 @@ export default function App() {
       const ok=items.length>0;
       hUpdates[f.name]=ok?(ms<4000?'green':'yellow'):'red';
       fhUpdates[f.name]={code:status||0, ok, reason:reason||'', usedFallback:!!usedFallback};
-      items.forEach(i=>{if(i.title&&i.link)results.push({...i,source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
+      items.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,sourceLabel(f.name)),source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
     });
     setHealth(h=>({...h,...hUpdates}));
     setFeedHealth(h=>({...h,...fhUpdates}));
@@ -9502,7 +9512,7 @@ export default function App() {
     const results=[];
     await Promise.allSettled((feeds[cat]||[]).filter(f=>f.on).map(async f=>{
       const {items}=await fetchRSS(f.url,f.fallbackUrl,f.mergeFallbackUrl);
-      items.forEach(i=>{if(i.title&&i.link)results.push({...i,source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
+      items.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,sourceLabel(f.name)),source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
     }));
     results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
     const clean = results.filter(a=>!isPromoItem(a)); // K3: background poll is promo-clean too
