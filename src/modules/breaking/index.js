@@ -23,10 +23,22 @@ import { breakingKey, entityTokens } from '../clustering/entity.js';
 // first-person column, or a title with no named subject for the event verb. Fixes the
 // "My husband … when their father dies?" column being tagged BREAKING because "dies" matched.
 const FIRST_PERSON_RE = /^\s*(my |i |i'|we |our |dear |as a |how i |why i |should i )/i;
+// AP6 — opinion / analysis / how-to / feature framings are NOT hard news and never qualify as
+// Breaking, however many outlets carry them. Conservative patterns: an explicit opinion kicker, the
+// "can't X its way out" / "here's why" / "the case for" argument shapes, "what X means for Y",
+// and service "how to …" pieces. A real wire flash ("Explosion rocks …") matches none of these.
+const OPINION_KICKER_RE = /^\s*(opinion|analysis|commentary|editorial|column|op-?ed|perspective|viewpoint|review|explainer)\s*[:\-–—|]/i;
+const ANALYSIS_PHRASE_RE = /\b(can'?t|cannot)\s+\w+(\s+\w+)?\s+(its|their|his|her|your|our|the)\s+way\s+(out|through|around|in)\b|\bhere'?s\s+(why|how|what)\b|\bthe\s+case\s+(for|against)\b|\bwhy\s+.+\s+(matters|won'?t|can'?t|isn'?t|aren'?t|should|needs?|is\s+wrong)\b|\bwhat\s+.+\s+means\s+(for|to)\b|\bis\s+not\s+the\s+answer\b|\bhow\s+to\s+\w+/i;
+export function isOpinionOrAnalysis(title) {
+  const t = String(title || '');
+  if (!t) return false;
+  return OPINION_KICKER_RE.test(t) || ANALYSIS_PHRASE_RE.test(t);
+}
 export function isHardNewsTitle(a) {
   const title = (a && a.title) || '';
   if (/\?\s*$/.test(title)) return false;
   if (FIRST_PERSON_RE.test(title)) return false;
+  if (isOpinionOrAnalysis(title)) return false; // AP6: opinion/analysis/how-to never "Breaking"
   return entityTokens(title).size > 0;
 }
 
@@ -182,20 +194,26 @@ export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = nul
     const multiOutlet = outletCount >= 3 && within2h;        // the original ≥3-in-2h significance
     const strong = members.some(hasStrongTerm) || hasStrongTerm(c);
     const trending = !!(trendingKeys && trendingKeys.has && trendingKeys.has(clusterKey(c.title)));
-    // ADD-7.3: the strong-term and trending paths require a hard-news title (not a question / first-
-    // person / entity-less headline). The multi-outlet path (≥3 outlets) is its own evidence.
+    // AP6: hard-news cues are required for EVERY breaking path — including the multi-outlet path.
+    // An opinion / analysis / how-to / feature headline is never Breaking, however many outlets
+    // carry it (isHardNewsTitle now also rejects those). A cluster is hard-news if ANY member is.
     const hardNews = isHardNewsTitle(c) || members.some(isHardNewsTitle);
     let sig = null;
-    if (multiOutlet) sig = 'multi';
-    else if (strong && hardNews && (outletCount >= 2 || hasCore)) sig = 'strong';
-    else if (trending && hardNews && (outletCount >= 2 || hasCore)) sig = 'trending';
+    if (hardNews) {
+      if (multiOutlet) sig = 'multi';
+      else if (strong && (outletCount >= 2 || hasCore)) sig = 'strong';
+      else if (trending && (outletCount >= 2 || hasCore)) sig = 'trending';
+    }
     if (!sig) continue;
     const ageMin = Math.max(0, Math.round((now - newestT) / 60000));
     const why = (sig === 'multi' || outletCount >= 2) ? `${outletCount} outlets · ${ageMin}m`
       : sig === 'strong' ? `Breaking · ${ageMin}m`
       : `Trending · ${ageMin}m`;
+    // AP6 debug: the full evidence behind the label — sig path, outlet count, tier, and the cue.
+    const cue = strong ? 'strong-term' : trending ? 'trending' : 'multi-outlet';
+    const whyDetail = { sig, outlets: outletCount, tier: hasCore ? 'core' : 'specialist', within2h, cue, ageMin };
     const { _mem, _src, ...clean } = c;
-    out.push({ ...clean, _clusterSources: [..._src].slice(0, 8), _breakingWhy: why, _breakingSig: sig, _breakingOutlets: outletCount });
+    out.push({ ...clean, _clusterSources: [..._src].slice(0, 8), _breakingWhy: why, _breakingWhyDetail: whyDetail, _breakingSig: sig, _breakingOutlets: outletCount });
   }
   out.sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate));
   return out.slice(0, limit);

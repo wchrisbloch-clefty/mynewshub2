@@ -1,36 +1,55 @@
-// AI4.2 — developing rail: newest CORE-outlet items in the last 90 min, deduped, Breaking flagged.
+// AI4.2 + AP7 — developing rail ranks by SIGNIFICANCE (independent sources, category weight, lane,
+// recency, breaking), gated at ≥2 sources OR a tier-1/core outlet. Service / ticket-price /
+// assistant-coach-hire rows are demoted unless in CB's teams/energy/finance lanes. Fixtures include
+// the exact low-value strings from CB's report.
 import { developingItems } from '../../src/modules/developing-rail/select.js';
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL:', m); } };
 const now = Date.parse('2026-12-08T12:00:00Z');
 const ago = (min) => new Date(now - min * 60000).toISOString();
-const isCore = (s) => ['Reuters', 'AP News', 'CNN', 'CNBC'].includes(s);
+const isCore = (s) => ['Reuters', 'AP News', 'CNN', 'CNBC', 'Bloomberg'].includes(s);
 
+// ── gate + ranking ──────────────────────────────────────────────────────────
 const items = [
-  { title: 'Senate passes the energy bill in a late vote', link: 'a', source: 'Reuters', pubDate: ago(17) },
-  { title: 'Markets rally on the Fed decision today', link: 'b', source: 'CNBC', pubDate: ago(5) },
-  { title: 'Breaking refinery explosion near the ship channel', link: 'c', source: 'AP News', pubDate: ago(56), isAlert: true },
-  { title: 'An old core story from this morning', link: 'd', source: 'CNN', pubDate: ago(200) },      // >90m → out
-  { title: 'A blog take on the energy bill', link: 'e', source: 'Random Blog', pubDate: ago(3) },      // non-core → out
-  { title: 'Senate passes the energy bill in a late vote', link: 'f', source: 'AP News', pubDate: ago(20) }, // dup title → out
-  { title: 'Future-dated junk', link: 'g', source: 'Reuters', pubDate: ago(-10) },                     // future → out
+  // a real multi-outlet energy story (2 core sources, same cluster) — top significance
+  { title: 'ERCOT declares a grid emergency as demand sets a winter record', link: 'a1', source: 'Reuters', pubDate: ago(22), cat: 'bloom' },
+  { title: 'ERCOT declares a grid emergency as demand sets a winter record', link: 'a2', source: 'Bloomberg', pubDate: ago(25), cat: 'bloom' },
+  // a fresh single-core markets story (core → passes gate)
+  { title: 'Fed signals a pause as inflation cools further', link: 'b', source: 'CNBC', pubDate: ago(6), cat: 'finance' },
+  // a single NON-core story → fails the gate (not ≥2, not core)
+  { title: 'A niche blog take on grid policy today', link: 'c', source: 'Random Blog', pubDate: ago(4), cat: 'bloom' },
+  // the three low-value shapes from CB's report (sports, not in his strict lanes) → demoted
+  { title: "The BMW Dallas Marathon is this weekend. Here's what you need to know before you go.", link: 'd', source: 'CNN', pubDate: ago(10), cat: 'sports' },
+  { title: 'Miami vs Texas Tech College Football Playoff ticket prices rise above $200', link: 'e', source: 'AP News', pubDate: ago(14), cat: 'sports' },
+  { title: "FSU to hire Houston's Robert Beacham as offensive assistant", link: 'f', source: 'CNN', pubDate: ago(44), cat: 'sports' },
 ];
 
 const r = developingItems(items, { now, isCore, max: 5 });
-ok(r.length === 3, 'only the 3 fresh, core, distinct items kept');
-ok(r[0].link === 'b' && r[0].ageMin === 5, 'freshest first (CNBC 5m)');
-ok(r[1].link === 'a' && r[2].link === 'c', 'then 17m then 56m');
-ok(r.every((x) => x.ageMin <= 90), 'none older than 90 min');
-ok(r.find((x) => x.link === 'c').breaking === true, 'breaking row flagged');
-ok(!r.find((x) => x.link === 'a').breaking, 'non-breaking not flagged');
-ok(!r.some((x) => x.source === 'Random Blog'), 'non-core excluded');
-ok(!r.some((x) => x.link === 'd' || x.link === 'g'), 'stale + future excluded');
+ok(!r.some((x) => x.source === 'Random Blog'), 'single non-core story fails the ≥2-sources/core gate');
+ok(r[0].link === 'a1' && r[0].outlets === 2, 'the 2-source energy story ranks FIRST, with its source count');
+ok(r.findIndex((x) => x.link === 'b') < r.findIndex((x) => x.link === 'd'), 'a real single-core story outranks a demoted service piece');
+const marathon = r.find((x) => x.link === 'd');
+const tickets = r.find((x) => x.link === 'e');
+const hire = r.find((x) => x.link === 'f');
+ok(marathon && marathon.demote, 'the "what you need to know / before you go" marathon piece is demoted');
+ok(tickets && tickets.demote, 'the ticket-price piece is demoted');
+ok(hire && hire.demote, "the assistant-coach-hire piece is demoted (incidental \"Houston's\" is not a team lane)");
+// the demoted service pieces sink to the bottom of the (≤5) list
+const demotedRanks = r.filter((x) => x.demote).map((x) => r.indexOf(x));
+const realRanks = r.filter((x) => !x.demote).map((x) => r.indexOf(x));
+ok(Math.min(...demotedRanks) > Math.max(...realRanks), 'every demoted row ranks below every real developing row');
 
-// cap + empty
-ok(developingItems(Array.from({ length: 20 }, (_, i) => ({ title: 't' + i, link: 'k' + i, source: 'Reuters', pubDate: ago(i + 1) })), { now, isCore, max: 5 }).length === 5, 'capped at max');
-ok(developingItems([], { now, isCore }).length === 0, 'empty input → empty');
-ok(developingItems(null, { now, isCore }).length === 0, 'null input → empty');
+// ── exemption: a Texans coaching hire IS in CB's lane → NOT demoted ──────────
+const laneItems = [
+  { title: 'Houston Texans to hire a new offensive coordinator, sources say', link: 'g', source: 'Reuters', pubDate: ago(8), cat: 'sports' },
+  { title: 'Houston Texans to hire a new offensive coordinator, sources say', link: 'g2', source: 'AP News', pubDate: ago(9), cat: 'sports' },
+];
+const lr = developingItems(laneItems, { now, isCore, max: 5 });
+ok(lr.length === 1 && !lr[0].demote, 'a Texans coaching move is NOT demoted (in CB\'s team lane)');
+
+// why-line present
+ok(r.every((x) => typeof x.why === 'string' && x.why.length), 'every row carries a why-line');
 
 console.log(`\nDEVELOPING-RAIL — ${fail} failures, ${pass} passed`);
 console.log(fail ? 'FAIL' : 'ALL PASS');

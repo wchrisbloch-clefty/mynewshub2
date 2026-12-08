@@ -20,6 +20,7 @@ import { hasUsableImage, imgReferrerPolicy, imageVerdict } from '../source-image
 import { FollowSourceChip } from '../follow-source';
 import { TierBadge } from '../provenance';
 import { isAlt as isAltSource } from '../ranking';
+import { dekIsRedundant } from '../../../lib/titles.js'; // AP4: never show a snippet that repeats the headline
 import './SnapshotCard.css';
 
 const defaultFormatDate = d => { try { return new Date(d).toLocaleString(); } catch { return ''; } };
@@ -81,7 +82,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
         </div>
         <h3 className="snap-title">{a.title}</h3>
         </>)}
-        {a.desc && <p className="snap-snippet">{a.desc}</p>}
+        {a.desc && !dekIsRedundant(a.title, a.desc) && <p className="snap-snippet">{a.desc}</p>}
         {/* F3: ONE meta row — timestamp (+ sources) left, Ask/save right. The hero shows
             its time in the overlay, so the foot omits it there to avoid duplication. */}
         <div className="snap-foot">

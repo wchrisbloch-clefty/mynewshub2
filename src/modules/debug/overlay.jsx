@@ -55,6 +55,9 @@ export function buildDeviceReport() {
     // AP2: feed fan-out accounting — batch POSTs, urls/batch, single GETs, fallbacks, failures,
     // retries, split by section. total /api/feed = batchPosts + singleGets. Pairs with network60s.
     r.feedCalls = (typeof window !== 'undefined' && window.__dbg && window.__dbg.feedCalls) || null;
+    // AP6: every Breaking label with its evidence (sig path, outlets, tier, cue) — so a false
+    // Breaking (trade-press analysis) is visible in the report, not just on screen.
+    r.breaking = (typeof window !== 'undefined' && window.__dbg && window.__dbg.breaking) || null;
     const main = document.querySelector('.hub-main');
     r.headerHeight = main ? Math.round(main.getBoundingClientRect().top + window.scrollY) : null;
     // controls smaller than 44px in either dimension (ticker items excluded — known exception).

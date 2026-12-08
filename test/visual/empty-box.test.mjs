@@ -26,9 +26,28 @@ async function scan(w, h, route) {
   await p.waitForTimeout(2600); // let skeletons resolve (>1s)
   const boxes = await p.evaluate((allow) => {
     const out = [];
+    // AP8: decorative solid-fill elements that legitimately carry no text/media (gradient scrims,
+    // image placeholders that ARE the image slot). A fallback image TILE is allowed ONLY when it
+    // carries its publisher mark (.src-img-ph-mark) — a mark-less filled tile is flagged.
+    const DECOR = ['toh-grad','snap-hero-overlay','toh-img','snap-hero-img','src-img','cover-img','houston-img'];
+    const pageBg = getComputedStyle(document.body).backgroundColor;
     for (const el of document.querySelectorAll('*')) {
       const cs = getComputedStyle(el);
       if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      // ── AP8 filled-empty check: a SOLID-fill element (distinct from the page bg), large, with no
+      //    text and no media/mark descendant → an unexplained grey fill (the "grey filled card").
+      {
+        const rr = el.getBoundingClientRect();
+        const bg = cs.backgroundColor;
+        const solidFill = bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent' && bg !== pageBg;
+        const clsF = el.className ? String(el.className) : '';
+        const decor = DECOR.some(d => clsF.includes(d)) || cs.position === 'absolute' && el.querySelector(':scope > *') === null && (el.textContent||'').trim()==='' && /grad|scrim|overlay|img/.test(clsF);
+        if (solidFill && !decor && rr.width * rr.height >= 10000 && !allow.some(a => clsF.includes(a))) {
+          const txtF = (el.textContent || '').trim();
+          const mediaF = el.querySelector('img,svg,video,canvas,picture,input,button,textarea,.src-img-ph-mark');
+          if (txtF.length === 0 && !mediaF) { out.push({ cls: clsF.slice(0,44), w:Math.round(rr.width), h:Math.round(rr.height), kind:'filled-empty' }); }
+        }
+      }
       const bw = parseFloat(cs.borderTopWidth)+parseFloat(cs.borderBottomWidth)+parseFloat(cs.borderLeftWidth)+parseFloat(cs.borderRightWidth);
       const visibleBorder = bw > 0 && cs.borderStyle !== 'none' && !/rgba\(0, 0, 0, 0\)/.test(cs.borderTopColor) && cs.borderTopColor !== 'transparent';
       if (!visibleBorder) continue;

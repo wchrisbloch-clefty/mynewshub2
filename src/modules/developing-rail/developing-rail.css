@@ -12,3 +12,5 @@
 .dev-rail-brk { flex: 0 0 auto; align-self: center; font-size: var(--fs-label); font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--red); }
 /* only Breaking rows carry the red signal — a hairline left bar, never a full tint. */
 .dev-rail-breaking { border-left: 3px solid var(--red); }
+/* AP7: independent source count (corroboration), right-aligned before the age. */
+.dev-rail-src { flex: 0 0 auto; font-size: var(--fs-label); color: var(--text3); white-space: nowrap; font-weight: 600; }
