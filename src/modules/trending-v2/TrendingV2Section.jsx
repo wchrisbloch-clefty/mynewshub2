@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import './TrendingV2Section.css';
 import { buildTrends } from './index.js';
-import { wikipediaTop, hackerNewsTop } from './signals.js';
+import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
 import { trendingStatus, heatingUp, cacheAgeMin, TRENDING_COPY } from './view.js';
 
@@ -63,7 +63,15 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
       const clusters = clustersFromArticles(articles);
       let ring = []; try { ring = JSON.parse(sessionStorage.getItem('tv2_ring') || '[]'); } catch { /* */ }
       const built = buildTrends({ signals: { gtrends: gt.data, wikipedia: wiki.data, hn: hn.data }, clusters, interests, ring, caps: { beyond: 6 } });
-      const sig = { googleTrends: { ok: gt.ok, count: gt.count, ms: gt.ms }, wikipedia: { ok: wiki.ok, count: wiki.count, ms: wiki.ms }, hn: { ok: hn.ok, count: hn.count, ms: hn.ms } };
+      // AP10: honest per-signal state — `empty` (ok but 0 items) is NOT `ok`; a ≤3ms fetch is a
+      // sessionStorage cache hit → `cached` + its age; `gdelt` always listed (disabled by default).
+      const stateOf = (r, cacheKey) => { if (!r.ok) return 'fail'; if ((r.count || 0) === 0) return 'empty'; if (cacheKey && r.ms <= 3) return 'cached'; return 'ok'; };
+      const sig = {
+        googleTrends: { ok: gt.ok, state: stateOf(gt, null), count: gt.count, ms: gt.ms },
+        wikipedia: { ok: wiki.ok, state: stateOf(wiki, SIGNAL_CACHE_KEYS.wikipedia), count: wiki.count, ms: wiki.ms, cacheAgeMin: wiki.ms <= 3 ? signalCacheAgeMin(SIGNAL_CACHE_KEYS.wikipedia) : null },
+        hn: { ok: hn.ok, state: stateOf(hn, SIGNAL_CACHE_KEYS.hn), count: hn.count, ms: hn.ms, cacheAgeMin: hn.ms <= 3 ? signalCacheAgeMin(SIGNAL_CACHE_KEYS.hn) : null },
+        gdelt: { ok: false, state: 'disabled', count: 0, ms: 0 },
+      };
       const st = trendingStatus(sig);
       const inLane = built.in.filter((t) => !muted.has(t.term));
       const beyondLane = built.beyond.filter((t) => !muted.has(t.term));
@@ -156,9 +164,10 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
 
       {variant === 'page' && debug && typeof window !== 'undefined' && window.location && /[?&]debug=1/.test(window.location.search) && (
         <pre className="tv2-debug">{`trending · region ${debug.region} · in ${debug.laneIn} · beyond ${debug.laneBeyond}`}
-{`google-trends: ${debug.signals.googleTrends.ok ? 'ok' : 'FAIL'} ${debug.signals.googleTrends.count} ${debug.signals.googleTrends.ms}ms`}
-{`wikipedia: ${debug.signals.wikipedia.ok ? 'ok' : 'FAIL'} ${debug.signals.wikipedia.count} ${debug.signals.wikipedia.ms}ms`}
-{`hacker-news: ${debug.signals.hn.ok ? 'ok' : 'FAIL'} ${debug.signals.hn.count} ${debug.signals.hn.ms}ms`}
+{`google-trends: ${debug.signals.googleTrends.state} ${debug.signals.googleTrends.count} ${debug.signals.googleTrends.ms}ms`}
+{`wikipedia: ${debug.signals.wikipedia.state} ${debug.signals.wikipedia.count} ${debug.signals.wikipedia.ms}ms${debug.signals.wikipedia.cacheAgeMin != null ? ` (${debug.signals.wikipedia.cacheAgeMin}m)` : ''}`}
+{`hacker-news: ${debug.signals.hn.state} ${debug.signals.hn.count} ${debug.signals.hn.ms}ms${debug.signals.hn.cacheAgeMin != null ? ` (${debug.signals.hn.cacheAgeMin}m)` : ''}`}
+{`gdelt: ${debug.signals.gdelt.state} ${debug.signals.gdelt.count} ${debug.signals.gdelt.ms}ms`}
 {`cache age: ${debug.cacheAgeMin == null ? '—' : debug.cacheAgeMin + 'm'}`}</pre>
       )}
     </section>

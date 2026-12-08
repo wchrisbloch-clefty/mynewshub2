@@ -9,7 +9,16 @@ export const GEOS = ['US', 'GB', 'CA', 'AU', 'IN', 'DE', 'JP', 'BR', 'MX'];
 const CACHE_MS = 15 * 60e3;
 
 const ssGet = (k) => { try { const r = JSON.parse(sessionStorage.getItem(k) || 'null'); return (r && Date.now() - r.at < CACHE_MS) ? r.v : null; } catch { return null; } };
-const ssSet = (k, v) => { try { sessionStorage.setItem(k, JSON.stringify({ at: Date.now(), v })); } catch { /* private mode */ } };
+// AP10: NEVER cache an empty result. A transient empty (HN front page with no topic hits, a slow
+// Wikipedia day) used to be cached for 15 min and shown as "ok/0 at 0ms" long after it recovered.
+// Caching only non-empty arrays means an empty signal is retried on the next visit, not stuck.
+const ssSet = (k, v) => { try { if (Array.isArray(v) && v.length === 0) return; sessionStorage.setItem(k, JSON.stringify({ at: Date.now(), v })); } catch { /* private mode */ } };
+// AP10: per-signal cache age (whole minutes) from the stored timestamp — for the ?debug block,
+// so a 0ms signal reads as `cached (Nm)` instead of a misleading live `ok`.
+export function signalCacheAgeMin(key, now = Date.now()) {
+  try { const r = JSON.parse(sessionStorage.getItem(key) || 'null'); return r && r.at ? Math.max(0, Math.round((now - r.at) / 60000)) : null; } catch { return null; }
+}
+export const SIGNAL_CACHE_KEYS = { wikipedia: 'tv2_wiki', hn: 'tv2_hn' };
 
 // S1 — Google Trends daily RSS for one geo → list of trend terms. `fetchText` returns the RSS string.
 export async function googleTrends(geo, { fetchText, signal } = {}) {
@@ -46,8 +55,10 @@ export async function hackerNewsTop({ fetchJson, signal, limit = 30 } = {}) {
   const ids = await fetchJson('https://hacker-news.firebaseio.com/v0/topstories.json', { signal });
   const top = (ids || []).slice(0, limit);
   const stories = await Promise.all(top.map((id) => fetchJson(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, { signal }).catch(() => null)));
+  // AP10: score floor 50→30. HN tech/energy/markets stories commonly sit at 30–80 points; the old
+  // ≥50 gate combined with the topic filter frequently yielded zero, which then cached as empty.
   const out = stories.filter(Boolean)
-    .filter((s) => (s.score || 0) >= 50 && HN_TOPIC_RE.test(s.title || ''))
+    .filter((s) => (s.score || 0) >= 30 && HN_TOPIC_RE.test(s.title || ''))
     .slice(0, 12)
     .map((s) => ({ term: s.title, url: s.url, score: s.score || 0 }));
   ssSet(key, out); return out;

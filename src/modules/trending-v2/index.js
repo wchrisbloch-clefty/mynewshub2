@@ -1,7 +1,7 @@
 // AJ2: Trending v2 orchestrator. buildTrends() is PURE (combines signal term-lists + feed clusters →
 // ranked, lane-split trends with a why-line each). The hook just fetches signals after first paint and
 // calls it. Thin re-exports; the heavy bits are the lazy engine/signals.
-import { trendMatchesCluster, scoreTrend, whyLine, assignLane, velocityFor } from './engine.js';
+import { trendMatchesCluster, scoreTrend, whyLine, assignLane, velocityFor, inFocus, matchesInterests } from './engine.js';
 export * from './engine.js';
 export { GEOS } from './signals.js';
 
@@ -72,6 +72,28 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
   // AN2: wiki-only discovery items are capped at 2 so Beyond is not a Wikipedia dump.
   let wikiSeen = 0;
   beyond = beyond.filter((t) => !t.wikiOnly || ++wikiSeen <= 2).slice(0, caps.beyond || 6);
+
+  // AP10: SEED "In your world" from CB's OWN feed when external trends under-fill it, so a day with
+  // thin global trends still surfaces his lanes (was laneIn:1). Candidates are feed clusters that
+  // match his focus/interests with ≥2 corroborating outlets, ranked by outlets, each labeled from the
+  // feed itself (never fabricated). These come ONLY from in-focus feed clusters — Beyond items are
+  // never pulled in. Target ≥3 when candidates exist.
+  const target = (caps && caps.in) || 3;
+  if (inLane.length < target) {
+    const olOf = (c) => (typeof c.outlets === 'number' ? c.outlets : (c.outlets ? c.outlets.size : 0));
+    const have = new Set(inLane.map((t) => String(t.term).toLowerCase()));
+    const seeds = (clusters || [])
+      .filter((c) => c && c.title && olOf(c) >= 2 && (inFocus(c.title) || matchesInterests(c.title, interests)) && !have.has(String(c.title).toLowerCase()))
+      .sort((a, b) => olOf(b) - olOf(a))
+      .slice(0, target - inLane.length)
+      .map((c) => ({
+        term: c.title, tier: 'heating', label: 'In your lanes', rank: 1,
+        why: `${olOf(c)} outlets in your lanes`, signals: ['velocity'],
+        matchedKey: c.key, matchedTitle: c.title, velocity: 0, extCount: 0, wikiOnly: false,
+        score: olOf(c), lane: 'in', seeded: true,
+      }));
+    inLane.push(...seeds);
+  }
   return { in: inLane, beyond };
 }
 

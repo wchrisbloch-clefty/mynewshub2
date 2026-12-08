@@ -63,12 +63,17 @@ export function whyLine(signalDetail = {}) {
 // AN2: CB's standing focus areas — matched against trends even without an explicit follow, so
 // "In your world" is rarely empty. Houston/energy + AI & tech + Kentucky/Louisville + his teams.
 const FOCUS_RE = /\b(houston|harris county|bellaire|meyerland|river oaks|west university|energy|oil|gas|lng|refinery|pipeline|ercot|grid|a\.?i\.?|artificial intelligence|openai|anthropic|nvidia|semiconductor|kentucky|louisville|rockets|texans|astros|dallas stars)\b/i;
+// AP10: exported predicates so the lane builder can SEED "In your world" from CB's own feed
+// clusters (not only from external trend lists) when the global trends under-fill his lane.
+export function inFocus(text) { return FOCUS_RE.test(String(text || '')); }
+export function matchesInterests(text, interests = []) {
+  const t = String(text || '').toLowerCase();
+  const labels = (interests || []).map((i) => String(i.label || i).toLowerCase()).filter((l) => l.length >= 3);
+  return labels.some((l) => t.includes(l) || trendMatchesCluster(text || '', l));
+}
 export function assignLane(trend, { interests = [] } = {}) {
   const text = (trend.term || '') + ' ' + (trend.matchedTitle || '');
-  const labels = (interests || []).map((i) => String(i.label || i).toLowerCase()).filter(Boolean);
-  const inInterests = labels.some((l) => l.length >= 3 && trendMatchesCluster(trend.term || '', l)) ||
-    labels.some((l) => text.toLowerCase().includes(l));
-  if (inInterests || FOCUS_RE.test(text)) return 'in';
+  if (matchesInterests(text, interests) || FOCUS_RE.test(text)) return 'in';
   return 'beyond';
 }
 
