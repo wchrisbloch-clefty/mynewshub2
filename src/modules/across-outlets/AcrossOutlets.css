@@ -16,3 +16,6 @@
   .across-row{flex-wrap:wrap;gap:2px 8px;}
   .across-title{flex:1 1 100%;-webkit-line-clamp:2;}
 }
+
+/* AP9(b): ≥44px tap target on touch (list row). */
+@media(pointer:coarse){ .across-row{min-height:44px;} }

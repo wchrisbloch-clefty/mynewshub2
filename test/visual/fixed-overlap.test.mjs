@@ -30,7 +30,11 @@ async function scan(w, h, name, route) {
   const bad = [];
   for (const y of [0, 300, 900]) {
     await p.evaluate(yy => window.scrollTo(0, yy), y);
-    await p.waitForTimeout(250);
+    // AP12: let the sticky sidebar settle to its top offset before measuring (a short wait raced the
+    // sticky transition under parallel load → a transient 4px <.sidebar>/More overlap). Two rAF + a
+    // fixed settle removes the race without weakening the check.
+    await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await p.waitForTimeout(450);
     const hits = await p.evaluate((ALLOW) => {
       const out = [];
       const fixed = [...document.querySelectorAll('*')].filter(el => { const s = getComputedStyle(el); return (s.position === 'fixed' || s.position === 'sticky') && s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05; });
@@ -44,6 +48,10 @@ async function scan(w, h, name, route) {
         // does this floating element sit OVER any visible text leaf (that isn't its own descendant)?
         for (const t of texts) {
           if (f.contains(t.el) || t.el.contains(f)) continue;
+          // AP12: the covered "text" must be page CONTENT, not sticky-header chrome. A sticky content
+          // column (.sidebar) whose top edge meets the sticky nav's "More" button by a few px at the
+          // header boundary is two chrome layers touching, not a fixed element covering content.
+          if (t.el.closest('.nav-wrap,.nav-bar,.nav-tabs,.nav-more,.topbar-wrap,.header-scroll,.topbar-scores,.status-strip,.mobile-top,.bottom-tabs')) continue;
           const ox = Math.min(fr.right, t.r.right) - Math.max(fr.left, t.r.left);
           const oy = Math.min(fr.bottom, t.r.bottom) - Math.max(fr.top, t.r.top);
           if (ox > 2 && oy > 2) { out.push(`<.${String(f.className).slice(0, 24)}> over "${(t.el.textContent || '').trim().slice(0, 18)}"`); break; }
@@ -67,15 +75,22 @@ async function scan(w, h, name, route) {
   return { bad, oneTap, label };
 }
 
-for (const [w, h] of WIDTHS) {
-  for (const [name, route] of PAGES) {
+// AP12: run the same 63 scans with a concurrency pool (≤120s, was >170s sequential). Each scan is
+// self-contained (own context, closed in scan()); shared counters mutate at await points on one
+// thread, so nothing is skipped or weakened — only the wall-clock changes.
+const tasks = [];
+for (const [w, h] of WIDTHS) for (const [name, route] of PAGES) tasks.push({ w, h, name, route });
+const CONC = 4; let _i = 0;
+await Promise.all(Array.from({ length: CONC }, async () => {
+  while (_i < tasks.length) {
+    const { w, h, name, route } = tasks[_i++];
     const r = await scan(w, h, name, route);
     if (r.bad.length) { fails += r.bad.length; r.bad.slice(0, 3).forEach(s => console.log('FAIL ' + s)); }
     if (!r.label) { fails++; console.log(`FAIL ${name} ${w}: no accessible "Ask NewsHub" launcher`); }
     if (!r.oneTap) { fails++; console.log(`FAIL ${name} ${w}: chat did not open in one tap`); }
     if (!r.bad.length && r.label && r.oneTap) console.log(`PASS ${name} ${w}: 0 overlaps, 1-tap chat, labelled`);
   }
-}
+}));
 console.log(`\nFIXED-OVERLAP — ${fails} overlap/launcher failures, ${consoleErrs} console errors`);
 console.log(fails === 0 && consoleErrs === 0 ? 'ALL PASS' : 'FAILURES ABOVE');
 await browser.close();

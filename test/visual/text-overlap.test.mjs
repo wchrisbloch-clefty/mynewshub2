@@ -53,7 +53,13 @@ async function run(w,h,route,dark) {
   return pairs.length;
 }
 let gridFails=0;
-for (const dark of [false,true]) for (const [w,h] of WIDTHS) for (const route of PAGES) { const n=await run(w,h,route,dark); if(n) gridFails++; }
+// AP12: run the same 120 scans with a concurrency pool (≤120s, was >400s sequential). Each scan is
+// self-contained (its own context, closed in run()); the shared counters are mutated at await points
+// on a single thread, so no scan is skipped or weakened — only the wall-clock changes.
+const tasks=[];
+for (const dark of [false,true]) for (const [w,h] of WIDTHS) for (const route of PAGES) tasks.push(()=>run(w,h,route,dark));
+const CONC=6; let _i=0;
+await Promise.all(Array.from({length:CONC},async()=>{ while(_i<tasks.length){ const t=tasks[_i++]; const n=await t(); if(n) gridFails++; } }));
 console.log(`\n=== O0 OVERLAP — ${totalFails} total, ${railTotal} in the RAIL, across ${gridFails} cells ===`);
 railSample.forEach(s=>console.log(s));
 console.log(totalFails?`\nFAIL (${totalFails} overlaps)`:'\nPASS: no unexpected text overlaps');
