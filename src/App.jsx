@@ -157,6 +157,7 @@ const SearchV2Panel = lazy(() => import('./modules/search-v2/SearchV2Panel').the
 // AI3: Radar tab — lazy chunk (0 bytes on first paint).
 const RadarPage = lazy(() => import('./modules/radar/RadarPage').then(m => ({ default: m.RadarPage })));
 const DevelopingRail = lazy(() => import('./modules/developing-rail').then(m => ({ default: m.DevelopingRail }))); // AI4.2
+const SmartBriefCard = lazy(() => import('./modules/smartbrief/SmartBriefCard').then(m => ({ default: m.SmartBriefCard }))); // AO5
 const prefetchLazy = () => { import('./modules/concierge'); import('./modules/voices/ResolveModal'); import('./modules/x-pulse'); import('./modules/analyze/AnalyzePanel'); import('./modules/reader/ArticleReader'); prefetchCustomize(); Object.values(PAGE_IMPORTERS).forEach(f => f()); };
 // Icons: single set (lucide-react), fixed size per context — item 7.
 import { Settings, RefreshCw, Moon, Sun, User,
@@ -1584,6 +1585,24 @@ function isPaywalled(link) {
 }
 
 // ─── WEB SEARCH — Google News RSS (recent articles) + DuckDuckGo fallback ────
+// AO5 + AP1: SmartBrief read — POST {mode:'newsletters'} to the existing /api/discover (server key only).
+// Returns [] on any failure / empty table. No secret ever reaches the client.
+// AP1 OWNER GATE: the endpoint only answers with the owner token in the x-newshub-owner header.
+// The token lives device-locally under OWNER_TOKEN_KEY (set once in Customize → Owner access).
+// With no token on this device we make NO call at all and return [] — the card falls to its empty
+// state. The token is read here only to attach the header; it is never logged.
+const OWNER_TOKEN_KEY = 'mnh_owner_token';
+function getOwnerToken() { try { return localStorage.getItem(OWNER_TOKEN_KEY) || ''; } catch { return ''; } }
+async function fetchNewsletters() {
+  const token = getOwnerToken();
+  if (!token) return []; // no owner token on this device → no network call
+  try {
+    const r = await fetchWithTimeout('/api/discover', 10000, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-newshub-owner': token }, body: JSON.stringify({ mode: 'newsletters' }) });
+    if (!r.ok) return [];
+    const d = await r.json();
+    return Array.isArray(d.newsletters) ? d.newsletters : [];
+  } catch { return []; }
+}
 async function fetchWebSearch(query) {
   // Primary: Google News RSS via existing CORS proxy chain — returns real recent articles
   try {
@@ -7949,7 +7968,7 @@ function AuthModal({ onClose, onSend, status, email, setEmail, userId, onSignOut
 function FeedPage({ cat, ctx }) {
   // J3: hoisted to module scope (stable identity) so App re-renders re-render this
   // page instead of remounting it. App-internal values arrive via one ctx object.
-  const { showAlt = true, activeKw, activeSrc, applyPending, arts, breakingItems, briefingExclude, feedHealth, feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed, isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTeams, myTopics, navigate, onRead, onSave, openCustomize, pendingNew, recommended, refreshAll, refreshVoiceSignals, search, setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social, sorted, sourceRecs, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic, unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas, voiceFlagFn, voiceTiles, localAreas, interests = [], onMuteInterest } = ctx;
+  const { showAlt = true, activeKw, activeSrc, applyPending, arts, breakingItems, briefingExclude, feedHealth, feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed, isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTeams, myTopics, navigate, onRead, onSave, openCustomize, pendingNew, recommended, refreshAll, refreshVoiceSignals, search, setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social, sorted, sourceRecs, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic, unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas, voiceFlagFn, voiceTiles, localAreas, interests = [], onMuteInterest, signedIn } = ctx;
     dbgRender('FeedPage'); // J1: render counter
     useEffect(() => dbgMount('FeedPage'), []); // J1: remount counter
     const cc=CATS[cat];
@@ -8541,6 +8560,14 @@ function FeedPage({ cat, ctx }) {
           </div>
           );
         })()}
+
+        {/* AO5: SmartBrief "From your inbox" card on Energy (newsletter headlines link out; empty
+            state is owner-only). Lazy; reads /api/discover mode=newsletters (server key only). */}
+        {cat === 'bloom' && !activeKw && !activeSrc && !search && (
+          <Suspense fallback={null}>
+            <SmartBriefCard fetchNewsletters={fetchNewsletters} isOwner={!!signedIn} max={8}/>
+          </Suspense>
+        )}
 
         {/* AI4.2: DEVELOPING RAIL — newest core-outlet items in the last 90 min, at the top of
             News and each category. Text-only, lazy, reads the page's own items (no extra fetch). */}
@@ -10343,6 +10370,8 @@ export default function App() {
             <>
               {tab==='briefing'&&(
                 <Suspense fallback={<BriefingSkeleton/>}>
+                  {/* AO5: Morning Briefing "SmartBrief" row — top 3 newsletter headlines (compact). */}
+                  <SmartBriefCard fetchNewsletters={fetchNewsletters} isOwner={!!userId} max={3} compact/>
                   <BriefingPage arts={arts} briefingExclude={briefingExclude} lastUpdated={lastUpdated}
                     briefingSourceList={briefingSourceList} loadCat={loadCat} handleTabChange={handleTabChange}
                     openCustomize={openCustomize} onRead={onRead} fetchAISummary={fetchAISummary} fmtDate={fmtDate}
@@ -10392,6 +10421,7 @@ export default function App() {
                 unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas,
                 voiceFlagFn, voiceTiles: (voiceSignals[tab] || {}).tiles || [], localAreas, interests,
                 onMuteInterest: (term) => setInterestFlag(interestId('topic', term), { muted: true }),
+                signedIn: !!userId, // AO5: owner flag for the SmartBrief empty state
               }}/>}
               {tab==='finance'&&<FinancePage/>}
               {tab==='trending'&&(
