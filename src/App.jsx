@@ -2226,6 +2226,7 @@ body:not(.dark) .pill-bar{
 @media(hover:hover){ .page-customize-btn:hover{color:var(--text);border-color:var(--border-strong);} }
 
 .empty-state{text-align:center;padding:60px 20px;color:var(--text3);}
+.empty-glyph{color:var(--border-strong);margin:0 auto 14px;display:block;opacity:0.9;} /* AI5.10: one line-art empty glyph */
 .empty-icon{font-size:var(--fs-hero);margin-bottom:10px;}
 .empty-msg{font-size:var(--fs-body);color:var(--text2);margin-bottom:14px;}
 .refresh-btn{
@@ -7075,9 +7076,24 @@ function PriorityNav({ tab, onPick, labels, classes }) {
 // ─── EMPTY STATE (G5) ─────────────────────────────────────────────────────────
 // ONE shared honest empty/error state: a single line + (optionally) one action.
 // No emoji, no illustration, no jokes — just what happened and what to do next.
-function EmptyState({ message, actionLabel, onAction }) {
+// AI5.10: ONE empty-state style everywhere — a simple single-stroke line illustration (currentColor,
+// one 1.6px weight, no fill, no image file/new dependency) over the message. Calm voice: callers
+// pass "Nothing new in the last 2 hours", not "No results".
+function EmptyGlyph() {
+  return (
+    <svg className="empty-glyph" width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor"
+      strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="13" width="30" height="22" rx="3"/>
+      <path d="M9 19h30"/>
+      <path d="M16 26h10"/>
+      <path d="M16 30h7"/>
+    </svg>
+  );
+}
+function EmptyState({ message, actionLabel, onAction, glyph = true }) {
   return (
     <div className="empty-state" role="status">
+      {glyph && <EmptyGlyph/>}
       <p className="empty-msg">{message}</p>
       {actionLabel && onAction && (
         <button className="refresh-btn" onClick={onAction}>{actionLabel}</button>
@@ -7788,8 +7804,10 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                   separate eyebrow, so every Top Stories row shows its topic in one consistent place
                   and the element count per row does not grow. */}
               <h3 className={`toh-title${(hero.title || '').length > 90 ? ' is-long' : ''}${(hero.title || '').length > 140 ? ' is-xlong' : ''}`}>{hero.title}</h3>
-              {/* AI4.4: one-line dek from the feed description (word-boundary trim). */}
-              {trimDek(hero.desc) && <p className="toh-dek">{trimDek(hero.desc)}</p>}
+              {/* AI4.4: one-line dek from the feed description (word-boundary trim). Shown ONLY when
+                  the headline is short enough to leave room — a long headline keeps the whole title
+                  (AL7) rather than clipping to make space for a dek. */}
+              {(hero.title || '').length <= 85 && trimDek(hero.desc) && <p className="toh-dek">{trimDek(hero.desc)}</p>}
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
                 {(() => { const c = coverageOf(hero); const o = (c.core||0)+(c.specialist||0); const ageMin = hero.pubDate ? Math.round((Date.now()-new Date(hero.pubDate).getTime())/60000) : null; return (o>0||ageMin!=null) ? <> · <CoveragePips outlets={o} ageMin={ageMin}/></> : null; })()}
@@ -8678,7 +8696,7 @@ function FeedPage({ cat, ctx }) {
                  </div>
               :feedItems.length===0
                 ?<EmptyState
-                   message={activeKw||activeSrc?'No stories match this filter.':search?`No results for "${search}".`:`Couldn't load ${cc.label}. Try refresh.`}
+                   message={activeKw||activeSrc?'No stories match this filter.':search?`No results for "${search}".`:(lastUpdated&&lastUpdated[cat]?'Nothing new in the last 2 hours.':`Couldn't load ${cc.label}. Try refresh.`)}
                    actionLabel={activeKw?'Clear filter':activeSrc?'Clear filter':search?null:'Retry'}
                    onAction={activeKw?()=>setActiveKw(null):activeSrc?()=>setActiveSrc(null):search?null:()=>loadCat(cat)}/>
                 :<div className={`snap-feed${['business','bloom','tech','popculture'].includes(cat)?' snap-feed-divided':''}`} data-no-swipe>
