@@ -123,7 +123,7 @@ const PM = { markets: [
   { question: 'Will an LNG export expansion be approved this quarter?', probability: 71, source: 'Polymarket', url:'#', matched:false },
   { question: 'Will the regional bank merger close before year end?', probability: 55, source: 'Kalshi', url:'#', matched:true },
 ]};
-export async function installRealFixtures(page, { emptyCats = [], failCats = [], noScores = false, delayMax = 0, batchStub = false } = {}) {
+export async function installRealFixtures(page, { emptyCats = [], failCats = [], noScores = false, delayMax = 0, batchStub = false, extraItems = null } = {}) {
   const D = () => delayMax ? new Promise(res=>setTimeout(res, Math.random()*delayMax)) : Promise.resolve();
   let _stubN = 0; // AN6: distinct id per batch-stub item so uncatalogued feeds don't cluster together
   // AN6: `batchStub` (fan-out probe only) makes an uncatalogued POST url return ONE generic item, so
@@ -157,7 +157,13 @@ export async function installRealFixtures(page, { emptyCats = [], failCats = [],
     }
     const cat = urlToCat[feedUrl];
     if (cat && failCats.includes(cat)) return { items: [], status: 503 };
-    if (cat && !emptyCats.includes(cat)) return { items: catItems(cat), status: 200 };
+    if (cat && !emptyCats.includes(cat)) {
+      // AO2: tests may INJECT extra items into a category (e.g. a duplicate story from several
+      // outlets to exercise dedupe) — appended to every feed of that category so the app clusters
+      // them, using the real render path. Injected FIRST so they rank among the freshest.
+      const inj = (extraItems && extraItems[cat]) || [];
+      return { items: inj.length ? [...inj, ...catItems(cat)] : catItems(cat), status: 200 };
+    }
     return { items: [], status: 200 };
   };
   await page.route('**/api/feed**', async r => { await D();

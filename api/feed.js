@@ -13,6 +13,7 @@ process.noDeprecation = true;
 
 import { stripPublisherSuffix } from '../lib/titles.js'; // ADD-7.8: strip " - <Publisher>" from GNews titles
 import { isSafeHttpUrl } from '../lib/url-guard.js'; // AN6: SSRF-guard every batched URL
+import { fetchTextGuarded } from '../lib/guarded-fetch.js'; // AO1: manual-redirect SSRF guard + 2MB body cap
 import { makeThrottle, clientIp } from '../lib/search-guard.js'; // AN6: per-IP batch throttle (as discover)
 
 // AN6: batch mode limits — keep one serverless invocation bounded.
@@ -138,32 +139,27 @@ function parseFeed(body) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const hostOf = u => { try { return new URL(u).host; } catch { return u; } };
 
-// Fetch with retry+backoff on transient failures (network / 5xx / 429). Permanent
-// statuses (401/402/403/404) are NOT retried — retrying can't fix them.
+// AO1: all upstream fetches go through fetchTextGuarded — a manual redirect loop that re-runs
+// isSafeHttpUrl on EVERY hop (a feed that 302s to a private/metadata/NAT64 address → err:'blocked')
+// and a 2 MB streaming body cap (err:'too-large'). Fetch with retry+backoff on transient failures
+// (network / 5xx / 429); permanent statuses (401/402/403/404/410) and a guard refusal stop early.
 async function fetchFeed(target) {
   const backoffs = [0, 400, 1200];
   let last = { status: 0, err: 'unknown' };
   for (let i = 0; i < backoffs.length; i++) {
     if (backoffs[i]) await sleep(backoffs[i]);
-    try {
-      const r = await fetch(target, { headers: FEED_HEADERS, redirect: 'follow', signal: AbortSignal.timeout(9000) });
-      if (r.ok) return { ok: true, text: await r.text() };
-      last = { status: r.status, err: `HTTP ${r.status}` };
-      if ([401, 402, 403, 404, 410].includes(r.status)) break; // permanent — stop retrying
-    } catch (e) {
-      last = { status: 0, err: e?.name === 'TimeoutError' ? 'timeout' : (e?.message || 'network') };
-    }
+    const r = await fetchTextGuarded(target, { headers: FEED_HEADERS, timeoutMs: 9000 });
+    if (r.ok) return { ok: true, text: r.text };
+    last = { status: r.status, err: r.err };
+    if (r.err === 'blocked' || r.err === 'too-large' || [401, 402, 403, 404, 410].includes(r.status)) break; // permanent / unsafe — stop
   }
   return { ok: false, ...last };
 }
 
-// AN6: lean single-attempt fetch for batch mode (the single-url GET keeps its retry/backoff).
+// AN6: lean single-attempt guarded fetch for batch mode (the single-url GET keeps its retry/backoff).
 async function fetchFeedOnce(target) {
-  try {
-    const r = await fetch(target, { headers: FEED_HEADERS, redirect: 'follow', signal: AbortSignal.timeout(BATCH_TIMEOUT) });
-    if (r.ok) return { ok: true, text: await r.text() };
-    return { ok: false, status: r.status, err: `HTTP ${r.status}` };
-  } catch (e) { return { ok: false, status: 0, err: e?.name === 'TimeoutError' ? 'timeout' : (e?.message || 'network') }; }
+  const r = await fetchTextGuarded(target, { headers: FEED_HEADERS, timeoutMs: BATCH_TIMEOUT });
+  return r.ok ? { ok: true, text: r.text } : { ok: false, status: r.status, err: r.err };
 }
 // Bounded-concurrency map.
 async function pool(items, limit, fn) {
