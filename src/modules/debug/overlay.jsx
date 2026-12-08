@@ -60,14 +60,30 @@ export function buildDeviceReport() {
     r.breaking = (typeof window !== 'undefined' && window.__dbg && window.__dbg.breaking) || null;
     const main = document.querySelector('.hub-main');
     r.headerHeight = main ? Math.round(main.getBoundingClientRect().top + window.scrollY) : null;
-    // controls smaller than 44px in either dimension (ticker items excluded — known exception).
-    let under = 0;
+    // AP9(b): controls whose EFFECTIVE tap target is < 44px in either dimension, under a coarse
+    // pointer. A control marked .hit44 (or wrapping a ::before hit-area) counts its expanded box.
+    // The ticker is a known horizontal-scroll exception. Also list the top 15 offenders so CB's
+    // report names them (selector + size), and whether this device is a coarse pointer.
+    const coarse = (typeof matchMedia === 'function') ? matchMedia('(pointer: coarse)').matches : false;
+    const selOf = (el) => {
+      const cls = (typeof el.className === 'string' ? el.className : '').trim().split(/\s+/).filter(Boolean).slice(0, 2).join('.');
+      return (el.tagName.toLowerCase()) + (cls ? '.' + cls : '') + (el.getAttribute('aria-label') ? `[${el.getAttribute('aria-label').slice(0, 18)}]` : '');
+    };
+    const offenders = [];
     for (const el of document.querySelectorAll('button,a,[role=button],input,select')) {
-      if (el.closest && el.closest('.ss-ticker')) continue;
+      if (el.closest && el.closest('.ss-ticker')) continue;          // horizontal ticker (known)
+      if (el.closest && el.closest('.dbg-overlay')) continue;        // the ?debug overlay's own controls
+      if (el.classList && el.classList.contains('hit44-ok')) continue; // explicitly given a pseudo hit area
       const rc = el.getBoundingClientRect(); const s = getComputedStyle(el);
-      if (rc.width > 0 && rc.height > 0 && s.display !== 'none' && (rc.height < 44 || rc.width < 44)) under++;
+      if (!(rc.width > 0 && rc.height > 0) || s.display === 'none' || s.visibility === 'hidden') continue;
+      // effective target includes an absolutely-positioned ::before hit area that overflows the box
+      let h = rc.height, w = rc.width;
+      try { const b = getComputedStyle(el, '::before'); if (b && b.content && b.content !== 'none' && b.position === 'absolute') { const ins = (p) => Math.abs(parseFloat(b[p]) || 0); h += ins('top') + ins('bottom'); w += ins('left') + ins('right'); } } catch {}
+      if (h < 44 || w < 44) offenders.push({ sel: selOf(el), w: Math.round(w), h: Math.round(h), area: Math.round(w * h) });
     }
-    r.controlsUnder44 = under;
+    r.controlsUnder44 = offenders.length;
+    r.controlsUnder44Coarse = coarse;
+    r.controlsUnder44Top = offenders.sort((a, b) => b.area - a.area).slice(0, 15);
     // network requests in the last 60s, grouped by path (resource timings; no fetch wrapping).
     const now = performance.now ? performance.now() : 0;
     const net = {};
@@ -226,6 +242,54 @@ export default function DebugOverlayInner() {
     catch { /* eslint-disable-next-line no-console */ console.log('[debug] device report:\n' + text); done(); }
   };
 
+  // AP11: one-tap More-menu interaction test. Programmatically opens More, picks each item in turn
+  // (re-opening between), records pointer→2-frames per action, Event Timing (max), long tasks, and
+  // the item tap-target size, then writes window.__dbg.interaction.more + interactionLongTasks so the
+  // Copy report carries it (no manual step). AL3 acceptance: open ≤100ms, pick ≤250ms warm / ≤600ms
+  // cold, no long task >50ms, items ≥44px on touch. Throttled-CPU numbers are measured on device.
+  const [itTesting, setItTesting] = useState(false);
+  const [itRun, setItRun] = useState(null);
+  const runInteractionTest = async () => {
+    setItTesting(true);
+    const twoFrames = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    const longTasks = []; let maxEvent = 0; let po, eo;
+    try { po = new PerformanceObserver((l) => { for (const e of l.getEntries()) longTasks.push(Math.round(e.duration)); }); po.observe({ entryTypes: ['longtask'] }); } catch {}
+    try { eo = new PerformanceObserver((l) => { for (const e of l.getEntries()) maxEvent = Math.max(maxEvent, Math.round(e.duration)); }); eo.observe({ type: 'event', buffered: false, durationThreshold: 16 }); } catch {}
+    const result = { picks: [] };
+    const findMore = () => document.querySelector('.nav-more-btn') || document.querySelector('.menu-trigger,.chip-more,[aria-label="More"],[aria-label="Menu"]');
+    const findItems = () => [...document.querySelectorAll('.nav-more-menu .nav-more-item, .menu-sheet-item')];
+    const coarse = (typeof matchMedia === 'function') && matchMedia('(pointer: coarse)').matches;
+    const moreBtn = findMore();
+    if (!moreBtn) { result.error = 'More trigger not found at this width'; }
+    else {
+      let t0 = performance.now(); moreBtn.click(); await twoFrames();
+      result.open = Math.round(performance.now() - t0);
+      const items = findItems();
+      result.itemCount = items.length;
+      result.itemMinTap = items.length ? Math.round(Math.min(...items.map((it) => { const r = it.getBoundingClientRect(); return Math.min(r.width, r.height); }))) : null;
+      for (let i = 0; i < items.length; i++) {
+        if (!findItems().length) { const m = findMore(); if (m) { m.click(); await twoFrames(); } }
+        const its = findItems(); const it = its[i]; if (!it) break;
+        const label = (it.textContent || '').trim().slice(0, 18);
+        t0 = performance.now(); it.click(); await twoFrames();
+        result.picks.push({ label, ms: Math.round(performance.now() - t0), warm: i > 0 });
+        await new Promise((r) => setTimeout(r, 120)); // let navigation settle before reopening
+      }
+    }
+    try { po && po.disconnect(); } catch {}
+    try { eo && eo.disconnect(); } catch {}
+    result.longTasks = longTasks;
+    result.maxLongTask = longTasks.length ? Math.max(...longTasks) : 0;
+    result.maxEventMs = maxEvent;
+    result.coarse = coarse;
+    result.pass = result.open != null && result.open <= 100
+      && result.picks.every((p) => p.ms <= (p.warm ? 250 : 600))
+      && result.maxLongTask <= 50
+      && (!coarse || result.itemMinTap == null || result.itemMinTap >= 44);
+    try { window.__dbg = window.__dbg || {}; (window.__dbg.interaction = window.__dbg.interaction || {}).more = result; window.__dbg.interactionLongTasks = (window.__dbg.interactionLongTasks || []).concat(longTasks); } catch {}
+    setItRun(result); setItTesting(false);
+  };
+
   // AI2.2: run the 8 sample URLs through the ONE shared getArticleText and show PASS/FAIL+reason.
   const [testing, setTesting] = useState(false);
   const [testRun, setTestRun] = useState(null);
@@ -273,7 +337,7 @@ export default function DebugOverlayInner() {
     </div>
   );
   return (
-    <div style={{
+    <div className="dbg-overlay" style={{
       position: 'fixed', left: 8, bottom: 8, zIndex: 99999, pointerEvents: 'none',
       background: 'rgba(0,0,0,0.82)', color: '#0f0', font: '11px/1.5 ui-monospace,monospace',
       padding: '8px 10px', borderRadius: 8, minWidth: 190, maxWidth: '70vw',
@@ -295,6 +359,24 @@ export default function DebugOverlayInner() {
         background: copied ? 'rgba(0,160,0,0.9)' : 'rgba(0,70,40,0.9)', color: 'inherit', border: '1px solid currentColor',
         borderRadius: 5, font: 'inherit', fontWeight: 700, padding: '5px 8px',
       }}>{copied ? '✓ copied — paste to Claude' : 'Copy report'}</button>
+
+      {/* AP11: one-tap More-menu interaction test (open + pick each item, long tasks, tap sizes). */}
+      <button onClick={runInteractionTest} disabled={itTesting} style={TEST_BTN}>{itTesting ? 'measuring…' : 'Run interaction test'}</button>
+      {itRun && (
+        <div style={TEST_WRAP}>
+          <div style={TEST_HEAD}>more interaction {itRun.pass ? '✓ AL3' : '✗ AL3'}{itRun.coarse ? ' (touch)' : ''}</div>
+          {itRun.error ? <div style={TEST_TRAIL}>{itRun.error}</div> : (<>
+            <div style={TEST_ROW}><span>open</span><span>{itRun.open}ms {itRun.open <= 100 ? '✓' : '✗(>100)'}</span></div>
+            {itRun.picks.map((p, i) => (
+              <div key={i} style={TEST_ROW}><span>{p.warm ? 'pick' : 'pick(cold)'} {p.label}</span><span>{p.ms}ms {p.ms <= (p.warm ? 250 : 600) ? '✓' : '✗'}</span></div>
+            ))}
+            <div style={TEST_ROW}><span>max long task</span><span>{itRun.maxLongTask}ms {itRun.maxLongTask <= 50 ? '✓' : '✗(>50)'}</span></div>
+            <div style={TEST_ROW}><span>max event</span><span>{itRun.maxEventMs}ms</span></div>
+            <div style={TEST_ROW}><span>item tap min</span><span>{itRun.itemMinTap}px {(!itRun.coarse || itRun.itemMinTap >= 44) ? '✓' : '✗(<44)'}</span></div>
+            <div style={TEST_TRAIL}>no CPU throttle here — device run (4×) is the AL3 gate</div>
+          </>)}
+        </div>
+      )}
 
       {/* AI2.2: Article-text tester — the one thing CB taps to tell us which sites fail and why. */}
       <button onClick={runArticleTest} disabled={testing} style={TEST_BTN}>{testing ? 'testing…' : 'Test article text'}</button>

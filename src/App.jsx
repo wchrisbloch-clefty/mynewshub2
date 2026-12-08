@@ -1816,6 +1816,12 @@ body{
     background:none;border:1px solid transparent;border-radius:var(--radius-full);padding:2px 6px;white-space:nowrap;}
   .ss-wx:hover,.ss-wx:focus-visible{border-color:var(--border);outline:none;}
 }
+/* AP9(b): header controls get a ≥44px tap area on touch via an inset ::before (header stays ≤140). */
+@media(pointer:coarse){
+  .ss-wx,.last-updated{position:relative;}
+  .ss-wx::before,.last-updated::before{content:'';position:absolute;top:-12px;bottom:-12px;left:-6px;right:-6px;}
+  .src-footer-link{min-width:44px;display:inline-flex;align-items:center;justify-content:center;}
+}
 .ss-wx-dot{align-self:center;width:6px;height:6px;border-radius:50%;background:var(--amber);flex-shrink:0;}
 .ss-wx-city{display:inline-flex;align-items:baseline;gap:4px;}
 .ss-wx-sep{align-self:center;width:1px;height:12px;background:var(--border);margin:0 2px;display:inline-block;}
@@ -2140,8 +2146,10 @@ body:not(.dark) .pill-bar{
   padding:9px 12px;border-radius:var(--radius-md);color:var(--text3);
   font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:700;letter-spacing:0.04em;text-transform:uppercase;
   transition:background 0.12s,color 0.12s;}
-.nav-more-item:hover{background:var(--surface2);color:var(--text);}
+@media(hover:hover){ .nav-more-item:hover{background:var(--surface2);color:var(--text);} } /* AP8: no sticky-hover on touch */
 .nav-more-item.active{color:var(--accent);}
+/* AP9(b)/AP11: More-menu items ≥44px tap targets on touch. */
+@media(pointer:coarse){ .nav-more-item{min-height:44px;display:flex;align-items:center;} }
 .search-input{
   background:var(--surface2);border:1px solid var(--border);color:var(--text);
   border-radius:var(--radius-sm);padding:7px 13px;font-size:var(--fs-body);width:130px;
@@ -4454,7 +4462,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
    head + shared .score-tile cards render. */
 .home-scores{background:none;}
 .home-scores-head{
-  display:flex;align-items:center;justify-content:space-between;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
   padding:0 2px 5px;background:none;
 }
 .home-scores-label{
@@ -10065,6 +10073,8 @@ export default function App() {
 
   // J3: FeedPage hoisted to a module-level component (see above); rendered below as
   // <FeedPage cat={tab} ctx={feedCtx}/> so App re-renders do not remount it.
+  // AP11: stabilize the TopBar favTeams array (was rebuilt new every render → guaranteed prop churn).
+  const topbarFavTeams = useMemo(() => [...teams, ...myTeams.map(t => ({ match: t.name, league: t.league }))], [teams, myTeams]);
 
   // ─── BRIEFING PAGE (v20) ───────────────────────────────────────────────
   // Full-page dedicated digest. Uses the same enhanced MorningBriefingInline
@@ -10355,7 +10365,7 @@ export default function App() {
           trendingTopics={homeTrendingTopics}
           onAccount={()=>setShowAuth(true)} signedIn={!!userId}
           onAskChat={()=>setChatOpen(o=>!o)} chatOpen={chatOpen}
-          favTeams={[...teams, ...myTeams.map(t=>({match:t.name, league:t.league}))]}
+          favTeams={topbarFavTeams}
           onGoToSports={() => handleTabChange('sports')}/>
 
         {/* Pull-to-refresh indicator (mobile, touch-only) */}

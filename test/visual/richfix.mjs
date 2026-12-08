@@ -147,13 +147,22 @@ export async function installRichFixtures(page, { delayMax = 0 } = {}) {
   await page.route('**/api/quote**', async r => { await D(); const s = new URL(r.request().url()).searchParams.get('sym') || 'X'; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ price: 200 + s.length, chg: -1.2, pct: -0.6 }) }); });
   await page.route('**/api/prediction-markets**', async r => { await D(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ markets: [] }) }); });
   await page.route('**/api/signals**', async r => { await D(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], results: [] }) }); });
+  // Resolve one feed url → its stories (shared by the single GET and the AN6/AP2 batch POST).
+  const resolve = (feedUrl) => {
+    const cat = FEEDS[feedUrl];
+    return (cat && feedIndex[feedUrl] != null) ? storiesForFeed(feedUrl, cat, feedIndex[feedUrl]) : [];
+  };
   await page.route('**/api/feed**', async r => {
     await D();
-    const u = new URL(r.request().url());
-    const feedUrl = u.searchParams.get('url') || '';
-    const cat = FEEDS[feedUrl];
-    if (cat && feedIndex[feedUrl] != null) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: storiesForFeed(feedUrl, cat, feedIndex[feedUrl]), status: 200 }) });
-    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], status: 200 }) });
+    // AN6/AP2: batch POST { urls:[…] } → { results:[{url, items, status}] }. Without this branch the
+    // batched first-load returns nothing and every category shows its empty state (the sop-up-front
+    // failure). Mirrors realfix's POST handling.
+    if (r.request().method() === 'POST') {
+      let urls = []; try { urls = (JSON.parse(r.request().postData() || '{}').urls) || []; } catch {}
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: urls.map(u => ({ url: u, items: resolve(u), status: 200 })) }) });
+    }
+    const feedUrl = new URL(r.request().url()).searchParams.get('url') || '';
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: resolve(feedUrl), status: 200 }) });
   });
 }
 

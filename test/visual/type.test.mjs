@@ -24,7 +24,10 @@ const HEAD_SEL = ['.snap-title','.snap-hero-title','.fc-title','.gn-card-title',
   '.toh-compact-title','.mh-compact-title','.houston-card-title','.pod-title','.sop-item-title','.sb-across-title',
   '.web-result-title','.sports-hero-title','.mh-brk-title','.trend-title'];
 // classes (self or ancestor) that MAY be uppercase: the label/eyebrow role, TopicLabel, tickers, kickers.
-const UPPER_OK = /(eyebrow|-label|-lbl|label\b|kicker|topic|-tag\b|tag-|-source\b|-src\b|-sub\b|-head\b|-lg\b|-sym\b|ticker|page-header|scores-label|sop-brk|ss-flag-live|disagree|dp-h2|cp-lbl|cp-seed-cat|cp-voice|stat-|stats-|src-footer|sources-cat|persp-|my-team|following-label|menu-sheet-head|rnw-city|rnw-label|rnw-city-fc-head|houston-sub|mobile-strip-city|social-block|sd-tier|snap-tag|snap-opinion|snap-cov-title|snap-source|snap-hero-source|gap-tag|pm-src|pm-tag|fc-disc|fc-summary-lbl|fc-takeaways|fc-why|chat-context-label|chat-analyze|following-chip|team-card-league|sb-box)/i;
+// AP12: ss-wx* (weather chip — airport-code abbreviations + the city eyebrow, same role as ticker
+// symbols), dev-rail-brk (the "Breaking" tag, same role as sop-brk) and prov-* (provenance badges)
+// are all label/eyebrow/badge roles where uppercase is the intended idiom — allow-list them.
+const UPPER_OK = /(eyebrow|-label|-lbl|label\b|kicker|topic|-tag\b|tag-|-source\b|-src\b|-sub\b|-head\b|-lg\b|-sym\b|ticker|page-header|scores-label|sop-brk|dev-rail-brk|ss-wx|ss-flag-live|prov-|disagree|dp-h2|cp-lbl|cp-seed-cat|cp-voice|stat-|stats-|src-footer|sources-cat|persp-|my-team|following-label|menu-sheet-head|rnw-city|rnw-label|rnw-city-fc-head|houston-sub|mobile-strip-city|social-block|sd-tier|snap-tag|snap-opinion|snap-cov-title|snap-source|snap-hero-source|gap-tag|pm-src|pm-tag|fc-disc|fc-summary-lbl|fc-takeaways|fc-why|chat-context-label|chat-analyze|following-chip|team-card-league|sb-box)/i;
 
 async function scan(band, route, dark) {
   const ctx = await browser.newContext({ viewport: { width: band.w, height: band.h }, isMobile: band.mobile, hasTouch: band.mobile, colorScheme: dark ? 'dark' : 'light' });

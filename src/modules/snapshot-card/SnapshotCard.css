@@ -202,3 +202,6 @@
   .snap-card{flex-direction:row;}
   .snap-thumb,.snap-skel-thumb{order:0;width:112px;height:84px;aspect-ratio:4/3;margin:12px 0;border-radius:8px;}
 }
+
+/* AP9(b): ≥44px tap targets on touch (Ask / Save). */
+@media(pointer:coarse){ .snap-ask,.snap-save{min-height:44px;min-width:44px;} }

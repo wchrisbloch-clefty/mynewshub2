@@ -30,3 +30,6 @@
 .xp-loading{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);font-style:italic;padding:2px 0;}
 .xp-empty{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);padding:2px 0;}
 @media(max-width:640px){ .xp-note{width:100%;margin-left:0;} }
+
+/* AP9(b): ≥44px tap target on touch. */
+@media(pointer:coarse){ .xp-trigger{min-height:44px;} }

@@ -100,3 +100,6 @@
   font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:700;letter-spacing:0.02em;
   cursor:pointer;padding:9px 2px;min-height:40px;white-space:nowrap;}
 .sop-fullview:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+
+/* AP9(b): ≥44px tap target on touch (Ask icon). */
+@media(pointer:coarse){ .sop-ask{min-width:44px;min-height:44px;} }
