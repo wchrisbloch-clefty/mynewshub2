@@ -19,34 +19,20 @@ const MARTHA = [
 ];
 const TORNADO = { title: 'U.S. Warns 3 States Of Tornado Risk Friday', link: 'https://thespun.com/tornado', pubDate: iso(-30), img: IMG, desc: 'A severe weather outbreak threatens the region with large hail and strong winds.', source: 'The Spun' };
 
-function catFeed(cat) {
-  const out = [];
-  if (cat === 'popculture') { out.push(...MARTHA); }
-  if (cat === 'sports') { out.push(TORNADO); for (let i = 0; i < 8; i++) out.push({ title: `NFL playoff race tightens as the Texans beat the Colts in week ${i}`, link: `https://ex.com/sp/${i}`, pubDate: iso(-200 - i * 30), img: i % 2 ? IMG : '', desc: 'A football game recap with touchdowns and playoff implications.', source: 'ESPN' }); }
-  for (let i = 0; i < 10; i++) out.push({ title: `${cat} headline ${i} that wraps to a second line in the list area here`, link: `https://ex.com/${cat}/${i}`, pubDate: iso(-400 - i * 30), img: i % 3 ? IMG : '', desc: `A ${cat} standfirst.`, source: ['Reuters', 'AP', 'BBC News'][i % 3] });
-  return out;
-}
-
 const CAT_LABEL = { bloom: 'Energy', business: 'Business & Markets', health: 'Health', tech: 'AI & Tech', sports: 'Sports', popculture: 'Pop Culture' };
 
 const browser = await chromium.launch();
 let fails = 0;
 
+// AO2: fully offline + deterministic. realfix serves distinct per-category fixtures AND handles the
+// AN6 batch POST (the old bespoke GET-only stub broke after batching → the flaky "Martha 0x"). We
+// INJECT the duplicate Martha story + the mislabel-trap tornado story via realfix's extraItems hook,
+// so they arrive from EVERY feed of their category (several "sources" → the app clusters them) and
+// render through the real path. No live network.
 async function page(route) {
   const ctx = await browser.newContext({ viewport: { width: 1194, height: 900 }, deviceScaleFactor: 1 });
   const p = await ctx.newPage();
-  await installRealFixtures(p);
-  await p.route('**/api/feed**', async r => {
-    const u = new URL(r.request().url());
-    const feed = u.searchParams.get('url') || '';
-    let cat = 'general';
-    for (const c of ['popculture', 'sports', 'business', 'finance', 'bloom', 'tech', 'health']) if (new RegExp(c).test(feed)) cat = c;
-    if (/variety|pagesix|tmz|ew\.com|popculture/.test(feed)) cat = 'popculture';
-    if (/cbssports|espn|thespun|sports/.test(feed)) cat = 'sports';
-    if (/cnbc|bloomberg|business|energy|oilprice|cnbc\.com\/id\/19836768/.test(feed)) cat = feed.includes('19836768') ? 'bloom' : 'business';
-    if (/bbci|bbc|npr|guardian/.test(feed)) cat = 'general';
-    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: catFeed(cat), status: 200 }) });
-  });
+  await installRealFixtures(p, { extraItems: { popculture: MARTHA, sports: [TORNADO] } });
   await p.goto(BASE, { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => typeof window.__nav === 'function', { timeout: 12000 }).catch(() => {});
   if (route !== 'general') await p.evaluate(r => window.__nav(r), route).catch(() => {});
@@ -84,7 +70,11 @@ async function page(route) {
 // c) redundant labels on category pages + Home still labels
 for (const route of ['bloom', 'business', 'health', 'tech', 'sports']) {
   const { ctx, p } = await page(route);
-  const bad = await p.evaluate((expect) => [...document.querySelectorAll('.topic-tag')].map(t => (t.textContent || '').trim()).filter(t => t === expect), CAT_LABEL[route]);
+  // The feed/Top-Stories area must not repeat the page category as a TopicLabel. State of Play rows
+  // are allowed to KEEP their labels (comment c above), so exclude the SoP containers from the scan.
+  const bad = await p.evaluate((expect) => [...document.querySelectorAll('.topic-tag')]
+    .filter(t => !t.closest('.sop-strip, .sop-sidebar, .sop-hoist, .sop-mobile'))
+    .map(t => (t.textContent || '').trim()).filter(t => t === expect), CAT_LABEL[route]);
   if (bad.length === 0) console.log(`PASS redundant-label: 0 "${CAT_LABEL[route]}" TopicLabel on ${route} page`);
   else { fails++; console.log(`FAIL redundant-label: ${bad.length} "${CAT_LABEL[route]}" TopicLabel on ${route} page`); }
   await ctx.close();
