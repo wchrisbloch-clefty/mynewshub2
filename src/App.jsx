@@ -944,6 +944,13 @@ async function fetchFeedsBatched(feeds) {
 // and never a future age. Existing fmtDate call sites keep working; logic + tests live in
 // src/modules/freshness.js.
 function fmtDate(d) { return relTime(d); }
+// AI4.4: a one-line hero dek from the feed description — trimmed at a WORD boundary, never mid-word.
+function trimDek(s, max = 150) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  if (!t || t.length <= max) return t;
+  const cut = t.slice(0, max); const i = cut.lastIndexOf(' ');
+  return (i > 60 ? cut.slice(0, i) : cut).replace(/[\s,;:.–—-]+$/, '') + '…';
+}
 // X5c / O2: a SCHEDULED game shows its kickoff TIME (today -> "7:30 PM"; another day -> "Sun 1:00 PM"),
 // never 0/0 or an "—" placeholder. Falls back to the raw status when there is no parseable date.
 function fmtKickoff(d) {
@@ -4828,6 +4835,9 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .toh-card-lead .toh-title.is-long{font-size:var(--fs-headline);line-height:1.2;-webkit-line-clamp:6;}
 .toh-card-lead .toh-title.is-xlong{font-size:var(--fs-subhead);line-height:1.25;-webkit-line-clamp:7;}
 .toh-card-lead .toh-meta{font-size:var(--fs-meta);color:rgba(255,255,255,0.72);font-weight:600;font-family:var(--font-sans);} /* Z3: one meta token */
+/* AI4.4: hero dek — one feed sentence, max 2 lines, on-media over the image / ink on the no-image card. */
+.toh-card-lead .toh-dek{font-family:var(--font-sans);font-size:var(--fs-body);line-height:1.4;color:var(--on-media);opacity:0.92;margin:0 0 6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 3px rgba(0,0,0,0.6);}
+.toh-card-noimg .toh-dek{color:var(--text2);text-shadow:none;opacity:1;}
 /* G7f item 2: no-image lead — typographic (D5 style), NOT a giant watermark. Surface
    card, small-caps source kicker + oversized serif headline in ink. */
 .toh-card-noimg{background:var(--surface);border:1px solid var(--border);}
@@ -7777,6 +7787,8 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                   separate eyebrow, so every Top Stories row shows its topic in one consistent place
                   and the element count per row does not grow. */}
               <h3 className={`toh-title${(hero.title || '').length > 90 ? ' is-long' : ''}${(hero.title || '').length > 140 ? ' is-xlong' : ''}`}>{hero.title}</h3>
+              {/* AI4.4: one-line dek from the feed description (word-boundary trim). */}
+              {trimDek(hero.desc) && <p className="toh-dek">{trimDek(hero.desc)}</p>}
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
                 {(() => { const c = coverageOf(hero); const o = (c.core||0)+(c.specialist||0); const ageMin = hero.pubDate ? Math.round((Date.now()-new Date(hero.pubDate).getTime())/60000) : null; return (o>0||ageMin!=null) ? <> · <CoveragePips outlets={o} ageMin={ageMin}/></> : null; })()}
