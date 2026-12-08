@@ -156,6 +156,7 @@ const ForYouLane = lazy(() => import('./modules/interests/ForYouLane').then(m =>
 const SearchV2Panel = lazy(() => import('./modules/search-v2/SearchV2Panel').then(m => ({ default: m.SearchV2Panel })));
 // AI3: Radar tab — lazy chunk (0 bytes on first paint).
 const RadarPage = lazy(() => import('./modules/radar/RadarPage').then(m => ({ default: m.RadarPage })));
+const DevelopingRail = lazy(() => import('./modules/developing-rail').then(m => ({ default: m.DevelopingRail }))); // AI4.2
 const prefetchLazy = () => { import('./modules/concierge'); import('./modules/voices/ResolveModal'); import('./modules/x-pulse'); import('./modules/analyze/AnalyzePanel'); import('./modules/reader/ArticleReader'); prefetchCustomize(); Object.values(PAGE_IMPORTERS).forEach(f => f()); };
 // Icons: single set (lucide-react), fixed size per context — item 7.
 import { Settings, RefreshCw, Moon, Sun, User,
@@ -8522,6 +8523,14 @@ function FeedPage({ cat, ctx }) {
           </div>
           );
         })()}
+
+        {/* AI4.2: DEVELOPING RAIL — newest core-outlet items in the last 90 min, at the top of
+            News and each category. Text-only, lazy, reads the page's own items (no extra fetch). */}
+        {!activeKw && !activeSrc && !search && (
+          <Suspense fallback={null}>
+            <DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey}/>
+          </Suspense>
+        )}
 
         {/* ── HOME: Top Stories (image cards) — sits first; the text-only State of Play
             module below it provides a breathing-room break before the next image block
