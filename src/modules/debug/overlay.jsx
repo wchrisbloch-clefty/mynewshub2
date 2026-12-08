@@ -52,6 +52,9 @@ export function buildDeviceReport() {
     r.interactionLongTasks = (typeof window !== 'undefined' && window.__dbg && window.__dbg.longtasks) || null;
     // AL2: Trending signal health (per-signal ok/count/ms, lane sizes, region, cache age).
     r.trending = (typeof window !== 'undefined' && window.__tv2debug) || null;
+    // AP2: feed fan-out accounting — batch POSTs, urls/batch, single GETs, fallbacks, failures,
+    // retries, split by section. total /api/feed = batchPosts + singleGets. Pairs with network60s.
+    r.feedCalls = (typeof window !== 'undefined' && window.__dbg && window.__dbg.feedCalls) || null;
     const main = document.querySelector('.hub-main');
     r.headerHeight = main ? Math.round(main.getBoundingClientRect().top + window.scrollY) : null;
     // controls smaller than 44px in either dimension (ticker items excluded — known exception).
@@ -118,6 +121,23 @@ export function buildDeviceReport() {
         ? 'UNVERIFIED: generic-card matches are inferred from URL shape; not confirmed against a live publisher response in-sandbox (no feed egress).'
         : 'no generic-card match among these slots';
     } catch (e) { r.imagesError = String(e); }
+    // AP3: Top Stories image accounting — feed items that CARRY a usable image (per category, from
+    // loadCat) vs the slots that actually RENDERED one. A gap here means images are being dropped
+    // between the feed and the card (the regression); equal-ish means `empty` == genuinely no image.
+    try {
+      r.imagesInFeed = (window.__dbg && window.__dbg.imagesInFeed) || null;
+      const leadEl = document.querySelector('.toh-card-lead');
+      const leadImg = leadEl && leadEl.querySelector('img.toh-img');
+      const compactRows = [...document.querySelectorAll('.toh-compact-row')];
+      const rendered = (im) => !!(im && im.getAttribute('src') && (im.naturalWidth > 0 || !im.complete));
+      r.imagesRendered = {
+        leadHasImg: rendered(leadImg),
+        leadSlotFilled: !!leadEl, // lead is always a filled slot (image OR designed no-image card)
+        compactSlots: compactRows.length,
+        compactRendered: compactRows.filter((row) => rendered(row.querySelector('img.toh-compact-thumb'))).length,
+        emptySrcImgs: document.querySelectorAll('.toh-strip img[src=""]').length, // must be 0
+      };
+    } catch (e) { r.imagesRenderedError = String(e); }
   } catch (e) { r.error = String(e); }
   return r;
 }

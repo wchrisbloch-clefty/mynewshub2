@@ -934,9 +934,9 @@ async function fetchRSS(url, fallbackUrl, mergeFallbackUrl) {
 }
 // AN6: batched category load — orchestration lives in the lazy feed-fetch chunk (out of the
 // initial bundle); this is a thin wrapper that supplies the proxy GET + batch POST fetchers.
-async function fetchFeedsBatched(feeds) {
+async function fetchFeedsBatched(feeds, section) {
   if (!await ensureFeedFetch()) return new Map();
-  return _ff.loadFeeds(feeds, { doFetch: _doFetch, batch: _batch, gnews: _ff.gnewsFallback });
+  return _ff.loadFeeds(feeds, { doFetch: _doFetch, batch: _batch, gnews: _ff.gnewsFallback, section });
 }
 
 // ─── FORMATTERS ───────────────────────────────────────────────────────────────
@@ -9468,7 +9468,7 @@ export default function App() {
     // AN6: batch the category's feeds (≤12 primary URLs per /api/feed POST) instead of one GET each.
     const on=(feeds[cat]||[]).filter(f=>f.on);
     const t0=Date.now();
-    const byFeed=await fetchFeedsBatched(on);
+    const byFeed=await fetchFeedsBatched(on, cat);
     const ms=Date.now()-t0;
     on.forEach(f=>{
       const {items=[],status,reason,usedFallback}=byFeed.get(f)||{};
@@ -9486,6 +9486,10 @@ export default function App() {
     if (DEBUG && typeof window !== 'undefined' && window.__dbg) window.__dbg.promo = (window.__dbg.promo||0) + (results.length - clean.length);
     // ADD-3.3: an image reused across >=3 items is a shared stock/placeholder → treat as missing.
     const rep = repeatedImageUrls(clean); if (rep.size) clean.forEach(a=>{ if(a.img && rep.has(a.img)) a.img=''; });
+    // AP3: record how many of THIS category's loaded items carry a usable image (after the
+    // stock-image blanking above), so the ?debug report can compare feed-images vs rendered slots
+    // and prove images are not being dropped. hasUsableImage already imported for the image path.
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; (window.__dbg.imagesInFeed = window.__dbg.imagesInFeed || {})[cat] = { total: clean.length, withImage: clean.filter(a => hasUsableImage(a.img)).length }; } catch {} }
     setArts(a=>({...a,[cat]:clean}));
     setPendingNew(p=>({...p,[cat]:[]}));   // fresh load supersedes any staged items
     setLastUpdated(prev => ({...prev, [cat]: Date.now()}));
@@ -9623,7 +9627,7 @@ export default function App() {
     // AN6: batch the 9 podcast feeds into ONE /api/feed call at first load (was 9 separate GETs).
     ric(async () => {
       PODCAST_FEEDS.forEach(p => setPodLoading(l => ({ ...l, [p.name]: true })));
-      const by = await fetchFeedsBatched(PODCAST_FEEDS);
+      const by = await fetchFeedsBatched(PODCAST_FEEDS, 'podcasts');
       PODCAST_FEEDS.forEach(p => { const r = by.get(p); if (r) setPodEps(prev => ({ ...prev, [p.name]: (r.items || []).map(e => ({ ...e, show: p.name, host: p.host, emoji: p.emoji })) })); setPodLoading(l => ({ ...l, [p.name]: false })); });
     });
     configureScores(fetchAllScores); // I1: wire the store's fetcher, then load once

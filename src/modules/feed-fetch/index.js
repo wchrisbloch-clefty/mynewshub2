@@ -14,12 +14,26 @@ export function gnewsFallback(url) {
   } catch { return ''; }
 }
 
+// AP2: instrumentation — count EVERY real /api/feed request (batch POST + single GET), split by
+// kind and by section, so the ?debug report can show WHERE the first-load fan-out comes from.
+// Zero-cost in production: writes only when window.__dbg already exists (set under ?debug=1).
+function fcStats() {
+  if (typeof window === 'undefined' || !window.__dbg) return null;
+  return (window.__dbg.feedCalls = window.__dbg.feedCalls || { batchPosts: 0, urlsPerBatch: [], singleGets: 0, fallbacks: 0, failures: 0, retries: 0, bySection: {} });
+}
+function fcSection(s) {
+  const st = fcStats(); if (!st || !s) return null;
+  return (st.bySection[s] = st.bySection[s] || { batchPosts: 0, fallbacks: 0, singleGets: 0, failures: 0 });
+}
+
 // AH2: the /api/feed proxy fetch, built in this lazy chunk (takes App's fetchWithTimeout) so it stays
 // out of the initial bundle. Returns { items, status } with the real upstream status.
 export function makeProxyFetch(fetchWithTimeout) {
   return async u => {
+    const st = fcStats(); if (st) st.singleGets++;
     const r = await fetchWithTimeout(`/api/feed?url=${encodeURIComponent(u)}`, 10000);
     if (r.ok) { const d = await r.json(); return { items: d.items || [], status: d.status || ((d.items && d.items.length) ? 200 : 0) }; }
+    if (st) st.failures++;
     return { items: [], status: r.status || 0 };
   };
 }
@@ -29,16 +43,17 @@ export function makeProxyFetch(fetchWithTimeout) {
 // the caller can fall back to per-feed GET.
 export function makeBatchFetch(fetchWithTimeout) {
   return async (urls) => {
+    const st = fcStats(); if (st) { st.batchPosts++; st.urlsPerBatch.push(urls.length); }
     try {
       const r = await fetchWithTimeout('/api/feed', 12000, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls }),
       });
-      if (!r.ok) return null;
+      if (!r.ok) { if (st) st.failures++; return null; }
       const d = await r.json();
       const map = new Map();
       for (const res of (d.results || [])) map.set(res.url, { items: res.items || [], status: res.status || 0, error: res.error });
       return map;
-    } catch { return null; }
+    } catch { if (st) st.failures++; return null; }
   };
 }
 
@@ -52,24 +67,59 @@ export async function fetchFallbackOnly(url, { fallbackUrl, mergeFallbackUrl, gn
   return { items: [], status: primaryStatus, usedFallback: true, reason: 'no items' };
 }
 
-// AN6: load a whole category's feeds with FEW requests, from this LAZY chunk (keeps the orchestration
-// out of the initial bundle). Simple feeds → batched POSTs of ≤12 primary URLs; a batch-empty feed
-// tries ONLY its fallback; thin-MERGE feeds keep the per-feed path. Returns Map(feed → result).
-export async function loadFeeds(feeds, { doFetch, batch, gnews } = {}) {
+// AN6 + AP2: load a whole category's feeds with FEW requests, from this LAZY chunk (keeps the
+// orchestration out of the initial bundle). Two batched passes:
+//   PASS 1 — batch all simple PRIMARY urls (≤12/POST).
+//   PASS 2 — AP2 fix: the feeds that came back empty each need a fallback. The OLD code fetched
+//            those fallbacks with ONE GET PER FEED — on live feeds, where many primaries are
+//            blocked/slow, that is where the ~144 first-load fan-out came from. Now we collect the
+//            fallback urls and BATCH them (≤12/POST) too. Same fallback urls fetched → ZERO
+//            coverage loss, but the request count drops from O(empty feeds) to O(empty feeds / 12).
+// thin-MERGE feeds (just DCF + VentureBeat per category) keep the per-feed merge path.
+// Returns Map(feed → result). `section` is for the debug breakdown only.
+export async function loadFeeds(feeds, { doFetch, batch, gnews, section } = {}) {
   const out = new Map();
+  const sec = fcSection(section);
   const simple = (feeds || []).filter(f => !f.mergeFallbackUrl);
   const complex = (feeds || []).filter(f => f.mergeFallbackUrl);
   const per = f => fetchWithFallback(f.url, { fallbackUrl: f.fallbackUrl, mergeFallbackUrl: f.mergeFallbackUrl, gnews, doFetch });
   if (!batch) { await Promise.all((feeds || []).map(async f => out.set(f, await per(f)))); return out; }
+
+  // PASS 1 — primaries, batched.
+  const empties = []; // feeds whose primary returned nothing → candidates for a fallback
   for (let i = 0; i < simple.length; i += 12) {
     const chunk = simple.slice(i, i + 12);
+    if (sec) sec.batchPosts++;
     const res = await batch(chunk.map(f => f.url));
-    await Promise.all(chunk.map(async f => {
+    chunk.forEach(f => {
       const r = res && res.get(f.url);
       if (r && r.items && r.items.length) out.set(f, { items: r.items, status: r.status || 200, usedFallback: false, reason: '' });
-      else out.set(f, await fetchFallbackOnly(f.url, { fallbackUrl: f.fallbackUrl, mergeFallbackUrl: f.mergeFallbackUrl, gnews, doFetch, primaryStatus: (r && r.status) || 0 }));
-    }));
+      else empties.push({ f, primaryStatus: (r && r.status) || 0 });
+    });
   }
+
+  // PASS 2 — AP2: batch the fallbacks for the empties (never re-fetch a primary).
+  const withFb = [], withoutFb = [];
+  for (const e of empties) {
+    const fb = e.f.fallbackUrl || (gnews ? gnews(e.f.url) : '');
+    if (fb && fb !== e.f.url) withFb.push({ ...e, fb }); else withoutFb.push(e);
+  }
+  withoutFb.forEach(e => out.set(e.f, { items: [], status: e.primaryStatus, usedFallback: false, reason: `unavailable${e.primaryStatus ? ` (${e.primaryStatus})` : ''}` }));
+  const gstat = fcStats();
+  for (let i = 0; i < withFb.length; i += 12) {
+    const chunk = withFb.slice(i, i + 12);
+    if (sec) { sec.batchPosts++; sec.fallbacks += chunk.length; }
+    if (gstat) gstat.fallbacks += chunk.length; // global fallback-feed count (POSTs are counted in makeBatchFetch)
+    const res = await batch(chunk.map(e => e.fb));
+    chunk.forEach(e => {
+      const r = res && res.get(e.fb);
+      if (r && r.items && r.items.length) out.set(e.f, { items: r.items, status: 200, usedFallback: true, via: 'Google News', reason: '' });
+      else out.set(e.f, { items: [], status: e.primaryStatus, usedFallback: true, reason: 'no items' });
+    });
+  }
+
+  // thin-MERGE feeds keep the per-feed merge path (few per category).
+  if (sec) sec.singleGets += complex.length;
   await Promise.all(complex.map(async f => out.set(f, await per(f))));
   return out;
 }
