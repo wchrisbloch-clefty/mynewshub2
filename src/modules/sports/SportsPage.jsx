@@ -14,6 +14,7 @@ import { dbgRender, dbgMount } from '../debug';
 import { isPromoItem } from '../breaking'; // K3: promo filter for the team wide/gap scans
 import { CatIcon, SHOW_CHIP_ICONS } from '../cat-icon'; // U3: one quiet chip-icon treatment (off in Batch U)
 import { selectSportsBreaking } from './breaking-select'; // AF4.2: Breaking-in-sports gate (pure)
+import { LocalTeamsPanel } from '../local-teams'; // AI4.3: local teams headlines panel (sports chunk)
 
 // Per-league keyword sets (lifted to module scope, P5) so the feed filter AND the index-tile
 // counts share ONE source of truth — a tile's number is exactly what selecting it would show.
@@ -355,6 +356,12 @@ export function SportsPage({ ctx }) {
               </button>
             ))}
           </div>
+        )}
+
+        {/* AI4.3: LOCAL TEAMS panel — each default/followed team's 2 latest headlines from the
+            loaded sports feed (text-only; collapsible on phone, open ≥768). No scores here. */}
+        {!teamName && !activeSrc && !search && (
+          <LocalTeamsPanel items={arts.sports || sorted || []} followed={followedTeams} onRead={onRead} fmtAge={(m) => (m < 1 ? 'now' : m < 60 ? `${m}m` : `${Math.round(m / 60)}h`)}/>
         )}
 
         {/* ── TEAM CHIP RAIL (Tier 3) — reuses sport-tabs styling ── */}
