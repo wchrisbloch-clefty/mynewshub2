@@ -10,6 +10,8 @@
 // curated primaries. Standalone file; does not touch other /api functions.
 
 import { makeQueryCache, makeThrottle, normQuery, originAllowed, clientIp } from '../lib/search-guard.js';
+// AO5: warm-instance 10-min cache for mode=newsletters (content changes slowly; no key leaks).
+let _nlCache = null;
 // R2: warm-instance query cache + per-IP throttle for mode=search (bounded; in-memory by design).
 const _SEARCH_CACHE = makeQueryCache();
 const _SEARCH_THROTTLE = makeThrottle();
@@ -107,6 +109,20 @@ export default async function handler(req, res) {
       return res.status(200).json({ results: [], provider: 'handoff', note: 'Web search unavailable — use the buttons.', capLeft: 0, handoffs });
     }
   }
+  // AO5: SmartBrief inbound READ path. Returns the latest ≤3 newsletters per publisher from
+  // public.newshub_newsletters (server key only — never a key to the client); [] when the table is
+  // empty or no server key is configured. Cached 10 min in-function (the content changes slowly).
+  if (body.mode === 'newsletters') {
+    try {
+      const now = Date.now();
+      if (_nlCache && now - _nlCache.at < 10 * 60e3) return res.status(200).json({ newsletters: _nlCache.v, cached: true });
+      const { readNewsletters } = await import('../lib/newsletters-read.js');
+      const nl = await readNewsletters({});
+      _nlCache = { at: now, v: nl };
+      return res.status(200).json({ newsletters: nl });
+    } catch { return res.status(200).json({ newsletters: [] }); }
+  }
+
   const keywords = (Array.isArray(body.keywords) ? body.keywords : []).filter(Boolean).slice(0, 4);
   const followedNorm = (Array.isArray(body.followedSources) ? body.followedSources : []).map(norm).filter(Boolean);
   const category = String(body.category || 'general');
