@@ -147,3 +147,9 @@
 .cp-int-addlbl { font-size: var(--fs-meta); }
 .cp-int-group { margin-top: var(--s3); }
 .cp-int-grouphead { font-size: var(--fs-label); color: var(--text3); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; margin-bottom: 4px; }
+
+/* AP1: Owner access section (replaces inline styles; lazy chunk; tokens only). */
+.cp-owner-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.cp-owner-ok { font-size: var(--fs-meta); font-weight: 600; color: var(--green); }
+.cp-owner-clear { width: auto; padding: 4px 12px; font-size: var(--fs-label); }
+.cp-owner-input { margin-top: 10px; }

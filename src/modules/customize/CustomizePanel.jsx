@@ -17,6 +17,40 @@ import { AETHER_PEOPLE, AETHER_X_VOICES } from '../voices/aether-import'; // AG5
 import { bulkAccept } from '../voices/bulk-accept'; // AH1: bulk accept-all (lazy chunk)
 import './CustomizePanel.css'; // AG1.3/AG6.1: lazy-chunk styles (kept out of initial GLOBAL_CSS)
 
+// AP1 — Owner access (device-local). Stores the SmartBrief owner token under this raw key (no
+// pref prefix, so it is never swept into account sync). Self-contained: writes straight to
+// localStorage, never through onSave, and never re-displays or logs the token value.
+const OWNER_TOKEN_KEY = 'mnh_owner_token';
+function OwnerAccessSection() {
+  const [has, setHas] = useState(() => { try { return !!localStorage.getItem(OWNER_TOKEN_KEY); } catch { return false; } });
+  const [val, setVal] = useState('');
+  const save = () => {
+    const t = val.trim(); if (!t) return;
+    try { localStorage.setItem(OWNER_TOKEN_KEY, t); setHas(true); } catch {}
+    setVal(''); // drop the value from React state the instant it is saved
+  };
+  const clear = () => { try { localStorage.removeItem(OWNER_TOKEN_KEY); } catch {} setHas(false); setVal(''); };
+  return (
+    <div className="cp-sec">
+      <div className="cp-lbl">Owner access</div>
+      <div className="cp-desc">SmartBrief “From your inbox” shows your subscriber-only newsletter headlines. It stays silent until you paste your owner token here — once per device. The token is stored only on this device, never shown again, and only ever leaves as a header to your own server. {has ? 'A token is saved on this device.' : 'No token on this device yet — SmartBrief will stay empty.'}</div>
+      {has ? (
+        <div className="cp-owner-row">
+          <span className="cp-owner-ok">Saved on this device ✓</span>
+          <button className="cp-del cp-owner-clear" onClick={clear}>Clear</button>
+        </div>
+      ) : (
+        <div className="cp-add-src cp-owner-input">
+          <input className="cp-input" type="password" autoComplete="off" spellCheck={false} aria-label="Owner token"
+            placeholder="Paste owner token" value={val} onChange={e=>setVal(e.target.value)}
+            onKeyDown={e=>{ if(e.key==='Enter') save(); }}/>
+          <button className="cp-btn" onClick={save} disabled={!val.trim()}>Save token</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Moved from App with the panel (its only consumer).
 const CAT_LABELS = { general: 'News', sports: 'Sports', business: 'Business', finance: 'Markets', bloom: 'Energy', tech: 'AI & Tech', popculture: 'Pop Culture', comedy: 'Comedy' };
 const PLAT_LABELS = { twitter: '𝕏', linkedin: 'in', instagram: 'IG', youtube: '▶' };
@@ -161,9 +195,9 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
         <div className="cp-head"><span className="cp-title">Customize</span><button className="cp-x" onClick={onClose}><XIcon size={13} aria-hidden="true"/></button></div>
         <div className="cp-body">
           <div className="cp-sec-tabs">
-            {['interests','keywords','alerts','sources','social','voices','watchlist','teams','local','datastrip','briefing'].map(t=>(
+            {['interests','keywords','alerts','sources','social','voices','watchlist','teams','local','datastrip','briefing','owner'].map(t=>(
               <button key={t} className={`cp-sec-tab ${secTab===t?'active':''}`} onClick={()=>setSecTab(t)}>
-                {t==='interests'?'Interests':t==='keywords'?'Keywords':t==='alerts'?'Alerts':t==='sources'?'Sources':t==='social'?'Social':t==='voices'?'Voices':t==='watchlist'?'Watchlist':t==='teams'?'Teams':t==='local'?'Local':t==='briefing'?'Briefing':'Data Strip'}
+                {t==='interests'?'Interests':t==='keywords'?'Keywords':t==='alerts'?'Alerts':t==='sources'?'Sources':t==='social'?'Social':t==='voices'?'Voices':t==='watchlist'?'Watchlist':t==='teams'?'Teams':t==='local'?'Local':t==='briefing'?'Briefing':t==='owner'?'Owner access':'Data Strip'}
               </button>
             ))}
           </div>
@@ -711,6 +745,8 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
               </div>
             </div>
           )}
+
+          {secTab==='owner' && <OwnerAccessSection/>}
 
           <button className="cp-save" onClick={()=>onSave({feeds:lf,kw:lk,alerts:la,urgent:lu,social:ls,watchlist:lw,teams:lt,weatherCities:lwx,hiddenIndices:lhi,briefingExclude:lbe,briefingSources:lbs})}>Save & Refresh</button>
         </div>

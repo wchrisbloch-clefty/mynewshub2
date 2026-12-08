@@ -109,11 +109,19 @@ export default async function handler(req, res) {
       return res.status(200).json({ results: [], provider: 'handoff', note: 'Web search unavailable — use the buttons.', capLeft: 0, handoffs });
     }
   }
-  // AO5: SmartBrief inbound READ path. Returns the latest ≤3 newsletters per publisher from
+  // AO5 + AP1: SmartBrief inbound READ path. Returns the latest ≤3 newsletters per publisher from
   // public.newshub_newsletters (server key only — never a key to the client); [] when the table is
   // empty or no server key is configured. Cached 10 min in-function (the content changes slowly).
+  //
+  // AP1 — OWNER GATE: this content is CB's subscriber-only inbox, so the request must carry the
+  // owner token (x-newshub-owner == env NEWSHUB_OWNER_TOKEN). The gate runs BEFORE the cache read,
+  // so a non-owner can never be served a cached owner response, and any miss returns the same
+  // empty 200 with no hint why. The cache therefore only ever holds, and only ever serves, data
+  // to an authenticated owner.
   if (body.mode === 'newsletters') {
     try {
+      const { ownerOk } = await import('../lib/owner-gate.js');
+      if (!ownerOk(req.headers)) return res.status(200).json({ newsletters: [] });
       const now = Date.now();
       if (_nlCache && now - _nlCache.at < 10 * 60e3) return res.status(200).json({ newsletters: _nlCache.v, cached: true });
       const { readNewsletters } = await import('../lib/newsletters-read.js');

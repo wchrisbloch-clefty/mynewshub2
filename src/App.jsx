@@ -1585,11 +1585,19 @@ function isPaywalled(link) {
 }
 
 // ─── WEB SEARCH — Google News RSS (recent articles) + DuckDuckGo fallback ────
-// AO5: SmartBrief read — POST {mode:'newsletters'} to the existing /api/discover (server key only).
+// AO5 + AP1: SmartBrief read — POST {mode:'newsletters'} to the existing /api/discover (server key only).
 // Returns [] on any failure / empty table. No secret ever reaches the client.
+// AP1 OWNER GATE: the endpoint only answers with the owner token in the x-newshub-owner header.
+// The token lives device-locally under OWNER_TOKEN_KEY (set once in Customize → Owner access).
+// With no token on this device we make NO call at all and return [] — the card falls to its empty
+// state. The token is read here only to attach the header; it is never logged.
+const OWNER_TOKEN_KEY = 'mnh_owner_token';
+function getOwnerToken() { try { return localStorage.getItem(OWNER_TOKEN_KEY) || ''; } catch { return ''; } }
 async function fetchNewsletters() {
+  const token = getOwnerToken();
+  if (!token) return []; // no owner token on this device → no network call
   try {
-    const r = await fetchWithTimeout('/api/discover', 10000, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'newsletters' }) });
+    const r = await fetchWithTimeout('/api/discover', 10000, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-newshub-owner': token }, body: JSON.stringify({ mode: 'newsletters' }) });
     if (!r.ok) return [];
     const d = await r.json();
     return Array.isArray(d.newsletters) ? d.newsletters : [];
