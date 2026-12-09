@@ -30,7 +30,9 @@ const built = buildTrends({ signals, clusters, interests: [], ring: [], caps: { 
 ok(built.in.length >= 3, `In-your-world seeded to ≥3 from feed (got ${built.in.length})`);
 ok(built.in.every((t) => inFocus(t.matchedTitle || t.term)), 'every seeded In item is genuinely in CB\'s lanes');
 ok(built.in.every((t) => /outlets in your lanes|outlets|Trends|Wikipedia|Hacker|GDELT/.test(t.why || '') ), 'every In item carries a why-line');
-ok(built.in.some((t) => t.seeded && /\d+ outlets in your lanes/.test(t.why)), 'seeded items are labeled from the feed (N outlets in your lanes)');
+ok(built.in.some((t) => t.seeded && /\d+ outlets? · your (lanes|interests)/.test(t.why)), 'seeded items are labeled from the feed (N outlets · your lanes)');
+// AQ6: buildTrends returns candidate-set sizes for the debug report
+ok(built._candidates && built._candidates.inFocus >= 3, 'buildTrends reports candidate set sizes (inFocus ≥3)');
 // off-lane feed clusters (cafe, art walk) are NOT seeded into In
 ok(!built.in.some((t) => /cafe|art walk/i.test(t.term)), 'off-lane feed clusters never seeded into In');
 // the Beyond global trend did not leak into In

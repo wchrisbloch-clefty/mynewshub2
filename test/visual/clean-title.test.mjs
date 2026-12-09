@@ -1,7 +1,7 @@
 // AP5 — cleanTitle(title, source): strip a trailing " - Publisher" / " | Publisher" when it matches
 // the item's source (exact or known alias) or a known publisher; NEVER a dash that is part of the
 // headline. Exact strings from CB's live State-of-Play report + a counter-example.
-import { cleanTitle, stripPublisherSuffix } from '../../lib/titles.js';
+import { cleanTitle, stripPublisherSuffix, repeatedSuffixes, stripSuffixes } from '../../lib/titles.js';
 
 let pass = 0, fail = 0;
 const eq = (got, want, m) => { if (got === want) pass++; else { fail++; console.log(`FAIL: ${m}\n   got:  ${got}\n   want: ${want}`); } };
@@ -24,6 +24,22 @@ eq(cleanTitle('Half-Life 3 - what we know so far', 'IGN'), 'Half-Life 3 - what w
 eq(cleanTitle('A record $8 billion payout', 'CNBC'), 'A record $8 billion payout', 'no separator → unchanged');
 // Source mismatch: do NOT strip a trailing name that is not this item's source nor a known publisher
 eq(cleanTitle('City council meeting recap - Springfield Gazette', 'Houston Chronicle'), 'City council meeting recap - Springfield Gazette', 'unknown non-source publisher kept (not in list, not the source)');
+
+// ── AQ5: host-derived publisher (the suffix matches the host, not a known name) ──
+eq(cleanTitle('Coherent ships a new 800G transceiver - Lightwave Online', '', 'https://www.lightwaveonline.com/x'), 'Coherent ships a new 800G transceiver', 'host-derived: Lightwave Online ↔ lightwaveonline.com');
+eq(cleanTitle('Daily AI roundup for builders - Superpower Daily', '', 'https://superpowerdaily.com/p/123'), 'Daily AI roundup for builders', 'host-derived: Superpower Daily ↔ superpowerdaily.com');
+eq(cleanTitle('Houston gas prices tick up this week - NewsBreak: Local News & Alerts', '', 'https://www.newsbreak.com/a/1'), 'Houston gas prices tick up this week', 'host-derived first-segment: NewsBreak: … ↔ newsbreak.com');
+// without a matching host it is kept (no false strip)
+eq(cleanTitle('Coherent ships a new 800G transceiver - Lightwave Online', '', 'https://example.com/x'), 'Coherent ships a new 800G transceiver - Lightwave Online', 'host mismatch → suffix kept');
+// a real headline dash is never stripped by the host rule
+eq(cleanTitle('Biden - Trump debate: what to watch', 'CNN', 'https://cnn.com/x'), 'Biden - Trump debate: what to watch', 'headline dash kept (host rule)');
+
+// ── AQ5: repeated-suffix set pass ──
+const set = ['A story - Patch', 'B story - Patch', 'C story - Patch', 'D headline - what to watch'];
+const rep = repeatedSuffixes(set);
+eq(rep.has('Patch') && !rep.has('what to watch'), true, 'repeatedSuffixes: " - Patch" (3×) flagged, singleton not');
+eq(stripSuffixes('A story - Patch', rep), 'A story', 'stripSuffixes removes the repeated " - Patch"');
+eq(stripSuffixes('D headline - what to watch', rep), 'D headline - what to watch', 'stripSuffixes keeps a non-repeated suffix');
 
 console.log(`\nCLEAN-TITLE — ${fail} failures, ${pass} passed`);
 console.log(fail ? 'FAIL' : 'ALL PASS');

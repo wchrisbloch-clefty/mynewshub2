@@ -78,7 +78,8 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
       // When every external signal failed, carry the lanes with our own clusters so the surface
       // is never empty (the "Heating up" fallback).
       const heating = st === 'error' ? heatingUp(clusters) : [];
-      const dbg = { status: st, signals: sig, region, laneIn: inLane.length, laneBeyond: beyondLane.length, heating: heating.length, cacheAgeMin: cacheAgeMin(Number(sessionStorage.getItem('tv2_at')) || null) };
+      // AQ6: candidate-set sizes + the WHY of each In item, so the report explains a thin lane.
+      const dbg = { status: st, signals: sig, region, laneIn: inLane.length, laneBeyond: beyondLane.length, heating: heating.length, cacheAgeMin: cacheAgeMin(Number(sessionStorage.getItem('tv2_at')) || null), candidates: built._candidates || null, inWhy: inLane.slice(0, 6).map((t) => ({ term: t.term, why: t.why, via: t.qualifiedVia || (t.signals || []).join('+') })) };
       try { sessionStorage.setItem('tv2_at', String(Date.now())); } catch { /* */ }
       if (typeof window !== 'undefined') window.__tv2debug = dbg;
       setDebug(dbg); setStatus(st);
@@ -143,20 +144,32 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
 
       {status === 'ok' && (
         <>
-          <div className="tv2-lane">
-            <div className="tv2-lane-label">In your world</div>
-            {inLane.length > 0
-              ? <div className="tv2-chips">{inLane.map((t) => Chip(t, false))}</div>
-              : (interests.length < 3 && onSetInterests
-                  ? <button className="tv2-setint" onClick={onSetInterests}>Set your interests →</button>
-                  : <div className="tv2-empty">{TRENDING_COPY.inEmpty}</div>)}
-          </div>
-          {(variant === 'page' || beyondLane.length > 0) && (
+          {/* AQ6: an empty lane renders NOTHING on the strip — the strip is one block of whichever
+              lanes have items. The full page keeps an informative empty message. */}
+          {inLane.length > 0 && (
+            <div className="tv2-lane">
+              <div className="tv2-lane-label">In your world</div>
+              <div className="tv2-chips">{inLane.map((t) => Chip(t, false))}</div>
+            </div>
+          )}
+          {inLane.length === 0 && variant === 'page' && (
+            <div className="tv2-lane">
+              <div className="tv2-lane-label">In your world</div>
+              {interests.length < 3 && onSetInterests
+                ? <button className="tv2-setint" onClick={onSetInterests}>Set your interests →</button>
+                : <div className="tv2-empty">{TRENDING_COPY.inEmpty}</div>}
+            </div>
+          )}
+          {beyondLane.length > 0 && (
             <div className="tv2-lane">
               <div className="tv2-lane-label">Beyond your world</div>
-              {beyondLane.length > 0
-                ? <div className="tv2-chips">{beyondLane.map((t) => Chip(t, true))}</div>
-                : <div className="tv2-empty">{TRENDING_COPY.beyondEmpty}</div>}
+              <div className="tv2-chips">{beyondLane.map((t) => Chip(t, true))}</div>
+            </div>
+          )}
+          {beyondLane.length === 0 && variant === 'page' && (
+            <div className="tv2-lane">
+              <div className="tv2-lane-label">Beyond your world</div>
+              <div className="tv2-empty">{TRENDING_COPY.beyondEmpty}</div>
             </div>
           )}
         </>

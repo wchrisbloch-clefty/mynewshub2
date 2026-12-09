@@ -24,6 +24,28 @@ import { makePersistentBudget } from '../lib/fc-budget.js';
 import { isSafeHttpUrl, safeFetch } from '../lib/url-guard.js';
 import { supabaseDebugStatus } from '../lib/supabase-env.js';
 import { webSearchDebug } from '../lib/search-web.js';
+import { fetchTextGuarded } from '../lib/guarded-fetch.js'; // AQ4: head fetch for og:image (SSRF guard + byte cap)
+import { makeThrottle, clientIp } from '../lib/search-guard.js'; // AQ4: per-IP og throttle
+
+// AQ4 — og:image ENRICHMENT. Fetches only the page head (≤100 KB) via the guarded fetch (manual
+// redirect loop re-running isSafeHttpUrl each hop + the byte cap), parses og:image / twitter:image,
+// resolves relative URLs, returns HTTPS only. Never Firecrawl, never proxies image bytes. Cached in a
+// warm-instance map (1h) + per-IP throttled. Google-News redirect links are skipped (they are not the
+// real article). This is a new MODE on the existing endpoint — zero new api/ files.
+const _ogCache = new Map();
+const OG_TTL = 60 * 60e3;
+const _ogThrottle = makeThrottle(120, 10 * 60e3); // 120 head fetches / 10 min / IP
+export function parseOgImage(html, base) {
+  const h = String(html || '');
+  const pick = (re) => { const m = h.match(re); return m ? m[1] : ''; };
+  let img = pick(/<meta[^>]+property=["']og:image(?::url)?["'][^>]+content=["']([^"']+)["']/i)
+    || pick(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image(?::url)?["']/i)
+    || pick(/<meta[^>]+name=["']twitter:image(?::src)?["'][^>]+content=["']([^"']+)["']/i)
+    || pick(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image(?::src)?["']/i);
+  if (!img) return '';
+  try { img = new URL(img.trim(), base).href; } catch { return ''; }
+  return /^https:\/\//i.test(img) ? img : ''; // https only (after resolving relative URLs)
+}
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 const ARTICLE_HEADERS = {
@@ -148,6 +170,22 @@ export default async function handler(req, res) {
   // link-local/metadata host). A YouTube id still parses from the raw URL below, so reject only when
   // it is neither a safe http(s) URL nor a recognizable YouTube link.
   if (!isSafeHttpUrl(url) && !youtubeId(url)) return res.status(200).json({ error: 'blocked-url', reason: 'upstream-error', kind: req.query.kind || 'article' });
+
+  // AQ4: og:image enrichment mode. ?og=1 → { image } (HTTPS, resolved) or ''.
+  if (/^(1|true|yes)$/i.test((req.query.og || '').toString())) {
+    const ckOg = url.toLowerCase();
+    if (!/^https:\/\//i.test(url) || /(^|\.)news\.google\.com/i.test(url)) return res.status(200).json({ image: '', skip: 'gnews-or-insecure' });
+    const cachedOg = _ogCache.get(ckOg);
+    if (cachedOg && Date.now() - cachedOg.at < OG_TTL) return res.status(200).json({ image: cachedOg.v, cached: true });
+    if (!_ogThrottle(clientIp(req.headers || {}))) return res.status(200).json({ image: '', throttled: true });
+    try {
+      const r = await fetchTextGuarded(url, { headers: ARTICLE_HEADERS, timeoutMs: 6000, maxBytes: 100 * 1024 });
+      if (!r.ok) { _ogCache.set(ckOg, { at: Date.now(), v: '' }); return res.status(200).json({ image: '', err: r.err || ('http-' + r.status) }); }
+      const img = parseOgImage(r.text, url);
+      _ogCache.set(ckOg, { at: Date.now(), v: img });
+      return res.status(200).json({ image: img });
+    } catch { return res.status(200).json({ image: '' }); }
+  }
 
   const ck = url.toLowerCase();
   const hit = cache.get(ck);

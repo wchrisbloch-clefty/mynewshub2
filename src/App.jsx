@@ -110,7 +110,7 @@ function MarketsSurface(props) { return <Suspense fallback={null}><MarketsSurfac
 import { parseRoute, buildPath } from './modules/routing';
 import { migrateFeedsZ2, migrateFeedsAE, FEEDS_MIG_V } from './modules/feeds-migrate';
 import { PROMPT_VERSION } from '../lib/ai-models.js';
-import { cleanTitle, dekIsRedundant } from '../lib/titles.js'; // AP5/AP4: suffix stripping + dek-repeat guard
+import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
 import { TIER_LABEL, tagProvenance, TierBadge } from './modules/provenance';
 const ChatBot = lazy(() => import('./modules/concierge').then(m => ({ default: m.ChatBot })));
 const AnalyzePanel = lazy(() => import('./modules/analyze/AnalyzePanel').then(m => ({ default: m.AnalyzePanel })));
@@ -1645,6 +1645,20 @@ async function fetchNewsletters() {
     const d = await r.json();
     return Array.isArray(d.newsletters) ? d.newsletters : [];
   } catch { return []; }
+}
+// AQ4: og:image enrichment — ask the server (extract ?og=1) for a page's og:image / twitter:image.
+// Google-News redirect links and non-https are skipped client-side; results cached in sessionStorage
+// (per URL) so a story is never re-fetched. Returns '' on any miss. The server never proxies bytes.
+async function enrichImage(link) {
+  if (!link || !/^https:\/\//i.test(link) || /news\.google\.com/i.test(link)) return '';
+  try { const c = sessionStorage.getItem('ogimg_' + link); if (c !== null) return c; } catch {}
+  try {
+    const r = await fetchWithTimeout(`/api/extract?og=1&url=${encodeURIComponent(link)}`, 8000);
+    if (!r.ok) return '';
+    const d = await r.json(); const img = (d && d.image) || '';
+    try { sessionStorage.setItem('ogimg_' + link, img); } catch {}
+    return img;
+  } catch { return ''; }
 }
 async function fetchWebSearch(query) {
   // Primary: Google News RSS via existing CORS proxy chain — returns real recent articles
@@ -9627,8 +9641,12 @@ export default function App() {
       const rc=skipped?'skipped':(reason||(okFresh?'':'empty'));
       fhUpdates[f.name]={code:status||0, ok, reason:rc, usedFallback:!!usedFallback, stale};
       srcDbg.push({ id:f.url, name, category:cat, status: okFresh?'ok':(stale?'stale':(skipped?'skipped':'down')), reason: stale?`stale(${lgcAge}m)`:rc, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
-      used.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name),source:name,cat,_tier:feedTier(f),_stale:stale||undefined});});
+      used.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined});});
     });
+    // AQ5: a trailing " - X" / " | X" that repeats on ≥3 items in this set is a publisher/section tag
+    // the per-item rule missed (host blocked, GNews <source> differs) — strip it across the board.
+    const repSfx = repeatedSuffixes(results.map(r=>r.title));
+    if (repSfx.size) results.forEach(r=>{ r.title = stripSuffixes(r.title, repSfx); });
     setHealth(h=>({...h,...hUpdates}));
     setFeedHealth(h=>({...h,...fhUpdates}));
     // AQ2: publish the per-source table + reason histogram to the ?debug report (failing first).
@@ -9648,6 +9666,20 @@ export default function App() {
     setPendingNew(p=>({...p,[cat]:[]}));   // fresh load supersedes any staged items
     setLastUpdated(prev => ({...prev, [cat]: Date.now()}));
     setLoading(l=>({...l,[cat]:false}));
+    // AQ4: AFTER paint, enrich up to 10 image-less items with og:image (skip gnews redirect links).
+    // Split the image-less items into "gnews-fallback" vs "feed had no image" for the ?debug report.
+    const imgless = clean.filter(a => !hasUsableImage(a.img) && a.link);
+    const fromGnews = imgless.filter(a => /news\.google\.com/i.test(a.link)).length;
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; const sp = window.__dbg.imagelessSplit = window.__dbg.imagelessSplit || {}; sp[cat] = { imageless: imgless.length, fromGnewsFallback: fromGnews, feedNoImage: imgless.length - fromGnews }; } catch {} }
+    const toEnrich = imgless.filter(a => !/news\.google\.com/i.test(a.link) && /^https:\/\//i.test(a.link)).slice(0, 10);
+    if (toEnrich.length) {
+      if (DEBUG && typeof window !== 'undefined' && window.__dbg) { const im = window.__dbg.images = window.__dbg.images || { attempted: 0, enriched: 0, failed: 0 }; im.attempted += toEnrich.length; }
+      Promise.all(toEnrich.map(async a => ({ link: a.link, img: await enrichImage(a.link) }))).then(res => {
+        const map = {}; let got = 0; for (const r of res) if (r.img) { map[r.link] = r.img; got++; }
+        if (got) setArts(prev => ({ ...prev, [cat]: (prev[cat] || []).map(x => (map[x.link] && !hasUsableImage(x.img)) ? { ...x, img: map[x.link] } : x) }));
+        if (DEBUG && typeof window !== 'undefined' && window.__dbg) { const im = window.__dbg.images = window.__dbg.images || { attempted: 0, enriched: 0, failed: 0 }; im.enriched += got; im.failed += (toEnrich.length - got); }
+      }).catch(() => {});
+    }
   },[feeds]);
 
   // v46: Lean read-only fetch used by the background poll — same feed logic as

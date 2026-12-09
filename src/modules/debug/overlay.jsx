@@ -154,6 +154,9 @@ export function buildDeviceReport() {
     // between the feed and the card (the regression); equal-ish means `empty` == genuinely no image.
     try {
       r.imagesInFeed = (window.__dbg && window.__dbg.imagesInFeed) || null;
+      // AQ4: og:image enrichment counters + the image-less split (gnews-fallback vs feed-had-no-image).
+      r.imagesEnriched = (window.__dbg && window.__dbg.images) || null;
+      r.imagelessSplit = (window.__dbg && window.__dbg.imagelessSplit) || null;
       const leadEl = document.querySelector('.toh-card-lead');
       const leadImg = leadEl && leadEl.querySelector('img.toh-img');
       const compactRows = [...document.querySelectorAll('.toh-compact-row')];
