@@ -58,6 +58,9 @@ export function buildDeviceReport() {
     // AP6: every Breaking label with its evidence (sig path, outlets, tier, cue) — so a false
     // Breaking (trade-press analysis) is visible in the report, not just on screen.
     r.breaking = (typeof window !== 'undefined' && window.__dbg && window.__dbg.breaking) || null;
+    // AQ1: the last 20 REAL events on the More toggle/menu (+ an open-geom snapshot) — copyable even
+    // when the menu never shows, so an iPad failure is diagnosable from the report alone.
+    r.moreTrace = (typeof window !== 'undefined' && window.__dbg && window.__dbg.moreTrace) || null;
     const main = document.querySelector('.hub-main');
     r.headerHeight = main ? Math.round(main.getBoundingClientRect().top + window.scrollY) : null;
     // AP9(b): controls whose EFFECTIVE tap target is < 44px in either dimension, under a coarse
