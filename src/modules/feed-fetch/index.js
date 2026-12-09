@@ -51,10 +51,22 @@ export function makeBatchFetch(fetchWithTimeout) {
       if (!r.ok) { if (st) st.failures++; return null; }
       const d = await r.json();
       const map = new Map();
-      for (const res of (d.results || [])) map.set(res.url, { items: res.items || [], status: res.status || 0, error: res.error });
+      for (const res of (d.results || [])) map.set(res.url, { items: res.items || [], status: res.status || 0, error: res.error, ms: res.ms || 0 });
       return map;
     } catch { if (st) st.failures++; return null; }
   };
+}
+
+// AQ2: normalize a feed outcome into a stable reason code for the per-source health table.
+export function reasonCode(status, err) {
+  if (err === 'blocked') return 'blocked';
+  if (err === 'too-large') return 'too-large';
+  if (err === 'timeout') return 'timeout';
+  if (err === 'network') return 'network';
+  if (err === 'exception' || err === 'parse') return err;
+  if (status >= 400) return `http-${status}`;
+  if (status === 0 && err) return err;
+  return 'empty'; // 200 but 0 items parsed
 }
 
 // AN6: the batch already tried the PRIMARY url; when it came back empty, try ONLY the fallback
@@ -93,8 +105,8 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section } = {}) 
     const res = await batch(chunk.map(f => f.url));
     chunk.forEach(f => {
       const r = res && res.get(f.url);
-      if (r && r.items && r.items.length) out.set(f, { items: r.items, status: r.status || 200, usedFallback: false, reason: '' });
-      else empties.push({ f, primaryStatus: (r && r.status) || 0 });
+      if (r && r.items && r.items.length) out.set(f, { items: r.items, status: r.status || 200, usedFallback: false, reason: '', ms: (r && r.ms) || 0 });
+      else empties.push({ f, primaryStatus: (r && r.status) || 0, primaryErr: (r && r.error) || '', primaryMs: (r && r.ms) || 0 });
     });
   }
 
@@ -104,7 +116,7 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section } = {}) 
     const fb = e.f.fallbackUrl || (gnews ? gnews(e.f.url) : '');
     if (fb && fb !== e.f.url) withFb.push({ ...e, fb }); else withoutFb.push(e);
   }
-  withoutFb.forEach(e => out.set(e.f, { items: [], status: e.primaryStatus, usedFallback: false, reason: `unavailable${e.primaryStatus ? ` (${e.primaryStatus})` : ''}` }));
+  withoutFb.forEach(e => out.set(e.f, { items: [], status: e.primaryStatus, usedFallback: false, reason: reasonCode(e.primaryStatus, e.primaryErr), ms: e.primaryMs }));
   const gstat = fcStats();
   for (let i = 0; i < withFb.length; i += 12) {
     const chunk = withFb.slice(i, i + 12);
@@ -113,8 +125,8 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section } = {}) 
     const res = await batch(chunk.map(e => e.fb));
     chunk.forEach(e => {
       const r = res && res.get(e.fb);
-      if (r && r.items && r.items.length) out.set(e.f, { items: r.items, status: 200, usedFallback: true, via: 'Google News', reason: '' });
-      else out.set(e.f, { items: [], status: e.primaryStatus, usedFallback: true, reason: 'no items' });
+      if (r && r.items && r.items.length) out.set(e.f, { items: r.items, status: 200, usedFallback: true, via: 'Google News', reason: '', ms: (e.primaryMs || 0) + ((r && r.ms) || 0) });
+      else out.set(e.f, { items: [], status: e.primaryStatus, usedFallback: true, reason: reasonCode(e.primaryStatus, e.primaryErr), ms: (e.primaryMs || 0) + ((r && r.ms) || 0) });
     });
   }
 

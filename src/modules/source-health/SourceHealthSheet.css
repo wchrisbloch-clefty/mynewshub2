@@ -1,0 +1,18 @@
+/* AQ2 — source-health sheet (lazy chunk; tokens only). Bottom sheet on phone, centered on wide. */
+.shs-overlay { position: fixed; inset: 0; z-index: 1300; background: rgba(0,0,0,0.3); display: flex; align-items: flex-end; justify-content: center; animation: shs-fade 0.12s ease-out; }
+@media (min-width: 641px) { .shs-overlay { align-items: center; } }
+@keyframes shs-fade { from { opacity: 0; } to { opacity: 1; } }
+.shs { background: var(--surface); width: 100%; max-width: 480px; max-height: 70vh; overflow-y: auto; border-radius: 16px 16px 0 0; padding: 4px 0 calc(env(safe-area-inset-bottom, 0) + 12px); overscroll-behavior: contain; }
+@media (min-width: 641px) { .shs { border-radius: var(--radius-lg); max-height: 76vh; } }
+.shs-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 10px; border-bottom: 1px solid var(--border); }
+.shs-title { font-family: var(--font-sans); font-size: var(--fs-subhead); font-weight: 700; color: var(--text); }
+.shs-close { background: none; border: none; cursor: pointer; color: var(--text3); font-size: var(--fs-subhead); min-width: 44px; min-height: 44px; }
+.shs-list { list-style: none; margin: 0; padding: 4px 0; }
+.shs-row { display: flex; align-items: center; gap: 10px; padding: 8px 18px; min-height: 44px; border-bottom: 1px solid var(--border2); }
+.shs-name { flex: 1; min-width: 0; font-family: var(--font-sans); font-size: var(--fs-body); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shs-reason { flex: 0 0 auto; font-size: var(--fs-meta); color: var(--text3); }
+.shs-row.shs-down .shs-reason { color: var(--amber); }
+.shs-retry { flex: 0 0 auto; background: none; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text2); font-family: inherit; font-size: var(--fs-label); font-weight: 600; padding: 7px 12px; min-height: 36px; cursor: pointer; }
+@media (pointer: coarse) { .shs-retry { min-height: 44px; } }
+.shs-retry:hover { border-color: var(--accent); color: var(--accent); }
+.shs-retry-all { margin: 10px 18px 4px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text); font-family: inherit; font-size: var(--fs-meta); font-weight: 700; padding: 10px; width: calc(100% - 36px); min-height: 44px; cursor: pointer; }

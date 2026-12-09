@@ -61,6 +61,12 @@ export function buildDeviceReport() {
     // AQ1: the last 20 REAL events on the More toggle/menu (+ an open-geom snapshot) — copyable even
     // when the menu never shows, so an iPad failure is diagnosable from the report alone.
     r.moreTrace = (typeof window !== 'undefined' && window.__dbg && window.__dbg.moreTrace) || null;
+    // AQ2: per-source health table (failing first) + a reason histogram across every loaded category.
+    try {
+      const s = (typeof window !== 'undefined' && window.__dbg && window.__dbg.sources) || null;
+      r.sources = s;
+      if (s) { const hist = {}; let down = 0, stale = 0, ok = 0; for (const cat of Object.keys(s)) for (const row of s[cat]) { if (row.status === 'ok') { ok++; continue; } if (row.status === 'stale') stale++; else if (row.status === 'down') down++; const key = String(row.reason || 'empty').replace(/\(.*/, ''); hist[key] = (hist[key] || 0) + 1; } r.sourcesSummary = { ok, stale, down, reasonHistogram: hist }; }
+    } catch (e) { r.sourcesError = String(e); }
     const main = document.querySelector('.hub-main');
     r.headerHeight = main ? Math.round(main.getBoundingClientRect().top + window.scrollY) : null;
     // AP9(b): controls whose EFFECTIVE tap target is < 44px in either dimension, under a coarse
