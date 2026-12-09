@@ -2258,6 +2258,14 @@ body:not(.dark) .pill-bar{
   .status-strip-inner,.nav-bar-inner,.page,.topbar-scores .home-scores{max-width:1560px;}
 }
 .feed-col{display:flex;flex-direction:column;gap:0;min-width:0;} /* min-width:0 so the column shrinks to its grid track instead of its content width */
+/* AQ7: main-column module ORDER — the page header (with the status pill) first, then Top Stories
+   (hero+rows) near the top, then Developing, Trending, For You, then the Latest list. Same order on
+   every page (CSS order on the flex column), so Top Stories is never buried under Developing. */
+.feed-col > .page-header-row{order:-5;}
+.feed-col > .toh-strip,.feed-col > .toh-reserve{order:-4;}
+.feed-col > .dev-rail{order:-3;}
+.feed-col > .tv2{order:-2;margin-top:var(--s3);} /* AQ7: keep the Developing→Trending gap ≤48px */
+.feed-col > .foryou{order:-1;margin-top:var(--s3);}
 /* D5 fix 1: mobile State-of-Play slot sits inside the feed, directly under the lead.
    Desktop keeps the sidebar SoP; mobile hides the sidebar copy to avoid duplication. */
 .sop-mobile{display:none;}

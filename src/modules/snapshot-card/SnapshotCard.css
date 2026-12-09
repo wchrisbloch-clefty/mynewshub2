@@ -142,7 +142,10 @@
    standard feed cards stay headline-forward and balanced against the sidebar. Height
    is capped too so a tall card can't stretch the image into a large square. (The
    hero/Top-Stories images are separate — .gn-lead-img / .gn-card-img — and untouched.) */
-.snap-thumb{width:112px;height:84px;aspect-ratio:4/3;flex-shrink:0;object-fit:cover;border-radius:8px;background:var(--ph-field);margin:12px 0;order:0;}
+/* AQ8: small RIGHT-aligned row thumbnail (96x72 4:3 ≥820). order:2 puts it after the text so every
+   headline aligns on one LEFT edge; aspect-ratio reserves the box (zero CLS); it renders only when a
+   real image exists (see the JSX guard), so a row with no image is full-width with no placeholder. */
+.snap-thumb{width:96px;height:72px;aspect-ratio:4/3;flex-shrink:0;object-fit:cover;border-radius:var(--radius-md);background:var(--ph-field);margin:12px 0;order:2;}
 /* Loading skeleton — mirrors the real card's layout so it reserves the SAME
    height. Content then swaps in place instead of popping in and shifting scroll. */
 /* Q4: the skeleton row is sized to the REAL card — same left 112x84 thumbnail and, on
@@ -152,7 +155,7 @@
 .snap-skel:hover{transform:none;box-shadow:none;}
 .snap-skel .snap-accent{background:var(--border);}
 .snap-skel-main{flex:1;min-width:0;padding:12px 0;order:1;}
-.snap-skel-thumb{width:112px;height:84px;aspect-ratio:4/3;flex-shrink:0;background:var(--surface2);border-radius:8px;margin:12px 0;order:0;}
+.snap-skel-thumb{width:96px;height:72px;aspect-ratio:4/3;flex-shrink:0;background:var(--surface2);border-radius:var(--radius-md);margin:12px 0;order:2;}
 @media(min-width:641px){ .snap-skel{min-height:151px;} }
 .snap-skel-line{border-radius:var(--radius-md);margin-bottom:8px;background:linear-gradient(90deg,var(--surface2) 25%,var(--border) 50%,var(--surface2) 75%);background-size:200% 100%;animation:shimmer 1.4s infinite;}
 @media(max-width:640px){
@@ -162,7 +165,7 @@
   /* K6 phone: same LEFT-thumb row, smaller 88x66 4:3 thumbnail. */
   .snap-card:first-child{border-top:none;}
   .snap-main,.snap-skel-main{order:1;padding:12px 0;}
-  .snap-thumb,.snap-skel-thumb{order:0;width:88px;height:66px;aspect-ratio:4/3;margin:12px 0;border-radius:8px;}
+  .snap-thumb,.snap-skel-thumb{order:2;width:80px;height:60px;aspect-ratio:4/3;margin:12px 0;border-radius:var(--radius-md);} /* AQ8: phone 80x60, right-aligned */
   .snap-row{min-height:90px;}
   .snap-title{font-family:var(--font-serif);font-weight:600;font-size:var(--fs-headline);line-height:1.25;-webkit-line-clamp:2;} /* AA2: story headline = serif (was sans on the standard row) */
   .snap-snippet{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;} /* K6: 2-line deck */
@@ -187,7 +190,7 @@
 .snap-feed-divided .snap-card:first-child{border-top:none;}
 .snap-feed-divided .snap-card:hover{transform:none;box-shadow:none;}
 .snap-feed-divided .snap-accent{display:none;}
-.snap-feed-divided .snap-thumb{width:112px;height:84px;aspect-ratio:4/3;} /* K6: one ratio */
+.snap-feed-divided .snap-thumb{width:96px;height:72px;aspect-ratio:4/3;order:2;} /* AQ8: 96x72, right */
 .snap-feed-divided .snap-snippet{-webkit-line-clamp:2;}
 /* D5 fix 3: the LEAD stays a prominent card on desktop even inside a divided feed. */
 @media(min-width:641px){
@@ -195,12 +198,11 @@
   .snap-feed-divided .snap-lead .snap-accent{display:block;}
   .snap-feed-divided .snap-lead .snap-snippet{-webkit-line-clamp:2;}
 }
-/* K6 iPad (768–1279): one rhythm, same LEFT-thumb rows as desktop — NOT a 2-column
-   grid of mixed-size top-image cards. Single column, 112x84 thumbnail on the left. */
+/* K6 iPad (768–1279): one rhythm, same rows as desktop. AQ8: 96x72 thumbnail on the RIGHT. */
 @media (min-width:768px) and (max-width:1279px){
   .snap-feed{display:block;}
   .snap-card{flex-direction:row;}
-  .snap-thumb,.snap-skel-thumb{order:0;width:112px;height:84px;aspect-ratio:4/3;margin:12px 0;border-radius:8px;}
+  .snap-thumb,.snap-skel-thumb{order:2;width:96px;height:72px;aspect-ratio:4/3;margin:12px 0;border-radius:var(--radius-md);}
 }
 
 /* AP9(b): ≥44px tap targets on touch (Ask / Save). */
