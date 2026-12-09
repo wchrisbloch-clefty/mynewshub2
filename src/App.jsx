@@ -37,6 +37,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment, lazy, Suspense } from 'react';
+import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (escapes .nav-tabs overflow:hidden clip)
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
 import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass } from './modules/opinion';
@@ -129,7 +130,26 @@ const DesignPage = lazy(() => import('./modules/design-page/DesignPage').then(m 
 const PAGE_IMPORTERS = { podcasts: () => import('./modules/podcasts/PodcastsPage'), sources: () => import('./modules/sources/SourcesPage'), briefing: () => import('./modules/briefing/BriefingPage'), sports: () => import('./modules/sports/SportsPage'),
   // AL3: More-menu destinations prefetch too (were missing → first open paid the chunk cost).
   trending: () => import('./modules/trending-v2/TrendingV2Section'), radar: () => import('./modules/radar/RadarPage') };
-export const prefetchPage = (name) => { const f = PAGE_IMPORTERS[name]; if (f) f(); };
+export const prefetchPage = (name) => { const f = PAGE_IMPORTERS[name]; return f ? Promise.resolve().then(f).catch(() => {}) : Promise.resolve(); };
+// AQ1: navigating from More must survive a stale/failed page chunk — set the tab optimistically, retry
+// the import once, and on a second failure do a full reload (fresh index + chunks). Pure + injectable.
+export function navigateWithChunkRetry(name, onPick, { importer, reload } = {}) {
+  try { onPick(name); } catch {}
+  const imp = importer || PAGE_IMPORTERS[name];
+  if (!imp) return Promise.resolve();
+  const doReload = reload || (() => { try { if (typeof window !== 'undefined') window.location.reload(); } catch {} });
+  return Promise.resolve().then(imp).catch(() => Promise.resolve().then(imp)).catch(() => { doReload(); });
+}
+if (typeof window !== 'undefined') window.__navRetry = navigateWithChunkRetry; // AQ1: failed-chunk test hook
+// AQ1: a small ring buffer of the LAST 20 real events on the More toggle/menu, published to the
+// ?debug report (window.__dbg.moreTrace) so a failure is diagnosable even when the menu never shows.
+// Zero cost in production (writes only when window.__dbg exists, i.e. under ?debug=1).
+export function recordMoreTrace(entry) {
+  if (typeof window === 'undefined' || !window.__dbg) return;
+  const a = window.__dbg.moreTrace = window.__dbg.moreTrace || [];
+  a.push({ ts: (typeof performance !== 'undefined' ? Math.round(performance.now()) : Date.now()), ...entry });
+  while (a.length > 20) a.shift();
+}
 // AL3: debug-only interaction timing (pointerdown → next 2 animation frames) + long-task capture.
 // Zero cost when ?debug is off (guarded by DEBUG). Results land in window.__dbg.interaction and
 // window.__dbg.longtasks for the Copy report. `DEBUG` is defined in ./modules/debug.
@@ -2139,9 +2159,12 @@ body:not(.dark) .pill-bar{
 .nav-measure{position:absolute;top:0;left:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none;display:flex;white-space:nowrap;}
 .nav-more{position:relative;display:flex;align-items:stretch;}
 .nav-more-btn{display:inline-flex;align-items:center;gap:4px;}
-.nav-more-menu{position:absolute;top:100%;right:0;margin-top:2px;min-width:168px;z-index:450;
+/* AQ1: portaled to <body>, fixed-positioned by inline style (top/right from the button rect). z-index
+   above the sticky header (300) so it is never covered; [hidden] fully removes it when closed. */
+.nav-more-menu{min-width:168px;z-index:1200;
   background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);
   box-shadow:0 8px 28px rgba(0,0,0,0.14);padding:6px;display:flex;flex-direction:column;}
+.nav-more-menu[hidden]{display:none;}
 .nav-more-item{background:none;border:none;text-align:left;cursor:pointer;white-space:nowrap;
   padding:9px 12px;border-radius:var(--radius-md);color:var(--text3);
   font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:700;letter-spacing:0.04em;text-transform:uppercase;
@@ -7027,6 +7050,7 @@ function PriorityNav({ tab, onPick, labels, classes }) {
   const moreBtnRef = useRef(null);
   const [visibleCount, setVisibleCount] = useState(NAV_PRIMARY.length);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState(null); // AQ1: fixed-position for the body-portaled menu
 
   const lbl = t => labels[t] || (t.charAt(0).toUpperCase() + t.slice(1));
   const isActive = t => tab === t || (t === 'business' && tab === 'finance');
@@ -7058,14 +7082,40 @@ function PriorityNav({ tab, onPick, labels, classes }) {
 
   useEffect(() => {
     if (!menuOpen) return;
+    // AQ1: pointerdown CAPTURE closes on an outside press (before the page can act); the toggle and
+    // the menu itself are ignored. Covers mouse, trackpad and touch in one path.
     const onDown = e => {
-      if (menuRef.current && !menuRef.current.contains(e.target) &&
-          moreBtnRef.current && !moreBtnRef.current.contains(e.target)) setMenuOpen(false);
+      if (menuRef.current && menuRef.current.contains(e.target)) return;
+      if (moreBtnRef.current && moreBtnRef.current.contains(e.target)) return;
+      setMenuOpen(false); recordMoreTrace({ type: 'outside-close', openBefore: true, openAfter: false });
     };
-    const onKey = e => { if (e.key === 'Escape') { setMenuOpen(false); moreBtnRef.current && moreBtnRef.current.focus(); } };
-    document.addEventListener('mousedown', onDown);
+    const onKey = e => {
+      if (e.key === 'Escape') { setMenuOpen(false); moreBtnRef.current && moreBtnRef.current.focus(); recordMoreTrace({ type: 'esc', openBefore: true, openAfter: false }); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const items = menuRef.current ? [...menuRef.current.querySelectorAll('.nav-more-item')] : [];
+        if (!items.length) return;
+        e.preventDefault();
+        const cur = items.indexOf(document.activeElement);
+        const next = e.key === 'ArrowDown' ? (cur + 1) % items.length : (cur <= 0 ? items.length - 1 : cur - 1);
+        items[next] && items[next].focus();
+      }
+    };
+    const reposition = () => { const b = moreBtnRef.current; if (!b) return; const r = b.getBoundingClientRect(); setMenuPos({ top: Math.round(r.bottom + 2), right: Math.round(Math.max(8, window.innerWidth - r.right)) }); };
+    document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+    window.addEventListener('scroll', reposition, true);
+    window.addEventListener('resize', reposition);
+    // AQ1 debug: snapshot the menu geometry/visibility once painted — proves whether it is on screen.
+    const raf = requestAnimationFrame(() => {
+      const m = menuRef.current; if (!m) return;
+      try {
+        const r = m.getBoundingClientRect(); const cs = getComputedStyle(m);
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const at = document.elementFromPoint(cx, cy);
+        recordMoreTrace({ type: 'open-geom', rect: { top: Math.round(r.top), bottom: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }, visibility: cs.visibility, opacity: cs.opacity, zIndex: cs.zIndex, atCenter: at ? (at.className || at.tagName).toString().slice(0, 30) : null, centerInsideMenu: at ? m.contains(at) : false, inViewport: r.top >= 0 && r.bottom <= window.innerHeight + 1 && r.left >= 0 && r.right <= window.innerWidth + 1 });
+      } catch {}
+    });
+    return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey); window.removeEventListener('scroll', reposition, true); window.removeEventListener('resize', reposition); cancelAnimationFrame(raf); };
   }, [menuOpen]);
 
   const visible = NAV_PRIMARY.slice(0, visibleCount);
@@ -7086,22 +7136,30 @@ function PriorityNav({ tab, onPick, labels, classes }) {
       ))}
       <div className="nav-more">
         <button ref={moreBtnRef} className={`nav-tab nav-more-btn ${activeInMore?'active':''}`}
-          aria-haspopup="menu" aria-expanded={menuOpen}
+          aria-haspopup="menu" aria-expanded={menuOpen} aria-controls="nav-more-menu"
           onPointerEnter={()=>moreItems.forEach(prefetchPage)} onFocus={()=>moreItems.forEach(prefetchPage)}
-          onClick={()=>{ markInteraction('more.open'); setMenuOpen(o=>!o); }}>
+          onClick={()=>{ markInteraction('more.open'); setMenuOpen(o=>{
+            const next = !o;
+            if (next) { const b = moreBtnRef.current; if (b) { const r = b.getBoundingClientRect(); setMenuPos({ top: Math.round(r.bottom + 2), right: Math.round(Math.max(8, window.innerWidth - r.right)) }); } }
+            recordMoreTrace({ type: 'click', openBefore: o, openAfter: next, items: moreItems.length });
+            return next;
+          }); }}>
           More{moreItems.length?` (${moreItems.length})`:''} <ChevronDown size={13} aria-hidden="true" style={{verticalAlign:'-2px'}}/>
         </button>
-        {menuOpen && (
-          <div className="nav-more-menu" role="menu" ref={menuRef}>
+        {/* AQ1: the menu shell is ALWAYS mounted (no lazy/Suspense gate) and PORTALED to <body> so it
+            escapes .nav-tabs overflow:hidden (the clip that made it invisible on iPad). Fixed position
+            from the button rect, z-index above the header; [hidden] when closed. */}
+        {typeof document !== 'undefined' && createPortal(
+          <div id="nav-more-menu" className="nav-more-menu" role="menu" ref={menuRef} hidden={!menuOpen}
+            style={menuOpen && menuPos ? { position: 'fixed', top: menuPos.top + 'px', right: menuPos.right + 'px' } : undefined}>
             {moreItems.map(t => (
-              <button key={t} role="menuitem" className={`nav-more-item ${isActive(t)?'active':''}`}
-                onPointerEnter={()=>prefetchPage(t)} onFocus={()=>prefetchPage(t)} onPointerDown={()=>prefetchPage(t)}
-                onClick={()=>{ markInteraction('more.pick'); onPick(t); setMenuOpen(false); }}>
+              <button key={t} role="menuitem" tabIndex={menuOpen ? 0 : -1} className={`nav-more-item ${isActive(t)?'active':''}`}
+                onPointerEnter={()=>prefetchPage(t)} onFocus={()=>prefetchPage(t)} onPointerDown={()=>prefetchPage(t)} onTouchStart={()=>prefetchPage(t)}
+                onClick={()=>{ markInteraction('more.pick'); recordMoreTrace({ type: 'pick', item: t, openBefore: true, openAfter: false }); navigateWithChunkRetry(t, onPick); setMenuOpen(false); }}>
                 {lbl(t)}
               </button>
             ))}
-          </div>
-        )}
+          </div>, document.body)}
       </div>
     </div>
   );
