@@ -44,3 +44,6 @@
 
 /* AP9(b): ≥44px tap targets on touch (trending chips + region toggle). */
 @media(pointer:coarse){ .tv2-chip{min-height:44px;} .tv2-chip-term,.tv2-seeall{min-height:44px;} .tv2-star,.tv2-mute{min-width:44px;min-height:44px;} .tv2-region button{min-height:44px;min-width:44px;} }
+
+/* AQ7: tighter strip margin so the Developing/Trending gap stays ≤48px in both layouts. */
+.tv2-strip { margin: var(--s3) 0; }
