@@ -8,20 +8,25 @@
 // chip can drop into any module (SnapshotCard, StateOfPlay, …) without threading
 // callbacks through every call site.
 
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect, useId } from 'react';
 import './follow-source.css';
 
 export const FollowSourceContext = createContext(null);
 
 export function FollowSourceChip({ name, url, className = '' }) {
   const ctx = useContext(FollowSourceContext);
+  const id = useId();
+  // AQ9.5: this chip is the source's FIRST on screen → persistent; otherwise it only
+  // reveals on row hover (see follow-source.css). Claim in render, release on unmount.
+  const first = ctx && ctx.claimFollowFirst ? ctx.claimFollowFirst(name, id) : true;
+  useEffect(() => () => { ctx && ctx.releaseFollowFirst && ctx.releaseFollowFirst(name, id); }, [ctx, name, id]);
   if (!ctx || !name) return null;
   // Already following (or nothing to offer) → render nothing.
   if (ctx.isSourceFollowed(name)) return null;
   return (
     <button
       type="button"
-      className={`follow-src-chip ${className}`}
+      className={`follow-src-chip ${first ? 'follow-first' : ''} ${className}`}
       title={`Follow ${name}`}
       onClick={e => { e.stopPropagation(); ctx.followSource(name, url); }}
     >

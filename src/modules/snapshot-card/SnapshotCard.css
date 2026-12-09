@@ -68,6 +68,12 @@
 .snap-alt{font-family:var(--font-sans);font-size:var(--fs-label);font-weight:600;color:var(--text3);background:var(--surface2);border:1px solid var(--border2);border-radius:4px;padding:1px 6px;white-space:nowrap;}
 .snap-hero-overlay .snap-opinion{color:var(--on-media);border-color:rgba(255,255,255,0.55);}
 .snap-time{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);}
+/* AQ10.2: a story under 15 min old reads its age in the brand accent (both themes AA). */
+.snap-time-new{color:var(--accent);font-weight:700;}
+/* AQ10.4: coverage heat — 5+ clustered sources get a small --signal-coverage pip on the count pill. */
+.sources-tag-hot::before{content:'';display:inline-block;width:5px;height:5px;margin-right:5px;vertical-align:middle;border-radius:var(--radius-full);background:var(--signal-coverage);}
+/* AQ10.2: "new since your last visit" dot on a row newer than the last visit. */
+.snap-new-dot{width:7px;height:7px;border-radius:var(--radius-full);background:var(--accent);flex-shrink:0;}
 /* F3: single meta row — time (+ sources) left, actions right. */
 .snap-foot-left{display:inline-flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap;}
 /* P3: the STANDARD row headline is a scannable list row, so it takes the sans at medium weight

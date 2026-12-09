@@ -344,7 +344,9 @@ function TkChg({ q }) {
   if (!q) return null;
   if (!Number.isFinite(q.pct)) return <span className="ss-tk-chg ss-tk-closed">Closed</span>;
   const up = q.chg >= 0;
-  return <span className={`ss-tk-chg tnum ${up ? 'up' : 'down'}`}>{up ? '+' : '−'}{Math.abs(q.pct).toFixed(2)}%</span>;
+  // AQ10.5: a move of ±2% or more carries a subtle tinted band (up/down tokens) so big movers stand out.
+  const big = Math.abs(q.pct) >= 2;
+  return <span className={`ss-tk-chg tnum ${up ? 'up' : 'down'}${big ? ' ss-tk-big' : ''}`}>{up ? '+' : '−'}{Math.abs(q.pct).toFixed(2)}%</span>;
 }
 const fmtQuotePrice = (sym, price) =>
   Number(price).toLocaleString('en-US', /^\^/.test(sym)
@@ -1007,6 +1009,17 @@ function fmtKickoff(d) {
     if (dt.toDateString() === now.toDateString()) return time;
     return `${dt.toLocaleDateString([], { weekday: 'short' })} ${time}`;
   } catch { return ''; }
+}
+// AQ10.3: coarse recency band for the Latest-list dividers ("Last hour" / "Earlier today" /
+// "Yesterday" / "Older"). Uses the trustworthy freshMs so a bad/epoch-0 date groups as null (no divider).
+function timeGroup(d) {
+  const t = freshMs(d); if (!Number.isFinite(t)) return null;
+  const now = new Date(); const dt = new Date(t);
+  if (now.getTime() - t < 3_600_000) return 'Last hour';
+  if (dt.toDateString() === now.toDateString()) return 'Earlier today';
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (dt.toDateString() === y.toDateString()) return 'Yesterday';
+  return 'Older';
 }
 function fmtDuration(s) {
   if (!s) return '';
@@ -1985,6 +1998,10 @@ body{
 .ss-tk-chg{font-size:var(--fs-meta);font-weight:700;}
 .ss-tk-chg.up{color:var(--pos);}
 .ss-tk-chg.down{color:var(--neg);}
+/* AQ10.5: ±2%+ movers get a subtle tinted pill (derived from the up/down tokens, no new hex). */
+.ss-tk-chg.ss-tk-big{padding:0 6px;border-radius:var(--radius-full);}
+.ss-tk-chg.ss-tk-big.up{background:color-mix(in srgb,var(--pos) 15%,transparent);}
+.ss-tk-chg.ss-tk-big.down{background:color-mix(in srgb,var(--neg) 15%,transparent);}
 .ss-tk-closed{color:var(--text3);font-weight:500;} /* AA4.4: neutral "Closed", not a faded/disabled tile */
 /* AL1/AM: the Home "Right Now" weather card (.rnw-*) + its header-band skins (.topbar-wx/.tbs-wx/
    .ss-weather) were retired — weather is the header WeatherChip + lazy WeatherSheet now. Their dead
@@ -2297,6 +2314,13 @@ body:not(.dark) .pill-bar{
   padding:4px 10px;cursor:pointer;white-space:nowrap;line-height:1;
 }
 @media(hover:hover){ .feed-degraded:hover{border-color:var(--border-strong);} }
+/* AQ10.2: "N new since HH:MM" — an accent freshness pill in the page header that scrolls to the
+   first new row. Same ~32px height as the other status pills; accent wash signals "fresh". */
+.new-since-chip{display:inline-flex;align-items:center;gap:6px;font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:700;color:var(--accent);background:var(--accent-bg);border:1px solid var(--accent);border-radius:var(--radius-full);padding:4px 10px;line-height:1;white-space:nowrap;cursor:pointer;}
+@media(hover:hover){ .new-since-chip:hover{background:var(--accent);color:var(--on-accent);} }
+.new-since-chip:hover .new-since-dot{background:var(--on-accent);}
+.new-since-dot{width:6px;height:6px;border-radius:var(--radius-full);background:var(--accent);flex-shrink:0;}
+.phr-actions{display:flex;align-items:center;gap:8px;}
 .sport-borrowed-note{font-size:var(--fs-meta);color:var(--text3);padding:10px 2px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 .sport-retry-inline{background:none;border:1px solid var(--border);border-radius:var(--radius-md);color:var(--text2);font-family:inherit;font-size:var(--fs-label);font-weight:600;padding:6px 12px;min-height:36px;cursor:pointer;}
 @media(pointer:coarse){ .sport-retry-inline{min-height:44px;} }
@@ -8129,6 +8153,11 @@ function FeedPage({ cat, ctx }) {
     const [followingOpen, setFollowingOpen] = useState(() => ld('followingOpen', false)); // K5: Following collapsed by default
     const [onboardingDismissed, setOnboardingDismissed] = useState(()=>ld('onboarded',false));
     const dismissOnboarding = () => { sv('onboarded',true); setOnboardingDismissed(true); };
+    // AQ10.2: "new since your last visit". Capture the PREVIOUS visit time once per session
+    // (FeedPage is mounted once, App re-renders don't remount it), then stamp "now" for next time.
+    const lastVisitRef = useRef(null);
+    if (lastVisitRef.current === null) lastVisitRef.current = Number(ld('lastVisit', 0)) || 0;
+    useEffect(() => { const id = setTimeout(() => sv('lastVisit', Date.now()), 3000); return () => clearTimeout(id); }, []);
     // Collapsible State of Play — expanded on first visit, choice remembered per category.
     const [sopCollapsed, setSopCollapsed] = useState(()=>ld('sopCollapsed_'+cat, false));
     const toggleSop = () => setSopCollapsed(v => { const nx = !v; sv('sopCollapsed_'+cat, nx); return nx; });
@@ -8556,6 +8585,16 @@ function FeedPage({ cat, ctx }) {
       return [...dedupedFeed.filter(inTop), ...dedupedFeed.filter(a => !inTop(a))];
     }, [dedupedFeed, topNowSet, rankV2]);
     const topNowN = rankV2 ? topNowSet.size : 0;
+    // AQ10.2: which rendered rows are new since the last visit (keys for the per-row dot) + the count
+    // and the "since HH:MM" label for the header chip. Skipped on keyword/source/search views.
+    const newSince = useMemo(() => {
+      const lv = lastVisitRef.current;
+      if (!lv || activeKw || activeSrc || search) return { keys: new Set(), count: 0, label: '' };
+      const base = (orderedFeed && orderedFeed.length) ? orderedFeed : (feedItems || []);
+      const keys = new Set();
+      for (const a of base) { const t = freshMs(a.pubDate); if (Number.isFinite(t) && t > lv) keys.add(a.link || a); }
+      return { keys, count: keys.size, label: new Date(lv).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) };
+    }, [orderedFeed, feedItems, activeKw, activeSrc, search]);
     // AG3: "Also moving" — behind-the-scenes stories that aren't in Top now or any outlet's glance
     // lead. Computed here (not in the component) so its keys can be excluded from Latest. Pool is the
     // score-ordered feed (already minus Top Stories / Breaking / SoP / Houston); we further exclude
@@ -8823,6 +8862,7 @@ function FeedPage({ cat, ctx }) {
                 <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => { loadCat(cat); refreshVoiceSignals(cat); }}/></span>
               </span>
               <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
+                {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('.snap-card[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}><span className="new-since-dot" aria-hidden="true"/>{newSince.count} new since {newSince.label}</button>}
                 {(() => {
                   const down = srcRows.filter(s=>s.status==='down').length;
                   return down>0 ? <button className="feed-degraded" title="Some sources failed to load — tap for details" onClick={()=>setSrcSheet(true)}>{down} source{down===1?'':'s'} unavailable</button> : null;
@@ -8902,7 +8942,10 @@ function FeedPage({ cat, ctx }) {
                         {cc.label}{feedItems.length>0?` — ${feedItems.length} articles`:''}
                         <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => loadCat(cat)}/></span>
                       </span>
+                      <div className="phr-actions">
+                      {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('.snap-card[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}><span className="new-since-dot" aria-hidden="true"/>{newSince.count} new</button>}
                       <button className="page-customize-btn" onClick={()=>openCustomize('sources',cat)}><IconGear/> Customize</button>
+                      </div>
                     </div>
                   )}
                   {!activeKw && !activeSrc && !search && (
@@ -8918,19 +8961,27 @@ function FeedPage({ cat, ctx }) {
                   {!activeKw && !activeSrc && !search && (
                     <Suspense fallback={null}><AcrossOutlets items={rawItems} cat={cat} showAlt={showAlt} onRead={onRead} formatDate={fmtDate}/></Suspense>
                   )}
-                  {(activeKw||activeSrc||search ? feedItems.slice(0,20) : orderedFeed.filter(a=>!alsoMovingKeys.has(storyKey(a))).slice(0,20)).map((a,i)=>{
+                  {(()=>{ const feedList = (activeKw||activeSrc||search ? feedItems.slice(0,20) : orderedFeed.filter(a=>!alsoMovingKeys.has(storyKey(a))).slice(0,20)); let _lastGrp=null; return feedList.map((a,i)=>{
                     const showSplit = !activeKw && !activeSrc && !search && rankV2 && topNowN > 0;
+                    // AQ10.3: break the Latest wall with coarse time-group dividers. Only within the
+                    // Latest flow (after Top now); the first Latest row sits under the "Latest" label,
+                    // so a divider shows only when the group CHANGES below it.
+                    const inLatest = !showSplit || i>=topNowN;
+                    const grp = inLatest ? timeGroup(a.pubDate) : null;
+                    const showGrp = grp && grp!==_lastGrp && !(showSplit && i===topNowN);
+                    if (inLatest && grp) _lastGrp = grp;
                     return (
                     <Fragment key={a.link||i}>
                       {showSplit && i===0 && <span className="eyebrow feed-rank-eyebrow">Top now</span>}
                       {/* AG3: "Also moving" sits under Top now, before Latest (lazy). */}
                       {showSplit && i===topNowN && <Suspense fallback={null}><AlsoMoving rows={alsoMovingRows} onRead={onRead} formatDate={fmtDate}/></Suspense>}
                       {showSplit && i===topNowN && <span className="eyebrow feed-rank-eyebrow">Latest</span>}
-                      <SnapshotCard a={a} meta={CATS[cat]||CATS.general} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={i>=3} lead={false}/>
+                      {showGrp && <span className="eyebrow feed-rank-eyebrow feed-time-group">{grp}</span>}
+                      <SnapshotCard a={a} meta={CATS[cat]||CATS.general} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={i>=3} lead={false} newSince={newSince.keys.has(a.link||a)}/>
                       {i===2 && <XPulse topic={cc?.label||cat} variant="feed"/>}
                     </Fragment>
                     );
-                  })}
+                  }); })()}
                  </div>
             }
 
@@ -9174,6 +9225,22 @@ export default function App() {
       return next;
     });
   }, [tab]);
+  // AQ9.5: de-duplicate the "+ Follow" chip. Each source shows a persistent chip on its
+  // FIRST row on screen; later rows reveal it on hover. A chip claims "first" by its useId
+  // (register-in-render, release-on-unmount) so re-renders of one row never move the claim,
+  // and a source that scrolls off frees it for the next first row.
+  const _followClaims = useRef(new Map());
+  const claimFollowFirst = useCallback((name, id) => {
+    if (!name || !id) return false;
+    const k = name.trim().toLowerCase(); const m = _followClaims.current;
+    const cur = m.get(k); if (cur === undefined) { m.set(k, id); return true; }
+    return cur === id;
+  }, []);
+  const releaseFollowFirst = useCallback((name, id) => {
+    if (!name || !id) return;
+    const k = name.trim().toLowerCase(); const m = _followClaims.current;
+    if (m.get(k) === id) m.delete(k);
+  }, []);
   const [urgent, setUrgent]     = useState(()=>ld('urgent',DEFAULT_URGENT));
   const [watchlist, setWatchlist]= useState(()=>ld('watchlist',DEFAULT_WATCHLIST));
   // v23: customizable favorite teams. Defaults to DEFAULT_TEAMS; user can add/remove via Customize.
@@ -10525,7 +10592,7 @@ export default function App() {
   return (
     <>
       <style>{GLOBAL_CSS}</style>
-      <FollowSourceContext.Provider value={{ isSourceFollowed, followSource }}>
+      <FollowSourceContext.Provider value={{ isSourceFollowed, followSource, claimFollowFirst, releaseFollowFirst }}>
       <div className={`hub${dark?' dark':''}${ipadSections?' ipad-sections':''}`}>
         <TopBar tab={tab} setTab={handleTabChange} search={search} setSearch={setSearch}
           dark={dark} setDark={setDark}

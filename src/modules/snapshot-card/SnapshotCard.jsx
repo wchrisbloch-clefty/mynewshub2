@@ -21,11 +21,12 @@ import { FollowSourceChip } from '../follow-source';
 import { TierBadge } from '../provenance';
 import { isAlt as isAltSource } from '../ranking';
 import { dekIsRedundant } from '../../../lib/titles.js'; // AP4: never show a snippet that repeats the headline
+import { freshMs } from '../freshness'; // AQ10.2: items < 15 min old show their age in the accent colour
 import './SnapshotCard.css';
 
 const defaultFormatDate = d => { try { return new Date(d).toLocaleString(); } catch { return ''; } };
 
-export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspectives, onAsk, formatDate = defaultFormatDate, hideImage = false, lead = false, opinionLabel = null }) {
+export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspectives, onAsk, formatDate = defaultFormatDate, hideImage = false, lead = false, opinionLabel = null, newSince = false }) {
   // V2: category colour no longer painted on the source name / topic tag (meta.color/.bg unused).
   const [imgErr, setImgErr] = useState(false);
   const topKw = a.matchedKw?.[0] || null;
@@ -43,9 +44,14 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   // empty). `imgErr` is the runtime 404/blank signal; `iv` is the static (URL-shape) verdict.
   const iv = imageVerdict(a.img);
   const imgState = imgErr ? 'blank-or-404' : (hideImage ? 'hidden' : iv.verdict);
+  // AQ10.2/AQ10.4: freshness + coverage-breadth signals, both derived from data the card
+  // already has (no new host wiring). < 15 min → age in accent; >= 5 clustered sources → heat pip.
+  const _fms = freshMs(a.pubDate);
+  const isNew = Number.isFinite(_fms) && (Date.now() - _fms) < 15 * 60e3;
+  const hotCoverage = a._clusterSize >= 5;
   return (
     <article className={`snap-card ${a.isAlert ? 'snap-breaking' : ''}${lead ? ' snap-lead' : ''}${lead && !hasImg ? ' snap-lead-noimg' : ''}${heroImg ? ' snap-lead-hero' : ''}${!heroImg ? ' snap-row' : ''}`} onClick={() => onRead(a)}
-      data-img-src={a.img || ''} data-img-state={imgState} data-img-pattern={iv.pattern || ''} data-img-unverified={iv.unverified ? '1' : ''}>
+      data-img-src={a.img || ''} data-img-state={imgState} data-img-pattern={iv.pattern || ''} data-img-unverified={iv.unverified ? '1' : ''} data-newsince={newSince ? '1' : ''}>
       {/* K6: STANDARD row — the image is on the LEFT at a fixed 4:3 (112x84 / 88x66),
           its space reserved via aspect-ratio so nothing shifts; a text-only row keeps
           the same min-height so the list rhythm holds (no placeholder tile). The accent
@@ -71,6 +77,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
       <div className="snap-main">
         {!heroImg && (<>
         <div className="snap-meta">
+          {newSince && <span className="snap-new-dot" aria-hidden="true" title="New since your last visit"/>}
           <span className="snap-source">{a.source}</span>
           <FollowSourceChip name={a.source} url={a.sourceUrl}/>
           {a.author && <span className="snap-byline">{a.author}</span>}
@@ -87,13 +94,13 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
             its time in the overlay, so the foot omits it there to avoid duplication. */}
         <div className="snap-foot">
           <span className="snap-foot-left">
-            {!heroImg && <span className="snap-time">{formatDate(a.pubDate)}</span>}
+            {!heroImg && <span className={`snap-time${isNew ? ' snap-time-new' : ''}`}>{formatDate(a.pubDate)}</span>}
             {multi &&
               <button className="snap-sources snap-sources-btn"
                 onClick={e => { e.stopPropagation(); onPerspectives?.(a); }}>
                 {/* F8: the "N sources" count reuses the shared .sources-tag pill (State of
                     Play style); the button still opens Perspectives. */}
-                <span className="sources-tag">{a._clusterSize} sources</span>
+                <span className={`sources-tag${hotCoverage ? ' sources-tag-hot' : ''}`}>{a._clusterSize} sources</span>
                 <span className="snap-sources-cta">Perspectives</span>
                 <svg className="snap-cov-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
               </button>}

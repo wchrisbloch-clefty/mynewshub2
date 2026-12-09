@@ -8,3 +8,12 @@
   flex-shrink:0;transition:background 0.12s,color 0.12s;
 }
 .follow-src-chip:hover{background:var(--accent);color:var(--on-accent);}
+/* AQ9.5: only the source's FIRST row shows the chip persistently; every later row hides it
+   and reveals it when that row is hovered, so the feed is not a wall of repeated "+ Follow". */
+.follow-src-chip:not(.follow-first){display:none;}
+@media(hover:hover){
+  .snap-card:hover .follow-src-chip,
+  .sop-item:hover .follow-src-chip,
+  .gap-item:hover .follow-src-chip,
+  .fc-row:hover .follow-src-chip{display:inline-flex;}
+}
