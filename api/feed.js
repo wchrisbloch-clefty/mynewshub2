@@ -18,8 +18,12 @@ import { makeThrottle, clientIp } from '../lib/search-guard.js'; // AN6: per-IP 
 
 // AN6: batch mode limits — keep one serverless invocation bounded.
 const BATCH_MAX = 12;        // feeds per batch request
-const BATCH_CONCURRENCY = 6; // simultaneous upstream fetches
-const BATCH_TIMEOUT = 6000;  // per-feed, single attempt
+// AQ2: fetch the whole batch in ONE wave (concurrency == BATCH_MAX). With concurrency 6 and 12 feeds
+// there were 2 waves — up to 2×6s ≈ 12s — which could overrun the serverless budget and cut off the
+// tail feeds (they came back empty → "N sources unavailable"). One wave of ≤12 at an 8s per-feed
+// timeout fits inside a single ~10s invocation and gives every feed the full budget.
+const BATCH_CONCURRENCY = 12; // one wave (== BATCH_MAX)
+const BATCH_TIMEOUT = 8000;   // per-feed, single attempt (was 6000)
 const _batchThrottle = makeThrottle(60, 10 * 60e3); // 60 batch calls / 10 min / IP (each pulls ≤12 feeds)
 
 // A real browser UA + Accept headers. Many publishers 403 default/bot agents
@@ -170,13 +174,16 @@ async function pool(items, limit, fn) {
   return out;
 }
 // AN6: one batched result for a single feed url — never throws, mirrors the GET shape per feed.
+// AQ2: carries `ms` (fetch duration) so the client's per-source health table can show fetchMs.
 async function fetchOneBatched(target) {
-  if (!isSafeHttpUrl(target)) return { url: target, items: [], error: 'blocked', status: 0 };
+  if (!isSafeHttpUrl(target)) return { url: target, items: [], error: 'blocked', status: 0, ms: 0 };
+  const t0 = Date.now();
   const r = await fetchFeedOnce(target);
-  if (!r.ok) { console.error(`[feed:batch] ${hostOf(target)} FAIL status=${r.status} (${r.err})`); return { url: target, items: [], error: r.err, status: r.status }; }
+  const ms = Date.now() - t0;
+  if (!r.ok) { console.error(`[feed:batch] ${hostOf(target)} FAIL status=${r.status} (${r.err}) ${ms}ms`); return { url: target, items: [], error: r.err, status: r.status, ms }; }
   let items = [];
   try { items = parseFeed(r.text); } catch (e) { console.error(`[feed:batch] ${hostOf(target)} PARSE-ERROR ${e?.message}`); }
-  return { url: target, items, status: 200 };
+  return { url: target, items, status: 200, ms };
 }
 
 export default async function handler(req, res) {

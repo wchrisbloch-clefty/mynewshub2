@@ -179,6 +179,7 @@ const SearchV2Panel = lazy(() => import('./modules/search-v2/SearchV2Panel').the
 const RadarPage = lazy(() => import('./modules/radar/RadarPage').then(m => ({ default: m.RadarPage })));
 const DevelopingRail = lazy(() => import('./modules/developing-rail').then(m => ({ default: m.DevelopingRail }))); // AI4.2
 const SmartBriefCard = lazy(() => import('./modules/smartbrief/SmartBriefCard').then(m => ({ default: m.SmartBriefCard }))); // AO5
+const SourceHealthSheet = lazy(() => import('./modules/source-health/SourceHealthSheet').then(m => ({ default: m.SourceHealthSheet }))); // AQ2
 const prefetchLazy = () => { import('./modules/concierge'); import('./modules/voices/ResolveModal'); import('./modules/x-pulse'); import('./modules/analyze/AnalyzePanel'); import('./modules/reader/ArticleReader'); prefetchCustomize(); Object.values(PAGE_IMPORTERS).forEach(f => f()); };
 // Icons: single set (lucide-react), fixed size per context — item 7.
 import { Settings, RefreshCw, Moon, Sun, User,
@@ -889,6 +890,19 @@ function ld(k, d) {
   } catch { return d; }
 }
 function sv(k, v) { try { localStorage.setItem(SK + k, JSON.stringify(v)); } catch {} }
+
+// AQ2: per-source LAST-GOOD cache (30 min, localStorage) — a transient failure reuses the last good
+// items instead of blanking the source. Capped to the essentials per source (quota-safe, try/catch).
+const LGC_TTL = 30 * 60e3, LGC_MAX = 8;
+const lgcKey = (name) => SK + 'lgc_' + name;
+function lgcGet(name) { try { const r = JSON.parse(localStorage.getItem(lgcKey(name)) || 'null'); return (r && Date.now() - r.at < LGC_TTL && Array.isArray(r.v) && r.v.length) ? r : null; } catch { return null; } }
+function lgcSet(name, items) { try { const v = (items || []).slice(0, LGC_MAX).map(i => ({ title: i.title, link: i.link, pubDate: i.pubDate, img: i.img || '', desc: (i.desc || '').slice(0, 300), source: i.source })); if (v.length) localStorage.setItem(lgcKey(name), JSON.stringify({ at: Date.now(), v })); } catch {} }
+// AQ2: NEGATIVE cache with backoff — a source that keeps failing is skipped (not re-requested) for a
+// bounded window, so dead sources stop costing requests; its last-good cache still shows. In-memory.
+const _negCache = {};
+function negBump(name) { const n = _negCache[name] || { fails: 0, until: 0 }; n.fails++; n.until = Date.now() + Math.min(n.fails * 2 * 60e3, 15 * 60e3); _negCache[name] = n; }
+function negClear(name) { if (_negCache[name]) _negCache[name] = { fails: 0, until: 0 }; }
+function negSkip(name) { const n = _negCache[name]; return !!(n && n.fails >= 4 && n.until > Date.now()); }
 
 // ─── IMAGE EXTRACTION ─────────────────────────────────────────────────────────
 // ADD-3.1: never return a video/stream URL as the image — try the next candidate instead. A media:
@@ -2261,6 +2275,9 @@ body:not(.dark) .pill-bar{
   padding:4px 10px;cursor:pointer;white-space:nowrap;line-height:1;
 }
 @media(hover:hover){ .feed-degraded:hover{border-color:var(--border-strong);} }
+.sport-borrowed-note{font-size:var(--fs-meta);color:var(--text3);padding:10px 2px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.sport-retry-inline{background:none;border:1px solid var(--border);border-radius:var(--radius-md);color:var(--text2);font-family:inherit;font-size:var(--fs-label);font-weight:600;padding:6px 12px;min-height:36px;cursor:pointer;}
+@media(pointer:coarse){ .sport-retry-inline{min-height:44px;} }
 .page-header{
   font-size:var(--fs-meta);font-weight:700;color:var(--text3);
   text-transform:uppercase;letter-spacing:0.1em;
@@ -3210,7 +3227,9 @@ body:not(.dark) .pill-bar{
   letter-spacing:0;
   margin-top:2px;display:flex;align-items:center;gap:4px;
   border-top:1px solid var(--border2);padding-top:2px;
+  white-space:nowrap; /* AQ3 */
 }
+.score-tile-status .score-tile-when,.score-tile-status .score-tile-lg{white-space:nowrap;}
 .score-tile-status.live,.score-tile-status.final,.score-tile-status.pre{color:var(--text2);}
 
 /* SPORT TABS — ESPN/Yahoo-style compact pill row (Pass I item 2): tighter gaps,
@@ -3719,6 +3738,14 @@ body:not(.dark) .pill-bar{
 .briefing-inline-empty{
   font-size:var(--fs-body);color:var(--text3);font-style:italic;margin:0;
 }
+.briefing-quick-head{font-size:var(--fs-meta);font-weight:700;color:var(--text2);display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
+.briefing-quick-cat{margin-bottom:12px;}
+.briefing-quick-label{display:block;font-size:var(--fs-label);font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;}
+.briefing-quick-list{list-style:none;margin:0;padding:0;}
+.briefing-quick-list li{display:flex;gap:8px;align-items:baseline;padding:3px 0;font-size:var(--fs-body);line-height:1.35;}
+.briefing-quick-list a{flex:1;min-width:0;color:var(--text);text-decoration:none;font-family:var(--font-serif);font-weight:600;}
+@media(hover:hover){ .briefing-quick-list a:hover{color:var(--accent);} }
+.briefing-quick-src{flex:0 0 auto;white-space:nowrap;font-size:var(--fs-label);color:var(--text3);}
 
 /* TODAY page — single column, no sidebar, generous whitespace */
 .today-flow{display:block;max-width:1080px;margin:0 auto;}
@@ -5758,6 +5785,19 @@ function MorningBriefingInline({arts, excludeCats}) {
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
   const dateStr = new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
+  // AQ3: after 8s with no AI result, fall back to a DETERMINISTIC Quick digest (top 3 per category
+  // from the feeds already loaded) so Briefing never sits on "Generating…".
+  const [slowBrief, setSlowBrief] = useState(false);
+  useEffect(() => { if (!loading) { setSlowBrief(false); return undefined; } const id = setTimeout(() => setSlowBrief(true), 8000); return () => clearTimeout(id); }, [loading]);
+  const quickDigest = useMemo(() => {
+    const ex = excludeCats || BRIEFING_EXCLUDE_CATS; const out = [];
+    Object.entries(arts || {}).forEach(([cat, list]) => {
+      if (ex.includes(cat)) return;
+      const top = (list || []).filter(a => a && a.title && a.link && !isPromoItem(a)).sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate)).slice(0, 3);
+      if (top.length) out.push({ cat, label: (CATS[cat] && CATS[cat].label) || cat, items: top });
+    });
+    return out;
+  }, [arts, excludeCats]);
 
   // Parse AI output: first non-bullet paragraph = body, bullets = takeaways
   const parseBriefing = (text) => {
@@ -5907,11 +5947,29 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
       </div>
       {body
         ? <p className="briefing-inline-body" dangerouslySetInnerHTML={{__html: body.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')}}/>
-        : error
-          ? <p className="briefing-inline-empty">Generation failed: {error}. Press “Generate today's briefing” to try again.</p>
-          : loading
-            ? <p className="briefing-inline-empty">Synthesizing today's headlines…</p>
-            : <p className="briefing-inline-empty">No briefing yet today — press “Generate today's briefing”.</p>}
+        : (error || slowBrief) && quickDigest.length
+          ? (
+            // AQ3: deterministic Quick digest — never a blank "Generating…" box.
+            <div className="briefing-quick">
+              <div className="briefing-quick-head">Quick digest — AI summary unavailable
+                <button className="sport-retry-inline" onClick={generate} disabled={loading}>Retry</button></div>
+              {quickDigest.map(g => (
+                <div key={g.cat} className="briefing-quick-cat">
+                  <span className="briefing-quick-label">{g.label}</span>
+                  <ul className="briefing-quick-list">
+                    {g.items.map((a, i) => (
+                      <li key={i}><a href={a.link} target="_blank" rel="noopener noreferrer">{a.title}</a> <span className="briefing-quick-src">{a.source}</span></li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )
+          : error
+            ? <p className="briefing-inline-empty">Generation failed: {error}. Press “Generate today's briefing” to try again.</p>
+            : loading
+              ? <p className="briefing-inline-empty">Synthesizing today's headlines…</p>
+              : <p className="briefing-inline-empty">No briefing yet today — press “Generate today's briefing”.</p>}
       {bullets.length > 0 && (
         <ul className="briefing-inline-bullets">
           {bullets.map((b, i) => (
@@ -8052,6 +8110,11 @@ function FeedPage({ cat, ctx }) {
     // Collapsible State of Play — expanded on first visit, choice remembered per category.
     const [sopCollapsed, setSopCollapsed] = useState(()=>ld('sopCollapsed_'+cat, false));
     const toggleSop = () => setSopCollapsed(v => { const nx = !v; sv('sopCollapsed_'+cat, nx); return nx; });
+    // AQ2: source-health sheet (the "N unavailable" pill opens it). Rows built from live feedHealth.
+    const [srcSheet, setSrcSheet] = useState(false);
+    const srcRows = useMemo(() => (feeds[cat]||[]).filter(f=>f.on).map(f=>{ const h=feedHealth[f.name]||{}; const status=h.ok?(h.stale?'stale':'ok'):'down'; return { name: sourceLabel(f.name), feedName: f.name, reason: h.reason||'empty', status }; }).filter(s=>s.status!=='ok'), [feeds, cat, feedHealth]);
+    const retryAll = () => { (feeds[cat]||[]).forEach(f=>negClear(f.name)); loadCat(cat); };
+    const retrySource = (s) => { if (s && s.feedName) negClear(s.feedName); loadCat(cat); };
     // Business + Energy merged into one category with All / Business / Energy filter pills.
     const isMergedBiz = cat === 'business';
     // Business + Markets merged: 'all' shows business + markets NEWS combined; 'business'
@@ -8739,12 +8802,14 @@ function FeedPage({ cat, ctx }) {
               </span>
               <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
                 {(() => {
-                  const down = (feeds[cat]||[]).filter(f=>f.on && feedHealth[f.name] && !feedHealth[f.name].ok).length;
-                  return down>0 ? <button className="feed-degraded" title="Some sources failed to load — open Customize to review" onClick={()=>openCustomize('sources',cat)}>{down} source{down===1?'':'s'} unavailable</button> : null;
+                  const down = srcRows.filter(s=>s.status==='down').length;
+                  return down>0 ? <button className="feed-degraded" title="Some sources failed to load — tap for details" onClick={()=>setSrcSheet(true)}>{down} source{down===1?'':'s'} unavailable</button> : null;
                 })()}
                 <button className="page-customize-btn" onClick={()=>openCustomize('sources',cat)}><IconGear/> Customize</button>
               </div>
             </div>
+            {/* AQ2: source-health sheet (lazy) — opened by the "N unavailable" pill. */}
+            {srcSheet && <Suspense fallback={null}><SourceHealthSheet sources={srcRows} onClose={()=>setSrcSheet(false)} onRetryAll={()=>{ retryAll(); setSrcSheet(false); }} onRetrySource={(s)=>{ retrySource(s); }}/></Suspense>}
             {/* Energy sub-category pills moved to the top of the page (Pass J item 8) —
                 see the block at the start of the feed column. */}
             {cat === 'bloom' && enSubTab !== 'all' && !activeKw && !activeSrc && !search && (
@@ -9540,21 +9605,34 @@ export default function App() {
 
   const loadCat = useCallback(async (cat)=>{
     setLoading(l=>({...l,[cat]:true}));
-    const results=[],hUpdates={},fhUpdates={};
+    const results=[],hUpdates={},fhUpdates={},srcDbg=[];
     // AN6: batch the category's feeds (≤12 primary URLs per /api/feed POST) instead of one GET each.
-    const on=(feeds[cat]||[]).filter(f=>f.on);
+    // AQ2: skip sources in negative-cache backoff (keep their last-good cache); fetch the rest.
+    const onAll=(feeds[cat]||[]).filter(f=>f.on);
+    const on=onAll.filter(f=>!negSkip(f.name));
     const t0=Date.now();
     const byFeed=await fetchFeedsBatched(on, cat);
     const ms=Date.now()-t0;
-    on.forEach(f=>{
-      const {items=[],status,reason,usedFallback}=byFeed.get(f)||{};
-      const ok=items.length>0;
-      hUpdates[f.name]=ok?(ms<4000?'green':'yellow'):'red';
-      fhUpdates[f.name]={code:status||0, ok, reason:reason||'', usedFallback:!!usedFallback};
-      items.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,sourceLabel(f.name)),source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
+    onAll.forEach(f=>{
+      const name=sourceLabel(f.name);
+      const skipped=!on.includes(f);
+      const {items=[],status,reason,usedFallback,ms:fetchMs=0}=skipped?{}:(byFeed.get(f)||{});
+      const okFresh=items.length>0;
+      // AQ2: a transient empty reuses the last-good cache so the source is not blanked.
+      let used=items, stale=false, lgcAge=null;
+      if (okFresh) { lgcSet(f.name, items.map(i=>({...i,source:name}))); negClear(f.name); }
+      else { const c=lgcGet(f.name); if (c) { used=c.v; stale=true; lgcAge=Math.round((Date.now()-c.at)/60000); } if (!skipped) negBump(f.name); }
+      const ok=used.length>0;
+      hUpdates[f.name]=okFresh?(ms<4000?'green':'yellow'):(stale?'yellow':'red');
+      const rc=skipped?'skipped':(reason||(okFresh?'':'empty'));
+      fhUpdates[f.name]={code:status||0, ok, reason:rc, usedFallback:!!usedFallback, stale};
+      srcDbg.push({ id:f.url, name, category:cat, status: okFresh?'ok':(stale?'stale':(skipped?'skipped':'down')), reason: stale?`stale(${lgcAge}m)`:rc, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
+      used.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name),source:name,cat,_tier:feedTier(f),_stale:stale||undefined});});
     });
     setHealth(h=>({...h,...hUpdates}));
     setFeedHealth(h=>({...h,...fhUpdates}));
+    // AQ2: publish the per-source table + reason histogram to the ?debug report (failing first).
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; const s = window.__dbg.sources = window.__dbg.sources || {}; s[cat] = srcDbg.slice().sort((a,b)=>(a.status==='ok'?1:0)-(b.status==='ok'?1:0)); } catch {} }
     results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
     // K3: strip promo/sponsored at the SOURCE so no surface (Top Stories, feed, Houston,
     // State of Play, Across, Briefing, Connections) can ever show them. ?debug=1 tallies.
@@ -9616,6 +9694,7 @@ export default function App() {
   // the App/feed-page render count on a "score tick" can be measured headlessly (no 120s
   // wait). Zero cost when the flag is off.
   useEffect(() => { if (DEBUG && typeof window !== 'undefined') window.__loadScores = loadScoresStore; }, []);
+  useEffect(() => { if (DEBUG && typeof window !== 'undefined') window.__loadCat = loadCat; }, [loadCat]); // AQ2: drive a reload headlessly
 
   const loadMarketData = useCallback(async ()=>{
     setMarketLoading(true);

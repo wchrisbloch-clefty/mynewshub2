@@ -127,6 +127,16 @@ export function SportsPage({ ctx }) {
       favMatches: teams.map(t => (t.match || '').toLowerCase()).filter(Boolean), storyKey,
     }), [allItems, teams, storyKey]);
     const isLoading = loading.sports;
+    // AQ3: the news area never shows a bare empty box. After ≤3s of loading with nothing (or on an
+    // outright empty result), fall back to sports stories already loaded in OTHER feeds + a Retry.
+    const [slowSports, setSlowSports] = useState(false);
+    useEffect(() => { if (!isLoading) { setSlowSports(false); return undefined; } const id = setTimeout(() => setSlowSports(true), 3000); return () => clearTimeout(id); }, [isLoading]);
+    const borrowedSports = useMemo(() => {
+      const RE = /\b(nfl|nba|mlb|nhl|football|basketball|baseball|hockey|soccer|playoff|touchdown|quarterback|coach|season|game|match|league|championship|tournament|standings|texans|astros|rockets|cowboys|wildcats|cardinals|olympics|world cup)\b/i;
+      const seen = new Set(); const out = [];
+      for (const [c, list] of Object.entries(arts || {})) { if (c === 'sports') continue; for (const a of (list || [])) { if (!a || !a.title || !a.link || !RE.test(a.title)) continue; const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); out.push(a); if (out.length >= 8) break; } if (out.length >= 8) break; }
+      return out;
+    }, [arts, storyKey]);
 
     // Filter teams by sport tab — pill rail respects tab
     const visibleTeams = useMemo(() => {
@@ -524,14 +534,20 @@ export function SportsPage({ ctx }) {
               </div>
             )}
 
-            {isLoading && !feedItems.length
+            {isLoading && !feedItems.length && !slowSports
               ? <div aria-busy="true" aria-label="Loading sports">{Array.from({length:5}).map((_,i)=>(
                   <div key={i} className="fc-skeleton"><div className="fc-skeleton-title"/><div className="fc-skeleton-line"/><div className="fc-skeleton-line" style={{width:'60%'}}/></div>
                 ))}</div>
               : feedItems.length === 0
-                ? <EmptyState
-                    message={activeTeam ? `No stories for ${activeTeam.team} yet.` : `Couldn't load Sports. Try refresh.`}
-                    actionLabel="Refresh" onAction={refreshAll}/>
+                ? (borrowedSports.length > 0 && !activeTeam
+                    ? <>
+                        {/* AQ3: never a bare empty box — show sports stories already loaded in other feeds + Retry. */}
+                        <div className="sport-borrowed-note">{isLoading ? 'Still loading sports — showing related stories from your other feeds' : 'Sports feeds are slow right now — related stories from your other feeds'} <button className="sport-retry-inline" onClick={()=>loadCat('sports')}>Retry</button></div>
+                        {borrowedSports.map((a, i) => (
+                          <FeedCard key={'b'+i} a={a} cat="sports" isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} relatedSources={getRelated(a,'sports')} isRead={isReadFn(a)} userKw={kw} userTeams={teams}/>
+                        ))}
+                      </>
+                    : <EmptyState message={activeTeam ? `No stories for ${activeTeam.team} yet.` : `Sports feeds are slow right now.`} actionLabel="Retry" onAction={()=>loadCat('sports')}/>)
                 : listItems.map((a, i) => (
                     <FeedCard key={i} a={a} cat="sports" isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} relatedSources={getRelated(a,'sports')} isRead={isReadFn(a)} userKw={kw} userTeams={teams}/>
                   ))
