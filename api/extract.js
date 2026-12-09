@@ -174,11 +174,16 @@ export default async function handler(req, res) {
   // AQ4: og:image enrichment mode. ?og=1 → { image } (HTTPS, resolved) or ''.
   if (/^(1|true|yes)$/i.test((req.query.og || '').toString())) {
     const ckOg = url.toLowerCase();
-    if (!/^https:\/\//i.test(url) || /(^|\.)news\.google\.com/i.test(url)) return res.status(200).json({ image: '', skip: 'gnews-or-insecure' });
+    // AR1: match on the parsed HOST — the old /(^|\.)news\.google\.com/ never matched a real
+    // "https://news.google.com/…" URL (the host is preceded by "//", not "." or start), so every
+    // Google-News link fell through to a doomed fetch instead of being skipped.
+    if (!/^https:\/\//i.test(url) || /(^|\.)news\.google\.com$/i.test(hostOf(url))) return res.status(200).json({ image: '', skip: 'gnews-or-insecure' });
     const cachedOg = _ogCache.get(ckOg);
     if (cachedOg && Date.now() - cachedOg.at < OG_TTL) return res.status(200).json({ image: cachedOg.v, cached: true });
-    if (!_ogThrottle(clientIp(req.headers || {}))) return res.status(200).json({ image: '', throttled: true });
     try {
+      // AR1: the throttle check lives INSIDE the try so an undefined-function bug (the AQ4 crash:
+      // _ogThrottle was called as a function, not _ogThrottle.allow) can never 500 — it degrades to image:''.
+      if (!_ogThrottle.allow(clientIp(req.headers || {}))) return res.status(200).json({ image: '', throttled: true });
       const r = await fetchTextGuarded(url, { headers: ARTICLE_HEADERS, timeoutMs: 6000, maxBytes: 100 * 1024 });
       if (!r.ok) { _ogCache.set(ckOg, { at: Date.now(), v: '' }); return res.status(200).json({ image: '', err: r.err || ('http-' + r.status) }); }
       const img = parseOgImage(r.text, url);
