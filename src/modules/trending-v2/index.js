@@ -78,23 +78,31 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
   // match his focus/interests with ≥2 corroborating outlets, ranked by outlets, each labeled from the
   // feed itself (never fabricated). These come ONLY from in-focus feed clusters — Beyond items are
   // never pulled in. Target ≥3 when candidates exist.
+  // AQ6: WIDEN "In your world". These are CB's OWN lanes (Houston/Louisville/energy/markets + his
+  // Follow/Love interests), so a SINGLE outlet is enough — his focus does not need 2-outlet external
+  // corroboration (that gate is for "Beyond"/discovery). Each seed carries WHY it qualified.
+  const olOf = (c) => (typeof c.outlets === 'number' ? c.outlets : (c.outlets ? c.outlets.size : 0));
+  const inFocusClusters = (clusters || []).filter((c) => c && c.title && inFocus(c.title));
+  const interestClusters = (clusters || []).filter((c) => c && c.title && !inFocus(c.title) && matchesInterests(c.title, interests));
   const target = (caps && caps.in) || 3;
   if (inLane.length < target) {
-    const olOf = (c) => (typeof c.outlets === 'number' ? c.outlets : (c.outlets ? c.outlets.size : 0));
     const have = new Set(inLane.map((t) => String(t.term).toLowerCase()));
-    const seeds = (clusters || [])
-      .filter((c) => c && c.title && olOf(c) >= 2 && (inFocus(c.title) || matchesInterests(c.title, interests)) && !have.has(String(c.title).toLowerCase()))
+    const seeds = [...inFocusClusters, ...interestClusters]
+      .filter((c) => olOf(c) >= 1 && !have.has(String(c.title).toLowerCase()))
       .sort((a, b) => olOf(b) - olOf(a))
       .slice(0, target - inLane.length)
-      .map((c) => ({
-        term: c.title, tier: 'heating', label: 'In your lanes', rank: 1,
-        why: `${olOf(c)} outlets in your lanes`, signals: ['velocity'],
-        matchedKey: c.key, matchedTitle: c.title, velocity: 0, extCount: 0, wikiOnly: false,
-        score: olOf(c), lane: 'in', seeded: true,
-      }));
+      .map((c) => {
+        const via = inFocus(c.title) ? 'your lanes' : 'your interests';
+        return { term: c.title, tier: 'heating', label: 'In your lanes', rank: 1,
+          why: `${olOf(c)} outlet${olOf(c) === 1 ? '' : 's'} · ${via}`, signals: ['velocity'],
+          matchedKey: c.key, matchedTitle: c.title, velocity: 0, extCount: 0, wikiOnly: false,
+          score: olOf(c), lane: 'in', seeded: true, qualifiedVia: via };
+      });
     inLane.push(...seeds);
   }
-  return { in: inLane, beyond };
+  // AQ6: candidate-set sizes so the ?debug report can say WHICH sets were empty when the lane is thin.
+  const _candidates = { clusters: (clusters || []).length, inFocus: inFocusClusters.length, interestMatch: interestClusters.length, inLane: inLane.length, beyond: beyond.length };
+  return { in: inLane, beyond, _candidates };
 }
 
 // AN2: Wikipedia list / disambiguation / non-article namespace titles are never real trends.
