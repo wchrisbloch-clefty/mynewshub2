@@ -1,0 +1,132 @@
+// U1 (Batch AT) — ONE importance score (0–100) per story cluster. Pure + unit-tested. Used by Top
+// Stories, Developing, Top now, Breaking and the category Top Stories so the lists lead with the most
+// IMPORTANT story of the moment, not just the newest. (A pure module like ranking/breaking/clustering;
+// the batch's "lib/" means a pure tested library — it reuses the client ranking primitives, which live
+// under src/modules, so it is placed here rather than in server-side lib/.)
+//
+//   score = breadth(35) + category(15) + hub(20) + market(15) + velocity(10) + recency(≤15) − penalties
+//
+// Each part is returned under `parts` for the ?debug=1 `importance` block.
+import { rankOf } from '../ranking/rank.js';
+import { isAggregatorSource } from '../breaking/index.js';
+
+// ── Source → breadth tier weight. A distinct REAL publisher counts; aggregators never do.
+// core wire/major = 1.0, specialist = 0.6, niche/fan/alt/local = 0.3.
+function tierWeight(source) {
+  const r = rankOf(source);
+  if (r === 'core') return 1.0;
+  if (r === 'specialist') return 0.6;
+  return 0.3; // fan / alt / local / unknown but real
+}
+function members(c) { return Array.isArray(c && c._clusterMembers) && c._clusterMembers.length ? c._clusterMembers : [c]; }
+
+// Distinct real (non-aggregator) publishers in a cluster, with their best tier weight. U1.4 cluster
+// purity: a source outside the story's category does not count (the caller passes the cluster's
+// category; a 'CNBC Finance' on a sports story is dropped here).
+export function realOutlets(cluster, { category } = {}) {
+  const seen = new Map();
+  for (const m of members(cluster)) {
+    const s = String((m && m.source) || '').trim();
+    if (!s || isAggregatorSource(s)) continue;
+    // cluster purity: if the member carries a category and it conflicts with the story's, skip it.
+    const mc = (m && (m.cat || m._cat)) || '';
+    if (category && mc && !sameCatFamily(mc, category)) continue;
+    const w = tierWeight(s);
+    if (!seen.has(s) || seen.get(s) < w) seen.set(s, w);
+  }
+  return seen; // Map source -> weight
+}
+
+const CULTURE = /^(popculture|comedy|entertainment|culture)$/;
+// Two categories are compatible unless they are clearly different verticals. 'general'/'world' never
+// conflict (national news carries any outlet); business↔finance are one family. Otherwise a mismatch
+// (a finance source on a sports story) is dropped from the cluster's outlet count.
+function sameCatFamily(a, b) {
+  a = String(a).toLowerCase(); b = String(b).toLowerCase();
+  const fam = c => /^(business|finance)$/.test(c) ? 'business' : CULTURE.test(c) ? 'culture' : c;
+  const fa = fam(a), fb = fam(b);
+  return fa === 'general' || fb === 'general' || fa === 'world' || fb === 'world' || fa === fb;
+}
+
+// ── Content classifiers (title + desc).
+const COMMERCE_RE = /\b(editor-approved|best .{0,24}\bto buy\b|deals?|discount|coupon|% off|shop(ping)?|on sale|prime day|black friday|cyber monday|gift guide|these .{0,30}products|horoscope|zodiac|quiz|listicle|top \d+ (gadgets|products|gifts))\b/i;
+const OBIT_RE = /\b(dies? at \d+|passed? away|obituary|dead at \d+)\b/i;
+const RECAP_RE = /\b(recap|highlights|what to know|trivia|how to watch)\b/i;
+const CELEB_RE = /\b(actress|actor|celebrity|kardashian|dating|wedding|engaged|red carpet|met gala|rodgers ex|magical weekend)\b/i;
+const MACRO_RE = /\b(fed|federal reserve|rate hike|interest rate|rate cut|inflation|cpi|ppi|stocks?|s&p|nasdaq|dow|tariff|oil price|gas price|jobs report|unemployment|recession|yields?|bond market|jerome powell)\b/i;
+// Hard-news cue for the 'general' bucket (politics / world / economy / security / legal / disaster /
+// health) — one combined test; a match lifts category weight to 1.0.
+const HARD_NEWS = /\b(trump|biden|harris|congress|senate|white house|election|supreme court|doj|fbi|impeach|veto|ukraine|russia|israel|gaza|china|iran|nato|united nations|brexit|war|ceasefire|airstrike|fed|rate hike|inflation|recession|tariff|terror|attack|shooting|cyberattack|national security|pentagon|nuclear|missile|charged|indicted|arrested|convicted|sentenced|lawsuit|verdict|murder|homicide|fraud|probe|earthquake|hurricane|tornado|wildfire|flood|evacuat|explosion|collapse|derail|outbreak|pandemic|vaccine|cdc|fda|recall)\b/i;
+function text(c) { return (((c && c.title) || '') + ' ' + ((c && c.desc) || '')).toLowerCase(); }
+
+// Category weight (0–1). Uses the feed category first, then content cues for 'general'.
+export function categoryWeight(cluster, ctx = {}) {
+  const t = text(cluster);
+  const cat = String((cluster && (cluster.cat || cluster._cat)) || ctx.cat || 'general').toLowerCase();
+  if (COMMERCE_RE.test(t)) return 0;
+  if (cat === 'sports') {
+    const outlets = ctx._outletCount != null ? ctx._outletCount : realOutlets(cluster, { category: 'sports' }).size;
+    if (ctx.followedHit || (ctx.isFinalOrChamp && outlets >= 6)) return 1.0;
+    return 0.5;
+  }
+  if (/^(popculture|comedy|entertainment|culture)$/.test(cat) || CELEB_RE.test(t)) return 0.2;
+  if (/^(business|finance|bloom|tech)$/.test(cat)) return 0.9;
+  // general: hard-news cue → 1.0, else ordinary general news.
+  return HARD_NEWS.test(t) ? 1.0 : 0.6;
+}
+
+// ── The score.
+// ctx: { now, marketTrigger (bool), lanes[], keywords[], followedTeams[], houstonHit(bool),
+//        followedHit(bool), isFinalOrChamp(bool), cat }
+export function importanceScore(cluster, ctx = {}) {
+  const now = ctx.now || Date.now();
+  const category = String((cluster && (cluster.cat || cluster._cat)) || ctx.cat || 'general').toLowerCase();
+  const t = text(cluster);
+  const mems = members(cluster);
+  const outlets = realOutlets(cluster, { category });
+  const outletCount = outlets.size;
+  const weighted = [...outlets.values()].reduce((a, b) => a + b, 0);
+
+  // Breadth (35): log-scaled weighted distinct real publishers (≈8 weighted → full).
+  const breadth = 35 * Math.min(1, Math.log2(1 + weighted) / Math.log2(9));
+
+  // Category (15).
+  const catW = categoryWeight(cluster, { ...ctx, _outletCount: outletCount });
+  const category15 = 15 * catW;
+
+  // Hub relevance (20): lanes / keywords / followed teams / Houston-Texas.
+  const kw = [...(ctx.keywords || []), ...(ctx.lanes || [])].map(s => String(s).toLowerCase()).filter(Boolean);
+  const kwHit = kw.some(k => k.length > 2 && t.includes(k));
+  const teamHit = (ctx.followedTeams || []).some(tm => { const m = String((tm && tm.match) || tm || '').toLowerCase(); return m.length > 2 && t.includes(m); });
+  const houstonHit = !!ctx.houstonHit || /\b(houston|texas|harris county|galveston)\b/i.test(t);
+  let hub = 0;
+  if (teamHit) hub = 20; else if (kwHit && houstonHit) hub = 20; else if (kwHit || houstonHit) hub = 13;
+
+  // Market impact (15): only when a market-move trigger is active and the story is macro.
+  const market = (ctx.marketTrigger && MACRO_RE.test(t)) ? 15 : 0;
+
+  // Velocity (10): distinct real outlets whose item landed in the last 60 min.
+  const recentOutlets = new Set();
+  for (const m of mems) { const s = String((m && m.source) || '').trim(); if (!s || isAggregatorSource(s)) continue; const ts = new Date(m && m.pubDate).getTime(); if (Number.isFinite(ts) && now - ts <= 60 * 60e3) recentOutlets.add(s.toLowerCase()); }
+  const velocity = 10 * Math.min(1, recentOutlets.size / 4);
+
+  // Recency (≤15): gentle decay, half-life 6h. Capped so it can't outweigh breadth.
+  const lead = mems.reduce((best, m) => { const ts = new Date(m && m.pubDate).getTime(); return Number.isFinite(ts) && ts > best ? ts : best; }, 0) || new Date(cluster && cluster.pubDate).getTime() || now;
+  const ageH = Math.max(0, (now - lead) / 3_600_000);
+  const recency = 15 * Math.pow(0.5, ageH / 6);
+
+  // Penalties.
+  let penalty = 0; const pen = [];
+  const isTier1 = [...outlets.values()].some(w => w >= 1.0);
+  if (outletCount <= 1 && !isTier1) { penalty += 25; pen.push('single-outlet'); }
+  if (COMMERCE_RE.test(t)) { penalty += 50; pen.push('commerce'); }
+  if ((OBIT_RE.test(t) || RECAP_RE.test(t)) && outletCount < 2) { penalty += 20; pen.push('obit/recap-single'); }
+  if (ctx.duplicate) { penalty += 50; pen.push('duplicate'); }
+
+  const R = Math.round;
+  const raw = breadth + category15 + hub + market + velocity + recency - penalty;
+  return {
+    score: Math.max(0, Math.min(100, R(raw))),
+    parts: { breadth: R(breadth), category: R(category15), hub, market, velocity: R(velocity), recency: R(recency), penalties: penalty, pen, outlets: outletCount },
+  };
+}
