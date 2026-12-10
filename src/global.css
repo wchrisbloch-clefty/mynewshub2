@@ -174,6 +174,9 @@ body{
 .ss-tk-chg{font-size:var(--fs-meta);font-weight:700;}
 .ss-tk-chg.up{color:var(--pos);}
 .ss-tk-chg.down{color:var(--neg);}
+/* U2: commodity moves (OIL CL=F, GAS NG=F) read NEUTRAL — a daily oil/gas wiggle is not a
+   portfolio gain/loss, so red/green there was false signal. Equity indices keep up/down tokens. */
+.ss-tk-chg.neutral{color:var(--text2);}
 /* AQ10.5: ±2%+ movers get a subtle tinted pill (derived from the up/down tokens, no new hex). */
 .ss-tk-chg.ss-tk-big{padding:0 6px;border-radius:var(--radius-full);}
 .ss-tk-chg.ss-tk-big.up{background:color-mix(in srgb,var(--pos) 15%,transparent);}
@@ -2028,8 +2031,7 @@ body:not(.dark) .pill-bar{
    blank --navy block. Tokens only. */
 .src-img-ph{background:var(--navy);border-radius:inherit;display:flex;align-items:center;justify-content:center;overflow:hidden;}
 .src-img-ph--thumb{background:linear-gradient(135deg,var(--surface2),var(--surface));border:1px solid var(--border2);}
-.src-img-ph--thumb:empty{border:none;background:var(--surface2);} /* no mark → plain token field, not an empty bordered box */
-.src-img-ph-mark{font-family:var(--font-serif);font-weight:700;font-size:var(--fs-lead);letter-spacing:0.02em;color:var(--text3);}
+.src-img-ph--thumb:empty{border:none;background:var(--surface2);} /* U2: no-image thumb → plain token field, no initials mark, no empty bordered box */
 /* Ensure the card-image containers clip the absolute CoverImg to their rounded box. */
 .gn-card-img{position:relative;overflow:hidden;}
 .gf-thumb{position:relative;overflow:hidden;}
