@@ -180,9 +180,13 @@ export function sameStoryStrong(a, b, { hours = 6 } = {}) {
   const shared = (x, y) => { let n = 0; for (const t of x) if (y.has(t)) n++; return n; };
   const ea = entityTokens(a.title), eb = entityTokens(b.title);
   if (shared(ea, eb) >= 2) return true;                               // same proper nouns
+  // ≥3 distinctive tokens, AND they are a strong majority (≥60%) of the shorter headline's
+  // distinctive tokens — so only a genuinely near-identical reword merges, not two stories that
+  // merely share a few common words (which would wrongly suppress unrelated/alt items).
   const sa = new Set([...ea, ...topicTokens(a.title)]);
   const sb = new Set([...eb, ...topicTokens(b.title)]);
-  if (shared(sa, sb) >= 3) return true;                               // ≥3 distinctive tokens
+  const sh = shared(sa, sb);
+  if (sh >= 3 && sh >= 0.6 * Math.min(sa.size, sb.size)) return true; // ≥3 distinctive tokens + high overlap
   return false;
 }
 

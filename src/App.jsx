@@ -2319,15 +2319,12 @@ body:not(.dark) .pill-bar{
 /* AQ7: main-column module ORDER — the page header (with the status pill) first, then Top Stories
    (hero+rows) near the top, then Developing, Trending, For You, then the Latest list. Same order on
    every page (CSS order on the flex column), so Top Stories is never buried under Developing. */
-/* AQ7 order rules apply to category pages only. T1: the Home column (.home-feed) renders its
-   children in explicit DOM order === visual order (no CSS order property), so keyboard and
-   screen-reader order matches what is painted. */
+/* AQ7 order rules — category pages only; T1 Home (.home-feed) uses DOM order === visual order. */
 .feed-col:not(.home-feed) > .page-header-row{order:-5;}
 .feed-col:not(.home-feed) > .toh-strip,.feed-col:not(.home-feed) > .toh-reserve{order:-4;}
 .feed-col:not(.home-feed) > .dev-rail{order:-3;}
 .feed-col:not(.home-feed) > .tv2{order:-2;margin-top:var(--s3);} /* AQ7: keep the Developing→Trending gap ≤48px */
 .feed-col:not(.home-feed) > .foryou{order:-1;margin-top:var(--s3);}
-/* T1 Breaking strip — flush compact rows, red label (red = real Breaking only). */
 .brk-strip{display:flex;gap:10px;align-items:flex-start;margin:0 0 16px;padding:0;}
 .brk-strip-label{flex:0 0 auto;font:700 var(--fs-label)/1.4 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--red);padding:2px 0;}
 .brk-strip-rows{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}
@@ -2337,7 +2334,6 @@ body:not(.dark) .pill-bar{
 .brk-strip-title{flex:1 1 auto;min-width:0;font:600 var(--fs-body)/1.35 var(--font-sans);color:var(--text1);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
 .brk-strip-meta{flex:0 0 auto;font:400 var(--fs-meta)/1.4 var(--font-sans);color:var(--text3);white-space:nowrap;}
 @media(max-width:640px){ .brk-strip{flex-direction:column;gap:4px;} }
-/* T1 home-main utility header + skeleton (class-based so no inline styles are added). */
 .home-util .page-header{font-family:var(--font-sans);}
 .home-util-actions{display:flex;align-items:center;gap:10px;}
 .home-util-upd{margin-left:10px;}
@@ -8575,7 +8571,10 @@ function FeedPage({ cat, ctx }) {
       if (!isHome) return new Set();
       const claim = makeClusterClaim(storyKey, sameStoryStrong).claimAll([...catBreaking, ...topStoryItems]);
       const s = new Set();
-      for (const a of activeFilteredItems) { const k = storyKey(a); if (k && !topStoryKeys.has(k) && !catBreakingKeys.has(k) && claim.has(a)) s.add(k); }
+      // Alt-source items are never suppressed here — their governance is to flow to the feed's
+      // Latest carrying the "Alternative perspective" chip (never Top Stories / Breaking), so the
+      // near-dup claim must not remove them.
+      for (const a of activeFilteredItems) { const k = storyKey(a); if (k && !topStoryKeys.has(k) && !catBreakingKeys.has(k) && !isAltSource(a.source) && claim.has(a)) s.add(k); }
       return s;
     }, [isHome, catBreaking, topStoryItems, activeFilteredItems, topStoryKeys, catBreakingKeys]);
     // Moved from above (AR4.1): Developing excludes Top Stories + Breaking + near-dups; Trending
