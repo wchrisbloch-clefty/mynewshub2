@@ -18,6 +18,11 @@ import { LocalTeamsPanel } from '../local-teams'; // AI4.3: local teams headline
 import { favScore } from './fav'; // T3: whole-word, niche-aware "★ MY TEAMS" badge scoring
 import { clusterStories } from '../clustering'; // T3: was used on Tier-3 team pages but never imported (ReferenceError)
 
+// U4d: the Sports category page no longer renders the up-front State-of-Play card (SoP is removed
+// from every category page). The selection (selectStateOfPlay) still runs — only the render is gated,
+// so nothing downstream changes. The team drill-down's own StateOfPlay (its main content) is kept.
+const SHOW_SPORTS_SOP = false;
+
 // Per-league keyword sets (lifted to module scope, P5) so the feed filter AND the index-tile
 // counts share ONE source of truth — a tile's number is exactly what selecting it would show.
 const SPORT_KWS = {
@@ -514,7 +519,7 @@ export function SportsPage({ ctx }) {
             {/* S4: State of Play up front on single-column widths (<=1100) — directly after the
                 lead, before the long feed. The rail copy (buried at the bottom when the rail
                 stacks) is hidden <=1100 via CSS. CB: State of Play is the draw on Sports. */}
-            {(sportTab === 'all' || activeTeam) && !activeSrc && !search && sopHasRows && (
+            {SHOW_SPORTS_SOP && (sportTab === 'all' || activeTeam) && !activeSrc && !search && sopHasRows && (
               <div className="sports-sop-hoist">
                 <StateOfPlay variant="sidebar" items={sopRailItems} meta={CATS.sports} maxRows={3}
                   onOpenFull={() => navigate('stateofplay')}
