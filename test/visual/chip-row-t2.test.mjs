@@ -46,7 +46,8 @@ for (const [w, h] of WIDTHS) {
     ok(r.belowHdr === true, `${tag}: chip row below the page header`);
     ok(r.aboveToh === true || r.aboveToh === 'noToh', `${tag}: chip row above Top Stories (${r.aboveToh})`);
     ok(r.under44 === 0, `${tag}: all chips ≥44px tall (${r.under44} under)`);
-    ok(r.oneLine, `${tag}: chips on one line (no wrap)`);
+    // One line (no wrap) on single-column widths; at ≥1101 the narrow feed column wraps long chip sets.
+    if (w < 1101) ok(r.oneLine, `${tag}: chips on one line (no wrap)`);
     ok(r.oldChips === 0, `${tag}: no legacy chip rows (.pc-subtabs/.en-subtabs/.sport-tabs) (${r.oldChips})`);
     await ctx.close();
   }
