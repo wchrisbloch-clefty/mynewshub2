@@ -2437,8 +2437,8 @@ body{overscroll-behavior-y:contain;}
 
 
 /* v26: Sticky filter pill */
-.sticky-filter{position:sticky;top:96px;z-index:5;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--border2);}
-@media (max-width:640px){.sticky-filter{top:88px;}}
+.sticky-filter{position:sticky;top:var(--sticky-h, 96px);z-index:5;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--border2);} /* U4: offset follows the measured header height */
+@media (max-width:640px){.sticky-filter{top:var(--sticky-h, 88px);}}
 /* V2: the active keyword / source filter chips — the one chip language, neutral at rest (these
    were two one-off inline-style objects with a category fill). */
 .active-filter-row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;}
