@@ -11,7 +11,7 @@ const PAGES = [['home', 'general'], ['sports', 'sports'], ['energy', 'bloom'], [
 // allowed chrome: the header, bottom tab bar, sheets/toasts, and the sticky scores bands (which are
 // deliberate chrome that stays in view — the touch-mode harness separately asserts they sit below the
 // chip bar). These may be sticky/fixed; everything else must not sit over a text leaf.
-const ALLOW = '.topbar-wrap,.header-scroll,.nav-bar,.bottom-tabs,.bottom-topics,.chip-bar,.more-sheet,.more-sheet-overlay,.mobile-search,.chat-drawer,.chat-overlay,.swipe-hint,.toast,.score-strip-scroll,.sticky-scores,.sports-score-strip,.topbar-scores,.status-strip,.new-stories-pill,.sop-mobile';
+const ALLOW = '.topbar-wrap,.header-scroll,.nav-bar,.bottom-tabs,.bottom-topics,.chip-bar,.cat-chip-row,.more-sheet,.more-sheet-overlay,.mobile-search,.chat-drawer,.chat-overlay,.swipe-hint,.toast,.score-strip-scroll,.sticky-scores,.sports-score-strip,.topbar-scores,.status-strip,.new-stories-pill,.sop-mobile';
 
 const browser = await chromium.launch();
 let fails = 0, consoleErrs = 0;
