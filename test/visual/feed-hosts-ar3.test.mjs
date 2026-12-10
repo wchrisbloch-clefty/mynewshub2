@@ -27,8 +27,10 @@ ok(hostTimeoutMs('https://example.com/feed') === 0, 'unlisted host → no timeou
 ok(hostBackoffMs('https://news.google.com/rss/search?q=x') === 10 * 60e3, 'news.google.com search → 10-min 429 backoff');
 
 // retired set (hidden from the unavailable count; a failing retired feed shows "retired", not "down")
-for (const h of ['https://www.si.com/rss/si_topstories.rss', 'https://bleacherreport.com/articles/feed', 'https://www.golfmonthly.com/feed', 'https://www.datacenterfrontier.com/feed/', 'https://www.bloodhorse.com/horse-racing/feed/', 'https://horseracenation.com/feed/'])
+for (const h of ['https://www.si.com/rss/si_topstories.rss', 'https://www.golfmonthly.com/feed', 'https://www.datacenterfrontier.com/feed/', 'https://www.bloodhorse.com/horse-racing/feed/', 'https://horseracenation.com/feed/'])
   ok(isRetiredFeed(h) === true, `retired: ${feedHost(h)}`);
+// T4: Bleacher Report un-retired — it now uses the live feeds.bleacherreport.com/articles feed.
+ok(isRetiredFeed('https://feeds.bleacherreport.com/articles') === false, 'bleacher report (new feed) not retired');
 ok(isRetiredFeed('https://www.nytimes.com/rss') === false, 'nytimes not retired');
 ok(isRetiredFeed('https://venturebeat.com/feed/') === false, 'venturebeat not retired (it is throttled, not dead)');
 

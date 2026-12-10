@@ -461,7 +461,7 @@ const DEFAULT_FEEDS = {
     { name:'The Athletic',         url:'https://news.google.com/rss/search?q=when:1d%20site:nytimes.com/athletic&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true },
     { name:'Fox Sports',           url:'https://www.foxsports.com/feedout/syndicatedContent?categoryId=0',      on:true, _ae:true },
     { name:'Sports Illustrated',   url:'https://www.si.com/rss/si_topstories.rss',                              on:true, _ae:true },
-    { name:'Bleacher Report',      url:'https://bleacherreport.com/articles/feed',                              on:true, _ae:true },
+    { name:'Bleacher Report',      url:'https://feeds.bleacherreport.com/articles',                             on:true, _ae:true }, // T4: real feed (704 items verified) — was bleacherreport.com/articles/feed (404)
     { name:'Google News — Sports', url:'https://news.google.com/rss/headlines/section/topic/SPORTS?hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, tier:'inferred' },
     // AG2.2: general top-headline sports outlets for the "Across outlets" glance.
     { name:'ESPN',                 url:'https://www.espn.com/espn/rss/news',                                   on:true, _ae:true },
