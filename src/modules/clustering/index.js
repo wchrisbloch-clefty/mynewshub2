@@ -16,7 +16,7 @@
 // clusterStories preserves every other field via spread.
 
 import { tierRankOf } from '../../../lib/provenance.js';
-import { strongEntityMatch } from './entity.js'; // ADD-7.1: entity+event clustering (Buffett ×5 → ×1)
+import { strongEntityMatch, entityTokens, topicTokens } from './entity.js'; // ADD-7.1: entity+event clustering (Buffett ×5 → ×1)
 
 export const TREND_STOP = new Set([
   'the','and','for','that','with','this','from','have','will','are','was','were',
@@ -161,6 +161,33 @@ export function sameStory(a, b) {
   if (ka && ka === kb) return true;
   if (jaccard(bigrams(a.title), bigrams(b.title)) >= 0.28) return true;
   return strongEntityMatch(a, b); // ADD-7.1: entity+event match for differently-worded same-event titles
+}
+
+// T1: stronger near-duplicate test for the HOME cross-module claim (one story per screen
+// across Breaking / Top Stories / Top now / Also moving / Latest / Developing). sameStory
+// already collapses same-event headlines, but it is only applied to State of Play today;
+// the other Home modules dedupe by title-key (storyKey = first 60 chars), so a near-
+// identical headline with different wording ("Luigi Mangione: case can proceed" vs
+// "Luigi Mangione trial will proceed") has two keys and shows twice. This adds the explicit
+// rule the Home claim uses: same story when ≥2 shared proper nouns OR ≥3 shared distinctive
+// tokens, within a 6h window. sameStory() is kept as the first path (its 12h entity+event
+// match still wins), so this only ADDS coverage — it never un-merges an existing match.
+export function sameStoryStrong(a, b, { hours = 6 } = {}) {
+  if (sameStory(a, b)) return true;
+  if (!a || !b || !a.title || !b.title) return false;
+  const ta = new Date(a.pubDate).getTime(), tb = new Date(b.pubDate).getTime();
+  if (Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) > hours * 3600e3) return false;
+  const shared = (x, y) => { let n = 0; for (const t of x) if (y.has(t)) n++; return n; };
+  const ea = entityTokens(a.title), eb = entityTokens(b.title);
+  if (shared(ea, eb) >= 2) return true;                               // same proper nouns
+  // ≥3 distinctive tokens, AND they are a strong majority (≥60%) of the shorter headline's
+  // distinctive tokens — so only a genuinely near-identical reword merges, not two stories that
+  // merely share a few common words (which would wrongly suppress unrelated/alt items).
+  const sa = new Set([...ea, ...topicTokens(a.title)]);
+  const sb = new Set([...eb, ...topicTokens(b.title)]);
+  const sh = shared(sa, sb);
+  if (sh >= 3 && sh >= 0.6 * Math.min(sa.size, sb.size)) return true; // ≥3 distinctive tokens + high overlap
+  return false;
 }
 
 // Rank clusters by heat, then apply the per-publisher cap. This is the correct
