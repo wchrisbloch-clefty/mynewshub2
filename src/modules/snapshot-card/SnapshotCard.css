@@ -74,6 +74,8 @@
 .sources-tag-hot::before{content:'';display:inline-block;width:5px;height:5px;margin-right:5px;vertical-align:middle;border-radius:var(--radius-full);background:var(--signal-coverage);}
 /* AQ10.2: "new since your last visit" dot on a row newer than the last visit. */
 .snap-new-dot{width:7px;height:7px;border-radius:var(--radius-full);background:var(--accent);flex-shrink:0;}
+/* AR6.2: local cue — a small pin in the category-local accent (teal, AA in both themes) on Houston/Louisville rows. */
+.snap-local{display:inline-flex;align-items:center;color:var(--cat-local-text);flex-shrink:0;}
 /* F3: single meta row — time (+ sources) left, actions right. */
 .snap-foot-left{display:inline-flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap;}
 /* P3: the STANDARD row headline is a scannable list row, so it takes the sans at medium weight

@@ -5,6 +5,12 @@
 .radar-block { margin-bottom: var(--s5); border-top: 1px solid var(--border2); padding-top: var(--s3); }
 .radar-block-head { display: flex; align-items: center; gap: var(--s3); font-family: var(--font-sans); font-size: var(--fs-label); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text3); margin-bottom: var(--s2); }
 .radar-run, .radar-add { margin-left: auto; font-family: inherit; font-size: var(--fs-label); font-weight: 700; color: var(--accent); background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-full); padding: 3px 10px; cursor: pointer; }
+/* AR6.4: ≥44px touch targets on coarse pointers — invisible ::after inset, visuals unchanged with a mouse. */
+@media(pointer:coarse){
+  .radar-run, .radar-add { position: relative; }
+  .radar-run::after, .radar-add::after { content: ''; position: absolute; inset: -11px -6px; }
+  .radar-row { padding: 12px 0; min-height: 44px; box-sizing: border-box; } /* ~40px → ≥44px via padding, no overlay (the row is itself the button) */
+}
 .radar-add { margin-left: var(--s2); }
 .radar-empty { color: var(--text3); font-size: var(--fs-body); padding: var(--s2) 0 var(--s3); }
 .radar-row { display: flex; align-items: baseline; gap: var(--s2); width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border2); padding: 9px 0; cursor: pointer; font-family: inherit; }
