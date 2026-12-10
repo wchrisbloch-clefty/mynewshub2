@@ -5095,9 +5095,20 @@ function FeedPage({ cat, ctx }) {
         });
       }
       if (!catLead) return [];   // category Top Stories = hero + 5 secondaries (6 shown total)
-      const secondaries = feedItems.slice(0, 10).filter(a => storyKey(a) !== storyKey(catLead)).slice(0, 5);
-      return [catLead, ...secondaries];
-    }, [isHome, catLead, feedItems, arts]);
+      // U4c2: rank the category's secondaries by IMPORTANCE (the same scorer as Home), not raw feed
+      // order, and carry importance + _impParts so the why-it-matters chip and __dbg work on category
+      // pages too. Score a bounded window (the already-ranked top of the feed) to keep it cheap.
+      const catMembers = new Map();
+      for (const a of feedItems) { const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); catMembers.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat || cat }); }
+      const catImpCtx = { now: Date.now(), marketTrigger: false, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
+      const withImp = a => { const k = storyKey(a); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts }; };
+      const lead = withImp(catLead);
+      const seen = new Set([storyKey(catLead)]);
+      const ranked = [];
+      for (const a of feedItems.slice(0, 20)) { const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); ranked.push(withImp(a)); }
+      ranked.sort((x, y) => (y.importance || 0) - (x.importance || 0));
+      return [lead, ...ranked.slice(0, 5)];
+    }, [isHome, catLead, feedItems, arts, kw, teams, cat]);
     // R2: hold the chosen Top Stories + order once the first full set has rendered, so late
     // feeds don't reorder/replace what's above the fold (they flow to the sections instead, and
     // are picked up on the next refresh). Home commits once it reaches 6 cross-category picks;
