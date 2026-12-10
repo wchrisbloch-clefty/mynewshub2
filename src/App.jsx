@@ -9792,7 +9792,8 @@ export default function App() {
     // link that already failed this session (so wasted attempts = 0). The rest are counted as skipped.
     const toEnrich = imgless.filter(a => !ogKnownBad(a.link)).slice(0, 24);
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; (window.__dbg.images = window.__dbg.images || {})[cat] = { attempted: toEnrich.length, enriched: 0, failed: 0, skipped: imgless.length - toEnrich.length, reasonHistogram: {} }; } catch {} }
-    if (toEnrich.length) {
+    const enrichPaused = typeof window !== 'undefined' && window.__pauseEnrich > Date.now(); // S3.3
+    if (toEnrich.length && !enrichPaused) {
       // S2: a small lowest-priority concurrency pool (max 4) so enrichment never delays first paint
       // or the More menu; each result carries a reason for the histogram.
       const POOL = 4; let idx = 0; const out = [];
@@ -10218,6 +10219,9 @@ export default function App() {
   };
 
   const navigate = (category, subcategory=null, tertiary=null) => {
+    // S3.3: pause image enrichment briefly while Trending/Radar open, so its /api/extract calls don't
+    // compete with the page's own fetches and delay the shell paint.
+    if ((category === 'trending' || category === 'radar') && typeof window !== 'undefined') { try { window.__pauseEnrich = Date.now() + 1200; } catch {} }
     const path = buildPath(category, subcategory, tertiary);
     if (typeof window!=='undefined' && window.location.pathname !== path) {
       // Stamp the CURRENT entry with where we're leaving from, THEN push the new (top) entry.
