@@ -1,7 +1,7 @@
 // U1 — importance score. Fixtures built from CB's live report / screenshots (iPad, Dec 10 ~1:19 PM,
 // Fed hiked rates, S&P −2.65%). Proves the acceptance cases; several FAIL on current main (which sorts
 // by coverage+recency only, with no market-move component and no cross-category purity in the count).
-import { importanceScore, realOutlets } from '../../src/modules/importance/index.js';
+import { importanceScore, realOutlets, whyItMatters } from '../../src/modules/importance/index.js';
 
 const now = Date.now();
 const iso = min => new Date(now - min * 60000).toISOString();
@@ -53,6 +53,16 @@ const broad = clus('Eight-outlet major story', { nCore: 8, minAgo: 120, cat: 'ge
 const fresh1 = clus('Single blog post from three minutes ago', { nCore: 1, minAgo: 3, cat: 'general' });
 ok(sc(broad, { now }) > sc(fresh1, { now }), `(e) 8-outlet 2h (${sc(broad, { now })}) outranks 1-outlet 3-min (${sc(fresh1, { now })})`);
 
-console.log(`\nIMPORTANCE-U1 — ${fail} failures, ${14 - fail} passed`);
+// ── (f) U4c "why it matters": the chip reports the single most salient driver, null when weak.
+ok(whyItMatters({ market: 15, outlets: 6, breadth: 30 }) === 'Market-moving', '(f) market move wins the chip');
+ok(whyItMatters({ hub: 20, outlets: 2 }) === 'In your lanes', '(f) hub relevance → "In your lanes"');
+ok(whyItMatters({ outlets: 8, breadth: 30, hub: 0, market: 0 }) === '8 outlets covering', '(f) broad coverage → "N outlets covering"');
+ok(whyItMatters({ velocity: 10, outlets: 4, hub: 0, market: 0 }) === 'Developing fast', '(f) fast velocity → "Developing fast"');
+ok(whyItMatters({ breadth: 5, category: 6, hub: 0, market: 0, velocity: 2, outlets: 1 }) === null, '(f) a weak story gets NO chip (null)');
+// the market-day stocks cluster carries a non-null chip; the commerce item never does.
+ok(whyItMatters(importanceScore(stocks, ctxMkt).parts), '(f) the Fed/stocks cluster earns a chip');
+ok(whyItMatters(importanceScore(commerce, ctxMkt).parts) === null, '(f) commerce earns no chip');
+
+console.log(`\nIMPORTANCE-U1 — ${fail} failures, ${21 - fail} passed`);
 console.log(fail ? 'SOME FAILED' : 'ALL PASS');
 process.exit(fail ? 1 : 0);

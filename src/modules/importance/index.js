@@ -75,6 +75,21 @@ export function categoryWeight(cluster, ctx = {}) {
   return HARD_NEWS.test(t) ? 1.0 : 0.6;
 }
 
+// U4c: "why it matters" — turn a score's `parts` into ONE short reason, for the chip on a Top
+// Story. Picks the single most salient driver; returns null when nothing is strong enough (never a
+// weak/filler chip). Pure, unit-tested (importance-u1.test.mjs).
+export function whyItMatters(parts) {
+  if (!parts) return null;
+  const { breadth = 0, category = 0, hub = 0, market = 0, velocity = 0, outlets = 0 } = parts;
+  if (market >= 15) return 'Market-moving';
+  if (hub >= 20) return 'In your lanes';
+  if (outlets >= 6) return `${outlets} outlets covering`;
+  if (velocity >= 8) return 'Developing fast';
+  if (outlets >= 3) return `${outlets} outlets covering`;
+  if (category >= 15 && breadth >= 20) return 'Major story';
+  return null;
+}
+
 // ── The score.
 // ctx: { now, marketTrigger (bool), lanes[], keywords[], followedTeams[], houstonHit(bool),
 //        followedHit(bool), isFinalOrChamp(bool), cat }

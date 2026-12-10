@@ -88,7 +88,7 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 import { selectStateOfPlay, filterSopByCategory } from './modules/state-of-play/select.js';
 import { rankHomeTop } from './modules/top-stories/select';
-import { importanceScore } from './modules/importance'; // U1: one importance score for Top Stories ranking
+import { importanceScore, whyItMatters as impWhy } from './modules/importance'; // U1/U4c: importance score + "why it matters" reason (aliased — a reader-panel whyItMatters already exists)
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
@@ -4654,6 +4654,8 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                   separate eyebrow, so every Top Stories row shows its topic in one consistent place
                   and the element count per row does not grow. */}
               <h3 className={`toh-title${(hero.title || '').length > 90 ? ' is-long' : ''}${(hero.title || '').length > 140 ? ' is-xlong' : ''}`}>{hero.title}</h3>
+              {/* U4c: "why it matters" chip — the single most salient importance driver (null when weak). */}
+              {(() => { const w = impWhy(hero._impParts); return w ? <span className="toh-why">{w}</span> : null; })()}
               {/* AP4: one-line dek from the feed description, suppressed when it just repeats the
                   headline (equals / starts-with / ≥0.8 overlap / title+publisher). The card now grows
                   to show the WHOLE headline, so the dek no longer needs a title-length guard. */}
@@ -4685,7 +4687,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                 <SourceImage src={a.img} variant="row" className="toh-compact-thumb" alt=""/>
                 <span className="toh-compact-body">
                   <span className="toh-compact-title">{a.title}</span>
-                  <span className="toh-compact-meta">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{a.source} · {fmtDate(a.pubDate)}</span>
+                  <span className="toh-compact-meta">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{a.source} · {fmtDate(a.pubDate)}{(() => { const w = impWhy(a._impParts); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}</span>
                 </span>
               </button>
             ))}
@@ -5054,6 +5056,7 @@ function FeedPage({ cat, ctx }) {
         const membersByKey = new Map(); // U1: group a cluster's members (source/pubDate/cat) for importance
         for (const a of flat) { const k = storyKey(a); outletCount[k] = (outletCount[k] || 0) + 1; if (!membersByKey.has(k)) membersByKey.set(k, []); membersByKey.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat }); }
         const byKey = new Map();
+        const impByKey = new Map(); // U4c: key → {score, parts} so the picks carry importance for the chip + __dbg
         const pool = [];
         for (const a of flat) {
           const k = storyKey(a);
@@ -5070,6 +5073,7 @@ function FeedPage({ cat, ctx }) {
           // outlet penalties) — not just coverage+recency. Market trigger is NEEDS-DEVICE (the live S&P
           // quote isn't in this scope); breadth+category already lift a widely-covered macro story.
           const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat, pubDate: a.pubDate, _clusterMembers: membersByKey.get(k) }, impCtx);
+          impByKey.set(k, { score: imp.score, parts: imp.parts });
           pool.push({ key: k, cat: a.cat, source: a.source, clusterSize: outletCount[k] || 1, pubDate: a.pubDate, breaking: !!(a.isAlert || a._breaking), importance: imp.score, _impParts: imp.parts });
         }
         const leadNonGen = catLead && (catLead.cat || 'general') !== 'general' ? 1 : 0;
@@ -5079,7 +5083,16 @@ function FeedPage({ cat, ctx }) {
           const it = byKey.get(k);
           if (it && !used.has(k)) { picks.push({ ...it, cat: it.cat || 'general' }); used.add(k); }
         }
-        return picks.slice(0, 6);
+        // U4c: carry each pick's importance score + parts onto the rendered item (the hero/catLead
+        // is excluded from the pool, so compute it here) — the why-it-matters chip and the
+        // window.__dbg.importance block read `_impParts` off the Top Story items.
+        return picks.slice(0, 6).map(p => {
+          const k = storyKey(p);
+          const known = impByKey.get(k);
+          if (known) return { ...p, importance: known.score, _impParts: known.parts };
+          const imp = importanceScore({ title: p.title, desc: p.desc, cat: p.cat, pubDate: p.pubDate, _clusterMembers: membersByKey.get(k) }, impCtx);
+          return { ...p, importance: imp.score, _impParts: imp.parts };
+        });
       }
       if (!catLead) return [];   // category Top Stories = hero + 5 secondaries (6 shown total)
       const secondaries = feedItems.slice(0, 10).filter(a => storyKey(a) !== storyKey(catLead)).slice(0, 5);
@@ -5093,7 +5106,9 @@ function FeedPage({ cat, ctx }) {
       keyOf: storyKey, target: 6, done: !isHome && !isLoading,
       refreshKey: lastUpdated[cat],
     });
-    useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.heldTopStories = topStoriesHeld; window.__dbg.topStoriesCommitted = topStoriesCommitted; window.__dbg.topStoriesLive = liveTopStoryItems.length; window.__dbg.topStoriesWithImg = liveTopStoryItems.filter(a => hasUsableImage(a.img)).length; } }, [topStoriesHeld, topStoriesCommitted, liveTopStoryItems]);
+    useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.heldTopStories = topStoriesHeld; window.__dbg.topStoriesCommitted = topStoriesCommitted; window.__dbg.topStoriesLive = liveTopStoryItems.length; window.__dbg.topStoriesWithImg = liveTopStoryItems.filter(a => hasUsableImage(a.img)).length;
+      // U4c: per-Top-Story importance — score, dominant reason (chip), and the full parts breakdown.
+      window.__dbg.importance = topStoryItems.map(a => ({ key: storyKey(a), score: a.importance, why: impWhy(a._impParts), parts: a._impParts })); } }, [topStoriesHeld, topStoriesCommitted, liveTopStoryItems, topStoryItems]);
     // T1: the unfiltered Home view uses a dedicated, explicitly-ordered main column (homeMain);
     // the shared feed-column pieces below are gated off for it. Filtered Home (keyword/source/
     // search) and every category page keep the shared render untouched.

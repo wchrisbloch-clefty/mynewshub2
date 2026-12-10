@@ -3170,6 +3170,10 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 /* AI4.4: hero dek — one feed sentence, max 2 lines, on-media over the image / ink on the no-image card. */
 .toh-card-lead .toh-dek{font-family:var(--font-sans);font-size:var(--fs-body);line-height:1.4;color:var(--on-media);opacity:0.92;margin:0 0 6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 3px rgba(0,0,0,0.6);}
 .toh-card-noimg .toh-dek{color:var(--text2);text-shadow:none;opacity:1;}
+/* U4c: "why it matters" chip — solid accent pill on the hero (readable over media and on a no-image
+   card); a quiet accent token inline in the compact rows' meta. Tokens only. */
+.toh-why{display:inline-block;font-family:var(--font-sans);font-size:var(--fs-label);font-weight:700;letter-spacing:0.02em;color:var(--on-accent);background:var(--accent);padding:2px 8px;border-radius:var(--radius-full);margin:0 0 6px;}
+.toh-why-inline{color:var(--accent);font-weight:700;}
 /* G7f item 2: no-image lead — typographic (D5 style), NOT a giant watermark. Surface
    card, small-caps source kicker + oversized serif headline in ink. */
 .toh-card-noimg{background:var(--surface);border:1px solid var(--border);}
