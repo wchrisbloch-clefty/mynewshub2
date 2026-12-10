@@ -15,6 +15,8 @@ import { isPromoItem } from '../breaking'; // K3: promo filter for the team wide
 import { CatIcon, SHOW_CHIP_ICONS } from '../cat-icon'; // U3: one quiet chip-icon treatment (off in Batch U)
 import { selectSportsBreaking } from './breaking-select'; // AF4.2: Breaking-in-sports gate (pure)
 import { LocalTeamsPanel } from '../local-teams'; // AI4.3: local teams headlines panel (sports chunk)
+import { favScore } from './fav'; // T3: whole-word, niche-aware "★ MY TEAMS" badge scoring
+import { clusterStories } from '../clustering'; // T3: was used on Tier-3 team pages but never imported (ReferenceError)
 
 // Per-league keyword sets (lifted to module scope, P5) so the feed filter AND the index-tile
 // counts share ONE source of truth — a tile's number is exactly what selecting it would show.
@@ -182,13 +184,11 @@ export function SportsPage({ ctx }) {
           return !nicheKws.some(k => t.includes(k));
         });
       }
-      // Favorite-team prioritization: bubble articles mentioning user's teams to top
-      const favMatches = teams.map(t => (t.match||'').toLowerCase()).filter(Boolean);
-      const scored = items.map(a => {
-        const t = (a.title + ' ' + (a.desc||'')).toLowerCase();
-        const favHits = favMatches.filter(m => t.includes(m)).length;
-        return { ...a, _favScore: favHits };
-      });
+      // Favorite-team prioritization: bubble articles mentioning user's teams to top. T3: whole-word
+      // match + a racing/golf story never scores for a stick-and-ball team (no false "★ MY TEAMS"
+      // badge on a "Kentucky Derby" story for UK Basketball).
+      const favNiche = [...(SPORT_KWS.racing || []), ...(SPORT_KWS.golf || [])];
+      const scored = items.map(a => ({ ...a, _favScore: favScore(a, teams, { nicheKws: favNiche }) }));
       scored.sort((a, b) => {
         if (b._favScore !== a._favScore) return b._favScore - a._favScore;
         return new Date(b.pubDate) - new Date(a.pubDate);
