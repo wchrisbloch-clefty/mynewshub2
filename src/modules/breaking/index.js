@@ -150,10 +150,23 @@ export function hasStrongTerm(item) {
   return false;
 }
 
+// S4: aggregator / wire-portal names are NOT a publisher — they never count toward the distinct-outlet
+// gate (resolve the real publisher from the item's source instead). "Google News — Sports" and
+// "Billboard" must not read as two outlets of one story.
+const AGGREGATOR_RX = /^(google news|news\.google|techmeme|reddit|hacker ?news|y ?combinator|flipboard|smartnews|apple news|microsoft start|msn|yahoo news|bing news|feedly|ground news|memeorandum)\b/i;
+export function isAggregatorSource(name) { return AGGREGATOR_RX.test(String(name || '').trim()); }
+const realOutletCount = srcs => new Set([...(srcs || [])].map(s => String(s || '').trim().toLowerCase()).filter(s => s && !AGGREGATOR_RX.test(s))).size;
+// S4: obituaries, game recaps/trivia and entertainment/lifestyle are NOT breaking unless genuinely
+// multi-outlet (≥2 real publishers).
+const EXCLUDE_RX = /\b(dies at|died at|dead at|obituary|obituaries|passes away|passed away|recap|final score|box score|trivia|highlights|takeaways|power rankings?|mock draft|red carpet|premiere|box office|trailer|first look|episode \d+|recipe|horoscope|what to watch|where to watch)\b/i;
+// S4: two clusters only merge if their categories are compatible (same, or the business/finance pair)
+// — never sports with music/entertainment, etc.
+const catMergeable = (x, y) => !x || !y || x === y || ((x === 'business' || x === 'finance') && (y === 'business' || y === 'finance'));
+
 // Global significance pass. Returns the qualified pool (NOT yet filtered by page
 // relevance), newest-first, each item stamped with _breakingWhy and _breakingSig.
 // `now` is injectable for deterministic tests.
-export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = null, limit = 40 } = {}) {
+export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = null, limit = 5, rejected = null } = {}) {
   const sixHoursAgo = now - 6 * 60 * 60 * 1000;
   const twoHoursAgo = now - 2 * 60 * 60 * 1000;
   const pool = (articles || []).filter(a => a && a.title && !isPromoItem(a) && !isJunkTitle(a) && !isLocalOnlySource(a.source) && new Date(a.pubDate).getTime() > sixHoursAgo);
@@ -169,7 +182,9 @@ export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = nul
     const members = c._clusterMembers || [c];
     const sources = new Set([...(c._clusterSources || []), ...members.map(m => m && m.source)].filter(Boolean));
     const bk = breakingClusterKey(c) || members.map(breakingClusterKey).find(Boolean) || '';
-    if (bk && byBK.has(bk)) {
+    if (bk && byBK.has(bk) && catMergeable(byBK.get(bk).cat, c.cat)) {
+      // S4: only merge same-event clusters whose categories are compatible — the Billboard/Sports
+      // mis-merge was two unrelated stories sharing a breaking key across categories.
       const t = byBK.get(bk);
       t._mem.push(...members);
       for (const s of sources) t._src.add(s);
@@ -187,24 +202,26 @@ export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = nul
   const out = [];
   for (const c of merged) {
     const members = c._mem || [c];
-    const outletCount = c._src ? c._src.size : 1;
+    const outletCount = realOutletCount(c._src) || 1;      // S4: distinct REAL publishers only (aggregators excluded)
     const hasCore = members.some(m => rankOf(m && m.source) === 'core');
     const newestT = Math.max(...members.map(m => new Date(m.pubDate).getTime()).filter(Number.isFinite), new Date(c.pubDate).getTime());
     const within2h = newestT > twoHoursAgo;
     const multiOutlet = outletCount >= 3 && within2h;        // the original ≥3-in-2h significance
     const strong = members.some(hasStrongTerm) || hasStrongTerm(c);
     const trending = !!(trendingKeys && trendingKeys.has && trendingKeys.has(clusterKey(c.title)));
-    // AP6: hard-news cues are required for EVERY breaking path — including the multi-outlet path.
-    // An opinion / analysis / how-to / feature headline is never Breaking, however many outlets
-    // carry it (isHardNewsTitle now also rejects those). A cluster is hard-news if ANY member is.
+    // AP6: hard-news cues are required for EVERY breaking path. A cluster is hard-news if ANY member is.
     const hardNews = isHardNewsTitle(c) || members.some(isHardNewsTitle);
-    let sig = null;
-    if (hardNews) {
-      if (multiOutlet) sig = 'multi';
-      else if (strong && (outletCount >= 2 || hasCore)) sig = 'strong';
-      else if (trending && (outletCount >= 2 || hasCore)) sig = 'trending';
-    }
-    if (!sig) continue;
+    // S4: obituary / recap / entertainment headlines are breaking ONLY when multi-outlet (≥2 real).
+    const excluded = EXCLUDE_RX.test(c.title || '') || members.some(m => EXCLUDE_RX.test((m && m.title) || ''));
+    let sig = null, reason = '';
+    if (!hardNews) reason = 'not-hard-news';
+    else if (excluded && outletCount < 2) reason = 'excluded-category-single-outlet';
+    else if (multiOutlet) sig = 'multi';
+    else if (strong && hasCore) sig = 'strong';              // S4: 1 tier-1 publisher + explicit breaking marker
+    else if (strong && outletCount >= 2) sig = 'strong';     // or ≥2 distinct real publishers + marker
+    else if (trending && outletCount >= 2) sig = 'trending';
+    else reason = outletCount < 2 ? 'single-outlet-not-tier1' : 'below-threshold';
+    if (!sig) { if (rejected) rejected.push({ title: c.title, outlets: outletCount, reason: reason || 'below-threshold' }); continue; }
     const ageMin = Math.max(0, Math.round((now - newestT) / 60000));
     const why = (sig === 'multi' || outletCount >= 2) ? `${outletCount} outlets · ${ageMin}m`
       : sig === 'strong' ? `Breaking · ${ageMin}m`

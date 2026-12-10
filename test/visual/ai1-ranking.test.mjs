@@ -119,10 +119,15 @@ const cluster = (title, sources, agoH) => ({ title, source: sources[0], pubDate:
 // ── ADD-7.3: an advice-column question headline is NOT Breaking even though "dies" matches ──
 {
   const advice = item('My husband covers his dad\'s housing costs while his sister lives there rent-free. Can we evict her when their father dies?', 'MarketWatch', 0.5);
+  // S4: a "dies at" story is Breaking only when MULTI-outlet — a real major death IS carried by many
+  // outlets within minutes, so this is now two distinct publishers (was single-outlet CNN).
   const real = item('Warren Buffett dies at 96', 'CNN', 0.4);
-  const brk = qualifyBreaking([advice, real], { now: NOW });
+  const real2 = item('Warren Buffett dies at 96', 'Reuters', 0.4);
+  const solo = item('Former Local School Board Member Dies At 80', 'KHOU', 0.4); // S4: single-outlet obituary → NOT breaking
+  const brk = qualifyBreaking([advice, real, real2, solo], { now: NOW });
   ok(!brk.some(b => /my husband/i.test(b.title)), 'ADD-7.3 advice-column question NOT Breaking');
-  ok(brk.some(b => /buffett/i.test(b.title)), 'ADD-7.3 real death story IS Breaking');
+  ok(brk.some(b => /buffett/i.test(b.title)), 'ADD-7.3 real (multi-outlet) death story IS Breaking');
+  ok(!brk.some(b => /school board/i.test(b.title)), 'S4: single-outlet obituary is NOT Breaking');
   ok(!isHardNewsTitle({ title: 'Can we evict her when their father dies?' }) && !isHardNewsTitle({ title: 'My husband and I disagree' }), 'ADD-7.3 question + first-person are not hard news');
   ok(isHardNewsTitle({ title: 'Warren Buffett dies at 96' }), 'ADD-7.3 named-subject news is hard news');
 }
