@@ -8,14 +8,15 @@
   scroll-snap-type:x proximity;
 }
 .cat-chip-row::-webkit-scrollbar{display:none;}
-/* Sticky under the fixed topbar on tablet/desktop (same offset as .sticky-filter) so the filter
-   stays reachable while scrolling. */
+/* Sticky under the fixed topbar on tablet/desktop. U4: the offset follows the MEASURED header
+   height (--sticky-h = .topbar-wrap height, published by the FeedPage ResizeObserver) so the chip
+   row's top lands exactly at the header's bottom — no 48px gap from the old hard-coded 96px. */
 @media(min-width:768px){
-  .cat-chip-row{position:sticky;top:96px;z-index:5;background:var(--bg);padding-top:6px;padding-bottom:6px;}
+  .cat-chip-row{position:sticky;top:var(--sticky-h, 96px);z-index:5;background:var(--bg);padding-top:6px;padding-bottom:6px;}
 }
-/* Two-column (≥1101px): the feed column is narrow next to the rail, so a long chip set (Energy's 10)
-   wraps instead of scrolling horizontally — otherwise off-screen chips lay out under the rail. */
-@media(min-width:1101px){ .cat-chip-row{flex-wrap:wrap;overflow-x:visible;} }
+/* U4: the chip row is ALWAYS one line — it scrolls horizontally at every width and NEVER wraps
+   (reversing the T2 ≥1101 wrap rule that stacked Energy's 10 chips into two rows). overflow-x:auto
+   clips to the feed column, so off-screen chips scroll in-row rather than laying out under the rail. */
 .cat-chip{
   flex:0 0 auto;scroll-snap-align:start;
   display:inline-flex;align-items:center;gap:6px;
