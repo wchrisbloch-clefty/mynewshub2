@@ -330,6 +330,12 @@ const SWIPE_PAGES = ['business','bloom','tech','sports','health','popculture'];
 // in place of the desktop FeedPage, and the duplicate header scores band is hidden there. With
 // the flag OFF, every gate below short-circuits to false, so the output is identical to today.
 const IPAD_PORTRAIT_SECTIONS = false;
+// U4b-lite: category pages no longer RENDER State of Play (the rail is Developing → Trending →
+// Connections). The SoP SELECTION (selectStateOfPlay / sopTopItems / sopShownKeys) still runs and
+// still feeds the cross-module dedup — only the three render sites are gated off by this flag, so
+// the dedupe output is unchanged. Flip to true to restore the SoP surfaces. The full SoP page
+// (the 'stateofplay' tab / "All top stories") is a separate view and is unaffected.
+const SHOW_CATEGORY_SOP = false;
 
 const TICKERS = [
   { sym:'BE',      label:'Bloom Energy', short:'BLOOM', color:'var(--accent)' }, // I0.9: NYSE:BE — themed pick for the Energy vertical
@@ -3189,7 +3195,7 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
       {/* Q4: render the wrapper whenever sopItems is an array (even empty) so the desktop
          sidebar State-of-Play slot is reserved from first paint — it then fills as breaking
          streams in instead of appearing and shoving the rail modules below it. */}
-      {Array.isArray(sopItems) && !activeKw && !activeSource && cat !== 'general' && (
+      {SHOW_CATEGORY_SOP && Array.isArray(sopItems) && !activeKw && !activeSource && cat !== 'general' && (
         <div className={hideSopMobile ? 'sidebar-sop sop-hide-mobile' : 'sidebar-sop'}>
           <StateOfPlay variant="sidebar" items={sopItems} gapItems={sopGapItems||[]} breakingItems={sopBreakingItems||[]}
             meta={sopMeta||cc} onRead={onRead} onAsk={onAsk} formatDate={formatDate||fmtDate}
@@ -5299,6 +5305,10 @@ function FeedPage({ cat, ctx }) {
         return out;
       },
       [feedItems, topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys, developingKeys, homeDupKeys, rankV2, cat]);
+    // U4b-lite: prove the SoP SELECTION still runs and still feeds dedup even though SoP no longer
+    // RENDERS on category pages — `selected` > 0 when there are SoP items, and `leakedIntoFeed` must
+    // stay 0 (those keys are still excluded from the deduped feed). `rendered` echoes the flag.
+    useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; const fk = new Set(dedupedFeed.map(storyKey)); window.__dbg.sop = { selected: sopTopItems.length, shownKeys: [...sopShownKeys], leakedIntoFeed: [...sopShownKeys].filter(k => fk.has(k)).length, rendered: SHOW_CATEGORY_SOP }; } }, [sopTopItems, sopShownKeys, dedupedFeed]);
 
     // AF3: split the (score-ordered) feed into "Top now" and "Latest". Top now = the leading
     // eligible stories within 24h, max 2 per publisher, cap 6 — a multi-outlet story, never a lone
@@ -5568,12 +5578,18 @@ function FeedPage({ cat, ctx }) {
           </Suspense>
         )}
 
-        {/* AI4.2: DEVELOPING RAIL — newest core-outlet items in the last 90 min, at the top of
-            News and each category. Text-only, lazy, reads the page's own items (no extra fetch). */}
-        {!homeMain && !activeKw && !activeSrc && !search && (
-          <Suspense fallback={null}>
-            <DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey} exclude={developingExclude}/>
-          </Suspense>
+        {/* AI4.2 / U4b-lite: DEVELOPING + TRENDING. On WIDE they live in the right rail (railTop);
+            on NARROW there is no rail, so they render inline here, Developing → Trending, matching
+            Home's narrow layout. Newest core items + the category-scoped trending rows. */}
+        {!homeMain && !isWide && !activeKw && !activeSrc && !search && (
+          <>
+            <Suspense fallback={null}>
+              <DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey} exclude={developingExclude}/>
+            </Suspense>
+            <Suspense fallback={null}>
+              <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6}/>
+            </Suspense>
+          </>
         )}
 
         {/* U1: the dead Home Top Stories / Trending / For You / Houston shared paths (T1 moved Home
@@ -5594,10 +5610,11 @@ function FeedPage({ cat, ctx }) {
             only on mobile/tablet (≤1100px), where the sidebar stacks below the feed and
             would otherwise bury it. On desktop this copy is display:none and the sidebar
             copy renders instead (see .sop-hoist CSS). */}
-        {!isHome && !activeKw && !activeSrc && !search && (
+        {SHOW_CATEGORY_SOP && !isHome && !activeKw && !activeSrc && !search && (
           /* Q4: at iPad portrait this hoisted State of Play sits at the TOP (Q2, order:-1);
              its slot is reserved permanently in CSS (.sop-hoist min-height) so breaking
-             streaming in never shoves Top Stories + the feed. T1: Home has no State of Play. */
+             streaming in never shoves Top Stories + the feed. T1: Home has no State of Play.
+             U4b-lite: gated off — category pages no longer render State of Play. */
           <div className="sop-hoist">
             <StateOfPlay variant="sidebar" items={sopTopItems} gapItems={gapItems} breakingItems={catBreaking}
               meta={CATS[cat]||CATS.general} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate}
@@ -5702,7 +5719,7 @@ function FeedPage({ cat, ctx }) {
                       </div>
                     </div>
                   )}
-                  {!activeKw && !activeSrc && !search && (
+                  {SHOW_CATEGORY_SOP && !activeKw && !activeSrc && !search && (
                     <div className="sop-mobile">
                       <StateOfPlay variant="sidebar" items={sopTopItems} gapItems={gapItems} breakingItems={catBreaking} maxRows={3}
                         onOpenFull={() => handleTabChange('stateofplay')} labelOk={a=>labelConfirmed(a,kwMatch)}
@@ -5861,7 +5878,11 @@ function FeedPage({ cat, ctx }) {
             favTeams={[...teams, ...myTeams.map(t=>({match:t.name, league:t.league}))]}
             onTopicOpen={label => navigate(cat, 'topic', teamSlug(label))}
             isTopicFollowed={isTopicFollowed} toggleTopic={toggleTopic}
-            railTop={homeMain && isWide ? (
+            railTop={isWide && !activeKw && !activeSrc && !search ? (
+              /* U4b-lite: Developing → Trending lead the right rail on Home AND every category page
+                 (was Home-only) — so a category rail reads Developing → Trending → Connections, and
+                 category-scoped Trending is NOT collapsed on Energy (U3 item 4). Narrow screens get
+                 these inline in the column below instead (same as Home). */
               <>
                 <Suspense fallback={null}><DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey} exclude={developingExclude} max={5}/></Suspense>
                 <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6}/></Suspense>
