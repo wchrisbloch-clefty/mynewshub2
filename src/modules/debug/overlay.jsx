@@ -157,15 +157,20 @@ export function buildDeviceReport() {
       // AQ4: og:image enrichment counters + the image-less split (gnews-fallback vs feed-had-no-image).
       r.imagesEnriched = (window.__dbg && window.__dbg.images) || null;
       r.imagelessSplit = (window.__dbg && window.__dbg.imagelessSplit) || null;
-      const leadEl = document.querySelector('.toh-card-lead');
-      const leadImg = leadEl && leadEl.querySelector('img.toh-img');
+      // T5: count the REAL hero + thumbnail elements on screen. The hero image can be an <img.toh-img>
+      // OR a background-image div (.toh-card-lead .toh-img uses background-size:cover), and the strip
+      // may live in the Home main column or the rail — so match broadly and detect both forms, instead
+      // of the old `img.toh-img`-only selector that read 0 while a hero was clearly on screen.
+      const rendered = (im) => !!(im && im.getAttribute && im.getAttribute('src') && (im.naturalWidth > 0 || !im.complete));
+      const hasBg = (el) => { if (!el) return false; try { const b = getComputedStyle(el).backgroundImage; return !!b && b !== 'none' && /url\(/.test(b); } catch { return false; } };
+      const imgOrBg = (el) => !!el && (rendered(el.querySelector && el.querySelector('img')) || rendered(el.matches && el.matches('img') ? el : null) || hasBg(el) || hasBg(el.querySelector && el.querySelector('.toh-img')));
+      const leadEl = document.querySelector('.toh-card-lead') || document.querySelector('.toh-strip .toh-lead-col');
       const compactRows = [...document.querySelectorAll('.toh-compact-row')];
-      const rendered = (im) => !!(im && im.getAttribute('src') && (im.naturalWidth > 0 || !im.complete));
       r.imagesRendered = {
-        leadHasImg: rendered(leadImg),
+        leadHasImg: imgOrBg(leadEl),
         leadSlotFilled: !!leadEl, // lead is always a filled slot (image OR designed no-image card)
         compactSlots: compactRows.length,
-        compactRendered: compactRows.filter((row) => rendered(row.querySelector('img.toh-compact-thumb'))).length,
+        compactRendered: compactRows.filter((row) => imgOrBg(row)).length,
         emptySrcImgs: document.querySelectorAll('.toh-strip img[src=""]').length, // must be 0
       };
     } catch (e) { r.imagesRenderedError = String(e); }
