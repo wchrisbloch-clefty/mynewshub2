@@ -9,7 +9,7 @@ import './AcrossOutlets.css';
 
 const PHONE = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width:640px)').matches;
 
-export function AcrossOutlets({ items, cat, showAlt = true, onRead, formatDate }) {
+export function AcrossOutlets({ items, cat, showAlt = true, onRead, formatDate, hideUnavailable = false }) {
   const pinned = PINNED_OUTLETS[cat];
   // default: open on iPad/desktop, collapsed (first 4) on phone
   const [expanded, setExpanded] = useState(!PHONE);
@@ -17,6 +17,9 @@ export function AcrossOutlets({ items, cat, showAlt = true, onRead, formatDate }
   let rows = selectAcross(items, pinned);
   // Show-alt OFF hides alt outlets entirely (they never appear without the chip).
   if (!showAlt) rows = rows.filter(r => !isAltSource(r.outlet));
+  // T1: on Home, never render a down/"unavailable" outlet row — drop them so the module is a
+  // clean glance of what IS leading right now (CB report: "AP (Google News) unavailable" rows).
+  if (hideUnavailable) rows = rows.filter(r => r.item);
   // Nothing to show at all (no outlet carried anything) → render nothing (no empty box).
   if (!rows.some(r => r.item)) return null;
   const shown = expanded ? rows : rows.slice(0, 4);
