@@ -2901,12 +2901,15 @@ function PredictionMarkets({ keywords }) {
   // AR4.5: when there is no data, the module is ONE line (header + "· none now"), never a big empty
   // box — the chevron/body only appear once there are markets (or while loading).
   const empty = !loading && Array.isArray(markets) && markets.length === 0;
+  // U2.6: render NOTHING when there is no data (or while the first load has no markets yet) — not a
+  // "none now" header or a reserved box. The module appears only once there are markets.
+  if (empty || (!markets || markets.length === 0)) return null;
   return (
     <div className="sidebar-section pm-section">
       <div className="sidebar-sec-head">
-        <button className="sidebar-sec-collapse" onClick={() => setOpen(o => !o)} aria-expanded={open && !empty} disabled={empty}>
-          <span className="sidebar-sec-label">Prediction Markets{empty ? ' · none now' : ''}</span>
-          {!empty && <span className="gs-collapse-chevron" style={{ fontSize: 'var(--fs-label)', color: 'var(--text4)' }}><ChevronDown size={11} aria-hidden="true" style={{transform:open?'none':'rotate(-90deg)',transition:"transform .15s"}}/></span>}
+        <button className="sidebar-sec-collapse" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+          <span className="sidebar-sec-label">Prediction Markets</span>
+          <span className="gs-collapse-chevron" style={{ fontSize: 'var(--fs-label)', color: 'var(--text4)' }}><ChevronDown size={11} aria-hidden="true" style={{transform:open?'none':'rotate(-90deg)',transition:"transform .15s"}}/></span>
         </button>
       </div>
       {open && !empty && (
@@ -3050,7 +3053,12 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
   // failed. The "still loading" clause disappears once everything has resolved.
   const srcLive = sources.filter(n => health[n] === 'green').length;
   const srcLoading = sources.filter(n => !health[n]).length;
-  const srcStatusLabel = `Sources · ${srcLive}/${sources.length} live${srcLoading ? ` · ${srcLoading} still loading` : ''}`;
+  // U2.6: the rail Sources header reads the REAL down count. The old "N/M live" read "0/25 live"
+  // whenever health hadn't painted green yet (a loading artefact, not a real outage), contradicting
+  // sourcesSummary. Now: show the module only when ≥1 source is actually down (red) or a source
+  // filter is active, and label it "Sources · N unavailable" — never "0/25 live".
+  const srcDown = sources.filter(n => health[n] === 'red').length;
+  const srcStatusLabel = `Sources · ${srcDown} unavailable`;
 
   // L3: Sources collapsed by default AND remembered (persisted), like Trending / Following
   // / Prediction Markets. Still force-opens when a source filter is active.
@@ -3272,9 +3280,9 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
         <SourceDirectory cat={cat} feeds={feeds} onToggleFeed={onToggleFeed}/>
       )}
 
-      {/* 5) SOURCES — collapsed by default; kept so source filter/health stays reachable
-            without opening Customize. */}
-      {sources.length > 0 && (
+      {/* 5) SOURCES — U2.6: shown only when ≥1 source is actually down, or a source filter is active;
+            otherwise it renders nothing (no tall empty box, no "0/25 live"). Collapsed by default. */}
+      {(srcDown > 0 || activeSource) && (
         <div className="sidebar-section">
           <div className="sidebar-sec-head">
             <button className="sidebar-sec-collapse" onClick={()=>setShowSources(s=>!s)}>
