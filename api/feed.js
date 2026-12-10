@@ -198,7 +198,7 @@ export default async function handler(req, res) {
     const urls = Array.isArray(body?.urls) ? body.urls.filter(u => typeof u === 'string').slice(0, BATCH_MAX) : null;
     if (!urls || !urls.length) return res.status(400).json({ error: 'POST body must be { urls:[…] }', results: [] });
     const ip = clientIp(req.headers || {});
-    if (!_batchThrottle(ip)) return res.status(200).json({ results: urls.map(u => ({ url: u, items: [], error: 'throttled', status: 429 })), throttled: true });
+    if (!_batchThrottle.allow(ip)) return res.status(200).json({ results: urls.map(u => ({ url: u, items: [], error: 'throttled', status: 429 })), throttled: true });
     res.setHeader('Cache-Control', 'no-store'); // POST is per-request; the GET path keeps the CDN cache
     try {
       const results = await pool(urls, BATCH_CONCURRENCY, fetchOneBatched);

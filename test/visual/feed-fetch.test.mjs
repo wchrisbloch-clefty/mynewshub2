@@ -1,6 +1,6 @@
 // AH2: fetch-with-fallback rule. The fallback must fire on EVERY no-items case: 404, 200+0 items,
 // code 0, and timeout. Thin primaries merge. A fallback that also returns 0 items is neutral.
-import { fetchWithFallback } from '../../src/modules/feed-fetch/index.js';
+import { fetchWithFallback, makeBatchFetch, reasonCode, loadFeeds } from '../../src/modules/feed-fetch/index.js';
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); } };
@@ -26,6 +26,24 @@ async function run() {
     const { doFetch } = scripted({ 'P': new Error('timeout'), 'FB': { items: [item('a')], status: 200 } });
     const r = await fetchWithFallback('P', { fallbackUrl: 'FB', doFetch });
     ok(r.items.length === 1 && r.usedFallback === true, 'timeout → fallback fires');
+  }
+
+  // ── AR1.3: an endpoint-level 5xx/throw reads as batch-5xx/batch-throw with the real status —
+  // NEVER as "empty"/httpStatus 0 (the Dec-7 crash was invisible because it logged as 120 "empty"). ──
+  ok(reasonCode(500, 'batch-5xx') === 'batch-5xx', 'reasonCode(500,batch-5xx) → batch-5xx (not http-500/empty)');
+  ok(reasonCode(0, 'batch-throw') === 'batch-throw', 'reasonCode(0,batch-throw) → batch-throw');
+  {
+    const batch5xx = makeBatchFetch(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+    const m = await batch5xx(['u1', 'u2']);
+    ok(m instanceof Map && m.get('u1')?.error === 'batch-5xx' && m.get('u1')?.status === 500, 'makeBatchFetch 5xx → status-carrying error map (not null)');
+    const out = await loadFeeds([{ url: 'u1' }], { batch: batch5xx, gnews: () => '', doFetch: async () => ({ items: [], status: 0 }) });
+    const r = [...out.values()][0];
+    ok(r?.reason === 'batch-5xx' && r?.status === 500, `loadFeeds 5xx (no fallback) → reason batch-5xx + httpStatus 500 (got ${r?.reason}/${r?.status})`);
+  }
+  {
+    const batchThrow = makeBatchFetch(async () => { throw new Error('boom'); });
+    const m = await batchThrow(['u1']);
+    ok(m.get('u1')?.error === 'batch-throw' && m.get('u1')?.status === 0, 'makeBatchFetch throw → error map {status:0,error:batch-throw}');
   }
 
   // primary has items (not thin) → NO fallback fetched

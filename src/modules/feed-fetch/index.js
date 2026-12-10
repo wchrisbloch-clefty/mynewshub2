@@ -19,7 +19,9 @@ export function gnewsFallback(url) {
 // Zero-cost in production: writes only when window.__dbg already exists (set under ?debug=1).
 function fcStats() {
   if (typeof window === 'undefined' || !window.__dbg) return null;
-  return (window.__dbg.feedCalls = window.__dbg.feedCalls || { batchPosts: 0, urlsPerBatch: [], singleGets: 0, fallbacks: 0, failures: 0, retries: 0, bySection: {} });
+  // AR1.3: batchStatus makes an endpoint-level crash visible in ONE line of the report (the Dec-7
+  // P0 showed up only as 120 "empty" sources); lastBatchError carries the most recent 4xx/5xx/throw.
+  return (window.__dbg.feedCalls = window.__dbg.feedCalls || { batchPosts: 0, urlsPerBatch: [], singleGets: 0, fallbacks: 0, failures: 0, retries: 0, bySection: {}, batchStatus: { '200': 0, '4xx': 0, '5xx': 0, other: 0 }, lastBatchError: null });
 }
 function fcSection(s) {
   const st = fcStats(); if (!st || !s) return null;
@@ -42,23 +44,37 @@ export function makeProxyFetch(fetchWithTimeout) {
 // first-load fan-out from ~147 function invocations to ≤20. Returns null on transport failure so
 // the caller can fall back to per-feed GET.
 export function makeBatchFetch(fetchWithTimeout) {
+  // AR1.3: a batch call that fails at the ENDPOINT (4xx/5xx/throw) no longer returns a bare null
+  // that the caller records as "empty"/httpStatus 0. It returns a status-carrying map so every feed
+  // in the batch reads `reason: batch-5xx|batch-4xx|batch-throw` with the real HTTP status, and it
+  // records batchStatus + lastBatchError so a crash like the Dec-7 P0 is one glance in the report.
+  const bucket = (st, code) => { if (!st) return; const b = st.batchStatus; if (code >= 500) b['5xx']++; else if (code >= 400) b['4xx']++; else if (code >= 200 && code < 300) b['200']++; else b.other++; };
+  const errMap = (urls, status, error) => { const m = new Map(); for (const u of urls) m.set(u, { items: [], status, error, ms: 0 }); return m; };
   return async (urls) => {
     const st = fcStats(); if (st) { st.batchPosts++; st.urlsPerBatch.push(urls.length); }
     try {
       const r = await fetchWithTimeout('/api/feed', 12000, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls }),
       });
-      if (!r.ok) { if (st) st.failures++; return null; }
+      bucket(st, r.status);
+      if (!r.ok) {
+        if (st) { st.failures++; st.lastBatchError = { status: r.status, at: Date.now() }; }
+        return errMap(urls, r.status, r.status >= 500 ? 'batch-5xx' : 'batch-4xx');
+      }
       const d = await r.json();
       const map = new Map();
       for (const res of (d.results || [])) map.set(res.url, { items: res.items || [], status: res.status || 0, error: res.error, ms: res.ms || 0 });
       return map;
-    } catch { if (st) st.failures++; return null; }
+    } catch (e) {
+      if (st) { st.failures++; st.batchStatus.other++; st.lastBatchError = { status: 0, err: (e && e.message) || 'throw', at: Date.now() }; }
+      return errMap(urls, 0, 'batch-throw');
+    }
   };
 }
 
 // AQ2: normalize a feed outcome into a stable reason code for the per-source health table.
 export function reasonCode(status, err) {
+  if (err === 'batch-5xx' || err === 'batch-4xx' || err === 'batch-throw') return err; // AR1.3: endpoint-level failure, not an empty feed
   if (err === 'blocked') return 'blocked';
   if (err === 'too-large') return 'too-large';
   if (err === 'timeout') return 'timeout';
