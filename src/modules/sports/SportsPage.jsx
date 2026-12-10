@@ -264,15 +264,17 @@ export function SportsPage({ ctx }) {
     // League pills are text-only (Pass J item 7): lucide-react has no per-league
     // glyphs and emoji rendered inconsistently. Team pills below carry real icons
     // (TeamLogo). "All" gets a lucide Trophy so the leading pill still reads as sports.
+    // T3: short labels so the league row never truncates ("College Base…") or wraps; the full name
+    // stays in aria-label. `minCount` hides a thin league (College Baseball) until it has ≥5 stories.
     const SPORT_TABS = [
       { key:'all',    label:'All',             icon:Trophy },
       { key:'nfl',    label:'NFL' },
       { key:'nba',    label:'NBA' },
       { key:'mlb',    label:'MLB' },
-      { key:'cfb',    label:'NCAAF' },
-      { key:'cbb',    label:'NCAAB' },
-      { key:'cbase',  label:'College Baseball' },
-      { key:'racing', label:'Horse Racing' },
+      { key:'cfb',    label:'CFB',  full:'College Football' },
+      { key:'cbb',    label:'CBB',  full:'College Basketball' },
+      { key:'cbase',  label:'CBase', full:'College Baseball', minCount:5 },
+      { key:'racing', label:'Racing', full:'Horse Racing' },
       { key:'golf',   label:'Golf' },
     ];
 
@@ -339,10 +341,14 @@ export function SportsPage({ ctx }) {
         <div className="sport-tabs sport-index" data-no-swipe ref={sportTabsRef}>
           {SPORT_TABS.map(t => {
             const n = leagueCounts[t.key] || 0;
+            // T3: hide a thin league (College Baseball) until it has ≥ minCount stories, unless it's
+            // the one currently selected (so a deep link doesn't render a dead tab).
+            if (t.minCount && n < t.minCount && sportTab !== t.key) return null;
             const zero = n === 0 && t.key !== 'all';
             return (
               <button key={t.key}
                 className={`sport-tab ${sportTab===t.key?'active':''} ${zero?'is-zero':''}`}
+                aria-label={t.full || t.label}
                 onClick={()=>{setSportTab(t.key); setActiveTeam(null); setTimeout(scrollToFeed,80);}}>
                 {SHOW_CHIP_ICONS && t.icon && <CatIcon icon={t.icon}/>}
                 <span className="sport-tab-label">{t.label}</span>
