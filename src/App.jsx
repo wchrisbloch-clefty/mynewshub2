@@ -111,6 +111,7 @@ import { parseRoute, buildPath } from './modules/routing';
 import { migrateFeedsZ2, migrateFeedsAE, FEEDS_MIG_V } from './modules/feeds-migrate';
 import { PROMPT_VERSION } from '../lib/ai-models.js';
 import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
+import { isRetiredFeed, hostBackoffMs } from '../lib/feed-hosts.js'; // AR3: retired-feed hiding + 429 backoff
 import { TIER_LABEL, tagProvenance, TierBadge } from './modules/provenance';
 const ChatBot = lazy(() => import('./modules/concierge').then(m => ({ default: m.ChatBot })));
 const AnalyzePanel = lazy(() => import('./modules/analyze/AnalyzePanel').then(m => ({ default: m.AnalyzePanel })));
@@ -902,7 +903,9 @@ function lgcSet(name, items) { try { const v = (items || []).slice(0, LGC_MAX).m
 // AQ2: NEGATIVE cache with backoff — a source that keeps failing is skipped (not re-requested) for a
 // bounded window, so dead sources stop costing requests; its last-good cache still shows. In-memory.
 const _negCache = {};
-function negBump(name) { const n = _negCache[name] || { fails: 0, until: 0 }; n.fails++; n.until = Date.now() + Math.min(n.fails * 2 * 60e3, 15 * 60e3); _negCache[name] = n; }
+// AR3: floorMs lets a 429 host back off hard immediately (don't retry-storm a rate limiter); its
+// fails jump to the skip threshold so negSkip holds it out for the full floor, serving last-good.
+function negBump(name, floorMs = 0) { const n = _negCache[name] || { fails: 0, until: 0 }; n.fails++; if (floorMs) n.fails = Math.max(n.fails, 4); n.until = Date.now() + Math.max(Math.min(n.fails * 2 * 60e3, 15 * 60e3), floorMs); _negCache[name] = n; }
 function negClear(name) { if (_negCache[name]) _negCache[name] = { fails: 0, until: 0 }; }
 function negSkip(name) { const n = _negCache[name]; return !!(n && n.fails >= 4 && n.until > Date.now()); }
 
@@ -8163,7 +8166,10 @@ function FeedPage({ cat, ctx }) {
     const toggleSop = () => setSopCollapsed(v => { const nx = !v; sv('sopCollapsed_'+cat, nx); return nx; });
     // AQ2: source-health sheet (the "N unavailable" pill opens it). Rows built from live feedHealth.
     const [srcSheet, setSrcSheet] = useState(false);
-    const srcRows = useMemo(() => (feeds[cat]||[]).filter(f=>f.on).map(f=>{ const h=feedHealth[f.name]||{}; const status=h.ok?(h.stale?'stale':'ok'):'down'; return { name: sourceLabel(f.name), feedName: f.name, reason: h.reason||'empty', status }; }).filter(s=>s.status!=='ok'), [feeds, cat, feedHealth]);
+    // AR3: a retired (chronic-dead) feed that is failing shows as 'retired', not 'down', so the
+    // "N unavailable" count (which counts only 'down') excludes it; a retired feed that is actually
+    // returning items still shows 'ok'. CB clears a host from RETIRED once its feed is fixed.
+    const srcRows = useMemo(() => (feeds[cat]||[]).filter(f=>f.on).map(f=>{ const h=feedHealth[f.name]||{}; const status=h.ok?(h.stale?'stale':'ok'):(isRetiredFeed(f.url)?'retired':'down'); return { name: sourceLabel(f.name), feedName: f.name, reason: status==='retired'?'retired':(h.reason||'empty'), status }; }).filter(s=>s.status!=='ok'), [feeds, cat, feedHealth]);
     const retryAll = () => { (feeds[cat]||[]).forEach(f=>negClear(f.name)); loadCat(cat); };
     const retrySource = (s) => { if (s && s.feedName) negClear(s.feedName); loadCat(cat); };
     // Business + Energy merged into one category with All / Business / Energy filter pills.
@@ -9710,7 +9716,7 @@ export default function App() {
       // AQ2: a transient empty reuses the last-good cache so the source is not blanked.
       let used=items, stale=false, lgcAge=null;
       if (okFresh) { lgcSet(f.name, items.map(i=>({...i,source:name}))); negClear(f.name); }
-      else { const c=lgcGet(f.name); if (c) { used=c.v; stale=true; lgcAge=Math.round((Date.now()-c.at)/60000); } if (!skipped) negBump(f.name); }
+      else { const c=lgcGet(f.name); if (c) { used=c.v; stale=true; lgcAge=Math.round((Date.now()-c.at)/60000); } if (!skipped) { const is429 = status===429 || reason==='http-429'; negBump(f.name, is429 ? (hostBackoffMs(f.url)||15*60e3) : 0); } }
       const ok=used.length>0;
       hUpdates[f.name]=okFresh?(ms<4000?'green':'yellow'):(stale?'yellow':'red');
       const rc=skipped?'skipped':(reason||(okFresh?'':'empty'));
