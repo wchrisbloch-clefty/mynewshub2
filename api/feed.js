@@ -15,6 +15,7 @@ import { stripPublisherSuffix } from '../lib/titles.js'; // ADD-7.8: strip " - <
 import { isSafeHttpUrl } from '../lib/url-guard.js'; // AN6: SSRF-guard every batched URL
 import { fetchTextGuarded } from '../lib/guarded-fetch.js'; // AO1: manual-redirect SSRF guard + 2MB body cap
 import { makeThrottle, clientIp } from '../lib/search-guard.js'; // AN6: per-IP batch throttle (as discover)
+import { feedHeaders } from '../lib/feed-hosts.js'; // AR3: per-host header overrides (403/406 publishers)
 
 // AN6: batch mode limits — keep one serverless invocation bounded.
 const BATCH_MAX = 12;        // feeds per batch request
@@ -120,7 +121,7 @@ function parseJsonFeed(body) {
   }
   return out;
 }
-function parseFeed(body) {
+function parseFeed(body, maxItems = 20) {
   const s = (body || '').replace(/^﻿/, '').trimStart();
   if (s[0] === '{' || s[0] === '[') return parseJsonFeed(s);        // JSON feed
   // XML: accept RSS <item> AND Atom <entry>, in whatever order they appear.
@@ -129,7 +130,7 @@ function parseFeed(body) {
     ...(body.match(/<entry[\s\S]*?<\/entry>/gi) || []),
   ];
   const items = [];
-  for (const b of blocks.slice(0, 20)) {
+  for (const b of blocks.slice(0, maxItems)) {
     const title = stripPublisherSuffix(tag(b, 'title'));
     if (!title) continue;                                            // title is the only hard requirement
     const link = pickLink(b);
@@ -152,8 +153,8 @@ async function fetchFeed(target) {
   let last = { status: 0, err: 'unknown' };
   for (let i = 0; i < backoffs.length; i++) {
     if (backoffs[i]) await sleep(backoffs[i]);
-    const r = await fetchTextGuarded(target, { headers: FEED_HEADERS, timeoutMs: 9000 });
-    if (r.ok) return { ok: true, text: r.text };
+    const r = await fetchTextGuarded(target, { headers: feedHeaders(target, FEED_HEADERS), timeoutMs: 9000, truncate: true });
+    if (r.ok) return { ok: true, text: r.text, truncated: r.truncated };
     last = { status: r.status, err: r.err };
     if (r.err === 'blocked' || r.err === 'too-large' || [401, 402, 403, 404, 410].includes(r.status)) break; // permanent / unsafe — stop
   }
@@ -162,8 +163,8 @@ async function fetchFeed(target) {
 
 // AN6: lean single-attempt guarded fetch for batch mode (the single-url GET keeps its retry/backoff).
 async function fetchFeedOnce(target) {
-  const r = await fetchTextGuarded(target, { headers: FEED_HEADERS, timeoutMs: BATCH_TIMEOUT });
-  return r.ok ? { ok: true, text: r.text } : { ok: false, status: r.status, err: r.err };
+  const r = await fetchTextGuarded(target, { headers: feedHeaders(target, FEED_HEADERS), timeoutMs: BATCH_TIMEOUT, truncate: true });
+  return r.ok ? { ok: true, text: r.text, truncated: r.truncated } : { ok: false, status: r.status, err: r.err };
 }
 // Bounded-concurrency map.
 async function pool(items, limit, fn) {
@@ -182,8 +183,9 @@ async function fetchOneBatched(target) {
   const ms = Date.now() - t0;
   if (!r.ok) { console.error(`[feed:batch] ${hostOf(target)} FAIL status=${r.status} (${r.err}) ${ms}ms`); return { url: target, items: [], error: r.err, status: r.status, ms }; }
   let items = [];
-  try { items = parseFeed(r.text); } catch (e) { console.error(`[feed:batch] ${hostOf(target)} PARSE-ERROR ${e?.message}`); }
-  return { url: target, items, status: 200, ms };
+  // AR2: a truncated (oversized) feed keeps up to 30 of its newest complete items instead of failing.
+  try { items = parseFeed(r.text, r.truncated ? 30 : 20); } catch (e) { console.error(`[feed:batch] ${hostOf(target)} PARSE-ERROR ${e?.message}`); }
+  return { url: target, items, status: 200, ms, truncated: r.truncated || undefined };
 }
 
 export default async function handler(req, res) {
@@ -224,10 +226,10 @@ export default async function handler(req, res) {
       return res.status(200).json({ items: [], error: r.err, status: r.status });
     }
     let items = [];
-    try { items = parseFeed(r.text); }
+    try { items = parseFeed(r.text, r.truncated ? 30 : 20); } // AR2: oversized feed → partial parse, not a failure
     catch (e) { console.error(`[feed] ${host} PARSE-ERROR ${e?.message}`); items = []; }
     if (!items.length) console.error(`[feed] ${host} EMPTY (0 items parsed)`);
-    return res.status(200).json({ items, status: 200 });
+    return res.status(200).json({ items, status: 200, truncated: r.truncated || undefined });
   } catch (err) {
     // Must never take the request down. Log + report, never 500 the client.
     console.error(`[feed] ${host} EXCEPTION ${err?.message}`);
