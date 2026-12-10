@@ -1666,16 +1666,32 @@ async function fetchNewsletters() {
 // AQ4: og:image enrichment — ask the server (extract ?og=1) for a page's og:image / twitter:image.
 // Google-News redirect links and non-https are skipped client-side; results cached in sessionStorage
 // (per URL) so a story is never re-fetched. Returns '' on any miss. The server never proxies bytes.
+// S2: og:image enrichment. Returns { img, reason } (reason feeds the ?debug reasonHistogram).
+// Guards against wasted calls: a session negative cache (_ogFail) + a localStorage cache with a 24h
+// TTL (try/catch, per-viewer) so a URL that already failed or already resolved is never re-fetched;
+// aggregator/bot-wall hosts (no og to fetch) are skipped outright.
+const _ogFail = new Set(); // links whose enrich failed THIS session — never retried
+const OG_BAD_HOST = /(^|\.)(news\.google\.com|twitter\.com|x\.com|t\.co|facebook\.com|reddit\.com|youtube\.com|youtu\.be)$/i;
+const _ogHost = l => { try { return new URL(l).host.replace(/^www\./, ''); } catch { return ''; } };
+export function ogKnownBad(link) { return !link || !/^https:\/\//i.test(link) || OG_BAD_HOST.test(_ogHost(link)) || _ogFail.has(link); }
 async function enrichImage(link) {
-  if (!link || !/^https:\/\//i.test(link) || /news\.google\.com/i.test(link)) return '';
-  try { const c = sessionStorage.getItem('ogimg_' + link); if (c !== null) return c; } catch {}
+  if (!link || !/^https:\/\//i.test(link)) return { img: '', reason: 'insecure' };
+  if (OG_BAD_HOST.test(_ogHost(link))) return { img: '', reason: 'gnews-skip' };
+  if (_ogFail.has(link)) return { img: '', reason: 'already-failed' };
+  try { const raw = localStorage.getItem(SK + 'og_' + link); if (raw) { const c = JSON.parse(raw); if (c && Date.now() - c.at < 24 * 3600e3) return { img: c.v || '', reason: 'cached' }; } } catch {}
   try {
     const r = await fetchWithTimeout(`/api/extract?og=1&url=${encodeURIComponent(link)}`, 8000);
-    if (!r.ok) return '';
+    if (!r.ok) { _ogFail.add(link); return { img: '', reason: r.status >= 500 ? 'server-5xx' : 'http-' + r.status }; }
     const d = await r.json(); const img = (d && d.image) || '';
-    try { sessionStorage.setItem('ogimg_' + link, img); } catch {}
-    return img;
-  } catch { return ''; }
+    let reason = 'ok';
+    if (d.skip) reason = 'gnews-skip';
+    else if (d.throttled) reason = 'throttled';
+    else if (d.err) reason = /too-large/.test(d.err) ? 'too-large' : /timeout/.test(d.err) ? 'timeout' : /blocked/.test(d.err) ? 'blocked' : 'error';
+    else if (!img) reason = 'no-og';
+    if (img) { try { localStorage.setItem(SK + 'og_' + link, JSON.stringify({ v: img, at: Date.now() })); } catch {} }
+    else _ogFail.add(link);
+    return { img, reason };
+  } catch { _ogFail.add(link); return { img: '', reason: 'timeout' }; }
 }
 async function fetchWebSearch(query) {
   // Primary: Google News RSS via existing CORS proxy chain — returns real recent articles
@@ -9772,18 +9788,22 @@ export default function App() {
     const imgless = clean.filter(a => !hasUsableImage(a.img) && a.link);
     const fromGnews = imgless.filter(a => /news\.google\.com/i.test(a.link)).length;
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; const sp = window.__dbg.imagelessSplit = window.__dbg.imagelessSplit || {}; sp[cat] = { imageless: imgless.length, fromGnewsFallback: fromGnews, feedNoImage: imgless.length - fromGnews }; } catch {} }
-    const toEnrich = imgless.filter(a => !/news\.google\.com/i.test(a.link) && /^https:\/\//i.test(a.link)).slice(0, 10);
-    // AR5: PER-CATEGORY enrichment accounting (attempted / enriched / failed / skipped) so the ?debug
-    // report shows which categories enriched and which were all gnews/non-https (skipped).
-    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; (window.__dbg.images = window.__dbg.images || {})[cat] = { attempted: toEnrich.length, enriched: 0, failed: 0, skipped: imgless.length - toEnrich.length }; } catch {} }
+    // S2: enrich only the TOP 24 image-less items, and NEVER attempt a known-bad/aggregator host or a
+    // link that already failed this session (so wasted attempts = 0). The rest are counted as skipped.
+    const toEnrich = imgless.filter(a => !ogKnownBad(a.link)).slice(0, 24);
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; (window.__dbg.images = window.__dbg.images || {})[cat] = { attempted: toEnrich.length, enriched: 0, failed: 0, skipped: imgless.length - toEnrich.length, reasonHistogram: {} }; } catch {} }
     if (toEnrich.length) {
-      Promise.all(toEnrich.map(async a => ({ link: a.link, img: await enrichImage(a.link) }))).then(res => {
-        const map = {}; let got = 0; for (const r of res) if (r.img) { map[r.link] = r.img; got++; }
+      // S2: a small lowest-priority concurrency pool (max 4) so enrichment never delays first paint
+      // or the More menu; each result carries a reason for the histogram.
+      const POOL = 4; let idx = 0; const out = [];
+      const worker = async () => { while (idx < toEnrich.length) { const a = toEnrich[idx++]; const r = await enrichImage(a.link); out.push({ link: a.link, ...r }); } };
+      Promise.all(Array.from({ length: Math.min(POOL, toEnrich.length) }, worker)).then(() => {
+        const map = {}; let got = 0; const hist = {};
+        for (const r of out) { hist[r.reason] = (hist[r.reason] || 0) + 1; if (r.img) { map[r.link] = r.img; got++; } }
         if (got) setArts(prev => ({ ...prev, [cat]: (prev[cat] || []).map(x => (map[x.link] && !hasUsableImage(x.img)) ? { ...x, img: map[x.link] } : x) }));
         if (DEBUG && typeof window !== 'undefined' && window.__dbg && window.__dbg.images && window.__dbg.images[cat]) {
-          const im = window.__dbg.images[cat]; im.enriched = got; im.failed = toEnrich.length - got;
-          // AR4.4: enriched images now exist in the feed — reflect them in the imagesInFeed total so it
-          // is not stuck at the pre-enrichment count (which read 0 when every item came from gnews).
+          const im = window.__dbg.images[cat]; im.enriched = got; im.failed = out.length - got; im.reasonHistogram = hist;
+          // AR4.4: enriched images now exist in the feed — reflect them in the imagesInFeed total.
           if (window.__dbg.imagesInFeed && window.__dbg.imagesInFeed[cat]) window.__dbg.imagesInFeed[cat].withImage += got;
         }
       }).catch(() => {});
