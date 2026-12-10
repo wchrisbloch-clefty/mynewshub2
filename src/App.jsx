@@ -908,6 +908,13 @@ const _negCache = {};
 // AR3: floorMs lets a 429 host back off hard immediately (don't retry-storm a rate limiter); its
 // fails jump to the skip threshold so negSkip holds it out for the full floor, serving last-good.
 function negBump(name, floorMs = 0) { const n = _negCache[name] || { fails: 0, until: 0 }; n.fails++; if (floorMs) n.fails = Math.max(n.fails, 4); n.until = Date.now() + Math.max(Math.min(n.fails * 2 * 60e3, 15 * 60e3), floorMs); _negCache[name] = n; }
+// T5: a source that returns HTTP 429 three times IN A ROW this session is session-retired — hidden
+// from the "N unavailable" count and shown as "retired" in the source sheet, so a chronically rate-
+// limited Google-News search (Reuters, The Buzz Magazines, Community Impact, Google News — Sports)
+// doesn't inflate the unavailable number. A non-429 result (success or a different error) resets it.
+const _g429 = {};
+function note429(name, is429) { if (is429) _g429[name] = (_g429[name] || 0) + 1; else _g429[name] = 0; }
+function is429Retired(name) { return (_g429[name] || 0) >= 3; }
 function negClear(name) { if (_negCache[name]) _negCache[name] = { fails: 0, until: 0 }; }
 function negSkip(name) { const n = _negCache[name]; return !!(n && n.fails >= 4 && n.until > Date.now()); }
 
@@ -1692,6 +1699,20 @@ const _ogFail = new Set(); // links whose enrich failed THIS session — never r
 const OG_BAD_HOST = /(^|\.)(news\.google\.com|twitter\.com|x\.com|t\.co|facebook\.com|reddit\.com|youtube\.com|youtu\.be)$/i;
 const _ogHost = l => { try { return new URL(l).host.replace(/^www\./, ''); } catch { return ''; } };
 export function ogKnownBad(link) { return !link || !/^https:\/\//i.test(link) || OG_BAD_HOST.test(_ogHost(link)) || _ogFail.has(link); }
+// T5: GLOBAL og-enrichment budget — ≤24 /api/extract calls per page load across ALL categories (the
+// cap was 24 PER category, so a multi-category load fired ~127 /api/extract calls). A rolling 60s
+// window ≈ one page load; the categories that load first (the open page, then Home) spend the budget
+// on their highest-priority image-less rows first. ogBudgetTake(n) reserves up to n of the remainder.
+const OG_BUDGET_MAX = 24, OG_BUDGET_WINDOW = 60e3;
+let _ogBudget = { count: 0, at: 0 };
+function ogBudgetTake(n) {
+  const now = Date.now();
+  if (now - _ogBudget.at > OG_BUDGET_WINDOW) _ogBudget = { count: 0, at: now };
+  const take = Math.max(0, Math.min(n | 0, OG_BUDGET_MAX - _ogBudget.count));
+  _ogBudget.count += take;
+  if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.ogBudget = { attempted: _ogBudget.count, max: OG_BUDGET_MAX }; } catch {} }
+  return take;
+}
 async function enrichImage(link) {
   if (!link || !/^https:\/\//i.test(link)) return { img: '', reason: 'insecure' };
   if (OG_BAD_HOST.test(_ogHost(link))) return { img: '', reason: 'gnews-skip' };
@@ -8259,7 +8280,7 @@ function FeedPage({ cat, ctx }) {
     // AR3: a retired (chronic-dead) feed that is failing shows as 'retired', not 'down', so the
     // "N unavailable" count (which counts only 'down') excludes it; a retired feed that is actually
     // returning items still shows 'ok'. CB clears a host from RETIRED once its feed is fixed.
-    const srcRows = useMemo(() => (feeds[cat]||[]).filter(f=>f.on).map(f=>{ const h=feedHealth[f.name]||{}; const status=h.ok?(h.stale?'stale':'ok'):(isRetiredFeed(f.url)?'retired':'down'); return { name: sourceLabel(f.name), feedName: f.name, reason: status==='retired'?'retired':(h.reason||'empty'), status }; }).filter(s=>s.status!=='ok'), [feeds, cat, feedHealth]);
+    const srcRows = useMemo(() => (feeds[cat]||[]).filter(f=>f.on).map(f=>{ const h=feedHealth[f.name]||{}; const retired=isRetiredFeed(f.url)||is429Retired(f.name); const status=h.ok?(h.stale?'stale':'ok'):(retired?'retired':'down'); return { name: sourceLabel(f.name), feedName: f.name, reason: status==='retired'?(is429Retired(f.name)?'rate-limited':'retired'):(h.reason||'empty'), status }; }).filter(s=>s.status!=='ok'), [feeds, cat, feedHealth]);
     const retryAll = () => { (feeds[cat]||[]).forEach(f=>negClear(f.name)); loadCat(cat); };
     const retrySource = (s) => { if (s && s.feedName) negClear(s.feedName); loadCat(cat); };
     // Business + Energy merged into one category with All / Business / Energy filter pills.
@@ -9893,8 +9914,8 @@ export default function App() {
       const okFresh=items.length>0;
       // AQ2: a transient empty reuses the last-good cache so the source is not blanked.
       let used=items, stale=false, lgcAge=null;
-      if (okFresh) { lgcSet(f.name, items.map(i=>({...i,source:name}))); negClear(f.name); }
-      else { const c=lgcGet(f.name); if (c) { used=c.v; stale=true; lgcAge=Math.round((Date.now()-c.at)/60000); } if (!skipped) { const is429 = status===429 || reason==='http-429'; negBump(f.name, is429 ? (hostBackoffMs(f.url)||15*60e3) : 0); } }
+      if (okFresh) { lgcSet(f.name, items.map(i=>({...i,source:name}))); negClear(f.name); note429(f.name, false); }
+      else { const c=lgcGet(f.name); if (c) { used=c.v; stale=true; lgcAge=Math.round((Date.now()-c.at)/60000); } if (!skipped) { const is429 = status===429 || reason==='http-429'; note429(f.name, is429); negBump(f.name, is429 ? (hostBackoffMs(f.url)||15*60e3) : 0); } }
       const ok=used.length>0;
       hUpdates[f.name]=okFresh?(ms<4000?'green':'yellow'):(stale?'yellow':'red');
       const rc=skipped?'skipped':(reason||(okFresh?'':'empty'));
@@ -9932,8 +9953,11 @@ export default function App() {
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; const sp = window.__dbg.imagelessSplit = window.__dbg.imagelessSplit || {}; sp[cat] = { imageless: imgless.length, fromGnewsFallback: fromGnews, feedNoImage: imgless.length - fromGnews }; } catch {} }
     // S2: enrich only the TOP 24 image-less items, and NEVER attempt a known-bad/aggregator host or a
     // link that already failed this session (so wasted attempts = 0). The rest are counted as skipped.
-    const toEnrich = imgless.filter(a => !ogKnownBad(a.link)).slice(0, 24);
-    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; (window.__dbg.images = window.__dbg.images || {})[cat] = { attempted: toEnrich.length, enriched: 0, failed: 0, skipped: imgless.length - toEnrich.length, reasonHistogram: {} }; } catch {} }
+    // T5: take from the GLOBAL ≤24/page-load budget (highest-priority rows first), not 24 per category.
+    const eligible = imgless.filter(a => !ogKnownBad(a.link));
+    const budgeted = ogBudgetTake(eligible.length);
+    const toEnrich = eligible.slice(0, budgeted);
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; const IMG = (window.__dbg.images = window.__dbg.images || {}); IMG[cat] = { attempted: toEnrich.length, enriched: 0, failed: 0, skipped: imgless.length - toEnrich.length, reasonHistogram: {} }; IMG._total = (IMG._total || { attempted: 0, max: OG_BUDGET_MAX }); IMG._total.attempted += toEnrich.length; } catch {} }
     const enrichPaused = typeof window !== 'undefined' && window.__pauseEnrich > Date.now(); // S3.3
     if (toEnrich.length && !enrichPaused) {
       // S2: a small lowest-priority concurrency pool (max 4) so enrichment never delays first paint

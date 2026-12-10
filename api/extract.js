@@ -184,7 +184,9 @@ export default async function handler(req, res) {
       // AR1: the throttle check lives INSIDE the try so an undefined-function bug (the AQ4 crash:
       // _ogThrottle was called as a function, not _ogThrottle.allow) can never 500 — it degrades to image:''.
       if (!_ogThrottle.allow(clientIp(req.headers || {}))) return res.status(200).json({ image: '', throttled: true });
-      const r = await fetchTextGuarded(url, { headers: ARTICLE_HEADERS, timeoutMs: 6000, maxBytes: 100 * 1024 });
+      // T5: stream only the <head> (stop at </head> or 100 KB, whichever first) so a large article
+      // page never fails as "too-large" — og:image/twitter:image live in the head.
+      const r = await fetchTextGuarded(url, { headers: ARTICLE_HEADERS, timeoutMs: 6000, maxBytes: 100 * 1024, stopAt: '</head>' });
       if (!r.ok) { _ogCache.set(ckOg, { at: Date.now(), v: '' }); return res.status(200).json({ image: '', err: r.err || ('http-' + r.status) }); }
       const img = parseOgImage(r.text, url);
       _ogCache.set(ckOg, { at: Date.now(), v: img });
