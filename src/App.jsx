@@ -344,13 +344,17 @@ const TICKERS = [
 // AA4.4: a ticker never renders a mysterious faded/blank tile. When a quote has a price but no
 // finite change (market closed / stale), show a neutral "Closed" at the same colour as the rest —
 // not a faded disabled look — with an explanatory title/aria-label on the tile.
-function TkChg({ q }) {
+function TkChg({ q, sym }) {
   if (!q) return null;
   if (!Number.isFinite(q.pct)) return <span className="ss-tk-chg ss-tk-closed">Closed</span>;
   const up = q.chg >= 0;
+  // U2: commodity futures (CL=F oil, NG=F gas — any `=F` symbol) show the ± move in a NEUTRAL colour,
+  // never red/green. A daily oil/gas move is information, not a gain/loss. Equity indices keep up/down.
+  const neutral = /=F$/.test(sym || '');
   // AQ10.5: a move of ±2% or more carries a subtle tinted band (up/down tokens) so big movers stand out.
   const big = Math.abs(q.pct) >= 2;
-  return <span className={`ss-tk-chg tnum ${up ? 'up' : 'down'}${big ? ' ss-tk-big' : ''}`}>{up ? '+' : '−'}{Math.abs(q.pct).toFixed(2)}%</span>;
+  const cls = neutral ? 'neutral' : (up ? 'up' : 'down');
+  return <span className={`ss-tk-chg tnum ${cls}${big && !neutral ? ' ss-tk-big' : ''}`}>{up ? '+' : '−'}{Math.abs(q.pct).toFixed(2)}%</span>;
 }
 const fmtQuotePrice = (sym, price) =>
   Number(price).toLocaleString('en-US', /^\^/.test(sym)
@@ -2078,11 +2082,16 @@ function ActiveScoresBar({ onGoToSports, favTeams }) {
     Object.entries(scores || {}).forEach(([key, gs]) =>
       (gs || []).filter(isGameActive).forEach(g => all.push({ ...g, _league: key })));
     if (!all.length) return [];
-    // I0.2: sort live first, then favourites, then upcoming by kickoff time, finals last.
-    const rank = g => g.state === 'in' ? 0 : g._fav ? 1 : g.state === 'pre' ? 2 : 3;
+    // U2: FOLLOWED TEAMS FIRST — a followed team's game always leads the Home scores bar, even over a
+    // live game the user doesn't follow (matches the Sports-page strip). Within each group: live →
+    // upcoming (by kickoff) → finals (newest). `_fav` is set in .map below before the sort reads it.
+    const stateOrd = g => g.state === 'in' ? 0 : g.state === 'pre' ? 1 : 2;
     return all
       .map(g => ({ ...g, _fav: !!favoriteInList(g, favTeams || []), _leagueLabel: SCORE_LEAGUE_LABEL[g._league] || (g._league || '').toUpperCase() }))
-      .sort((a, b) => rank(a) - rank(b) || (new Date(a.date) - new Date(b.date)))
+      .sort((a, b) =>
+        ((b._fav ? 1 : 0) - (a._fav ? 1 : 0)) ||
+        (stateOrd(a) - stateOrd(b)) ||
+        (new Date(a.date) - new Date(b.date)))
       .slice(0, 12);
   }, [scores, favTeams]);
 
@@ -4138,7 +4147,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
                   <button key={idx.sym} className="ss-tk" title={q&&!Number.isFinite(q.pct)?'Market closed — last close':undefined} onClick={()=>q&&window.open(`https://finance.yahoo.com/quote/${encodeURIComponent(idx.sym)}`,'_blank')}>
                     <span className="ss-tk-sym">{idx.short}</span>
                     <span className="ss-tk-val tnum">{q?fmtQuotePrice(idx.sym,q.price):'—'}</span>
-                    <TkChg q={q}/>
+                    <TkChg q={q} sym={idx.sym}/>
                   </button>
                 );
               })}
@@ -4148,7 +4157,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
                   <button key={t.sym} className="ss-tk" title={q&&!Number.isFinite(q.pct)?'Market closed — last close':undefined} onClick={()=>onTickerClick&&onTickerClick(t)}>
                     <span className="ss-tk-sym">{t.short||t.sym}</span>
                     <span className="ss-tk-val tnum">{q?`$${fmtQuotePrice(t.sym,q.price)}`:'—'}</span>
-                    <TkChg q={q}/>
+                    <TkChg q={q} sym={t.sym}/>
                   </button>
                 );
               })}

@@ -9,23 +9,15 @@
 // Fallback by surface:
 //   variant="row"  → renders NOTHING (the caller drops the thumbnail column; the row is text-only
 //                    with no blank indent);
-//   variant="lead" / "thumb" → a --navy block the same size (NO source-name text mark), over which
-//                    the caller draws the white headline. The O7 scrim/contrast sampling is unchanged.
+//   variant="lead" / "thumb" → a plain category-tinted token FIELD the same size (U2: NO initials
+//                    "CI"-style letter mark anywhere — the grey two-letter tiles read as broken
+//                    logos, so a no-image slot is now just a quiet token field). For lead the caller
+//                    draws the white headline over it; the O7 scrim/contrast sampling is unchanged.
 import { useState, useEffect } from 'react';
 // Y3.2: the detection logic lives in ./detect (pure, no JSX) so it can be unit-tested in Node
 // (detect.test.mjs). Re-exported here so every existing importer of '../source-image' is unchanged.
 import { hasUsableImage, imgReferrerPolicy, imageVerdict } from './detect';
 export { GENERIC_CARD_PATTERNS, GENERIC_CARD_UNVERIFIED, isGenericCard, hasUsableImage, imageVerdict, imgReferrerPolicy, isVideoUrl, repeatedImageUrls } from './detect';
-
-// AL9 (AI1.7b + AI5.5): publisher initials for the designed image fallback. "Morning Wire" → "MW",
-// "Reuters" → "RE"; keeps to 2 chars, upper. Used ONLY in slots already allowed an image (variant
-// lead/thumb) — a text-only row still renders nothing (GLOBAL RULE A: no fallback tile in a text row).
-function sourceMark(name) {
-  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return '';
-  const letters = words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2);
-  return letters.toUpperCase();
-}
 
 export function SourceImage({ src, alt = '', variant = 'row', className = '', source = '', cat = '' }) {
   const usable = hasUsableImage(src);
@@ -34,16 +26,13 @@ export function SourceImage({ src, alt = '', variant = 'row', className = '', so
   const onLoad = e => { if (!e.currentTarget.naturalWidth) setFailed(true); };
   if (failed) {
     if (variant === 'row') return null; // text-only row — caller omits the column, no blank indent
-    // AL9: a DESIGNED fallback — the publisher's mark on a category-tinted token field, never a
-    // blank --navy block. The tile sits only in a slot already allowed an image (lead/thumb).
-    // The lead/hero slot keeps a DARK field (the caller draws a white headline over it — O7
-    // contrast). Thumbs get the light, designed publisher-mark tile.
-    const mark = sourceMark(source);
+    // U2: a no-image lead/thumb is a plain token field — the `:empty` rule in global.css drops the
+    // border and leaves a quiet --surface2 block. NO initials mark (the old "CI" letter tiles looked
+    // like broken publisher logos). The lead/hero slot keeps its DARK field for white-headline O7
+    // contrast; thumbs get the light token field.
     const kind = variant === 'lead' ? 'src-img-ph--lead' : 'src-img-ph--thumb';
     return (
-      <div className={`src-img-ph ${kind} ${className}`} data-cat={cat || undefined} role="img" aria-label={source ? `${source} (no image)` : undefined}>
-        {mark && variant !== 'lead' && <span className="src-img-ph-mark">{mark}</span>}
-      </div>
+      <div className={`src-img-ph ${kind} ${className}`} data-cat={cat || undefined} role="img" aria-label={source ? `${source} (no image)` : undefined}/>
     );
   }
   return <img className={`src-img ${className}`} src={src} alt={alt} loading="lazy" decoding="async"

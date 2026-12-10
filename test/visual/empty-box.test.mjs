@@ -27,8 +27,9 @@ async function scan(w, h, route) {
   const boxes = await p.evaluate((allow) => {
     const out = [];
     // AP8: decorative solid-fill elements that legitimately carry no text/media (gradient scrims,
-    // image placeholders that ARE the image slot). A fallback image TILE is allowed ONLY when it
-    // carries its publisher mark (.src-img-ph-mark) — a mark-less filled tile is flagged.
+    // image placeholders that ARE the image slot). U2: a no-image fallback field (.src-img-ph, matched
+    // by the 'src-img' substring below) is a designed quiet token field — the old initials mark tile
+    // is gone — so it is decorative, not a flagged empty box.
     const DECOR = ['toh-grad','snap-hero-overlay','toh-img','snap-hero-img','src-img','cover-img','houston-img'];
     const pageBg = getComputedStyle(document.body).backgroundColor;
     for (const el of document.querySelectorAll('*')) {
