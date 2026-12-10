@@ -21,8 +21,8 @@
 
   /* ── LIGHT (primary) — S12: CRISP WHITE canvas (was pearl #f4f4f2), white cards separated by
      the 1px --border, near-black ink. Dark mode is unchanged (its tokens live under .dark). ── */
-  --bg:#ffffff;          /* crisp white canvas (S12) */
-  --surface:#ffffff;     /* clean white card — decisive against the pearl canvas */
+  --bg:#f4f4f2;          /* AR6.3 surface tiers: faint off-white PAGE so white cards/modules read as a raised tier (hierarchy, not flat white). Dark already tiers (bg #0b0b0c vs surface #141416). */
+  --surface:#ffffff;     /* clean white card — now decisive against the off-white page */
   --surface2:#ededea;    /* subtle raised / hover */
   --border:#d8d8d4;      /* hairline divider (1.30:1 on canvas — visible but quiet) */
   --border2:#e6e6e3;     /* faintest divider */

@@ -1992,6 +1992,9 @@ body{
   color:var(--text3);background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-full);
   white-space:nowrap;line-height:1.5;}
 .ss-tk-more:hover{color:var(--text);border-color:var(--border-strong);}
+/* AR6.4: a ≥44px touch target on coarse pointers without growing the 35x23 visual — invisible
+   ::after inset extends the hit area only (the pill looks identical with a mouse). */
+@media(pointer:coarse){ .ss-tk-more{position:relative;} .ss-tk-more::after{content:'';position:absolute;inset:-11px -8px;} }
 .ss-tk{display:inline-flex;align-items:baseline;gap:6px;flex-shrink:0;
   background:none;border:none;cursor:pointer;font-family:inherit;padding:0;white-space:nowrap;}
 /* D3: ticker + weather share one role scale.
@@ -8992,7 +8995,7 @@ function FeedPage({ cat, ctx }) {
                       {showSplit && i===topNowN && <Suspense fallback={null}><AlsoMoving rows={alsoMovingRows} onRead={onRead} formatDate={fmtDate}/></Suspense>}
                       {showSplit && i===topNowN && <span className="eyebrow feed-rank-eyebrow">Latest</span>}
                       {showGrp && <span className="eyebrow feed-rank-eyebrow feed-time-group">{grp}</span>}
-                      <SnapshotCard a={a} meta={CATS[cat]||CATS.general} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={i>=3} lead={false} newSince={newSince.keys.has(a.link||a)}/>
+                      <SnapshotCard a={a} meta={CATS[cat]||CATS.general} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={i>=3} lead={false} newSince={newSince.keys.has(a.link||a)} local={houstonLocalSignal(a) || /\b(louisville|kentucky)\b/i.test(a.title||'')}/>
                       {i===2 && <XPulse topic={cc?.label||cat} variant="feed"/>}
                     </Fragment>
                     );
