@@ -8410,6 +8410,10 @@ function FeedPage({ cat, ctx }) {
           // flow to the feed's Latest with the "Alternative perspective" chip instead.
           if (used.has(k) || isPromoItem(a) || isAltSource(a.source)) continue;
           if (!byKey.has(k)) byKey.set(k, a);
+          // S1.3: the cluster representative keeps the FIRST member (title/source), but ADOPTS a
+          // usable https image from any member — a wire copy often leads the cluster with no image
+          // while a sibling carries the photo, which is why Top Stories rendered blank slots.
+          else { const rep = byKey.get(k); if (!hasUsableImage(rep.img) && hasUsableImage(a.img) && /^https:\/\//i.test(a.img)) rep.img = a.img; }
           pool.push({ key: k, cat: a.cat, source: a.source, clusterSize: outletCount[k] || 1, pubDate: a.pubDate, breaking: !!(a.isAlert || a._breaking) });
         }
         const leadNonGen = catLead && (catLead.cat || 'general') !== 'general' ? 1 : 0;
@@ -8433,7 +8437,7 @@ function FeedPage({ cat, ctx }) {
       keyOf: storyKey, target: 6, done: !isHome && !isLoading,
       refreshKey: lastUpdated[cat],
     });
-    useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.heldTopStories = topStoriesHeld; window.__dbg.topStoriesCommitted = topStoriesCommitted; } }, [topStoriesHeld, topStoriesCommitted]);
+    useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.heldTopStories = topStoriesHeld; window.__dbg.topStoriesCommitted = topStoriesCommitted; window.__dbg.topStoriesLive = liveTopStoryItems.length; window.__dbg.topStoriesWithImg = liveTopStoryItems.filter(a => hasUsableImage(a.img)).length; } }, [topStoriesHeld, topStoriesCommitted, liveTopStoryItems]);
     const topStoryKeys = useMemo(() => new Set(topStoryItems.map(storyKey)), [topStoryItems]);
     // AR4.1: cross-module dedupe. Precompute what Developing will show (Top Stories excluded) so the
     // feed list excludes those stories too, and Trending excludes Top+Developing — one story appears
@@ -9680,7 +9684,11 @@ export default function App() {
       : wholeWordMatch((a.title || '') + ' ' + (a.desc || ''), k))),
     [kw]
   );
-  const dedupe = arr=>{const seen=new Set();return arr.filter(a=>{const k=a.title.slice(0,60).toLowerCase().replace(/\s+/g,'');if(seen.has(k))return false;seen.add(k);return true;});};
+  // S1: collapse a cluster to its FIRST member, but let that representative ADOPT a usable https
+  // image from a later member — a wire copy often leads the cluster with no image while a sibling
+  // carries the photo, which is why the deduped feed + the hero showed no images though the feed
+  // carried hundreds. Push a COPY so the shared arts item is never mutated.
+  const dedupe = arr=>{const seen=new Map();const out=[];for(const a of arr){const k=a.title.slice(0,60).toLowerCase().replace(/\s+/g,'');const rep=seen.get(k);if(rep===undefined){const c={...a};seen.set(k,c);out.push(c);}else if(!hasUsableImage(rep.img)&&hasUsableImage(a.img)&&/^https:\/\//i.test(a.img))rep.img=a.img;}return out;};
 
   const specificCatKeys = useMemo(()=>{
     const keys=new Set();

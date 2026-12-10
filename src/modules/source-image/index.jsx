@@ -46,6 +46,6 @@ export function SourceImage({ src, alt = '', variant = 'row', className = '', so
       </div>
     );
   }
-  return <img className={`src-img ${className}`} src={src} alt={alt} loading="lazy"
+  return <img className={`src-img ${className}`} src={src} alt={alt} loading="lazy" decoding="async"
     referrerPolicy={imgReferrerPolicy(src)} onError={() => setFailed(true)} onLoad={onLoad}/>;
 }

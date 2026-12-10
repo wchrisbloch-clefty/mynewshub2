@@ -2,6 +2,15 @@
 // counts, populated rail modules (Connections/Across/Trending/Sources/Prediction Markets),
 // a missing-image row, and a 12-game score strip. Same route interface as mfix.
 const IMG = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect fill="#5a6b7c" width="320" height="180"/></svg>').toString('base64');
+// S1: opt-in DISTINCT-image mode. By default every item shares IMG (so repeatedImageUrls stock-strips
+// it — the long-standing fixture behaviour, unchanged for other tests). With distinctImages, each
+// item gets a UNIQUE https image so it survives the stock-strip; `imgPrimary` returns '' so the FIRST
+// member of a cluster is image-less (a sibling carries the photo) — this is what exercises the S1
+// dedupe/best-member image fix. The test routes img.example.com to a loadable SVG.
+let _DIST = false, _diN = 0;
+const _uniqImg = () => `https://img.example.com/rf-${_diN++}.jpg`;
+const imgMember = has => _DIST ? _uniqImg() : (has ? IMG : '');   // a non-first cluster member
+const imgPrimary = has => _DIST ? '' : (has ? IMG : '');          // the first member → image-less in dist mode
 const now = Date.now();
 const iso = m => new Date(now + m * 60000).toISOString();
 const PRIMARY = {
@@ -54,9 +63,9 @@ function catItems(cat) {
   heads.forEach((t, i) => {
     const src = SOURCES_POOL[i % SOURCES_POOL.length];
     const noImg = i === 2 || i === 5; // missing-image rows
-    items.push({ title: t, link: `https://ex.com/${cat}/${i}`, pubDate: iso(-10 - i*18), img: noImg ? '' : IMG, desc: `${L} standfirst for a real-shape headline that also wraps to a second line in the excerpt area.`, source: src });
+    items.push({ title: t, link: `https://ex.com/${cat}/${i}`, pubDate: iso(-10 - i*18), img: imgPrimary(!noImg), desc: `${L} standfirst for a real-shape headline that also wraps to a second line in the excerpt area.`, source: src });
     // duplicate some stories across 2–4 "sources" so State of Play shows "N sources" clusters
-    if (i < 4) for (let k = 1; k <= (i + 1); k++) items.push({ title: t, link: `https://ex.com/${cat}/${i}/s${k}`, pubDate: iso(-11 - i*18), img: noImg?'':IMG, desc: 'dup source', source: SOURCES_POOL[(i + k) % SOURCES_POOL.length] });
+    if (i < 4) for (let k = 1; k <= (i + 1); k++) items.push({ title: t, link: `https://ex.com/${cat}/${i}/s${k}`, pubDate: iso(-11 - i*18), img: imgMember(!noImg), desc: 'dup source', source: SOURCES_POOL[(i + k) % SOURCES_POOL.length] });
   });
   // a qualifying breaking story
   items.push({ title: `${heads[3]}`, link: `https://ex.com/${cat}/brk`, pubDate: iso(-6), img: IMG, desc: 'breaking', source: 'Reuters', _breaking: true });
@@ -84,13 +93,14 @@ const N_GENERAL_FEEDS = 8;
 // headline 0 (the lead) and 1 are widely covered (3 outlets each); the rest are single-outlet, so
 // the breaking strip stays small (the 3-outlet non-lead + the strong-term story) and Top stories
 // fills with the remaining diverse-publisher general headlines.
-const generalFeedsForHead = i => { const n = i < 2 ? 3 : 1; return Array.from({ length: n }, (_, k) => (i + k) % N_GENERAL_FEEDS); };
+const generalFeedsForHead = i => { const n = _DIST ? 3 : (i < 2 ? 3 : 1); return Array.from({ length: n }, (_, k) => (i + k) % N_GENERAL_FEEDS); };
 function generalItemsForFeed(fi) {
   const items = [];
   HEADS.general.forEach((t, i) => {
     if (!generalFeedsForHead(i).includes(fi)) return;
     const noImg = i === 2 || i === 5;
-    items.push({ title: t, link: `https://ex.com/general/${i}/f${fi}`, pubDate: iso(-10 - i * 18), img: noImg ? '' : IMG, desc: 'News standfirst for a real-shape headline that also wraps to a second line in the excerpt area.' });
+    const isFirst = fi === generalFeedsForHead(i)[0]; // the lowest-index feed carrying this headline = the cluster's first member
+    items.push({ title: t, link: `https://ex.com/general/${i}/f${fi}`, pubDate: iso(-10 - i * 18), img: isFirst ? imgPrimary(!noImg) : imgMember(!noImg), desc: 'News standfirst for a real-shape headline that also wraps to a second line in the excerpt area.' });
   });
   // the one genuinely-breaking story (strong term) + the promo come from the primary feed only.
   if (fi === 0) {
@@ -123,7 +133,8 @@ const PM = { markets: [
   { question: 'Will an LNG export expansion be approved this quarter?', probability: 71, source: 'Polymarket', url:'#', matched:false },
   { question: 'Will the regional bank merger close before year end?', probability: 55, source: 'Kalshi', url:'#', matched:true },
 ]};
-export async function installRealFixtures(page, { emptyCats = [], failCats = [], noScores = false, delayMax = 0, batchStub = false, extraItems = null } = {}) {
+export async function installRealFixtures(page, { emptyCats = [], failCats = [], noScores = false, delayMax = 0, batchStub = false, extraItems = null, distinctImages = false } = {}) {
+  _DIST = distinctImages; _diN = 0; // S1: distinct-image mode (opt-in; default off keeps every other test unchanged)
   const D = () => delayMax ? new Promise(res=>setTimeout(res, Math.random()*delayMax)) : Promise.resolve();
   let _stubN = 0; // AN6: distinct id per batch-stub item so uncatalogued feeds don't cluster together
   // AN6: `batchStub` (fan-out probe only) makes an uncatalogued POST url return ONE generic item, so
