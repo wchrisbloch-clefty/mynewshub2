@@ -89,6 +89,7 @@ function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props}
 import { selectStateOfPlay, filterSopByCategory } from './modules/state-of-play/select.js';
 import { rankHomeTop } from './modules/top-stories/select';
 import { importanceScore, whyItMatters as impWhy } from './modules/importance'; // U1/U4c: importance score + "why it matters" reason (aliased — a reader-panel whyItMatters already exists)
+import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMove } from './modules/market/quote-cache'; // U4c3: share the ticker's quotes with the importance context + banner
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
@@ -360,6 +361,21 @@ const fmtQuotePrice = (sym, price) =>
   Number(price).toLocaleString('en-US', /^\^/.test(sym)
     ? { maximumFractionDigits: 0 }
     : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// U4c3: a slim, informational market-move banner. Shows only when the shared quote snapshot says the
+// market is moving (index ≥1% / commodity ≥3%); names the biggest movers with a direction arrow in a
+// NEUTRAL tone (markets moving is news, not a portfolio alarm). No fetch — reads the cached snapshot.
+function MarketMoveBanner({ move }) {
+  if (!move || !move.moving) return null;
+  return (
+    <div className="mkt-banner" role="note" aria-label="Markets are moving">
+      <span className="mkt-banner-label">Markets moving</span>
+      {move.moves.slice(0, 3).map(m => (
+        <span key={m.sym} className="mkt-banner-move">{m.label} {m.pct >= 0 ? '▲' : '▼'} {Math.abs(m.pct).toFixed(1)}%</span>
+      ))}
+    </div>
+  );
+}
 
 const PODCAST_FEEDS = [
   { name:'Joe Rogan Experience', host:'Joe Rogan',         url:'https://feeds.megaphone.fm/GLT1412515089',   emoji:'' },
@@ -4034,6 +4050,9 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
       });
     return () => { live = false; };
   },[]);
+  // U4c3: publish the latest quotes to the shared cache (post-render, safe) so the importance
+  // context + the market-move banner can read them without re-plumbing props through FeedPage.
+  useEffect(() => { setMarketQuotes(quotes); }, [quotes]);
 
 
   // D1: desktop nav is now priority-overflow (PriorityNav). Primary order lives in
@@ -5024,6 +5043,10 @@ function FeedPage({ cat, ctx }) {
 
     const isHome = cat === 'general';
     const catKws = kw[cat] || [];
+    // U4c3: subscribe to the shared market-quote snapshot (written by the header ticker). When the
+    // market is moving, macro stories get the +15 importance boost and the market-move banner shows.
+    const [mktMove, setMktMove] = useState(() => marketMove(getMarketQuotes()));
+    useEffect(() => { const u = () => setMktMove(marketMove(getMarketQuotes())); u(); return subscribeMarketQuotes(u); }, []);
 
     // ── CROSS-MODULE DEDUP (Pass I item 1) ──────────────────────────────────────
     // A story placed in a top-of-page module is excluded from every other module
@@ -5050,7 +5073,7 @@ function FeedPage({ cat, ctx }) {
         // marketTrigger is false here (the live S&P quote lives in the ticker component, out of this
         // scope) — breadth+category still lift a widely-covered macro story; the +15 market boost and
         // the market banner are NEEDS-DEVICE until the quote is plumbed through.
-        const impCtx = { now: Date.now(), marketTrigger: false, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] };
+        const impCtx = { now: Date.now(), marketTrigger: mktMove.moving, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] };
         const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c })));
         const outletCount = {};
         const membersByKey = new Map(); // U1: group a cluster's members (source/pubDate/cat) for importance
@@ -5100,7 +5123,7 @@ function FeedPage({ cat, ctx }) {
       // pages too. Score a bounded window (the already-ranked top of the feed) to keep it cheap.
       const catMembers = new Map();
       for (const a of feedItems) { const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); catMembers.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat || cat }); }
-      const catImpCtx = { now: Date.now(), marketTrigger: false, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
+      const catImpCtx = { now: Date.now(), marketTrigger: mktMove.moving, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
       const withImp = a => { const k = storyKey(a); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts }; };
       const lead = withImp(catLead);
       const seen = new Set([storyKey(catLead)]);
@@ -5108,7 +5131,7 @@ function FeedPage({ cat, ctx }) {
       for (const a of feedItems.slice(0, 20)) { const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); ranked.push(withImp(a)); }
       ranked.sort((x, y) => (y.importance || 0) - (x.importance || 0));
       return [lead, ...ranked.slice(0, 5)];
-    }, [isHome, catLead, feedItems, arts, kw, teams, cat]);
+    }, [isHome, catLead, feedItems, arts, kw, teams, cat, mktMove]);
     // R2: hold the chosen Top Stories + order once the first full set has rendered, so late
     // feeds don't reorder/replace what's above the fold (they flow to the sections instead, and
     // are picked up on the next refresh). Home commits once it reaches 6 cross-category picks;
@@ -5476,7 +5499,7 @@ function FeedPage({ cat, ctx }) {
               </div>
             </div>
           );
-          const breaking = <BreakingStrip items={catBreaking} onRead={onRead} formatDate={fmtDate}/>;
+          const breaking = <><BreakingStrip items={catBreaking} onRead={onRead} formatDate={fmtDate}/><MarketMoveBanner move={mktMove}/></>;
           const topStories = (topStoriesCommitted || !isLoading) && topStoryItems.length
             ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoryItems} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (isLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
