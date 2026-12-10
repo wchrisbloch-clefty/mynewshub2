@@ -34,7 +34,7 @@ async function timed(fn) {
   catch { return { ok: false, count: 0, ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0), data: [] }; }
 }
 
-export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf }) {
+export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf, cap = 6 }) {
   const [region, setRegion] = useState(() => ld('tv2_region', 'US'));
   const [lanes, setLanes] = useState(null);           // { in, beyond } or null (loading)
   const [status, setStatus] = useState('loading');     // 'loading' | 'ok' | 'error'
@@ -98,38 +98,54 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   const mute = (term) => { setMuted((p) => { const n = new Set(p); n.add(term); sv('tv2_muted', [...n]); return n; }); if (onMute) onMute(term); };
   const pickRegion = (r) => { setRegion(r); sv('tv2_region', r); };
 
-  const Chip = (t, canMute) => (
-    <span key={t.term} className={`tv2-chip tv2-${t.tier}`}>
-      <button className="tv2-chip-term" onClick={() => onFollow && onFollow(t)} title={t.why || t.label}>{t.term}</button>
-      {t.why && <span className="tv2-why">{t.why}</span>}
+  // U3: ONE uniform row per trend — [rank] · [term ≤2 lines, clamped at a WORD boundary, never a
+  // mid-word "A…"] + [one-line context (t.why: outlet count·lane, or the Wikipedia/Trends dek)] +
+  // [Follow ☆ (≥44px hit, 28px visual)]. No tier solid/dashed mix — every row shares one border.
+  // "Not interested" (✕) reveals on row hover/focus (overflow affordance), touch keeps it visible.
+  const Row = (t, canMute, rank) => (
+    <div key={t.term} className="tv2-row">
+      <span className="tv2-row-rank" aria-hidden="true">{rank}</span>
+      <button className="tv2-row-main" onClick={() => onFollow && onFollow(t)} title={t.why || t.label}>
+        <span className="tv2-row-term">{t.term}</span>
+        <span className="tv2-row-ctx">{t.why}</span>
+      </button>
       <button className="tv2-star" aria-label={`Follow ${t.term}`} onClick={() => onFollow && onFollow(t)}>☆</button>
       {canMute && <button className="tv2-mute" aria-label={`Not interested in ${t.term}`} onClick={() => mute(t.term)}>✕</button>}
-    </span>
+    </div>
+  );
+  const RowList = (items, canMute) => (
+    <div className="tv2-rows">{items.map((t, i) => Row(t, canMute, i + 1))}</div>
   );
 
   const Skeleton = () => (
-    <div className="tv2-lane" aria-hidden="true">
-      <div className="tv2-lane-label tv2-sk-label"/>
-      <div className="tv2-chips">{[0,1,2,3,4].map((i) => <span key={i} className="tv2-chip tv2-sk-chip"/>)}</div>
-    </div>
+    <div className="tv2-rows" aria-hidden="true">{[0,1,2,3].map((i) => <div key={i} className="tv2-row tv2-sk-row"/>)}</div>
   );
 
-  // AR4.1/AR4.2: dedupe against higher-priority modules (Top Stories + Developing) and drop
-  // adult/non-English noise everywhere; Beyond + Heating additionally require real context (a matched
-  // headline / corroboration / outlet count), and Beyond is capped at 6 rows.
-  const inLane = (lanes ? lanes.in : []).filter((t) => keepLite(t, { exclude, keyOf }));
-  const beyondLane = (lanes ? lanes.beyond : []).filter((t) => keepTrend(t, { exclude, keyOf })).slice(0, 6);
-  const heating = (lanes ? (lanes.heating || []) : []).filter((t) => keepTrend(t, { exclude, keyOf }));
+  // AR4.1/AR4.2 + U3: dedupe against higher-priority modules (Top Stories + Developing), drop
+  // adult/non-English noise, and — U3 item 3 — DROP any trend with no context line (no `why`), so
+  // every rendered row carries a context line. Beyond/Heating keep the stronger corroboration gate.
+  const hasCtx = (t) => !!(t && t.why);
+  const inLane = (lanes ? lanes.in : []).filter((t) => keepLite(t, { exclude, keyOf }) && hasCtx(t));
+  const beyondLane = (lanes ? lanes.beyond : []).filter((t) => keepTrend(t, { exclude, keyOf }) && hasCtx(t)).slice(0, 6);
+  const heating = (lanes ? (lanes.heating || []) : []).filter((t) => keepTrend(t, { exclude, keyOf }) && hasCtx(t));
+  // U3 item 4: the strip is ONE flat ranked rail (In first, then Beyond), deduped by term, up to
+  // `cap` rows (default 6) expanded by default; the header count is how many rows are reachable.
+  const _seen = new Set();
+  const stripRows = [...inLane, ...beyondLane].filter((t) => { const k = String(t.term || '').toLowerCase(); if (_seen.has(k)) return false; _seen.add(k); return true; });
+  const stripShown = stripRows.slice(0, cap);
+  const trendingCount = status === 'ok' ? stripRows.length : (status === 'error' ? heating.length : 0);
 
   return (
     <section className={`tv2 tv2-${variant}`} data-no-swipe>
       <div className="tv2-head">
-        <span className="section-label">Trending</span>
-        <div className="tv2-region" role="tablist" aria-label="Trending region">
-          <button className={region === 'US' ? 'on' : ''} role="tab" aria-selected={region === 'US'} onClick={() => pickRegion('US')}>US</button>
-          <button className={region === 'World' ? 'on' : ''} role="tab" aria-selected={region === 'World'} onClick={() => pickRegion('World')}>World</button>
+        <span className="section-label">Trending{trendingCount > 0 ? ` · ${trendingCount}` : ''}</span>
+        <div className="tv2-head-controls">
+          <div className="tv2-region" role="tablist" aria-label="Trending region">
+            <button className={region === 'US' ? 'on' : ''} role="tab" aria-selected={region === 'US'} onClick={() => pickRegion('US')}>US</button>
+            <button className={region === 'World' ? 'on' : ''} role="tab" aria-selected={region === 'World'} onClick={() => pickRegion('World')}>World</button>
+          </div>
+          {variant === 'strip' && onSeeAll && <button className="tv2-seeall" onClick={onSeeAll}>See all →</button>}
         </div>
-        {variant === 'strip' && onSeeAll && <button className="tv2-seeall" onClick={onSeeAll}>See all →</button>}
       </div>
 
       {status === 'loading' && <Skeleton/>}
@@ -140,23 +156,23 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
           {heating.length > 0 && (
             <>
               <div className="tv2-lane-label">Heating up</div>
-              <div className="tv2-chips">{heating.map((t) => Chip(t, false))}</div>
+              {RowList(heating.slice(0, cap), false)}
             </>
           )}
         </div>
       )}
 
-      {status === 'ok' && (
+      {status === 'ok' && variant === 'strip' && stripShown.length > 0 && RowList(stripShown, true)}
+
+      {status === 'ok' && variant === 'page' && (
         <>
-          {/* AQ6: an empty lane renders NOTHING on the strip — the strip is one block of whichever
-              lanes have items. The full page keeps an informative empty message. */}
           {inLane.length > 0 && (
             <div className="tv2-lane">
               <div className="tv2-lane-label">In your world</div>
-              <div className="tv2-chips">{inLane.map((t) => Chip(t, false))}</div>
+              {RowList(inLane, false)}
             </div>
           )}
-          {inLane.length === 0 && variant === 'page' && (
+          {inLane.length === 0 && (
             <div className="tv2-lane">
               <div className="tv2-lane-label">In your world</div>
               {interests.length < 3 && onSetInterests
@@ -167,10 +183,10 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
           {beyondLane.length > 0 && (
             <div className="tv2-lane">
               <div className="tv2-lane-label">Beyond your world</div>
-              <div className="tv2-chips">{beyondLane.map((t) => Chip(t, true))}</div>
+              {RowList(beyondLane, true)}
             </div>
           )}
-          {beyondLane.length === 0 && variant === 'page' && (
+          {beyondLane.length === 0 && (
             <div className="tv2-lane">
               <div className="tv2-lane-label">Beyond your world</div>
               <div className="tv2-empty">{TRENDING_COPY.beyondEmpty}</div>

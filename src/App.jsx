@@ -5455,7 +5455,7 @@ function FeedPage({ cat, ctx }) {
             ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoryItems} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (isLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
           const developing = <Suspense fallback={null}><DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey} exclude={developingExclude} max={3}/></Suspense>;
-          const trending = <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={3}/></Suspense>;
+          const trending = <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6}/></Suspense>;
           const forYou = interests.length > 0
             ? <Suspense fallback={null}><ForYouLane articles={activeFilteredItems} interests={interests} excludeKeys={new Set([...trendExcludeKeys, ...catBreakingKeys])} storyKey={storyKey} onRead={onRead} formatDate={fmtDate} cap={8}/></Suspense>
             : null;
