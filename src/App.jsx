@@ -112,6 +112,7 @@ import { migrateFeedsZ2, migrateFeedsAE, FEEDS_MIG_V } from './modules/feeds-mig
 import { PROMPT_VERSION } from '../lib/ai-models.js';
 import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
 import { isRetiredFeed, hostBackoffMs } from '../lib/feed-hosts.js'; // AR3: retired-feed hiding + 429 backoff
+import { developingItems } from './modules/developing-rail/select.js'; // AR4.1: precompute Developing's picks for cross-module dedupe
 import { TIER_LABEL, tagProvenance, TierBadge } from './modules/provenance';
 const ChatBot = lazy(() => import('./modules/concierge').then(m => ({ default: m.ChatBot })));
 const AnalyzePanel = lazy(() => import('./modules/analyze/AnalyzePanel').then(m => ({ default: m.AnalyzePanel })));
@@ -6297,21 +6298,24 @@ function PredictionMarkets({ keywords }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, kwKey]);
   const probClass = p => p >= 60 ? 'pm-hi' : p <= 40 ? 'pm-lo' : 'pm-mid';
+  // AR4.5: when there is no data, the module is ONE line (header + "· none now"), never a big empty
+  // box — the chevron/body only appear once there are markets (or while loading).
+  const empty = !loading && Array.isArray(markets) && markets.length === 0;
   return (
     <div className="sidebar-section pm-section">
       <div className="sidebar-sec-head">
-        <button className="sidebar-sec-collapse" onClick={() => setOpen(o => !o)} aria-expanded={open}>
-          <span className="sidebar-sec-label">Prediction Markets</span>
-          <span className="gs-collapse-chevron" style={{ fontSize: 'var(--fs-label)', color: 'var(--text4)' }}><ChevronDown size={11} aria-hidden="true" style={{transform:open?'none':'rotate(-90deg)',transition:"transform .15s"}}/></span>
+        <button className="sidebar-sec-collapse" onClick={() => setOpen(o => !o)} aria-expanded={open && !empty} disabled={empty}>
+          <span className="sidebar-sec-label">Prediction Markets{empty ? ' · none now' : ''}</span>
+          {!empty && <span className="gs-collapse-chevron" style={{ fontSize: 'var(--fs-label)', color: 'var(--text4)' }}><ChevronDown size={11} aria-hidden="true" style={{transform:open?'none':'rotate(-90deg)',transition:"transform .15s"}}/></span>}
         </button>
       </div>
-      {open && (
+      {open && !empty && (
         <>
           <div className="pm-tagline">market sentiment · not news</div>
           {/* N7b: a fixed-height skeleton while the (expanded) module loads, so the swap to the
               real list doesn't grow the module and shove the rail sections beneath it. */}
           {loading && <div className="pm-skel" aria-hidden="true">{[0,1,2,3].map(i => <div key={i} className="pm-skel-row"/>)}</div>}
-          {!loading && markets && markets.length === 0 && <div className="pm-empty">No active markets right now.</div>}
+          {/* AR4.5: the empty state is the collapsed one-line header above, not a box here. */}
           {!loading && markets && markets.length > 0 && (
             <div className="pm-list">
               {markets.slice(0, 6).map((m, i) => (
@@ -8428,6 +8432,11 @@ function FeedPage({ cat, ctx }) {
     });
     useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.heldTopStories = topStoriesHeld; window.__dbg.topStoriesCommitted = topStoriesCommitted; } }, [topStoriesHeld, topStoriesCommitted]);
     const topStoryKeys = useMemo(() => new Set(topStoryItems.map(storyKey)), [topStoryItems]);
+    // AR4.1: cross-module dedupe. Precompute what Developing will show (Top Stories excluded) so the
+    // feed list excludes those stories too, and Trending excludes Top+Developing — one story appears
+    // once, in the highest-priority module (Top Stories → Developing → Trending → list).
+    const developingKeys = useMemo(() => new Set(developingItems(activeFilteredItems, { isCore, keyOf: storyKey, exclude: topStoryKeys, max: 5 }).map(r => storyKey(r._item))), [activeFilteredItems, topStoryKeys, isCore]);
+    const trendExcludeKeys = useMemo(() => { const s = new Set(topStoryKeys); developingKeys.forEach(k => s.add(k)); return s; }, [topStoryKeys, developingKeys]);
     // Breaking stories for THIS category's State of Play (Pass L item 3) — the urgent
     // items relevant to the page, deduped against what Top Stories already shows. Home
     // sees cross-category breaking; a category page sees only its own.
@@ -8528,7 +8537,7 @@ function FeedPage({ cat, ctx }) {
       // AE2: then order by IMPORTANCE (scoreStory) in v2 — multi-outlet coverage + recency beat a
       // lone fan/local post — instead of pure recency. The kill switch keeps recency order.
       () => {
-        const base = onePerCluster(feedItems.filter(a => !topStoryKeys.has(storyKey(a)) && !catBreakingKeys.has(storyKey(a)) && !sopShownKeys.has(storyKey(a)) && !houstonKeys.has(storyKey(a))));
+        const base = onePerCluster(feedItems.filter(a => !topStoryKeys.has(storyKey(a)) && !catBreakingKeys.has(storyKey(a)) && !sopShownKeys.has(storyKey(a)) && !houstonKeys.has(storyKey(a)) && !developingKeys.has(storyKey(a)))); /* AR4.1: Developing rows don't repeat in the list */
         // (AF3 ?debug feed-rank tallies — feedMultiOutlet/feedTotal/feedRankSpread — removed here: they
         // were internal-only, read by no gate or report, and the bytes were reclaimed to keep the
         // initial chunk under +1.1% for ADD-2's reader glue.)
@@ -8551,7 +8560,7 @@ function FeedPage({ cat, ctx }) {
         if (isHome || cat === 'general') out = ensureGeoMix(out, { isGeo: isGeoStory, isCore: a => isCore(a && a.source), topN: 5, onApply: p => { if (DEBUG && typeof window !== 'undefined') console.log('[geo-mix] promoted:', (p.title || '').slice(0, 60)); } });
         return out;
       },
-      [feedItems, topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys, rankV2, cat]);
+      [feedItems, topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys, developingKeys, rankV2, cat]);
 
     // AF3: split the (score-ordered) feed into "Top now" and "Latest". Top now = the leading
     // eligible stories within 24h, max 2 per publisher, cap 6 — a multi-outlet story, never a lone
@@ -8776,7 +8785,7 @@ function FeedPage({ cat, ctx }) {
             News and each category. Text-only, lazy, reads the page's own items (no extra fetch). */}
         {!activeKw && !activeSrc && !search && (
           <Suspense fallback={null}>
-            <DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey}/>
+            <DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey} exclude={topStoryKeys}/>
           </Suspense>
         )}
 
@@ -8843,7 +8852,7 @@ function FeedPage({ cat, ctx }) {
         {/* AJ2: Trending v2 — Home strip (two lanes, why-lines, US|World). Lazy; fetches after paint. */}
         {isHome && !activeKw && !activeSrc && !search && (
           <Suspense fallback={null}>
-            <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip"/>
+            <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey}/>
           </Suspense>
         )}
 
@@ -9753,12 +9762,19 @@ export default function App() {
     const fromGnews = imgless.filter(a => /news\.google\.com/i.test(a.link)).length;
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; const sp = window.__dbg.imagelessSplit = window.__dbg.imagelessSplit || {}; sp[cat] = { imageless: imgless.length, fromGnewsFallback: fromGnews, feedNoImage: imgless.length - fromGnews }; } catch {} }
     const toEnrich = imgless.filter(a => !/news\.google\.com/i.test(a.link) && /^https:\/\//i.test(a.link)).slice(0, 10);
+    // AR5: PER-CATEGORY enrichment accounting (attempted / enriched / failed / skipped) so the ?debug
+    // report shows which categories enriched and which were all gnews/non-https (skipped).
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; (window.__dbg.images = window.__dbg.images || {})[cat] = { attempted: toEnrich.length, enriched: 0, failed: 0, skipped: imgless.length - toEnrich.length }; } catch {} }
     if (toEnrich.length) {
-      if (DEBUG && typeof window !== 'undefined' && window.__dbg) { const im = window.__dbg.images = window.__dbg.images || { attempted: 0, enriched: 0, failed: 0 }; im.attempted += toEnrich.length; }
       Promise.all(toEnrich.map(async a => ({ link: a.link, img: await enrichImage(a.link) }))).then(res => {
         const map = {}; let got = 0; for (const r of res) if (r.img) { map[r.link] = r.img; got++; }
         if (got) setArts(prev => ({ ...prev, [cat]: (prev[cat] || []).map(x => (map[x.link] && !hasUsableImage(x.img)) ? { ...x, img: map[x.link] } : x) }));
-        if (DEBUG && typeof window !== 'undefined' && window.__dbg) { const im = window.__dbg.images = window.__dbg.images || { attempted: 0, enriched: 0, failed: 0 }; im.enriched += got; im.failed += (toEnrich.length - got); }
+        if (DEBUG && typeof window !== 'undefined' && window.__dbg && window.__dbg.images && window.__dbg.images[cat]) {
+          const im = window.__dbg.images[cat]; im.enriched = got; im.failed = toEnrich.length - got;
+          // AR4.4: enriched images now exist in the feed — reflect them in the imagesInFeed total so it
+          // is not stuck at the pre-enrichment count (which read 0 when every item came from gnews).
+          if (window.__dbg.imagesInFeed && window.__dbg.imagesInFeed[cat]) window.__dbg.imagesInFeed[cat].withImage += got;
+        }
       }).catch(() => {});
     }
   },[feeds]);

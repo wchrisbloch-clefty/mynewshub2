@@ -6,8 +6,8 @@ import './developing-rail.css';
 import { developingItems } from './select.js';
 export { developingItems };
 
-export function DevelopingRail({ items, onRead, isCore, keyOf, max = 5, now }) {
-  const rows = developingItems(items, { isCore, keyOf, max, now: now || Date.now() });
+export function DevelopingRail({ items, onRead, isCore, keyOf, max = 5, now, exclude }) {
+  const rows = developingItems(items, { isCore, keyOf, max, now: now || Date.now(), exclude });
   if (rows.length < 3) return null; // only worth showing with a few fresh items
   return (
     <section className="dev-rail" aria-label="Developing">

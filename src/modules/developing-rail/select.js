@@ -16,7 +16,7 @@ const LANE_RE = /\b(houston|harris county|texans|astros|rockets|dallas stars|ene
 const LANE_STRICT_RE = /\b(texans|astros|rockets|dallas stars|energy|oil|gas|lng|ercot|grid|refinery|pipeline|markets?|stocks?|\bfed\b|inflation|earnings|nasdaq|dow jones|s&p|louisville|kentucky)\b/i;
 const CAT_WEIGHT = { general: 3, bloom: 3, finance: 3, business: 2, tech: 2, health: 1, sports: 1, popculture: 0, comedy: 0 };
 
-export function developingItems(items, { now = Date.now(), maxAgeMin = 90, max = 5, isCore, keyOf, isBreaking } = {}) {
+export function developingItems(items, { now = Date.now(), maxAgeMin = 90, max = 5, isCore, keyOf, isBreaking, exclude } = {}) {
   // Group same-story items into clusters → count DISTINCT sources (independent corroboration).
   const groups = new Map();
   for (const a of items || []) {
@@ -26,6 +26,7 @@ export function developingItems(items, { now = Date.now(), maxAgeMin = 90, max =
     const ageMin = Math.round((now - t) / 60000);
     if (ageMin < 0 || ageMin > maxAgeMin) continue; // last 90 min only
     const k = (keyOf ? keyOf(a) : (a.title || '').slice(0, 60).toLowerCase().replace(/\s+/g, '')) || a.link;
+    if (exclude && exclude.has(k)) continue; // AR4.1: a story already shown higher up (Top Stories) is not repeated here
     const g = groups.get(k) || { k, rep: a, ageMin, sources: new Set(), core: false };
     if (a.source) g.sources.add(String(a.source).toLowerCase());
     if (isCore && isCore(a.source)) g.core = true;
