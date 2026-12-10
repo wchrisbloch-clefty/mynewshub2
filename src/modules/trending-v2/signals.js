@@ -50,11 +50,23 @@ export async function wikipediaTop({ fetchJson, signal, now = Date.now() } = {})
 // S3 — Hacker News top stories (Firebase) → titles. AN2: widen to the top 30 and keep ONLY
 // tech / AI / energy / business hits (HN's front page is mostly dev-trivia and show-HN noise).
 const HN_TOPIC_RE = /\b(ai|a\.i\.|artificial intelligence|llm|gpt|openai|anthropic|model|chip|chips|semiconductor|nvidia|gpu|quantum|robot|software|startup|startups|funding|raises|acqui|ipo|stock|market|markets|earnings|revenue|energy|solar|nuclear|battery|grid|oil|gas|google|apple|microsoft|amazon|meta|tesla|crypto|bitcoin)\b/i;
-export async function hackerNewsTop({ fetchJson, signal, limit = 30 } = {}) {
+// S3: a dedicated 5-min cache for the raw topstories ID list (`ssGetTTL`/`ssSetTTL`) so repeated
+// Trending/Radar opens reuse ONE topstories.json call instead of re-fetching it each time (the
+// result cache above skips empty results, which used to re-trigger the fetch). Each item is cached
+// for the session so its /v0/item call fires at most once; item fetches are capped at 10 per open.
+const ssGetTTL = (k, ttl) => { try { const r = JSON.parse(sessionStorage.getItem(k) || 'null'); return (r && Date.now() - r.at < ttl) ? r.v : null; } catch { return null; } };
+const ssSetTTL = (k, v) => { try { sessionStorage.setItem(k, JSON.stringify({ at: Date.now(), v })); } catch { /* private */ } };
+export async function hackerNewsTop({ fetchJson, signal, limit = 10 } = {}) {
   const key = 'tv2_hn'; const c = ssGet(key); if (c) return c;
-  const ids = await fetchJson('https://hacker-news.firebaseio.com/v0/topstories.json', { signal });
-  const top = (ids || []).slice(0, limit);
-  const stories = await Promise.all(top.map((id) => fetchJson(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, { signal }).catch(() => null)));
+  let ids = ssGetTTL('tv2_hn_ids', 5 * 60e3);
+  if (!ids) { ids = await fetchJson('https://hacker-news.firebaseio.com/v0/topstories.json', { signal }); if (Array.isArray(ids) && ids.length) ssSetTTL('tv2_hn_ids', ids); }
+  const top = (ids || []).slice(0, limit); // cap item fetches at `limit` (10) per open
+  const stories = await Promise.all(top.map(async (id) => {
+    const ic = 'tv2_hn_i_' + id; const cached = ssGetTTL(ic, 6 * 3600e3); if (cached !== null) return cached; // per-session item cache
+    const s = await fetchJson(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, { signal }).catch(() => null);
+    if (s) ssSetTTL(ic, s);
+    return s;
+  }));
   // AP10: score floor 50→30. HN tech/energy/markets stories commonly sit at 30–80 points; the old
   // ≥50 gate combined with the topic filter frequently yielded zero, which then cached as empty.
   const out = stories.filter(Boolean)
