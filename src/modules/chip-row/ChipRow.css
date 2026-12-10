@@ -1,0 +1,36 @@
+/* T2: one shared chip row. One height, one font token, one active state, one count style,
+   one spacing — used by every category page's sub-topic/league filters. Matches the prior
+   .pc-subtab look (single brand accent active state) so the platform reads as one system. */
+.cat-chip-row{
+  display:flex;gap:8px;align-items:center;
+  overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+  margin:0 0 12px;padding:2px 0;white-space:nowrap;
+  scroll-snap-type:x proximity;
+}
+.cat-chip-row::-webkit-scrollbar{display:none;}
+/* Sticky under the fixed topbar on tablet/desktop (same offset as .sticky-filter) so the filter
+   stays reachable while scrolling. */
+@media(min-width:768px){
+  .cat-chip-row{position:sticky;top:96px;z-index:5;background:var(--bg);padding-top:6px;padding-bottom:6px;}
+}
+.cat-chip{
+  flex:0 0 auto;scroll-snap-align:start;
+  display:inline-flex;align-items:center;gap:6px;
+  min-height:44px;padding:8px 14px;
+  font-family:var(--font-sans);font-size:var(--fs-body);font-weight:var(--fw-medium);
+  color:var(--text2);background:transparent;
+  border:1px solid var(--border);border-radius:var(--radius-full);
+  cursor:pointer;transition:background .15s,color .15s,border-color .15s,transform .12s;
+}
+@media(hover:hover){ .cat-chip:hover{color:var(--text);border-color:var(--border-strong);} }
+.cat-chip:active{transform:scale(0.96);}
+.cat-chip.active{background:var(--accent);color:var(--on-accent);border-color:var(--accent);}
+.cat-chip-label{display:inline-block;}
+.cat-chip-logo{border-radius:50%;object-fit:cover;flex:0 0 auto;}
+.cat-chip-count{
+  font-size:var(--fs-label);font-weight:var(--fw-medium);
+  color:var(--text4);margin-left:2px;
+}
+.cat-chip.active .cat-chip-count{color:var(--on-accent);opacity:.85;}
+/* Narrow: drop count labels under 1100 to keep league rows to one short line (Sports). */
+@media(max-width:1099px){ .cat-chip-row.hide-count-narrow .cat-chip-count{display:none;} }

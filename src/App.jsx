@@ -50,6 +50,7 @@ import { ShareControl, buildBriefingExcerpt } from './modules/share';
 import { findConnections } from './modules/connections/connections.js';
 import { qualifyBreaking, isPromoItem, isJunkTitle } from './modules/breaking';
 import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
+import { ChipRow } from './modules/chip-row/ChipRow'; // T2: one shared sub-topic chip row
 import { reconcileHeld } from './modules/stable-list/heldList';
 import { partitionSatire } from './modules/satire';
 import { rankByVelocity, signalFor } from '../lib/voices/velocity';
@@ -2321,6 +2322,7 @@ body:not(.dark) .pill-bar{
    every page (CSS order on the flex column), so Top Stories is never buried under Developing. */
 /* AQ7 order rules — category pages only; T1 Home (.home-feed) uses DOM order === visual order. */
 .feed-col:not(.home-feed) > .page-header-row{order:-5;}
+.feed-col:not(.home-feed) > .cat-chip-row{order:-4;} /* T2: chip row ties with Top Stories at -4 but is DOM-before it, so it renders under the header and above Top Stories */
 .feed-col:not(.home-feed) > .toh-strip,.feed-col:not(.home-feed) > .toh-reserve{order:-4;}
 .feed-col:not(.home-feed) > .dev-rail{order:-3;}
 .feed-col:not(.home-feed) > .tv2{order:-2;margin-top:var(--s3);} /* AQ7: keep the Developing→Trending gap ≤48px */
@@ -8923,33 +8925,17 @@ function FeedPage({ cat, ctx }) {
         })()}
 
 
-        {/* ── BUSINESS + MARKETS filter pills — reuses the Sports league-pill component.
-            Markets routes to the full Markets page (FinancePage). ── */}
-        {isMergedBiz && !activeKw && !activeSrc && !search && (
-          <div className="sport-tabs" data-no-swipe style={{marginBottom:'12px'}}>
-            <button className={`sport-tab ${bizFilter==='all'?'active':''}`} onClick={()=>navigate('business')}>All</button>
-            <button className={`sport-tab ${bizFilter==='business'?'active':''}`} onClick={()=>navigate('business','business')}>Business</button>
-            <button className="sport-tab" onClick={()=>navigate('finance')}>Markets</button>
-          </div>
-        )}
-
-        {/* ── ENERGY sub-category pills — at the top of the page, matching the Sports
-            league/team pill position + format (Pass J item 8). ── */}
-        {(cat === 'bloom' || cat === 'tech') && !activeKw && !activeSrc && !search && (() => {
-          // AF2.1: one chip row for Energy AND Tech sub-categories (same position/format as Sports).
-          const SUBTABS = cat === 'tech' ? TECH_SUBTABS : EN_SUBTABS;
-          const curSub = cat === 'tech' ? tcSubTab : enSubTab;
-          const setSub = cat === 'tech' ? setTcSubTab : setEnSubTab;
-          return (
-          <div className="pc-subtabs en-subtabs" data-no-swipe style={{marginBottom:'12px'}}>
-            {SUBTABS.map(t => (
-              <button key={t.key} className={`pc-subtab ${curSub===t.key?'active':''}`}
-                onClick={()=>{setSub(t.key);window.scrollTo({top:0,behavior:'instant'});}}>
-                {SHOW_CHIP_ICONS && <CatIcon icon={t.icon}/>}{t.label}
-              </button>
-            ))}
-          </div>
-          );
+        {/* ── T2: ONE shared sub-topic chip row (Energy / AI & Tech / Pop Culture / Business &
+            Markets), directly under the header and above Top Stories — the same ChipRow component
+            on every category page. Markets routes to the full Markets page (FinancePage). ── */}
+        {!homeMain && !activeKw && !activeSrc && !search && (() => {
+          let cfg = null;
+          if (isMergedBiz) cfg = { items: [{ key: 'all', label: 'All' }, { key: 'business', label: 'Business' }, { key: 'markets', label: 'Markets' }], active: bizFilter, onSelect: (k) => { if (k === 'markets') navigate('finance'); else if (k === 'business') navigate('business', 'business'); else navigate('business'); } };
+          else if (cat === 'bloom') cfg = { items: EN_SUBTABS, active: enSubTab, onSelect: (k) => { setEnSubTab(k); window.scrollTo({ top: 0, behavior: 'instant' }); }, showIcons: SHOW_CHIP_ICONS };
+          else if (cat === 'tech') cfg = { items: TECH_SUBTABS, active: tcSubTab, onSelect: (k) => { setTcSubTab(k); window.scrollTo({ top: 0, behavior: 'instant' }); }, showIcons: SHOW_CHIP_ICONS };
+          else if (cat === 'popculture') cfg = { items: PC_SUBTABS, active: pcSubTab, onSelect: (k) => { setPcSubTab(k); window.scrollTo({ top: 0, behavior: 'instant' }); }, showIcons: SHOW_CHIP_ICONS };
+          if (!cfg) return null;
+          return <ChipRow items={cfg.items} active={cfg.active} onSelect={cfg.onSelect} showIcons={!!cfg.showIcons} ariaLabel={`${cc.label} sub-topics`} />;
         })()}
 
         {/* AO5: SmartBrief "From your inbox" card on Energy (newsletter headlines link out; empty
@@ -9012,17 +8998,7 @@ function FeedPage({ cat, ctx }) {
           </div>
         )}
 
-        {/* Pop Culture sub-tabs */}
-        {cat === 'popculture' && !activeKw && !activeSrc && !search && (
-          <div className="pc-subtabs" data-no-swipe>
-            {PC_SUBTABS.map(t => (
-              <button key={t.key} className={`pc-subtab ${pcSubTab===t.key?'active':''}`}
-                onClick={()=>{setPcSubTab(t.key);window.scrollTo({top:0,behavior:'instant'});}}>
-                {SHOW_CHIP_ICONS && <CatIcon icon={t.icon}/>}{t.label}
-              </button>
-            ))}
-          </div>
-        )}
+        {/* Pop Culture sub-tabs moved into the shared ChipRow above Top Stories (T2). */}
 
         {/* Main column continues in the grid alongside the (now tall) sidebar, which
             holds State of Play + Trending + Briefing + Across + Sources (Pass J). ── */}
