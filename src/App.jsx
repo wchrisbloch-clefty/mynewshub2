@@ -9666,9 +9666,11 @@ export default function App() {
         console.log(`[satire] before ${all.length} → after ${rest.length} (held back ${satire.length}):`);
         for (const s of satire) console.log(`[satire]   "${s.title}" — source: ${s.source || 'unknown'} (${s.link || ''})`);
       }
-      const q = qualifyBreaking(rest, { now: Date.now() });
-      // AP6 debug: publish the WHY behind every Breaking label (sig path, outlets, tier, cue).
-      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.breaking = q.map(b => ({ title: b.title, source: b.source, why: b._breakingWhy, detail: b._breakingWhyDetail || null, sources: b._clusterSources || [] })); } catch {} }
+      const _rej = [];
+      const q = qualifyBreaking(rest, { now: Date.now(), rejected: _rej });
+      // AP6/S4 debug: the WHY behind every Breaking label, plus breaking.rejected (why each candidate
+      // was NOT breaking) so the ?debug report can show the list is ≤5 and single-outlet-clean.
+      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.breaking = q.map(b => ({ title: b.title, source: b.source, why: b._breakingWhy, detail: b._breakingWhyDetail || null, sources: b._clusterSources || [] })); window.__dbg.breakingRejected = _rej.slice(0, 40); } catch {} }
       return q;
     },
     [arts]
