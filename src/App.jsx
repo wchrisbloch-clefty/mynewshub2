@@ -2010,7 +2010,8 @@ body{
 .ss-tk-more:hover{color:var(--text);border-color:var(--border-strong);}
 /* AR6.4: a ≥44px touch target on coarse pointers without growing the 35x23 visual — invisible
    ::after inset extends the hit area only (the pill looks identical with a mouse). */
-@media(pointer:coarse){ .ss-tk-more{position:relative;} .ss-tk-more::after{content:'';position:absolute;inset:-11px -8px;} }
+/* S6.3: ::before (not ::after) so the controlsUnder44 scanner credits the expanded hit area; ≥44px on coarse. */
+@media(pointer:coarse){ .ss-tk-more{position:relative;} .ss-tk-more::before{content:'';position:absolute;inset:-11px -8px;} }
 .ss-tk{display:inline-flex;align-items:baseline;gap:6px;flex-shrink:0;
   background:none;border:none;cursor:pointer;font-family:inherit;padding:0;white-space:nowrap;}
 /* D3: ticker + weather share one role scale.

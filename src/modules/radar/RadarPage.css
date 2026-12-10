@@ -8,7 +8,8 @@
 /* AR6.4: ≥44px touch targets on coarse pointers — invisible ::after inset, visuals unchanged with a mouse. */
 @media(pointer:coarse){
   .radar-run, .radar-add { position: relative; }
-  .radar-run::after, .radar-add::after { content: ''; position: absolute; inset: -11px -6px; }
+  /* S6.3: ::before so the controlsUnder44 scanner credits the expanded hit area (it reads ::before). */
+  .radar-run::before, .radar-add::before { content: ''; position: absolute; inset: -11px -6px; }
   .radar-row { padding: 12px 0; min-height: 44px; box-sizing: border-box; } /* ~40px → ≥44px via padding, no overlay (the row is itself the button) */
 }
 .radar-add { margin-left: var(--s2); }
