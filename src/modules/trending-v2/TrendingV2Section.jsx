@@ -10,6 +10,7 @@ import { buildTrends } from './index.js';
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
 import { trendingStatus, heatingUp, cacheAgeMin, TRENDING_COPY } from './view.js';
+import { keepLite, keepTrend } from '../../../lib/trend-denylist.js'; // AR4.2: adult/non-English/context hygiene
 
 const WORLD_GEOS = ['US', 'GB', 'CA', 'AU', 'IN', 'DE', 'JP', 'BR', 'MX'];
 const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
@@ -33,7 +34,7 @@ async function timed(fn) {
   catch { return { ok: false, count: 0, ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0), data: [] }; }
 }
 
-export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip' }) {
+export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf }) {
   const [region, setRegion] = useState(() => ld('tv2_region', 'US'));
   const [lanes, setLanes] = useState(null);           // { in, beyond } or null (loading)
   const [status, setStatus] = useState('loading');     // 'loading' | 'ok' | 'error'
@@ -113,9 +114,12 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
     </div>
   );
 
-  const inLane = lanes ? lanes.in : [];
-  const beyondLane = lanes ? lanes.beyond : [];
-  const heating = lanes ? (lanes.heating || []) : [];
+  // AR4.1/AR4.2: dedupe against higher-priority modules (Top Stories + Developing) and drop
+  // adult/non-English noise everywhere; Beyond + Heating additionally require real context (a matched
+  // headline / corroboration / outlet count), and Beyond is capped at 6 rows.
+  const inLane = (lanes ? lanes.in : []).filter((t) => keepLite(t, { exclude, keyOf }));
+  const beyondLane = (lanes ? lanes.beyond : []).filter((t) => keepTrend(t, { exclude, keyOf })).slice(0, 6);
+  const heating = (lanes ? (lanes.heating || []) : []).filter((t) => keepTrend(t, { exclude, keyOf }));
 
   return (
     <section className={`tv2 tv2-${variant}`} data-no-swipe>

@@ -12,6 +12,9 @@
 .tv2-why { font-size: var(--fs-label); color: var(--text3); white-space: nowrap; }
 .tv2-star, .tv2-mute { font-family: inherit; font-size: var(--fs-meta); line-height: 1; color: var(--text3); background: none; border: none; cursor: pointer; padding: 0 2px; }
 .tv2-star:hover, .tv2-mute:hover { color: var(--text); }
+/* AR4.3: declutter — the "Not interested" ✕ reveals on chip hover/focus (opacity keeps the layout
+   stable), so a chip reads as term + one-line context + a small Follow star. Touch keeps it visible. */
+@media(hover:hover){ .tv2-mute { opacity: 0; transition: opacity .12s; } .tv2-chip:hover .tv2-mute, .tv2-mute:focus-visible { opacity: 1; } }
 .tv2-worldwide .tv2-chip-term { font-weight: 700; }
 /* phone-first: the strip scrolls horizontally, chips never wrap past the edge */
 @media (max-width: 640px) {
