@@ -1,6 +1,6 @@
 // AR3 — per-host feed policy: header overrides (403/406), 429 backoff, and the retired set that is
 // hidden from the "N sources unavailable" count.
-import { feedHost, feedHeaders, hostBackoffMs, isRetiredFeed } from '../../lib/feed-hosts.js';
+import { feedHost, feedHeaders, hostBackoffMs, isRetiredFeed, hostTimeoutMs } from '../../lib/feed-hosts.js';
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL:', m); } };
@@ -20,6 +20,11 @@ ok(!('Referer' in feedHeaders('https://example.com/feed', BASE)), 'unlisted host
 // 429 backoff
 ok(hostBackoffMs('https://venturebeat.com/feed/') === 15 * 60e3, 'venturebeat → 15-min backoff (verified live-429, not dead)');
 ok(hostBackoffMs('https://example.com/feed') === 0, 'unlisted host → 0 backoff');
+
+// S5: per-host timeout cap (slow HN feed) + gnews-search 429 backoff
+ok(hostTimeoutMs('https://hnrss.org/frontpage') === 3000, 'hnrss.org → 3s timeout cap (was holding Tech batch ~7.3s)');
+ok(hostTimeoutMs('https://example.com/feed') === 0, 'unlisted host → no timeout override (uses batch default)');
+ok(hostBackoffMs('https://news.google.com/rss/search?q=x') === 10 * 60e3, 'news.google.com search → 10-min 429 backoff');
 
 // retired set (hidden from the unavailable count; a failing retired feed shows "retired", not "down")
 for (const h of ['https://www.si.com/rss/si_topstories.rss', 'https://bleacherreport.com/articles/feed', 'https://www.golfmonthly.com/feed', 'https://www.datacenterfrontier.com/feed/', 'https://www.bloodhorse.com/horse-racing/feed/', 'https://horseracenation.com/feed/'])

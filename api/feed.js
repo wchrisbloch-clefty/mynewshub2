@@ -15,7 +15,7 @@ import { stripPublisherSuffix } from '../lib/titles.js'; // ADD-7.8: strip " - <
 import { isSafeHttpUrl } from '../lib/url-guard.js'; // AN6: SSRF-guard every batched URL
 import { fetchTextGuarded } from '../lib/guarded-fetch.js'; // AO1: manual-redirect SSRF guard + 2MB body cap
 import { makeThrottle, clientIp } from '../lib/search-guard.js'; // AN6: per-IP batch throttle (as discover)
-import { feedHeaders } from '../lib/feed-hosts.js'; // AR3: per-host header overrides (403/406 publishers)
+import { feedHeaders, hostTimeoutMs } from '../lib/feed-hosts.js'; // AR3/S5: per-host header overrides + timeout caps
 
 // AN6: batch mode limits — keep one serverless invocation bounded.
 const BATCH_MAX = 12;        // feeds per batch request
@@ -163,7 +163,7 @@ async function fetchFeed(target) {
 
 // AN6: lean single-attempt guarded fetch for batch mode (the single-url GET keeps its retry/backoff).
 async function fetchFeedOnce(target) {
-  const r = await fetchTextGuarded(target, { headers: feedHeaders(target, FEED_HEADERS), timeoutMs: BATCH_TIMEOUT, truncate: true });
+  const r = await fetchTextGuarded(target, { headers: feedHeaders(target, FEED_HEADERS), timeoutMs: hostTimeoutMs(target) || BATCH_TIMEOUT, truncate: true });
   return r.ok ? { ok: true, text: r.text, truncated: r.truncated } : { ok: false, status: r.status, err: r.err };
 }
 // Bounded-concurrency map.
