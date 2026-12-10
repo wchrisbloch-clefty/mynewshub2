@@ -19,7 +19,25 @@ async function run(w,h,route,dark) {
   if (route!=='general'){ await p.evaluate(r=>window.__nav(r),route).catch(()=>{}); await p.waitForTimeout(1600); }
   const pairs = await p.evaluate(() => {
     const ALLOW = (el)=> el.closest('.toh-card-lead,.snap-lead,.snap-hero,.mh-lead,.hero-band,.sports-hero,.gn-lead,.ph-label,.cat-tag,.toh-cat,.snap-badge,.chatbot-fab,.chat-fab,[class*="chat"],.toh-img-ph,.bottom-tabs,.topbar-wrap,.header-scroll,.nav-bar,.nav-wrap,.topbar-scores,.more-sheet,.mobile-search,.score-strip-scroll,.ss-ticker,.home-scores-scroll,.sports-score-strip,.bottom-topics-chips,.chip-bar,.trending-now-row');
-    const vis = el => { const s=getComputedStyle(el); if(s.display==='none'||s.visibility==='hidden'||+s.opacity<0.1) return false; const r=el.getBoundingClientRect(); return r.width>1&&r.height>1; };
+    // An element scrolled/clipped OUT of an overflow ancestor is not painted, so it cannot visually
+    // overlap anything — getBoundingClientRect still reports its laid-out position (e.g. a chip in a
+    // one-line horizontally-scrolling row lays out past the column edge). Skip those: for each ancestor
+    // whose overflow clips an axis, if the element's rect lies entirely beyond that ancestor's client
+    // box on the clipped axis, it is clipped out. (Only removes invisible elements; two VISIBLE,
+    // in-box elements that truly overlap are unaffected.)
+    const clippedOut = el => {
+      const r = el.getBoundingClientRect();
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        const s = getComputedStyle(p); const clip = /(auto|scroll|hidden|clip)/;
+        const cx = clip.test(s.overflowX), cy = clip.test(s.overflowY);
+        if (!cx && !cy) continue;
+        const pr = p.getBoundingClientRect();
+        if (cx && (r.right <= pr.left + 1 || r.left >= pr.right - 1)) return true;
+        if (cy && (r.bottom <= pr.top + 1 || r.top >= pr.bottom - 1)) return true;
+      }
+      return false;
+    };
+    const vis = el => { const s=getComputedStyle(el); if(s.display==='none'||s.visibility==='hidden'||+s.opacity<0.1) return false; const r=el.getBoundingClientRect(); if(r.width<=1||r.height<=1) return false; return !clippedOut(el); };
     // text-bearing leaves: has non-space text, and no child ELEMENT carrying its own visible text
     const leaves=[];
     const all=document.querySelectorAll('.hub *');
