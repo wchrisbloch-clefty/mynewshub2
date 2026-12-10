@@ -88,6 +88,7 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 import { selectStateOfPlay, filterSopByCategory } from './modules/state-of-play/select.js';
 import { rankHomeTop } from './modules/top-stories/select';
+import { importanceScore } from './modules/importance'; // U1: one importance score for Top Stories ranking
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
@@ -5026,9 +5027,15 @@ function FeedPage({ cat, ctx }) {
         // category story (only when it is >=2 outlets or breaking). Replaces the old category
         // round-robin that let a niche single-outlet trade/sports item take a national slot. K4's
         // per-category balance still governs the SECTIONS below, not these 4-6.
+        // U1: importance context — the reader's own lanes/keywords + followed teams (never hard-coded).
+        // marketTrigger is false here (the live S&P quote lives in the ticker component, out of this
+        // scope) — breadth+category still lift a widely-covered macro story; the +15 market boost and
+        // the market banner are NEEDS-DEVICE until the quote is plumbed through.
+        const impCtx = { now: Date.now(), marketTrigger: false, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] };
         const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c })));
         const outletCount = {};
-        for (const a of flat) { const k = storyKey(a); outletCount[k] = (outletCount[k] || 0) + 1; }
+        const membersByKey = new Map(); // U1: group a cluster's members (source/pubDate/cat) for importance
+        for (const a of flat) { const k = storyKey(a); outletCount[k] = (outletCount[k] || 0) + 1; if (!membersByKey.has(k)) membersByKey.set(k, []); membersByKey.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat }); }
         const byKey = new Map();
         const pool = [];
         for (const a of flat) {
@@ -5036,12 +5043,17 @@ function FeedPage({ cat, ctx }) {
           // AF2.3: alt sources never enter Top Stories (they never count toward coverage); they
           // flow to the feed's Latest with the "Alternative perspective" chip instead.
           if (used.has(k) || isPromoItem(a) || isAltSource(a.source)) continue;
-          if (!byKey.has(k)) byKey.set(k, a);
+          if (byKey.has(k)) { const rep = byKey.get(k); if (!hasUsableImage(rep.img) && hasUsableImage(a.img) && /^https:\/\//i.test(a.img)) rep.img = a.img; continue; }
           // S1.3: the cluster representative keeps the FIRST member (title/source), but ADOPTS a
           // usable https image from any member — a wire copy often leads the cluster with no image
           // while a sibling carries the photo, which is why Top Stories rendered blank slots.
-          else { const rep = byKey.get(k); if (!hasUsableImage(rep.img) && hasUsableImage(a.img) && /^https:\/\//i.test(a.img)) rep.img = a.img; }
-          pool.push({ key: k, cat: a.cat, source: a.source, clusterSize: outletCount[k] || 1, pubDate: a.pubDate, breaking: !!(a.isAlert || a._breaking) });
+          byKey.set(k, a);
+          // U1: importance (0–100) per cluster, used to rank Top Stories by how IMPORTANT the story is
+          // (breadth × tier, category weight, hub relevance, velocity, recency, minus commerce/single-
+          // outlet penalties) — not just coverage+recency. Market trigger is NEEDS-DEVICE (the live S&P
+          // quote isn't in this scope); breadth+category already lift a widely-covered macro story.
+          const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat, pubDate: a.pubDate, _clusterMembers: membersByKey.get(k) }, impCtx);
+          pool.push({ key: k, cat: a.cat, source: a.source, clusterSize: outletCount[k] || 1, pubDate: a.pubDate, breaking: !!(a.isAlert || a._breaking), importance: imp.score, _impParts: imp.parts });
         }
         const leadNonGen = catLead && (catLead.cat || 'general') !== 'general' ? 1 : 0;
         // AA4.5: seed the ≤2/publisher cap with the hero's publisher so lead + rows ≤ 2 per source.
@@ -5498,23 +5510,9 @@ function FeedPage({ cat, ctx }) {
           </Suspense>
         )}
 
-        {/* ── HOME: Top Stories (image cards) — sits first; the text-only State of Play
-            module below it provides a breathing-room break before the next image block
-            (Pass H item 3). ── T1: the unfiltered Home case now renders in the home-main
-            block above; this path remains for category pages only. ── */}
-        {isHome && !homeMain && !activeKw && !activeSrc && !search && (
-          // R2: hold the reserved (fixed-height) slot until the held Top Stories has COMMITTED
-          // (or the load has settled), then drop in the full set at once — so the strip never
-          // renders a growing partial list that shoves its own rows as late feeds arrive.
-          (topStoriesCommitted || !isLoading) && topStoryItems.length
-            ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoryItems} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
-            : (isLoading && <div className="toh-reserve" aria-hidden="true"/>)
-        )}
-
-        {/* State of Play moved into the sidebar (Pass J item 2). Across MyNewsHub also
-            moved into the sidebar (Pass J item 4). The main column is now just
-            Top Stories → Houston Local (General) → main feed (Pass J item 6). */}
-
+        {/* U1: the dead Home Top Stories / Trending / For You / Houston shared paths (T1 moved Home
+            into the home-main block; `isHome && !homeMain && !filters` can never be true) are removed
+            here to offset the importance module's bytes. Category Top Stories follows. */}
         {/* Category pages: Top Stories — same TopOfHourStrip treatment as General
             (category tag overlaid on the image), so every category's hero is identical
             instead of the old headline-floating-below-a-plain-image grid (Pass: card
@@ -5542,34 +5540,8 @@ function FeedPage({ cat, ctx }) {
           </div>
         )}
 
-        {/* Pop Culture sub-tabs moved into the shared ChipRow above Top Stories (T2). */}
-
-        {/* Main column continues in the grid alongside the (now tall) sidebar, which
-            holds State of Play + Trending + Briefing + Across + Sources (Pass J). ── */}
-
-        {/* Across MyNewsHub moved into the sidebar (Pass J item 4). */}
-
-        {/* AJ2 / T1: Trending v2 Home strip — now rendered in the home-main block (rail on desktop,
-            inline on narrow). This shared path remains dead on Home (kept for clarity; removed in T6). */}
-        {isHome && !homeMain && !activeKw && !activeSrc && !search && (
-          <Suspense fallback={null}>
-            <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey}/>
-          </Suspense>
-        )}
-
-        {/* AJ3: For You — interest-matched stories, deduped against Top Stories + Breaking. (Home: in home-main block.) */}
-        {isHome && !homeMain && !activeKw && !activeSrc && !search && interests.length > 0 && (
-          <Suspense fallback={null}>
-            <ForYouLane articles={activeFilteredItems} interests={interests}
-              excludeKeys={new Set([...trendExcludeKeys, ...(catBreakingKeys || [])])}
-              storyKey={storyKey} onRead={onRead} formatDate={fmtDate} cap={8}/>
-          </Suspense>
-        )}
-
-        {/* ── HOME: Houston local row (Home: in home-main block) ── */}
-        {isHome && !homeMain && !activeKw && !activeSrc && !search && (
-          <HoustonRow items={houstonItems} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate}/>
-        )}
+        {/* Pop Culture sub-tabs → shared ChipRow (T2). Home Trending / For You / Houston render in the
+            home-main block; their dead shared paths were removed (U1). */}
 
             {!homeMain && <div className="page-header-row phr-desktop">
               <span className="page-header" data-cat={cat} style={{fontFamily:'var(--font-sans)'}}>

@@ -23,8 +23,13 @@ export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = 
   const seen = new Set();
   const dedup = [];
   for (const a of items || []) { if (!a || seen.has(a.key)) continue; seen.add(a.key); dedup.push(a); }
-  // AF3.1: rank-aware in v2 (core>specialist>fan + coverage), pure clusterSize under ?rank=legacy.
-  const score = rankV2 ? topScore : (a => (a && a.clusterSize) || 1);
+  // U1: when the caller provides an importance score (0–100), rank by IMPORTANCE (breadth × tier,
+  // category, hub, velocity, recency, minus commerce/single-outlet penalties) — a widely-covered
+  // macro/national story leads over a fresher niche one. Falls back to the AF3.1 coverage+rank score
+  // (or pure clusterSize under ?rank=legacy) when importance isn't supplied.
+  const hasImp = (items || []).some(a => a && typeof a.importance === 'number');
+  const score = hasImp ? (a => (a && typeof a.importance === 'number' ? a.importance : -1))
+    : rankV2 ? topScore : (a => (a && a.clusterSize) || 1);
   dedup.sort((a, b) => {
     const c = score(b) - score(a);
     if (c) return c;
