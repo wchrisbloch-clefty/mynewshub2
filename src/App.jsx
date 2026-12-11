@@ -3757,17 +3757,17 @@ function BriefingSkeleton() {
 // real content swaps in when the chunk resolves. Reserves height so the swap causes no layout shift.
 function TrendRadarSkeleton() {
   return (
-    <div className="page"><div className="today-flow" style={{ maxWidth: '780px' }} aria-busy="true">
-      <div className="pod-skel-line" style={{ width: '200px', height: '26px', margin: '0 0 16px' }}/>
+    <div className="page"><div className="today-flow trsk" aria-busy="true">
+      <div className="pod-skel-line trsk-head"/>
       {Array.from({ length: 2 }).map((_, lane) => (
-        <div key={lane} style={{ marginBottom: '24px' }}>
-          <div className="pod-skel-line" style={{ width: '140px', height: '13px', margin: '0 0 12px' }}/>
+        <div key={lane} className="trsk-lane">
+          <div className="pod-skel-line trsk-lane-h"/>
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '14px' }}>
-              <div className="pod-skel-line" style={{ width: '18px', height: '18px', flexShrink: 0 }}/>
-              <div style={{ flex: 1 }}>
-                <div className="pod-skel-line" style={{ width: `${70 - i * 6}%`, height: '14px', marginBottom: '5px' }}/>
-                <div className="pod-skel-line" style={{ width: '40%', height: '11px' }}/>
+            <div key={i} className="trsk-row">
+              <div className="pod-skel-line trsk-rank"/>
+              <div className="trsk-body">
+                <div className="pod-skel-line trsk-title"/>
+                <div className="pod-skel-line trsk-meta"/>
               </div>
             </div>
           ))}

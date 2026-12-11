@@ -125,12 +125,17 @@
 .snap-sources{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .snap-sources strong{color:var(--accent);font-weight:700;}
 .snap-single{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);}
-.snap-save{background:none;border:1px solid var(--border);border-radius:8px;padding:5px 8px;cursor:pointer;color:var(--text3);flex-shrink:0;display:flex;align-items:center;transition:color 0.12s,border-color 0.12s;}
-.snap-save:hover,.snap-save.saved{color:var(--accent);border-color:var(--accent);}
+/* V5: GHOST Ask/Save on every card (was bordered secondary buttons). Matching the Y1.2 hero
+   treatment — no box, no border, just the glyph (+ "Ask" label), text3 at rest, accent on hover —
+   so a card's foot reads as quiet meta actions, executive and calm, not a pair of boxed buttons.
+   Reclassified out of conformance's bordered-button class (they are now icon actions, like the hero's
+   .snap-lead-act and the .nav-btn-brief/.nav-btn-blue icon family). 44px tap kept via the ::after. */
+.snap-save{background:none;border:none;border-radius:0;padding:4px;cursor:pointer;color:var(--text3);flex-shrink:0;display:flex;align-items:center;transition:color 0.12s;}
+.snap-save:hover,.snap-save.saved{color:var(--accent);}
 /* D7: Ask-this-story action, grouped with Save. */
-.snap-foot-actions{display:inline-flex;align-items:center;gap:8px;flex-shrink:0;}
-.snap-ask{background:none;border:1px solid var(--border);border-radius:8px;padding:5px 10px;cursor:pointer;color:var(--text3);display:inline-flex;align-items:center;gap:5px;font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:700;transition:color 0.12s,border-color 0.12s;}
-.snap-ask:hover{color:var(--accent);border-color:var(--accent);}
+.snap-foot-actions{display:inline-flex;align-items:center;gap:12px;flex-shrink:0;}
+.snap-ask{background:none;border:none;border-radius:0;padding:4px 2px;cursor:pointer;color:var(--text3);display:inline-flex;align-items:center;gap:5px;font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:700;transition:color 0.12s;}
+.snap-ask:hover{color:var(--accent);}
 /* O5: the Ask/Save buttons are 32px VISUAL but keep a 44px tap area via an invisible ::after
    that extends the hit box without taking any layout height — so the foot row stays slim. */
 .snap-ask,.snap-save{position:relative;min-height:32px;}
