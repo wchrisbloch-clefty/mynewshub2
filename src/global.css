@@ -1194,6 +1194,16 @@ body:not(.dark) .pill-bar{
 .pod-desc{font-size:var(--fs-meta);color:var(--text2);line-height:1.5;margin-top:6px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
 .pod-actions{display:flex;gap:6px;flex-wrap:wrap;}
 .pod-skel-line{border-radius:var(--radius-md);background:linear-gradient(90deg,var(--surface2) 25%,var(--border) 50%,var(--surface2) 75%);background-size:200% 100%;animation:shimmer 1.4s infinite;}
+/* V3.2: Trending/Radar skeleton shell — class-based (no inline styles) so it respects the token ratchet. */
+.trsk{max-width:780px;}
+.trsk-head{width:200px;height:26px;margin:0 0 16px;}
+.trsk-lane{margin-bottom:24px;}
+.trsk-lane-h{width:140px;height:13px;margin:0 0 12px;}
+.trsk-row{display:flex;gap:12px;align-items:center;margin-bottom:14px;}
+.trsk-rank{width:18px;height:18px;flex-shrink:0;}
+.trsk-body{flex:1;}
+.trsk-title{width:70%;height:14px;margin-bottom:5px;}
+.trsk-meta{width:40%;height:11px;}
 .pod-btn{border:1px solid var(--border);border-radius:var(--radius-md);padding:4px 10px;font-size:var(--fs-label);cursor:pointer;font-family:inherit;font-weight:500;background:none;color:var(--text2);transition:all 0.12s;}
 .pod-btn:hover{border-color:var(--accent);color:var(--accent);}
 .pod-btn.saved{border-color:var(--amber);color:var(--amber);background:var(--wash-warm);}
