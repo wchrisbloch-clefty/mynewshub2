@@ -17,13 +17,29 @@ import { useState, useEffect } from 'react';
 // Y3.2: the detection logic lives in ./detect (pure, no JSX) so it can be unit-tested in Node
 // (detect.test.mjs). Re-exported here so every existing importer of '../source-image' is unchanged.
 import { hasUsableImage, imgReferrerPolicy, imageVerdict } from './detect';
-export { GENERIC_CARD_PATTERNS, GENERIC_CARD_UNVERIFIED, isGenericCard, hasUsableImage, imageVerdict, imgReferrerPolicy, isVideoUrl, repeatedImageUrls } from './detect';
+export { GENERIC_CARD_PATTERNS, GENERIC_CARD_UNVERIFIED, isGenericCard, hasUsableImage, isLogoLikeUrl, imageVerdict, imgReferrerPolicy, isVideoUrl, repeatedImageUrls } from './detect';
+
+// V2.1: diagnostic log of images rejected at render time (loaded but unfit for a content slot).
+function logImageReject(src, reason, w, h) {
+  if (typeof window === 'undefined') return;
+  try { window.__dbg = window.__dbg || {}; (window.__dbg.imageRejects = window.__dbg.imageRejects || []).push({ src: String(src || '').slice(0, 120), reason, w, h }); } catch { /* */ }
+}
 
 export function SourceImage({ src, alt = '', variant = 'row', className = '', source = '', cat = '' }) {
   const usable = hasUsableImage(src);
   const [failed, setFailed] = useState(!usable);
   useEffect(() => { setFailed(!usable); }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
-  const onLoad = e => { if (!e.currentTarget.naturalWidth) setFailed(true); };
+  // V2.1 image guard: a slot image must be a real content photo. Reject (→ no-image fallback / text
+  // row) a blank/404, one under 400px wide, or one whose aspect ratio is outside 1.2–2.4 (logos,
+  // square avatars, banners). URL-pattern logos are already dropped up front by hasUsableImage.
+  const onLoad = e => {
+    const im = e.currentTarget; const w = im.naturalWidth, h = im.naturalHeight;
+    let reason = null;
+    if (!w) reason = 'blank-or-404';
+    else if (w < 400) reason = 'too-small';
+    else if (h > 0 && (w / h < 1.2 || w / h > 2.4)) reason = 'bad-aspect';
+    if (reason) { setFailed(true); logImageReject(src, reason, w, h); }
+  };
   if (failed) {
     if (variant === 'row') return null; // text-only row — caller omits the column, no blank indent
     // U2: a no-image lead/thumb is a plain token field — the `:empty` rule in global.css drops the

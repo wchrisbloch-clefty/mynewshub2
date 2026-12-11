@@ -1,7 +1,9 @@
 // O0 real-shape fixtures: multi-line real headlines (2–3 lines at rail width), varied source
 // counts, populated rail modules (Connections/Across/Trending/Sources/Prediction Markets),
 // a missing-image row, and a 12-game score strip. Same route interface as mfix.
-const IMG = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect fill="#5a6b7c" width="320" height="180"/></svg>').toString('base64');
+// V2.1: 480×270 (≥400px wide, 16:9 aspect 1.78) so a loaded fixture image passes the content-image
+// guard (width ≥400, aspect 1.2–2.4) — a real content photo, not a logo/avatar.
+const IMG = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect fill="#5a6b7c" width="480" height="270"/></svg>').toString('base64');
 // S1: opt-in DISTINCT-image mode. By default every item shares IMG (so repeatedImageUrls stock-strips
 // it — the long-standing fixture behaviour, unchanged for other tests). With distinctImages, each
 // item gets a UNIQUE https image so it survives the stock-strip; `imgPrimary` returns '' so the FIRST
