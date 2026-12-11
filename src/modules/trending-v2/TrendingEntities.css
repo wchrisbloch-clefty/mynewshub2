@@ -1,0 +1,10 @@
+/* W2: Sports Trending entity list — ranked rows + a thin proportional bar. Tokens only. */
+.trend-ent { margin: var(--s3) 0; }
+.trend-ent-head { margin-bottom: var(--s2); }
+.trend-ent-rows { display: flex; flex-direction: column; }
+.trend-ent-row { display: flex; align-items: center; gap: var(--s2); padding: 8px 0; min-height: 44px; background: none; border: none; border-bottom: 1px solid var(--border); cursor: pointer; font-family: inherit; text-align: left; width: 100%; }
+.trend-ent-row:last-child { border-bottom: none; }
+.trend-ent-rank { flex: 0 0 auto; min-width: 16px; font-size: var(--fs-label); font-weight: 700; color: var(--text3); font-variant-numeric: tabular-nums; text-align: right; }
+.trend-ent-term { flex: 1 1 auto; min-width: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trend-ent-bar { flex: 0 0 56px; height: 4px; border-radius: var(--radius-full); background: var(--surface2); overflow: hidden; }
+.trend-ent-bar > span { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-full); }

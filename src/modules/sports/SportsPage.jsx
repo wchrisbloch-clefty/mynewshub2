@@ -8,6 +8,7 @@ import { ChevronDown, ExternalLink, Star, Trophy, X as XIcon } from 'lucide-reac
 import { SourceImage, hasUsableImage } from '../source-image';
 import { pickHero } from '../importance'; // V2.1b: Sports hero by importance, not image
 import { rankSportsTop } from '../sports-rank/select'; // W4f: Top Stories by importance, ≤24h, ≤2 consecutive/source
+import { TrendingEntities } from '../trending-v2/TrendingEntities'; // W2: Sports Trending = ranked entity list
 import { StateOfPlay, selectStateOfPlay } from '../state-of-play';
 import { strictEligible } from '../ranking'; // AI1.1: fan hot-takes can't lead Sports SoP
 import { SnapshotCard } from '../snapshot-card';
@@ -444,7 +445,7 @@ export function SportsPage({ ctx }) {
                 <StateOfPlay items={teamItems} meta={CATS.sports} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate}
                   collapsed={sopCollapsed} onToggleCollapse={toggleSop} gapItems={teamGapItems}
                   breakingItems={(breakingItems||[]).filter(b=>b.cat==='sports').slice(0,3)}/>
-                <TrendingPills label={`Trending · ${teamName}`} items={teamItems} onOpen={t=>setSearch(t.toLowerCase())} isTopicFollowed={isTopicFollowed} toggleTopic={toggleTopic}/>
+                <TrendingEntities label={`Trending · ${teamName}`} items={teamItems} onOpen={t=>setSearch(t.toLowerCase())}/>
                 <SourcesDisagree topic={teamName} items={teamItems}/>
                 {teamItems.length === 0
                   ? <EmptyState message={`No recent stories for .`} actionLabel="Refresh" onAction={()=>loadCat('sports')}/>

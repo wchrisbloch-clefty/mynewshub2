@@ -4,15 +4,17 @@
 .tv2 { margin: var(--s5) 0; }
 .tv2-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); flex-wrap: nowrap; }
 .tv2-head-controls { display: inline-flex; align-items: center; gap: var(--s3); flex: 0 0 auto; }
-.tv2-region { display: inline-flex; gap: 2px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-full); padding: 2px; }
-.tv2-region button { font-family: inherit; font-size: var(--fs-label); font-weight: 700; color: var(--text3); background: none; border: none; border-radius: var(--radius-full); padding: 3px 10px; cursor: pointer; }
-.tv2-region button.on { color: var(--text); background: var(--surface); }
+/* W2: US/World as a two-tab underline control (matches ChipRow tabs) — no pill capsule. */
+.tv2-region { display: inline-flex; gap: var(--s3); border: none; background: none; padding: 0; }
+.tv2-region button { font-family: inherit; font-size: var(--fs-label); font-weight: 700; color: var(--text3); background: none; border: none; border-radius: 0; padding: 2px 1px 5px; cursor: pointer; position: relative; }
+.tv2-region button.on { color: var(--text); }
+.tv2-region button.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); }
 .tv2-lane { margin-bottom: var(--s3); }
 .tv2-lane-label { font-family: var(--font-sans); font-size: var(--fs-label); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text3); margin-bottom: 6px; }
 
 /* U3 rows — one style for every row (no solid/dashed tier mix). */
 .tv2-rows { display: flex; flex-direction: column; }
-.tv2-row { display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
+.tv2-row { display: flex; align-items: flex-start; gap: var(--s2); padding: 7px 0; border-bottom: 1px solid var(--border); position: relative; }
 .tv2-row:last-child { border-bottom: none; }
 .tv2-row-rank { flex: 0 0 auto; min-width: 16px; font-size: var(--fs-label); font-weight: 700; color: var(--text3); font-variant-numeric: tabular-nums; line-height: 1.5; padding-top: 1px; text-align: right; }
 .tv2-row-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; background: none; border: none; padding: 0; cursor: pointer; font-family: inherit; }
@@ -20,11 +22,13 @@
    ellipsis (if any) lands after a whole word because word-break stays normal. */
 .tv2-row-term { font-size: var(--fs-meta); font-weight: 600; color: var(--text); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; word-break: normal; }
 .tv2-row-ctx { font-size: var(--fs-label); color: var(--text3); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
-.tv2-star, .tv2-mute { flex: 0 0 auto; font-family: inherit; font-size: var(--fs-body); line-height: 1; color: var(--text3); background: none; border: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; }
-.tv2-star:hover, .tv2-mute:hover { color: var(--text); }
-/* AR4.3: declutter — the "Not interested" ✕ reveals on row hover/focus (opacity keeps the layout
-   stable). Touch keeps it visible (overflow affordance / long-press elsewhere). */
-@media(hover:hover){ .tv2-mute { opacity: 0; transition: opacity .12s; } .tv2-row:hover .tv2-mute, .tv2-mute:focus-visible { opacity: 1; } }
+/* W2: one trailing ⋯ overflow per row — 44×44 hit, 40% opacity at rest, opening Follow / Not-interested.
+   No per-row ☆/✕. */
+.tv2-ovf { flex: 0 0 auto; font-family: inherit; font-size: var(--fs-body); line-height: 1; color: var(--text3); opacity: 0.4; background: none; border: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: -11px -8px -11px 0; }
+.tv2-ovf:hover, .tv2-row-menu-open .tv2-ovf { opacity: 1; color: var(--text); }
+.tv2-ovf-menu { position: absolute; right: 0; top: 100%; z-index: 20; display: flex; flex-direction: column; min-width: 150px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: 0 6px 24px rgba(0,0,0,0.14); overflow: hidden; }
+.tv2-ovf-menu button { font-family: inherit; font-size: var(--fs-meta); color: var(--text); background: none; border: none; text-align: left; padding: 10px 14px; min-height: 44px; cursor: pointer; }
+.tv2-ovf-menu button:hover { background: var(--surface2); color: var(--accent); }
 
 /* AL2 — never-silent states, See-all, page variant, debug block. Tokens only. */
 .tv2-seeall { font-family: inherit; font-size: var(--fs-label); font-weight: 700; color: var(--accent); background: none; border: none; cursor: pointer; padding: 0; white-space: nowrap; }
@@ -44,7 +48,7 @@
 
 /* U3 / AP9(b): ≥44px tap targets on touch (Follow star, Not-interested, region toggle). The row's
    main button is already ≥44px tall via its two lines + padding. */
-@media(pointer:coarse){ .tv2-star, .tv2-mute { min-width: 44px; min-height: 44px; } .tv2-seeall { min-height: 44px; } .tv2-region button { min-height: 44px; min-width: 44px; } }
+@media(pointer:coarse){ .tv2-ovf { min-width: 44px; min-height: 44px; } .tv2-seeall { min-height: 44px; } .tv2-region button { min-height: 44px; } }
 
 /* AQ7: tighter strip margin so the Developing/Trending gap stays ≤48px in both layouts. */
 .tv2-strip { margin: var(--s3) 0; }
