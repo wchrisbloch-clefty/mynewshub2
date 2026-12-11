@@ -39,8 +39,17 @@ async function timed(fn) {
   catch { return { ok: false, count: 0, ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0), data: [] }; }
 }
 
-export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf, cap = 6, catLabel }) {
+export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf, cap = 6, catLabel, laneCat = null }) {
   const laneLabelOf = (t) => { const c = t && t.cat; if (!c) return null; return (catLabel ? catLabel(c) : null) || CAT_LANE[c] || null; };
+  // W5: on a CATEGORY page (laneCat set), drop trends that belong to a different category lane — an
+  // off-lane Hacker-News AI item no longer shows on Energy. On Home (laneCat null) nothing is dropped.
+  // Also drop a Wikipedia-only trend with no matched news cluster: a bare "+368%" spike with no linked
+  // headline / outlet count is not a context line.
+  const onLane = (t) => {
+    if (laneCat && t && t.cat && t.cat !== laneCat) return false;
+    if (t && (t.extCount === 1) && (t.signals || []).includes('wikipedia') && !t.matchedKey) return false;
+    return true;
+  };
   const [region, setRegion] = useState(() => ld('tv2_region', 'US'));
   const [lanes, setLanes] = useState(null);           // { in, beyond } or null (loading)
   const [status, setStatus] = useState('loading');     // 'loading' | 'ok' | 'error'
@@ -140,13 +149,16 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // adult/non-English noise, and — U3 item 3 — DROP any trend with no context line (no `why`), so
   // every rendered row carries a context line. Beyond/Heating keep the stronger corroboration gate.
   const hasCtx = (t) => !!(t && t.why);
-  const inLane = (lanes ? lanes.in : []).filter((t) => keepLite(t, { exclude, keyOf }) && hasCtx(t));
-  const beyondLane = (lanes ? lanes.beyond : []).filter((t) => keepTrend(t, { exclude, keyOf }) && hasCtx(t)).slice(0, 6);
-  const heating = (lanes ? (lanes.heating || []) : []).filter((t) => keepTrend(t, { exclude, keyOf }) && hasCtx(t));
+  const inLane = (lanes ? lanes.in : []).filter((t) => keepLite(t, { exclude, keyOf }) && hasCtx(t) && onLane(t));
+  const beyondLane = (lanes ? lanes.beyond : []).filter((t) => keepTrend(t, { exclude, keyOf }) && hasCtx(t) && onLane(t)).slice(0, 6);
+  const heating = (lanes ? (lanes.heating || []) : []).filter((t) => keepTrend(t, { exclude, keyOf }) && hasCtx(t) && onLane(t));
   // U3 item 4: the strip is ONE flat ranked rail (In first, then Beyond), deduped by term, up to
-  // `cap` rows (default 6) expanded by default; the header count is how many rows are reachable.
+  // `cap` rows. W5: on Home, break ties toward outlet breadth (a ≥3-outlet cluster outranks a bare
+  // wiki spike) so a widely-covered serious story leads over a thin discovery item.
   const _seen = new Set();
-  const stripRows = [...inLane, ...beyondLane].filter((t) => { const k = String(t.term || '').toLowerCase(); if (_seen.has(k)) return false; _seen.add(k); return true; });
+  const outletsOf = (t) => (t && t.detail && typeof t.detail.velocity === 'number' ? t.detail.velocity : 0) + (/(\d+)\s*outlet/.exec(t && t.why || '') ? Number(/(\d+)\s*outlet/.exec(t.why)[1]) : 0);
+  let stripRows = [...inLane, ...beyondLane].filter((t) => { const k = String(t.term || '').toLowerCase(); if (_seen.has(k)) return false; _seen.add(k); return true; });
+  if (!laneCat) stripRows = stripRows.slice().sort((a, b) => outletsOf(b) - outletsOf(a));
   const stripShown = stripRows.slice(0, cap);
 
   return (

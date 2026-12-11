@@ -173,7 +173,7 @@ function markInteraction(label) {
 }
 const prefetchCustomize = () => import('./modules/customize/CustomizePanel');
 // AG2: "Right now across outlets" glance — lazy (not first paint).
-const AcrossOutlets = lazy(() => import('./modules/across-outlets/AcrossOutlets').then(m => ({ default: m.AcrossOutlets })));
+// W5: AcrossOutlets retired — Connections (the locked cross-category component) is the single surface.
 // AG3: "Also moving" strip — lazy (not first paint).
 const AlsoMoving = lazy(() => import('./modules/also-moving/AlsoMoving').then(m => ({ default: m.AlsoMoving })));
 // AJ2: Trending v2 — lazy surface (two lanes + why-lines + region toggle). Engine/signals are inside.
@@ -5477,22 +5477,15 @@ function FeedPage({ cat, ctx }) {
     // (Top Stories → State of Play → Houston → the numbered feed) first, then the rail
     // (Connections → Across). A story that qualifies for several lands in the top-priority
     // one and is suppressed below it. (railDedup.js is unit-tested in railDedup.test.mjs.)
-    const { railConnections, otherCatSections } = useMemo(() => {
+    const { railConnections } = useMemo(() => {
       const used = new Set();
       topStoryKeys.forEach(k => used.add(k)); catBreakingKeys.forEach(k => used.add(k));
       sopShownKeys.forEach(k => used.add(k)); houstonKeys.forEach(k => used.add(k));
       dedupedFeed.forEach(a => used.add(storyKey(a)));
-      // Connections claim their member stories before Across is computed.
+      // W5: Connections is the single cross-category surface (Across MyNewsHub retired).
       const railConnections = claimConnections(railConnCandidates, used, storyKey).slice(0, 3);
-      // "Across MyNewsHub" — CATEGORY pages only (General already spans every category):
-      // the OTHER categories, promo-clean and deduped against everything already placed.
-      const acrossCandidates = isHome ? []
-        : ['general','business','finance','bloom','sports','popculture','tech'].filter(c => c !== cat)
-            .map(c => ({ cat: c, cc: CATS[c], items: (arts[c] || []).filter(a => !isPromoItem(a)).slice(0, 6) }));
-      const otherCatSections = claimAcrossSections(acrossCandidates, used, storyKey)
-        .map(s => ({ ...s, items: s.items.slice(0, 3) })).filter(s => s.items.length > 0).slice(0, 4);
-      return { railConnections, otherCatSections };
-    }, [topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys, dedupedFeed, railConnCandidates, isHome, arts, cat]);
+      return { railConnections };
+    }, [topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys, dedupedFeed, railConnCandidates]);
     // W7: "Across MyNewsHub" is still LOADING while any of its source categories is fetching. While
     // loading we reserve a floor so the streaming sections (0->N) do not shove the rail; once this is
     // false the module is KNOWN and sizes to content (and renders nothing if it resolved empty).
@@ -5580,7 +5573,7 @@ function FeedPage({ cat, ctx }) {
             ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoryItems} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (isLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
           const developing = <Suspense fallback={null}><DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey} exclude={developingExclude} max={3}/></Suspense>;
-          const trending = <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6}/></Suspense>;
+          const trending = <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/></Suspense>;
           const forYou = interests.length > 0
             ? <Suspense fallback={null}><ForYouLane articles={activeFilteredItems} interests={interests} excludeKeys={new Set([...trendExcludeKeys, ...catBreakingKeys])} storyKey={storyKey} onRead={onRead} formatDate={fmtDate} cap={8}/></Suspense>
             : null;
@@ -5602,9 +5595,10 @@ function FeedPage({ cat, ctx }) {
           const latestBlock = latestCards.length
             ? <div className="snap-feed home-latest" data-no-swipe>{split && <span className="eyebrow feed-rank-eyebrow">Latest</span>}{latestCards.map((a,i)=>{ const g=timeGroup(a.pubDate); const show=g&&g!==_grp; if(g)_grp=g; return <Fragment key={a.link||i}>{show&&<span className="eyebrow feed-rank-eyebrow feed-time-group">{g}</span>}{card(a,i,true)}{i===2 && <XPulse topic={cc?.label||cat} variant="feed"/>}</Fragment>; })}</div>
             : null;
-          const across = <Suspense fallback={null}><AcrossOutlets items={rawItems} cat={cat} showAlt={showAlt} onRead={onRead} formatDate={fmtDate} hideUnavailable/></Suspense>;
+          // W5: AcrossOutlets ("Across MyNewsHub") retired — Connections (the locked cross-category
+          // component, in the rail) is the single cross-category surface now.
           const houston = <HoustonRow items={houstonItems} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate}/>;
-          const tail = <>{alsoMovingBlock}{latestBlock}{across}{houston}</>;
+          const tail = <>{alsoMovingBlock}{latestBlock}{houston}</>;
           const loadingFeed = isLoading && !feedItems.length;
           const emptyFeed = !loadingFeed && feedItems.length === 0;
           const feedCore = loadingFeed
@@ -5653,7 +5647,7 @@ function FeedPage({ cat, ctx }) {
               <DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey} exclude={developingExclude}/>
             </Suspense>
             <Suspense fallback={null}>
-              <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6}/>
+              <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/>
             </Suspense>
           </>
         )}
@@ -5795,9 +5789,7 @@ function FeedPage({ cat, ctx }) {
                   )}
                   {/* AG2: "Right now across outlets" glance — at a glance, what each top outlet leads
                       with. Lazy; only on the main category view (not keyword/source/search). */}
-                  {!activeKw && !activeSrc && !search && (
-                    <Suspense fallback={null}><AcrossOutlets items={rawItems} cat={cat} showAlt={showAlt} onRead={onRead} formatDate={fmtDate}/></Suspense>
-                  )}
+                  {/* W5: AcrossOutlets retired here too — see Connections in the rail. */}
                   {(()=>{ const feedList = (activeKw||activeSrc||search ? feedItems.slice(0,20) : orderedFeed.filter(a=>!alsoMovingKeys.has(storyKey(a))).slice(0,20)); let _lastGrp=null; return feedList.map((a,i)=>{
                     const showSplit = !activeKw && !activeSrc && !search && rankV2 && topNowN > 0;
                     // AQ10.3: break the Latest wall with coarse time-group dividers. Only within the
@@ -5951,13 +5943,13 @@ function FeedPage({ cat, ctx }) {
                  these inline in the column below instead (same as Home). */
               <>
                 <Suspense fallback={null}><DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey} exclude={developingExclude} max={5}/></Suspense>
-                <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6}/></Suspense>
+                <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/></Suspense>
               </>
             ) : null}
             sopItems={!activeKw && !activeSrc && !search ? sopTopItems : null}
             sopGapItems={gapItems} sopBreakingItems={!activeKw && !activeSrc && !search ? catBreaking : []} sopMeta={CATS[cat]||CATS.general}
             sopCollapsed={sopCollapsed} onToggleSop={toggleSop} formatDate={fmtDate}
-            acrossSections={!isHome && !activeKw && !activeSrc && !search ? otherCatSections : null}
+            acrossSections={null}
             acrossLoading={acrossLoading}
             connItems={!activeKw && !activeSrc && !search ? railConnections : null}
             onAcrossSeeAll={handleTabChange}

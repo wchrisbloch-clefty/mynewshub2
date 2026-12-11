@@ -119,7 +119,11 @@ export function findConnections(items, { kw = {}, max = 3, catLabel = (c) => c }
   connections.sort((a, b) => (b.recency - a.recency) || (b.outlets - a.outlets));
   const kept = [];
   const usedLinks = new Set();
+  const usedEnts = new Set(); // W5: one connection per entity — a shared entity bridges at most once
   for (const c of connections) {
+    // W5: if either shared entity already anchors a kept bridge, skip (collapses the "two OpenAI
+    // pairs" into one) — the higher-ranked bridge for that entity wins.
+    if (c.shared.some(e => usedEnts.has(e))) continue;
     const freeMembers = c.members.filter(m => !usedLinks.has(m.link));
     const cats = [...new Set(freeMembers.map(m => m.cat))];
     const outlets = [...new Set(freeMembers.map(m => m.source).filter(Boolean))];
@@ -136,6 +140,7 @@ export function findConnections(items, { kw = {}, max = 3, catLabel = (c) => c }
       recency: new Date(lead.pubDate).getTime() || 0,
     });
     for (const m of freeMembers) usedLinks.add(m.link);
+    for (const e of c.shared) usedEnts.add(e); // W5: claim this bridge's entities (one per entity)
     if (kept.length >= max) break;
   }
   return kept;
