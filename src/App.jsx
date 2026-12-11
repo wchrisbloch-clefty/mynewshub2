@@ -5110,7 +5110,7 @@ function FeedPage({ cat, ctx }) {
           // quote isn't in this scope); breadth+category already lift a widely-covered macro story.
           const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat, pubDate: a.pubDate, _clusterMembers: membersByKey.get(k) }, impCtx);
           impByKey.set(k, { score: imp.score, parts: imp.parts });
-          pool.push({ key: k, cat: a.cat, source: a.source, clusterSize: outletCount[k] || 1, pubDate: a.pubDate, breaking: !!(a.isAlert || a._breaking), importance: imp.score, _impParts: imp.parts });
+          pool.push({ key: k, cat: a.cat, source: a.source, clusterSize: outletCount[k] || 1, pubDate: a.pubDate, breaking: !!(a.isAlert || a._breaking), importance: imp.score, _impParts: imp.parts, _members: membersByKey.get(k) });
         }
         const leadNonGen = catLead && (catLead.cat || 'general') !== 'general' ? 1 : 0;
         // AA4.5: seed the ≤2/publisher cap with the hero's publisher so lead + rows ≤ 2 per source.
@@ -5125,9 +5125,9 @@ function FeedPage({ cat, ctx }) {
         return picks.slice(0, 6).map(p => {
           const k = storyKey(p);
           const known = impByKey.get(k);
-          if (known) return { ...p, importance: known.score, _impParts: known.parts };
+          if (known) return { ...p, importance: known.score, _impParts: known.parts, _members: membersByKey.get(k) };
           const imp = importanceScore({ title: p.title, desc: p.desc, cat: p.cat, pubDate: p.pubDate, _clusterMembers: membersByKey.get(k) }, impCtx);
-          return { ...p, importance: imp.score, _impParts: imp.parts };
+          return { ...p, importance: imp.score, _impParts: imp.parts, _members: membersByKey.get(k) };
         });
       }
       if (!catLead) return [];   // category Top Stories = hero + 5 secondaries (6 shown total)
@@ -5137,7 +5137,7 @@ function FeedPage({ cat, ctx }) {
       const catMembers = new Map();
       for (const a of feedItems) { const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); catMembers.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat || cat }); }
       const catImpCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
-      const withImp = a => { const k = storyKey(a); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts }; };
+      const withImp = a => { const k = storyKey(a); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
       const lead = withImp(catLead);
       const seen = new Set([storyKey(catLead)]);
       const ranked = [];
@@ -5154,8 +5154,25 @@ function FeedPage({ cat, ctx }) {
       refreshKey: lastUpdated[cat],
     });
     useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.heldTopStories = topStoriesHeld; window.__dbg.topStoriesCommitted = topStoriesCommitted; window.__dbg.topStoriesLive = liveTopStoryItems.length; window.__dbg.topStoriesWithImg = liveTopStoryItems.filter(a => hasUsableImage(a.img)).length;
-      // U4c: per-Top-Story importance — score, dominant reason (chip), and the full parts breakdown.
-      window.__dbg.importance = topStoryItems.map(a => ({ key: storyKey(a), score: a.importance, why: impWhy(a._impParts), parts: a._impParts })); } }, [topStoriesHeld, topStoriesCommitted, liveTopStoryItems, topStoryItems]);
+      // V4: per-Top-Story importance the booth can audit — rank (visual slot), title, score, the full
+      // component breakdown, the cluster members that earned the breadth, and rendered=true (this IS the
+      // rendered Top Stories list). marketMode records the market-dominance state that fed the scores.
+      const _now = Date.now();
+      window.__dbg.importance = topStoryItems.map((a, i) => ({
+        rank: i + 1,
+        rendered: true,
+        key: storyKey(a),
+        title: (a.title || '').slice(0, 70),
+        score: a.importance,
+        why: impWhy(a._impParts),
+        components: a._impParts || null,
+        members: (a._members || []).map(m => ({ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat })),
+      }));
+      window.__dbg.marketMode = { active: !!mkt.active, moving: !!mkt.moving, spx: mkt.spx ?? null, dow: mkt.dow ?? null, nasdaq: mkt.nasdaq ?? null, oil: mkt.oil ?? null, gas: mkt.gas ?? null };
+      // V4: imagesRendered — what the eye actually sees up top. heroKind is 'image' only when slot 1
+      // rendered a real photo (pickHero/hasUsableImage), else 'text'; thumbs counts the Top Stories
+      // that rendered with a usable image. Lets the booth reconcile "blank slot" reports against truth.
+      window.__dbg.imagesRendered = { heroKind: hasUsableImage((topStoryItems[0] || {}).img) ? 'image' : 'text', thumbs: topStoryItems.filter(a => hasUsableImage(a.img)).length, topStories: topStoryItems.length }; } }, [topStoriesHeld, topStoriesCommitted, liveTopStoryItems, topStoryItems, mkt]);
     // T1: the unfiltered Home view uses a dedicated, explicitly-ordered main column (homeMain);
     // the shared feed-column pieces below are gated off for it. Filtered Home (keyword/source/
     // search) and every category page keep the shared render untouched.
@@ -5207,6 +5224,12 @@ function FeedPage({ cat, ctx }) {
     // State of Play shows the breaking rows ABOVE its ranked clusters, so those breaking
     // stories are claimed too — otherwise a breaking story repeats further down in the feed.
     const catBreakingKeys = useMemo(() => new Set(catBreaking.map(storyKey)), [catBreaking]);
+    // V4: breakingRendered = exactly the rows this page shows in the Breaking strip (vs breakingRaw,
+    // the global qualified pool). `macro` flags market stories so the booth can confirm a dominant day
+    // actually surfaced one; marketActive echoes the dominance trigger that drove the V2.2 injection.
+    useEffect(() => { if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {};
+      const MR = /\b(s&p|nasdaq|dow|fed|federal reserve|rate (?:hike|cut)|interest rate|inflation|cpi|tariff|oil price|gas price|recession|yields?|stocks?|wall street|jerome powell)\b/i;
+      window.__dbg.breakingRendered = { cat, marketActive: !!mkt.active, rows: catBreaking.map(b => ({ title: (b.title || '').slice(0, 70), source: b.source, why: b._breakingWhy, macro: MR.test((b.title || '') + ' ' + (b.desc || '')) })) }; } catch {} } }, [catBreaking, cat, mkt]);
     // T1: near-duplicate keys. The modules below dedupe by title-key (storyKey = first 60 chars);
     // a reworded headline of an already-placed story (Breaking / Top Stories) has a DIFFERENT key
     // and slips through, so the same event showed up to four times on Home (the Luigi Mangione
@@ -6431,7 +6454,10 @@ export default function App() {
       const q = qualifyBreaking(rest, { now: Date.now(), rejected: _rej });
       // AP6/S4 debug: the WHY behind every Breaking label, plus breaking.rejected (why each candidate
       // was NOT breaking) so the ?debug report can show the list is ≤5 and single-outlet-clean.
-      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.breaking = q.map(b => ({ title: b.title, source: b.source, why: b._breakingWhy, detail: b._breakingWhyDetail || null, sources: b._clusterSources || [] })); window.__dbg.breakingRejected = _rej.slice(0, 40); } catch {} }
+      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.breaking = q.map(b => ({ title: b.title, source: b.source, why: b._breakingWhy, detail: b._breakingWhyDetail || null, sources: b._clusterSources || [] })); window.__dbg.breakingRejected = _rej.slice(0, 40);
+        // V4: breakingRaw = the full qualified global pool before per-page relevance/dedupe filtering,
+        // so the booth can see what was available vs. what each page actually rendered (breakingRendered).
+        window.__dbg.breakingRaw = q.map(b => ({ title: (b.title || '').slice(0, 70), source: b.source, why: b._breakingWhy, outlets: (b._clusterSources || []).length })); } catch {} }
       return q;
     },
     [arts]
@@ -6563,6 +6589,7 @@ export default function App() {
       // S2: a small lowest-priority concurrency pool (max 4) so enrichment never delays first paint
       // or the More menu; each result carries a reason for the histogram.
       const POOL = 4; let idx = 0; const out = [];
+      const _qStart = (typeof performance !== 'undefined' ? performance.now() : Date.now()); // V4: enrich-queue timing
       const worker = async () => { while (idx < toEnrich.length) { const a = toEnrich[idx++]; const r = await enrichImage(a.link); out.push({ link: a.link, ...r }); } };
       Promise.all(Array.from({ length: Math.min(POOL, toEnrich.length) }, worker)).then(() => {
         const map = {}; let got = 0; const hist = {};
@@ -6572,6 +6599,11 @@ export default function App() {
           const im = window.__dbg.images[cat]; im.enriched = got; im.failed = out.length - got; im.reasonHistogram = hist;
           // AR4.4: enriched images now exist in the feed — reflect them in the imagesInFeed total.
           if (window.__dbg.imagesInFeed && window.__dbg.imagesInFeed[cat]) window.__dbg.imagesInFeed[cat].withImage += got;
+          // V4: queueMsByCategory — wall time this category's og-enrichment pool took, with how many
+          // links it drained, so the booth can see which category's enrichment is slow (not just that
+          // images are missing). Guarded by DEBUG; zero cost in production.
+          const qm = (window.__dbg.queueMsByCategory = window.__dbg.queueMsByCategory || {});
+          qm[cat] = { ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - _qStart), drained: out.length };
         }
       }).catch(() => {});
     }

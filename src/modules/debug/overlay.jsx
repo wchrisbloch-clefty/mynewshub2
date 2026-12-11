@@ -58,6 +58,18 @@ export function buildDeviceReport() {
     // AP6: every Breaking label with its evidence (sig path, outlets, tier, cue) — so a false
     // Breaking (trade-press analysis) is visible in the report, not just on screen.
     r.breaking = (typeof window !== 'undefined' && window.__dbg && window.__dbg.breaking) || null;
+    // V4: report truth — the importance block the booth audits (rank, title, score, components,
+    // cluster members, rendered), the market-dominance state that fed it, the raw vs rendered
+    // Breaking pools, what images actually rendered up top, and per-category enrich-queue timing.
+    try {
+      const W = (typeof window !== 'undefined' && window.__dbg) || {};
+      r.importance = W.importance || null;
+      r.marketMode = W.marketMode || null;
+      r.breakingRaw = W.breakingRaw || null;
+      r.breakingRendered = W.breakingRendered || null;
+      r.imagesRendered = W.imagesRendered || null;
+      r.queueMsByCategory = W.queueMsByCategory || null;
+    } catch (e) { r.reportTruthError = String(e); }
     // AQ1: the last 20 REAL events on the More toggle/menu (+ an open-geom snapshot) — copyable even
     // when the menu never shows, so an iPad failure is diagnosable from the report alone.
     r.moreTrace = (typeof window !== 'undefined' && window.__dbg && window.__dbg.moreTrace) || null;
