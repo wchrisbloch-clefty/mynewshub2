@@ -5,6 +5,22 @@
 // used a plain substring `.includes('kentucky')`, so the state name inside "Kentucky Derby" scored.
 const NICHE_SPORTS = new Set(['racing', 'golf']);
 
+// W4g: bare place-name team tokens are ambiguous (state/city, horses, politics, betting). When a
+// followed team's match token is one of these, the story must ALSO carry a league-lexicon term AND
+// none of an excluded-domain term, or it does not count — so "Kentucky Derby", a Crestwood stud-farm
+// story, "Kentucky Sports Betting" and a state-legislature item never badge UK Basketball, while
+// "Kentucky bracketology" / a Mark Pope coaching story do.
+const AMBIG_PLACE = new Set(['kentucky', 'houston', 'texas', 'memphis', 'washington', 'carolina', 'indiana', 'georgia', 'phoenix', 'orlando', 'buffalo', 'dallas', 'denver', 'miami', 'jacksonville', 'portland', 'utah', 'minnesota']);
+const LEAGUE_LEX = /\b(basketball|football|baseball|hockey|soccer|wildcats?|volunteers?|tigers?|coach|head coach|bracketolog\w*|recruit\w*|transfer portal|quarterback|wide receiver|lineup|roster|playoffs?|tournament|ncaa|nfl|nba|mlb|nhl|cfb|cbb|sec|big ten|acc|matchup|standings|defense|offense|touchdown|rebounds?|home runs?|buyout|signee|commits?|depth chart|freshman|sophomore|junior|senior|guard|forward|center|pitcher|striker|routs?|beats?|defeat\w*|upsets?|tops|edges|downs|advances?|wins?|loss|lost|win|upset|rally|comeback|overtime|halftime|vs\.?|versus|game|star)\b|\b\d{1,3}[-–]\d{1,3}\b/i;
+const EXCL_DOMAIN = /\b(derby|racing|thoroughbred|horse|horses|stud|crestwood|stallion|breeders|sportsbook|betting|promo code|bonus bet|odds boost|legislature|governor|senate|house bill|lawmakers?|ballot|zoo)\b/i;
+
+function teamMatches(text, t) {
+  const m = (t.match || '').toLowerCase();
+  if (!m || !wordHit(text, m)) return false;
+  if (AMBIG_PLACE.has(m)) return LEAGUE_LEX.test(text) && !EXCL_DOMAIN.test(text);
+  return true;
+}
+
 // Whole-word containment: `m` must be bounded by non-alphanumerics (or string ends) at both sides,
 // so "clemson" does not match "clemsonville" and a team's short name matches as a real word.
 function wordHit(text, m) {
@@ -32,7 +48,7 @@ export function favScore(item, teams, { nicheKws = [] } = {}) {
     if (!m) continue;
     // A stick-and-ball team never badges a racing/golf story (the Kentucky-Derby false match).
     if (niche && !NICHE_SPORTS.has((t.sport || '').toLowerCase())) continue;
-    if (wordHit(text, m)) n++;
+    if (teamMatches(text, t)) n++; // W4g: ambiguous place names require a league term, no excluded domain
   }
   return n;
 }
@@ -48,7 +64,7 @@ export function favTeamName(item, teams, { nicheKws = [] } = {}) {
     const m = (t.match || '').toLowerCase();
     if (!m) continue;
     if (niche && !NICHE_SPORTS.has((t.sport || '').toLowerCase())) continue;
-    if (wordHit(text, m)) return t.name || t.team || (t.match ? t.match.replace(/\b\w/g, c => c.toUpperCase()) : null);
+    if (teamMatches(text, t)) return t.name || t.team || (t.match ? t.match.replace(/\b\w/g, c => c.toUpperCase()) : null);
   }
   return null;
 }

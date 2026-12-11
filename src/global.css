@@ -3218,8 +3218,11 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .toh-card-noimg .toh-dek{color:var(--text2);text-shadow:none;opacity:1;}
 /* U4c: "why it matters" chip — solid accent pill on the hero (readable over media and on a no-image
    card); a quiet accent token inline in the compact rows' meta. Tokens only. */
-.toh-why{display:inline-block;font-family:var(--font-sans);font-size:var(--fs-label);font-weight:700;letter-spacing:0.02em;color:var(--on-accent);background:var(--accent);padding:2px 8px;border-radius:var(--radius-full);margin:0 0 6px;}
-.toh-why-inline{color:var(--accent);font-weight:700;}
+/* W4c: the hero "why" is now the same small inline caps chip as the compact rows — accent caps in
+   the meta line, no full-width fill bar. (.toh-why, the old block accent pill, is retired.) */
+.toh-why-inline{color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:0.04em;font-size:var(--fs-label);}
+/* over a photo the meta line is white; keep the why legible there (on-media), accent on surface cards. */
+.toh-card-lead .toh-why-inline{color:var(--on-media);}
 /* G7f item 2: no-image lead — typographic (D5 style), NOT a giant watermark. Surface
    card, small-caps source kicker + oversized serif headline in ink. */
 .toh-card-noimg{background:var(--surface);border:1px solid var(--border);}

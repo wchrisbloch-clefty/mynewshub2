@@ -7,6 +7,7 @@ import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from 'rea
 import { ChevronDown, ExternalLink, Star, Trophy, X as XIcon } from 'lucide-react';
 import { SourceImage, hasUsableImage } from '../source-image';
 import { pickHero } from '../importance'; // V2.1b: Sports hero by importance, not image
+import { rankSportsTop } from '../sports-rank/select'; // W4f: Top Stories by importance, ≤24h, ≤2 consecutive/source
 import { StateOfPlay, selectStateOfPlay } from '../state-of-play';
 import { strictEligible } from '../ranking'; // AI1.1: fan hot-takes can't lead Sports SoP
 import { SnapshotCard } from '../snapshot-card';
@@ -263,14 +264,20 @@ export function SportsPage({ ctx }) {
     const sopKeys = new Set(sopTopList.map(storyKey));
     const sopHasRows = sopTopList.length >= 3; // the up-front card renders only with a real list
     const feedAfterSop = feedItems.filter(a => !sopKeys.has(storyKey(a)));
-    // The hero grid (gn-row) and the list below it draw from the SoP-claimed remainder, so they are
+    // W4f: on the main Sports view, order the Top-Stories remainder by IMPORTANCE (≤24h, ≤2 consecutive
+    // rows per source, betting/DFS sunk by the −40 penalty) so the 12-outlet story leads a betting promo
+    // or a 2-day-old bracketology item. A followed-team view keeps its fav/recency order.
+    const topOrdered = activeTeam
+      ? feedAfterSop
+      : rankSportsTop(feedAfterSop, { now: Date.now(), followedTeams: teams || [], keywords: SPORT_KWS[sportTab] || [] });
+    // The hero grid (gn-row) and the list below it draw from this ordered remainder, so they are
     // disjoint from each other AND from State of Play. The grid takes its 3 cards image-first.
-    const showGrid = !activeTeam && feedAfterSop.length > 0;
+    const showGrid = !activeTeam && topOrdered.length > 0;
     const gridCards = showGrid
-      ? feedAfterSop.slice(0, 6).filter(a => a.img).slice(0, 3).concat(feedAfterSop.slice(0, 6).filter(a => !a.img)).slice(0, 3)
+      ? topOrdered.slice(0, 6).filter(a => a.img).slice(0, 3).concat(topOrdered.slice(0, 6).filter(a => !a.img)).slice(0, 3)
       : [];
     const gridKeys = new Set(gridCards.map(storyKey));
-    const listItems = (activeTeam ? feedItems : feedAfterSop.filter(a => !gridKeys.has(storyKey(a)))).slice(0, 30);
+    const listItems = (activeTeam ? feedItems : topOrdered.filter(a => !gridKeys.has(storyKey(a)))).slice(0, 30);
 
     // League pills are text-only (Pass J item 7): lucide-react has no per-league
     // glyphs and emoji rendered inconsistently. Team pills below carry real icons
@@ -487,7 +494,7 @@ export function SportsPage({ ctx }) {
             <div className="team-hub-header">
               <div>
                 <div className="team-hub-title">{activeTeam.emoji} {activeTeam.team}</div>
-                <div className="team-hub-count">{sportItems.length} stories found · {activeTeam.league?.toUpperCase()}</div>
+                <div className="team-hub-count">{activeTeam.league?.toUpperCase()}</div>
               </div>
               <div style={{display:'flex',alignItems:'center',gap:'8px'}}>
                 {activeTeam.espnUrl && <a className="team-hub-link" href={activeTeam.espnUrl} target="_blank" rel="noreferrer"><span>ESPN</span> <ExternalLink size={12} aria-hidden="true" style={{verticalAlign:"-1px"}}/></a>}
