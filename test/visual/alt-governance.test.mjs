@@ -33,7 +33,7 @@ async function render(showAlt) {
   await p.evaluate(() => window.__nav && window.__nav('general'));
   await p.waitForTimeout(3000);
   const r = await p.evaluate(t => ({
-    chip: [...document.querySelectorAll('.snap-alt')].filter(e => (e.textContent || '').includes('Alternative perspective')).length,
+    chip: [...document.querySelectorAll('.snap-persp')].filter(e => /alt view/i.test(e.textContent || '')).length,
     inFeedCard: [...document.querySelectorAll('[class*="snap"]')].some(c => (c.textContent || '').includes(t)),
     inSopOrTop: [...document.querySelectorAll('.sop-item-title, [class*="toh"]')].some(c => (c.textContent || '').includes(t)),
     anyVisible: [...document.querySelectorAll('*')].some(n => [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.includes(t))),
@@ -46,7 +46,7 @@ const on = await render(true);
 log(on.anyVisible, 'alt item is present when Show-alt is ON');
 log(on.inFeedCard, 'alt item appears in a feed card (SnapshotCard), not a promoted module');
 log(!on.inSopOrTop, 'alt item never appears in State of Play or Top Stories (never leads/counts coverage)');
-log(on.chip >= 1, '"Alternative perspective" chip is shown on the alt item');
+log(on.chip >= 1, '"Alt view" perspective chip is shown on the alt item (W8)');
 
 const off = await render(false);
 log(!off.anyVisible, 'Show-alt OFF hides the alt item everywhere');

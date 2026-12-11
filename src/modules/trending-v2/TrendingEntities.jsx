@@ -15,7 +15,7 @@ export function TrendingEntities({ items = [], label = 'Trending', onOpen, max =
           <button key={r.key} className="trend-ent-row" onClick={() => onOpen && onOpen(r.key)} title={r.term}>
             <span className="trend-ent-rank" aria-hidden="true">{i + 1}</span>
             <span className="trend-ent-term">{r.term}</span>
-            <span className="trend-ent-bar" aria-hidden="true"><span style={{ width: `${Math.round(r.weight * 100)}%` }}/></span>
+            <span className="trend-ent-bar" aria-hidden="true"><span className={`trend-ent-fill w${Math.max(1, Math.round(r.weight * 10))}`}/></span>
           </button>
         ))}
       </div>

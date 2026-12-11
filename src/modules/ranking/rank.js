@@ -36,7 +36,7 @@ const CORE = new Set([
   'Sports Illustrated', 'Bleacher Report',
 ]);
 const FAN = new Set(['The Spun', 'OutKick', '247Sports', 'On3 Recruiting']);
-const ALT = new Set(['The Daily Wire', 'ZeroHedge', 'Watcher Guru']);
+const ALT = new Set(['The Daily Wire', 'ZeroHedge', 'Watcher Guru', 'Breitbart', 'Breitbart News']); // W8: Breitbart → alt (controversial, included + labelled, never leads/breaks)
 const LOCAL = new Set([
   'KHOU Houston', 'Chron.com', 'Houston Public Media', 'ABC13 Houston', 'KPRC Houston',
   'Fox 26 Houston', 'Houston Business Journal',
