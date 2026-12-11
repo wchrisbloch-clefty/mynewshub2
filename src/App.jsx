@@ -3752,6 +3752,31 @@ function BriefingSkeleton() {
   );
 }
 
+// V3.2: skeleton shell for the lazy Trending / Radar chunks — shown as the Suspense fallback so a
+// pick paints structure in ≤150ms (two labelled lane headers + rows) instead of a blank, then the
+// real content swaps in when the chunk resolves. Reserves height so the swap causes no layout shift.
+function TrendRadarSkeleton() {
+  return (
+    <div className="page"><div className="today-flow" style={{ maxWidth: '780px' }} aria-busy="true">
+      <div className="pod-skel-line" style={{ width: '200px', height: '26px', margin: '0 0 16px' }}/>
+      {Array.from({ length: 2 }).map((_, lane) => (
+        <div key={lane} style={{ marginBottom: '24px' }}>
+          <div className="pod-skel-line" style={{ width: '140px', height: '13px', margin: '0 0 12px' }}/>
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '14px' }}>
+              <div className="pod-skel-line" style={{ width: '18px', height: '18px', flexShrink: 0 }}/>
+              <div style={{ flex: 1 }}>
+                <div className="pod-skel-line" style={{ width: `${70 - i * 6}%`, height: '14px', marginBottom: '5px' }}/>
+                <div className="pod-skel-line" style={{ width: '40%', height: '11px' }}/>
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div></div>
+  );
+}
+
 // D6: per-page manual refresh control. A small "↻ Updated Nm ago" BUTTON in the
 // page header (never floating). Tapping calls onRefresh for that page only and the
 // stamp updates. Renders whenever onRefresh is given — even before the first stamp
@@ -3888,7 +3913,10 @@ function PriorityNav({ tab, onPick, labels, classes }) {
           onPointerEnter={()=>moreItems.forEach(prefetchPage)} onFocus={()=>moreItems.forEach(prefetchPage)}
           onClick={()=>{ markInteraction('more.open'); setMenuOpen(o=>{
             const next = !o;
-            if (next) { const b = moreBtnRef.current; if (b) { const r = b.getBoundingClientRect(); setMenuPos({ top: Math.round(r.bottom + 2), right: Math.round(Math.max(8, window.innerWidth - r.right)) }); } }
+            if (next) { const b = moreBtnRef.current; if (b) { const r = b.getBoundingClientRect(); setMenuPos({ top: Math.round(r.bottom + 2), right: Math.round(Math.max(8, window.innerWidth - r.right)) }); }
+              // V3.2: on OPEN, idle-prefetch the destination chunks (Trending/Radar included). Hover already
+              // warms them on desktop; this covers touch, where there is no pointer-enter before the pick.
+              try { const ric = window.requestIdleCallback || (fn => setTimeout(fn, 1)); ric(() => moreItems.forEach(prefetchPage)); } catch { moreItems.forEach(prefetchPage); } }
             recordMoreTrace({ type: 'click', openBefore: o, openAfter: next, items: moreItems.length });
             return next;
           }); }}>
@@ -7545,7 +7573,7 @@ export default function App() {
               }}/>}
               {tab==='finance'&&<FinancePage/>}
               {tab==='trending'&&(
-                <Suspense fallback={null}>
+                <Suspense fallback={<TrendRadarSkeleton/>}>
                   <TrendingV2Section variant="page" articles={Object.values(arts).flat()} interests={interests}
                     onFollow={(t)=>{ if(t&&t.term) toggleTopic(t.term); }}
                     onMute={(term)=>setInterestFlag(interestId('topic', term), { muted: true })}
@@ -7553,7 +7581,7 @@ export default function App() {
                 </Suspense>
               )}
               {tab==='radar'&&(
-                <Suspense fallback={null}>
+                <Suspense fallback={<TrendRadarSkeleton/>}>
                   <RadarPage articles={Object.values(arts).flat()} interests={interests} voices={voices}
                     onAddKeyword={(title)=>{ const kw=(title||'').split(/\s+/).slice(0,3).join(' '); if(kw) toggleTopic(kw); }}
                     onOpenItem={(t)=>{ if(t&&t.matchedKey){ /* open the cluster via search */ setSearch((t.term||'').toLowerCase()); setTab('general'); } }}/>
