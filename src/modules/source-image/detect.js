@@ -49,7 +49,13 @@ export function isGenericCard(src) {
   if (!src) return false;
   return GENERIC_CARD_PATTERNS.some(re => re.test(src)) || GENERIC_TOKEN_PATTERNS.some(re => re.test(src));
 }
-export function hasUsableImage(src) { return !!src && !isVideoUrl(src) && !isGenericCard(src); }
+// V2.1: a logo / sprite / placeholder / default / avatar / icon URL is never a content photo — treat
+// it as no image (CB: Energy "gomining"/"edgeconnex" rows used cropped company LOGOS as thumbnails).
+// The token must be bounded by a path separator / dot / dash / underscore so "iconic", "logout" and
+// "default-share-card" (handled by generic-card) don't false-match.
+const LOGO_LIKE_RE = /(?:^|[/_.\-])(logos?|sprites?|placeholders?|defaults?|avatars?|icons?)(?:[/_.\-]|$)/i;
+export function isLogoLikeUrl(src) { return !!src && LOGO_LIKE_RE.test(String(src)); }
+export function hasUsableImage(src) { return !!src && !isVideoUrl(src) && !isGenericCard(src) && !isLogoLikeUrl(src); }
 
 // ADD-3.3: an image URL repeated across >= `min` items is a shared stock/placeholder → treat as
 // missing. PURE: returns a Set of the offending URLs given the item list.
