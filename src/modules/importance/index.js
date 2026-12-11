@@ -9,6 +9,19 @@
 // Each part is returned under `parts` for the ?debug=1 `importance` block.
 import { rankOf } from '../ranking/rank.js';
 import { isAggregatorSource } from '../breaking/index.js';
+import { excludeFromBreadth } from '../opinion/index.js';
+
+// V2.3: significant title tokens (lowercased words ≥4 chars, minus a few fillers) for the breadth
+// cluster-purity check. A member counts toward breadth only if it shares ≥2 of these with the cluster
+// rep — so a loosely-related item that happens to share one name ("McLean") is not miscounted as
+// coverage. Kept tiny + local (no clustering-module coupling); case/punct-insensitive.
+const TOKEN_STOP = new Set(['this', 'that', 'with', 'from', 'have', 'will', 'your', 'about', 'after', 'over', 'into', 'what', 'when', 'they', 'them', 'than', 'then', 'says', 'said', 'amid', 'more', 'most', 'also', 'could', 'would', 'been', 'were', 'their']);
+function sigTokens(title) {
+  const out = new Set();
+  for (const w of String(title || '').toLowerCase().match(/[a-z0-9]{4,}/g) || []) if (!TOKEN_STOP.has(w)) out.add(w);
+  return out;
+}
+function sharedCount(a, b) { let n = 0; for (const t of a) if (b.has(t)) n++; return n; }
 
 // ── Source → breadth tier weight. A distinct REAL publisher counts; aggregators never do.
 // core wire/major = 1.0, specialist = 0.6, niche/fan/alt/local = 0.3.
@@ -23,14 +36,23 @@ function members(c) { return Array.isArray(c && c._clusterMembers) && c._cluster
 // Distinct real (non-aggregator) publishers in a cluster, with their best tier weight. U1.4 cluster
 // purity: a source outside the story's category does not count (the caller passes the cluster's
 // category; a 'CNBC Finance' on a sports story is dropped here).
-export function realOutlets(cluster, { category } = {}) {
+export function realOutlets(cluster, { category, repTitle } = {}) {
   const seen = new Map();
+  // V2.3: only apply the shared-token purity gate when the rep has ≥2 significant tokens of its own
+  // (a very short headline can't demand 2 shared). Members without a title are never gated by it.
+  const repTok = sigTokens(repTitle != null ? repTitle : (cluster && cluster.title));
+  const tokenGate = repTok.size >= 2;
   for (const m of members(cluster)) {
     const s = String((m && m.source) || '').trim();
     if (!s || isAggregatorSource(s)) continue;
     // cluster purity: if the member carries a category and it conflicts with the story's, skip it.
     const mc = (m && (m.cat || m._cat)) || '';
     if (category && mc && !sameCatFamily(mc, category)) continue;
+    // V2.3: opinion never counts as breadth (positively-identified only; a member with no URL/title
+    // is left alone). A member with a title that shares <2 significant tokens with the rep is a loose
+    // cluster join and is dropped from the coverage count (it still renders in the coverage list).
+    if (m && (m._opinion === true || excludeFromBreadth(m))) continue;
+    if (tokenGate && m && m.title && sharedCount(repTok, sigTokens(m.title)) < 2) continue;
     const w = tierWeight(s);
     if (!seen.has(s) || seen.get(s) < w) seen.set(s, w);
   }
@@ -65,7 +87,7 @@ export function categoryWeight(cluster, ctx = {}) {
   const cat = String((cluster && (cluster.cat || cluster._cat)) || ctx.cat || 'general').toLowerCase();
   if (COMMERCE_RE.test(t)) return 0;
   if (cat === 'sports') {
-    const outlets = ctx._outletCount != null ? ctx._outletCount : realOutlets(cluster, { category: 'sports' }).size;
+    const outlets = ctx._outletCount != null ? ctx._outletCount : realOutlets(cluster, { category: 'sports', repTitle: cluster && cluster.title }).size;
     if (ctx.followedHit || (ctx.isFinalOrChamp && outlets >= 6)) return 1.0;
     return 0.5;
   }
@@ -128,7 +150,7 @@ export function importanceScore(cluster, ctx = {}) {
   const category = String((cluster && (cluster.cat || cluster._cat)) || ctx.cat || 'general').toLowerCase();
   const t = text(cluster);
   const mems = members(cluster);
-  const outlets = realOutlets(cluster, { category });
+  const outlets = realOutlets(cluster, { category, repTitle: cluster && cluster.title });
   const outletCount = outlets.size;
   const weighted = [...outlets.values()].reduce((a, b) => a + b, 0);
 
