@@ -179,15 +179,25 @@ export function buildDeviceReport() {
       const rendered = (im) => !!(im && im.getAttribute && im.getAttribute('src') && (im.naturalWidth > 0 || !im.complete));
       const hasBg = (el) => { if (!el) return false; try { const b = getComputedStyle(el).backgroundImage; return !!b && b !== 'none' && /url\(/.test(b); } catch { return false; } };
       const imgOrBg = (el) => !!el && (rendered(el.querySelector && el.querySelector('img')) || rendered(el.matches && el.matches('img') ? el : null) || hasBg(el) || hasBg(el.querySelector && el.querySelector('.toh-img')));
-      const leadEl = document.querySelector('.toh-card-lead') || document.querySelector('.toh-strip .toh-lead-col');
-      const compactRows = [...document.querySelectorAll('.toh-compact-row')];
+      // W7: imagesRendered reflects what the eye sees in the MAIN column, counting every <img>.
+      const main = document.querySelector('.hub-main') || document.body;
+      const leadEl = main.querySelector('.toh-card-lead, .toh-card-noimg') || main.querySelector('.toh-strip .toh-lead-col');
+      const heroKind = !leadEl ? 'none' : (leadEl.classList.contains('toh-card-noimg') ? 'generic' : (imgOrBg(leadEl) ? 'photo' : 'generic'));
+      const thumbRows = [...main.querySelectorAll('.toh-compact-row, .snap-card .snap-thumb, .snap-thumb')];
+      const allImgs = [...main.querySelectorAll('img')];
+      const brokenImgs = allImgs.filter((im) => im.getAttribute('src') && im.complete && im.naturalWidth === 0).length;
       r.imagesRendered = {
-        leadHasImg: imgOrBg(leadEl),
-        leadSlotFilled: !!leadEl, // lead is always a filled slot (image OR designed no-image card)
-        compactSlots: compactRows.length,
-        compactRendered: compactRows.filter((row) => imgOrBg(row)).length,
-        emptySrcImgs: document.querySelectorAll('.toh-strip img[src=""]').length, // must be 0
+        heroKind,
+        thumbsExpected: thumbRows.length,
+        thumbsRendered: thumbRows.filter((row) => imgOrBg(row)).length,
+        mainImgs: allImgs.length,
+        brokenImgs,
+        emptySrcImgs: main.querySelectorAll('img[src=""]').length, // must be 0
       };
+      // W7: imageRejects — every image the guard rejected, with a reason histogram + a few samples.
+      const rej = (window.__dbg && window.__dbg.imageRejects) || [];
+      const byReason = {}; for (const x of rej) { const k = (x && x.reason) || 'unknown'; byReason[k] = (byReason[k] || 0) + 1; }
+      r.imageRejects = { count: rej.length, byReason, samples: rej.slice(0, 5) };
     } catch (e) { r.imagesRenderedError = String(e); }
   } catch (e) { r.error = String(e); }
   return r;

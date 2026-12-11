@@ -1736,6 +1736,12 @@ export function ogKnownBad(link) { return !link || !/^https:\/\//i.test(link) ||
 // T5 + V3.3: og-enrichment budget lives in a pure, unit-tested module (≤24 /api/extract per page load
 // globally AND ≤8 per category). OG_BUDGET_MAX is re-exported here only for the imagesInFeed _total label.
 const OG_BUDGET_MAX = OG_BUDGET_MAX_;
+// W7: is this link's og:image already in the fresh (<24h) cache? Cache hits make no /api/extract call,
+// so they are enriched for free and don't count against the enrichment budget.
+function ogCached(link) {
+  if (!link) return false;
+  try { const raw = localStorage.getItem(SK + 'og_' + link); if (!raw) return false; const c = JSON.parse(raw); return !!(c && Date.now() - c.at < 24 * 3600e3); } catch { return false; }
+}
 async function enrichImage(link) {
   if (!link || !/^https:\/\//i.test(link)) return { img: '', reason: 'insecure' };
   if (OG_BAD_HOST.test(_ogHost(link))) return { img: '', reason: 'gnews-skip' };
@@ -6603,10 +6609,16 @@ export default function App() {
     // S2: enrich only the TOP 24 image-less items, and NEVER attempt a known-bad/aggregator host or a
     // link that already failed this session (so wasted attempts = 0). The rest are counted as skipped.
     // T5: take from the GLOBAL ≤24/page-load budget (highest-priority rows first), not 24 per category.
+    // W7: a CACHED og result does not count against the cap (it makes no /api/extract call). Split the
+    // eligible rows into already-cached (enriched for free) and uncached (the only ones that consume
+    // the ≤24 global / ≤8 per-category budget). A category whose Top candidates are all imaged/cached
+    // therefore spends 0.
     const eligible = imgless.filter(a => !ogKnownBad(a.link));
-    const budgeted = ogBudgetTake(eligible.length, cat); // V3.3: pass the category so its take is capped at 8
+    const cachedRows = eligible.filter(a => ogCached(a.link));
+    const uncachedRows = eligible.filter(a => !ogCached(a.link));
+    const budgeted = ogBudgetTake(uncachedRows.length, cat); // V3.3: per-category ≤8; W7: uncached only
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.ogBudget = ogBudgetState(); } catch {} }
-    const toEnrich = eligible.slice(0, budgeted);
+    const toEnrich = [...cachedRows, ...uncachedRows.slice(0, budgeted)];
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; const IMG = (window.__dbg.images = window.__dbg.images || {}); IMG[cat] = { attempted: toEnrich.length, enriched: 0, failed: 0, skipped: imgless.length - toEnrich.length, reasonHistogram: {} }; IMG._total = (IMG._total || { attempted: 0, max: OG_BUDGET_MAX }); IMG._total.attempted += toEnrich.length; } catch {} }
     const enrichPaused = typeof window !== 'undefined' && window.__pauseEnrich > Date.now(); // S3.3
     if (toEnrich.length && !enrichPaused) {
