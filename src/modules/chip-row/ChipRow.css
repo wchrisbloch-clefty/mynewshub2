@@ -38,3 +38,32 @@
 .cat-chip.active .cat-chip-count{color:var(--on-accent);opacity:.85;}
 /* Narrow: drop count labels under 1100 to keep league rows to one short line (Sports). */
 @media(max-width:1099px){ .cat-chip-row.hide-count-narrow .cat-chip-count{display:none;} }
+
+/* V1 (AU): 24px edge fade on whichever side is clipped — the scroll affordance (set by ChipRow's
+   edge detection). mask uses luminance keywords, not theme colours. */
+.cat-chip-row.fade-r{-webkit-mask-image:linear-gradient(to right,black calc(100% - 24px),transparent);mask-image:linear-gradient(to right,black calc(100% - 24px),transparent);}
+.cat-chip-row.fade-l{-webkit-mask-image:linear-gradient(to left,black calc(100% - 24px),transparent);mask-image:linear-gradient(to left,black calc(100% - 24px),transparent);}
+.cat-chip-row.fade-l.fade-r{-webkit-mask-image:linear-gradient(to right,transparent,black 24px,black calc(100% - 24px),transparent);mask-image:linear-gradient(to right,transparent,black 24px,black calc(100% - 24px),transparent);}
+
+/* V1 (AU): executive underline-TAB variant (ESPN league bar / Yahoo influence). No pill borders or
+   fills; the active tab gets a 2px accent underline; counts are muted tabular numerals; a 1px hairline
+   runs under the whole row (border-bottom). Tab line = 44px (hit area from padding; visible text
+   ~20px); with the 1px hairline the row element is 45px. */
+/* 1px hairline under the row via border-bottom. The row is sticky+horizontal, so the conformance
+   BAND rules apply: no box-shadow and no background gradient — a plain border is the only allowed
+   divider. The row is therefore a 44px tab line + a 1px hairline (= 45px). */
+.cat-chip-row.tabs{gap:2px;padding:0;margin:0 0 10px;border-bottom:1px solid var(--border);}
+@media(min-width:768px){ .cat-chip-row.tabs{padding-top:0;padding-bottom:0;} }
+.cat-chip-row.tabs .cat-chip{
+  border:none;border-radius:0;background:transparent;
+  min-height:44px;padding:12px 12px;
+  font-size:var(--fs-body);font-weight:var(--fw-semibold);color:var(--text2);
+  position:relative;
+}
+@media(hover:hover){ .cat-chip-row.tabs .cat-chip:hover{color:var(--text);background:transparent;border-color:transparent;} }
+.cat-chip-row.tabs .cat-chip:active{transform:none;}
+.cat-chip-row.tabs .cat-chip.active{color:var(--text);font-weight:700;background:transparent;}
+.cat-chip-row.tabs .cat-chip.active::after{content:"";position:absolute;left:12px;right:12px;bottom:0;height:2px;background:var(--accent);}
+.cat-chip-row.tabs .cat-chip-count{font-size:var(--fs-meta);color:var(--text3);font-variant-numeric:tabular-nums;margin-left:4px;font-weight:var(--fw-medium);}
+.cat-chip-row.tabs .cat-chip.active .cat-chip-count{color:var(--text3);opacity:1;}
+.cat-chip-row.tabs .cat-chip-logo{border-radius:var(--radius-full);}
