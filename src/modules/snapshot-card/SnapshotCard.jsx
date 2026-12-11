@@ -19,7 +19,7 @@ import { useState } from 'react';
 import { hasUsableImage, imgReferrerPolicy, imageVerdict } from '../source-image';
 import { FollowSourceChip } from '../follow-source';
 import { TierBadge } from '../provenance';
-import { isAlt as isAltSource } from '../ranking';
+import { perspectiveOf, perspectiveLabel } from '../perspective';
 import { dekIsRedundant } from '../../../lib/titles.js'; // AP4: never show a snippet that repeats the headline
 import { freshMs } from '../freshness'; // AQ10.2: items < 15 min old show their age in the accent colour
 import './SnapshotCard.css';
@@ -31,9 +31,10 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   const [imgErr, setImgErr] = useState(false);
   const topKw = a.matchedKw?.[0] || null;
   const multi = a._clusterSize > 1;
-  // AF2.2: an item from an `alt` source (Daily Wire / ZeroHedge / Watcher Guru) carries a neutral
-  // "Alternative perspective" chip — never red, never implying coverage. Source-name based (rankOf).
-  const alt = isAltSource(a.source);
+  // W8: perspective chip — "Alt view" for controversial/alt outlets, "Satire" for satire. Never red,
+  // never implying coverage, never hidden/unlabelled. (Was the longer "Alternative perspective".)
+  const persp = perspectiveOf(a);
+  const perspLabel = perspectiveLabel(persp);
   // F2: a lead WITH an image renders as a hero — 16:9 cover image, a bottom-up dark
   // gradient, and the source + headline overlaid in white (meta in one fixed position).
   // The no-image lead keeps the D5 typographic treatment. Regular cards are unchanged.
@@ -63,7 +64,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
           <div className="snap-hero-overlay">
             <div className="snap-meta snap-hero-meta">
               <span className="snap-hero-source">{a.source}</span>
-              {alt && <span className="snap-alt">Alternative perspective</span>}
+              {persp && <span className={`snap-persp snap-persp-${persp}`}>{perspLabel}</span>}
               {opinionLabel && <span className="snap-opinion">{opinionLabel}</span>}
               {a.isAlert && <span className="snap-live">● LIVE</span>}
               <span className="snap-hero-time">{formatDate(a.pubDate)}</span>
@@ -84,7 +85,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
           {a.author && <span className="snap-byline">{a.author}</span>}
           {a.isAlert && <span className="snap-live">● LIVE</span>}
           <TierBadge item={a}/>
-          {alt && <span className="snap-alt">Alternative perspective</span>}
+          {persp && <span className={`snap-persp snap-persp-${persp}`}>{perspLabel}</span>}
           {opinionLabel && <span className="snap-opinion">{opinionLabel}</span>}
           {topKw && <span className="snap-tag">{topKw}</span>}
         </div>
