@@ -63,10 +63,15 @@ the sandbox proxy blocks.
 V3.4 Hacker-News feed (hnrss ok at 87ms — no swap); Watcher Guru quiet-tracking works; replacement
 URLs for Yahoo Finance / Axios / SI / Golf Monthly / Data Center Frontier stay NEEDS-CB.
 
-## W9b — V6 (SoP dead-code refactor)
-See the section committed with this report / the next commit. V6 removes `selectStateOfPlay`,
-`sopTopItems`, `sopShownKeys`, `liveSopTop` and rewires `houstonItems`/`dedupedFeed`/Connections'
-used-set, keeping `sop-removal-u4b` green and reclaiming the U-series bundle growth.
+## W9b — V6 (SoP dead-code refactor) — DEFERRED to a fresh session
+V6 removes `selectStateOfPlay`, `sopTopItems`, `sopShownKeys`, `liveSopTop` and rewires
+`houstonItems`/`dedupedFeed`/Connections' used-set (plan: `docs/sop-dedupe-refactor-plan.md` §1).
+**Not done in AV, by design.** The plan itself says to "do this alone, with care" — it is a delicate
+dedupe rewrite whose only payoff is bundle reclamation, and `main` is already **16% under the cap**
+(150,498 B vs 179,617 B), so the bytes are not needed. Attempting it at the tail of an 8-unit batch
+risks a user-facing feed-dup regression for no required gain, so it is left for a dedicated fresh
+session (its sole task), where the before/after deduped-feed-set assertion can be run carefully and
+`sop-removal-u4b` updated. Nothing in AV depends on it.
 
 ## NEEDS-CB after merge
 Hard-refresh iPad → `/?debug=1` → Run interaction test → Copy report → paste to booth; screenshot
