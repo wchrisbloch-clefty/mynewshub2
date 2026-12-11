@@ -158,7 +158,11 @@ export function importanceScore(cluster, ctx = {}) {
   // Recency (≤15): gentle decay, half-life 6h. Capped so it can't outweigh breadth.
   const lead = mems.reduce((best, m) => { const ts = new Date(m && m.pubDate).getTime(); return Number.isFinite(ts) && ts > best ? ts : best; }, 0) || new Date(cluster && cluster.pubDate).getTime() || now;
   const ageH = Math.max(0, (now - lead) / 3_600_000);
-  const recency = 15 * Math.pow(0.5, ageH / 6);
+  let recency = 15 * Math.pow(0.5, ageH / 6);
+  // V2.2: on a market-DOMINANT day the market-impact clusters don't decay out of the lead while the
+  // move is fresh — their recency floors at 80% of max, so a 5–6h-old "S&P sinks 2.9%" stays above a
+  // fresh soft story until the next session resets the quotes.
+  if (ctx.marketDominant && MACRO_RE.test(t)) recency = Math.max(recency, 0.8 * 15);
 
   // Penalties.
   let penalty = 0; const pen = [];

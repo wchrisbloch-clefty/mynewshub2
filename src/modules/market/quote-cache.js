@@ -35,3 +35,16 @@ export function marketMove(q = snapshot, { indexPct = 1, commodityPct = 3 } = {}
   moves.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
   return { moving: moves.length > 0, moves };
 }
+
+// V2.2: market-DAY DOMINANCE. A stronger bar than the banner: an index (S&P/Dow/Nasdaq) move ≥2% or a
+// commodity (oil/gas) move ≥4%. On such a day the top market cluster leads Home + takes a Breaking
+// slot, and market-impact clusters get a recency floor (they don't decay out of the lead overnight).
+// `moving` keeps the banner's ≥1%/≥3% bar. Returns the headline index/commodity moves for the report.
+export function marketMode(q = snapshot) {
+  const pct = sym => { const d = q && q[sym]; return d && Number.isFinite(d.pct) ? d.pct : null; };
+  const spx = pct('^GSPC'), dow = pct('^DJI'), nasdaq = pct('^IXIC'), oil = pct('CL=F'), gas = pct('NG=F');
+  const idxBig = [spx, dow, nasdaq].some(v => v != null && Math.abs(v) >= 2);
+  const cmdBig = [oil, gas].some(v => v != null && Math.abs(v) >= 4);
+  const mm = marketMove(q);
+  return { active: idxBig || cmdBig, moving: mm.moving, moves: mm.moves, spx, dow, nasdaq, oil, gas };
+}
