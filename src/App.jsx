@@ -89,7 +89,7 @@ function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props}
 import { selectStateOfPlay, filterSopByCategory } from './modules/state-of-play/select.js';
 import { rankHomeTop } from './modules/top-stories/select';
 import { importanceScore, whyItMatters as impWhy, pickHero } from './modules/importance'; // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
-import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMove } from './modules/market/quote-cache'; // U4c3: share the ticker's quotes with the importance context + banner
+import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
@@ -5044,9 +5044,14 @@ function FeedPage({ cat, ctx }) {
     // winner has no usable image). An image never changes rank — so a 1-day-old photo story no longer
     // out-ranks a fresh, widely-covered text story. Falls back to the old score-based selectHero, then
     // the first image item, so the lead never disappears.
+    // U4c3/V2.2: subscribe to the shared market-quote snapshot (written by the header ticker). `mkt`
+    // carries the banner movers (moves), the banner trigger (moving, ≥1%/≥3%) and the DOMINANCE
+    // trigger (active, ≥2%/≥4%). Declared before the hero so market-day dominance reaches it too.
+    const [mkt, setMkt] = useState(() => marketMode(getMarketQuotes()));
+    useEffect(() => { const u = () => setMkt(marketMode(getMarketQuotes())); u(); return subscribeMarketQuotes(u); }, []);
     const _heroNow = Date.now();
     const _heroPick = pickHero(activeFilteredItems.filter(a => !isAltSource(a.source)),
-      { now: _heroNow, cat, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: false },
+      { now: _heroNow, cat, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: mkt.moving, marketDominant: mkt.active },
       { storyKey, usableImage: hasUsableImage, now: _heroNow });
     const catLead = (_heroPick && _heroPick.hero)
       || selectHero(heroItems, { now: _heroNow, coverageOf, scoreOf: a => scoreStory(a, { cat, now: _heroNow, majorEvent: isMajorLocalEvent(a) }) })
@@ -5055,10 +5060,6 @@ function FeedPage({ cat, ctx }) {
 
     const isHome = cat === 'general';
     const catKws = kw[cat] || [];
-    // U4c3: subscribe to the shared market-quote snapshot (written by the header ticker). When the
-    // market is moving, macro stories get the +15 importance boost and the market-move banner shows.
-    const [mktMove, setMktMove] = useState(() => marketMove(getMarketQuotes()));
-    useEffect(() => { const u = () => setMktMove(marketMove(getMarketQuotes())); u(); return subscribeMarketQuotes(u); }, []);
 
     // ── CROSS-MODULE DEDUP (Pass I item 1) ──────────────────────────────────────
     // A story placed in a top-of-page module is excluded from every other module
@@ -5085,7 +5086,7 @@ function FeedPage({ cat, ctx }) {
         // marketTrigger is false here (the live S&P quote lives in the ticker component, out of this
         // scope) — breadth+category still lift a widely-covered macro story; the +15 market boost and
         // the market banner are NEEDS-DEVICE until the quote is plumbed through.
-        const impCtx = { now: Date.now(), marketTrigger: mktMove.moving, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] };
+        const impCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] };
         const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c })));
         const outletCount = {};
         const membersByKey = new Map(); // U1: group a cluster's members (source/pubDate/cat) for importance
@@ -5135,7 +5136,7 @@ function FeedPage({ cat, ctx }) {
       // pages too. Score a bounded window (the already-ranked top of the feed) to keep it cheap.
       const catMembers = new Map();
       for (const a of feedItems) { const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); catMembers.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat || cat }); }
-      const catImpCtx = { now: Date.now(), marketTrigger: mktMove.moving, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
+      const catImpCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
       const withImp = a => { const k = storyKey(a); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts }; };
       const lead = withImp(catLead);
       const seen = new Set([storyKey(catLead)]);
@@ -5143,7 +5144,7 @@ function FeedPage({ cat, ctx }) {
       for (const a of feedItems.slice(0, 20)) { const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); ranked.push(withImp(a)); }
       ranked.sort((x, y) => (y.importance || 0) - (x.importance || 0));
       return [lead, ...ranked.slice(0, 5)];
-    }, [isHome, catLead, feedItems, arts, kw, teams, cat, mktMove]);
+    }, [isHome, catLead, feedItems, arts, kw, teams, cat, mkt]);
     // R2: hold the chosen Top Stories + order once the first full set has rendered, so late
     // feeds don't reorder/replace what's above the fold (they flow to the sections instead, and
     // are picked up on the next refresh). Home commits once it reaches 6 cross-category picks;
@@ -5183,8 +5184,19 @@ function FeedPage({ cat, ctx }) {
         if (isMergedBiz && (b.cat === 'business' || b.cat === 'finance')) return true;
         return kwMatch(b, cat).length > 0;
       };
-      return breakingItems.filter(relevant).filter(b => !topStoryKeys.has(storyKey(b))).slice(0, 3);
-    }, [breakingItems, cat, isHome, isMergedBiz, topStoryKeys, kw, kwMatch]);
+      const base = breakingItems.filter(relevant).filter(b => !topStoryKeys.has(storyKey(b))).slice(0, 3);
+      // V2.2: a market-DOMINANT day must surface a market story in the Breaking strip (CB: a −3% day
+      // had "no market item" in Breaking — a crash IS breaking). If Breaking has no macro row, inject
+      // the top market story: a distinct one if available, else the slot-1 market story itself.
+      if (!(isHome && mkt.active)) return base;
+      const MACRO_RX = /\b(s&p|nasdaq|dow|fed|federal reserve|rate (?:hike|cut)|interest rate|inflation|cpi|tariff|oil price|gas price|recession|yields?|stocks?|wall street|jerome powell)\b/i;
+      const isMacro = b => MACRO_RX.test(((b && b.title) || '') + ' ' + ((b && b.desc) || ''));
+      if (base.some(isMacro)) return base;
+      const macro = breakingItems.filter(relevant).find(b => isMacro(b) && !topStoryKeys.has(storyKey(b)))
+        || activeFilteredItems.find(a => isMacro(a) && !topStoryKeys.has(storyKey(a)) && (coverageOf(a).core || 0) >= 3)
+        || activeFilteredItems.find(a => isMacro(a) && (coverageOf(a).core || 0) >= 3);
+      return macro ? [macro, ...base].slice(0, 3) : base;
+    }, [breakingItems, cat, isHome, isMergedBiz, topStoryKeys, kw, kwMatch, mkt, activeFilteredItems]);
     // R2: hold the State-of-Play breaking rows stable the same way as Top Stories, so a late
     // breaking story streaming in from another category doesn't reorder the visible rows (it is
     // picked up on the next refresh). Same selection rules / max 3 / dedupe against Top Stories.
@@ -5515,7 +5527,7 @@ function FeedPage({ cat, ctx }) {
               </div>
             </div>
           );
-          const breaking = <><BreakingStrip items={catBreaking} onRead={onRead} formatDate={fmtDate}/><MarketMoveBanner move={mktMove}/></>;
+          const breaking = <><BreakingStrip items={catBreaking} onRead={onRead} formatDate={fmtDate}/><MarketMoveBanner move={mkt}/></>;
           const topStories = (topStoriesCommitted || !isLoading) && topStoryItems.length
             ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoryItems} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (isLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
