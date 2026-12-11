@@ -42,6 +42,7 @@ import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (
 import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinion';
 import { ogBudgetTake, ogBudgetState, OG_BUDGET_MAX as OG_BUDGET_MAX_ } from './modules/og-budget';
+import { sourceStatus } from './modules/source-health/status';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 import { CoveragePips } from './modules/coverage-pips'; // AI5.4: coverage pips + freshness dot
 import { CoverageStack } from './modules/coverage-stack'; // AI4.1: hero coverage stack (other outlets)
@@ -6536,7 +6537,13 @@ export default function App() {
       hUpdates[f.name]=okFresh?(ms<4000?'green':'yellow'):(stale?'yellow':'red');
       const rc=skipped?'skipped':(reason||(okFresh?'':'empty'));
       fhUpdates[f.name]={code:status||0, ok, reason:rc, usedFallback:!!usedFallback, stale};
-      srcDbg.push({ id:f.url, name, category:cat, status: okFresh?'ok':(stale?'stale':(skipped?'skipped':'down')), reason: stale?`stale(${lgcAge}m)`:rc, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
+      // V5b: QUIET vs DOWN. A source that fetched cleanly (no transport error, HTTP <400) but returned
+      // 0 fresh items is QUIET (reachable, nothing new) — not down. Watcher Guru goes quiet for long
+      // stretches; conflating that with "down" made the health table cry wolf. Session quiet-tracking
+      // accumulates the names so the report shows which sources were persistently quiet this session.
+      const st = sourceStatus({ okFresh, stale, skipped, reason, status });
+      srcDbg.push({ id:f.url, name, category:cat, status: st, reason: stale?`stale(${lgcAge}m)`:rc, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
+      if (DEBUG && typeof window !== 'undefined' && (st === 'quiet' || st === 'down')) { try { window.__dbg = window.__dbg || {}; const q = (window.__dbg.quietSources = window.__dbg.quietSources || {}); const e = q[name] || { quiet: 0, down: 0, cat }; e[st]++; q[name] = e; } catch {} }
       used.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined});});
     });
     // AQ5: a trailing " - X" / " | X" that repeats on ≥3 items in this set is a publisher/section tag

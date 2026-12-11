@@ -77,7 +77,10 @@ export function buildDeviceReport() {
     try {
       const s = (typeof window !== 'undefined' && window.__dbg && window.__dbg.sources) || null;
       r.sources = s;
-      if (s) { const hist = {}; let down = 0, stale = 0, ok = 0; for (const cat of Object.keys(s)) for (const row of s[cat]) { if (row.status === 'ok') { ok++; continue; } if (row.status === 'stale') stale++; else if (row.status === 'down') down++; const key = String(row.reason || 'empty').replace(/\(.*/, ''); hist[key] = (hist[key] || 0) + 1; } r.sourcesSummary = { ok, stale, down, reasonHistogram: hist }; }
+      if (s) { const hist = {}; let down = 0, stale = 0, ok = 0, quiet = 0; for (const cat of Object.keys(s)) for (const row of s[cat]) { if (row.status === 'ok') { ok++; continue; } if (row.status === 'stale') stale++; else if (row.status === 'down') down++; else if (row.status === 'quiet') quiet++; const key = String(row.reason || 'empty').replace(/\(.*/, ''); hist[key] = (hist[key] || 0) + 1; } r.sourcesSummary = { ok, stale, down, quiet, reasonHistogram: hist }; }
+      // V5b: session quiet-tracking — which sources were reachable-but-empty (quiet) vs errored (down)
+      // across this session, with per-source counts (Watcher Guru's long quiet stretches are visible).
+      r.quietSources = (typeof window !== 'undefined' && window.__dbg && window.__dbg.quietSources) || null;
     } catch (e) { r.sourcesError = String(e); }
     const main = document.querySelector('.hub-main');
     r.headerHeight = main ? Math.round(main.getBoundingClientRect().top + window.scrollY) : null;
