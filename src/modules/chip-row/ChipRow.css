@@ -47,9 +47,12 @@
 
 /* V1 (AU): executive underline-TAB variant (ESPN league bar / Yahoo influence). No pill borders or
    fills; the active tab gets a 2px accent underline; counts are muted tabular numerals; a 1px hairline
-   runs under the whole row (via box-shadow so it adds no height). Whole row = one 44px tab (hit area
-   from padding; visible text ~20px). */
-.cat-chip-row.tabs{gap:2px;padding:0;margin:0 0 10px;box-shadow:inset 0 -1px 0 var(--border);}
+   runs under the whole row (border-bottom). Tab line = 44px (hit area from padding; visible text
+   ~20px); with the 1px hairline the row element is 45px. */
+/* 1px hairline under the row via border-bottom. The row is sticky+horizontal, so the conformance
+   BAND rules apply: no box-shadow and no background gradient — a plain border is the only allowed
+   divider. The row is therefore a 44px tab line + a 1px hairline (= 45px). */
+.cat-chip-row.tabs{gap:2px;padding:0;margin:0 0 10px;border-bottom:1px solid var(--border);}
 @media(min-width:768px){ .cat-chip-row.tabs{padding-top:0;padding-bottom:0;} }
 .cat-chip-row.tabs .cat-chip{
   border:none;border-radius:0;background:transparent;
