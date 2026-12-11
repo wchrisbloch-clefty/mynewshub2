@@ -17,6 +17,7 @@ import { selectSportsBreaking } from './breaking-select'; // AF4.2: Breaking-in-
 import { LocalTeamsPanel } from '../local-teams'; // AI4.3: local teams headlines panel (sports chunk)
 import { favScore } from './fav'; // T3: whole-word, niche-aware "★ MY TEAMS" badge scoring
 import { clusterStories } from '../clustering'; // T3: was used on Tier-3 team pages but never imported (ReferenceError)
+import { ChipRow } from '../chip-row/ChipRow'; // V1b: the shared executive tab bar (league row)
 
 // U4d: the Sports category page no longer renders the up-front State-of-Play card (SoP is removed
 // from every category page). The selection (selectStateOfPlay) still runs — only the render is gated,
@@ -301,7 +302,7 @@ export function SportsPage({ ctx }) {
     // Keep the active subcategory chip scrolled into view (on load + on change).
     const sportTabsRef = useRef(null);
     useEffect(() => {
-      const el = sportTabsRef.current?.querySelector('.sport-tab.active');
+      const el = sportTabsRef.current?.querySelector('.cat-chip.active'); // V1b: league row is now ChipRow tabs
       if (el?.scrollIntoView) el.scrollIntoView({ inline:'center', block:'nearest', behavior:'smooth' });
     }, [sportTab]);
 
@@ -340,42 +341,47 @@ export function SportsPage({ ctx }) {
           </div>
         )}
 
-        {/* ── LEAGUES — phone: scrollable pill chips (unchanged). >=641 (P5): a wrapping grid of
-            equal outlined INDEX TILES carrying live counts ("NFL 12"); 0-count leagues are hidden
-            (except the selected one) and the selected tile is the filled navy pill. ── */}
-        <div className="sport-tabs sport-index" data-no-swipe ref={sportTabsRef}>
-          {SPORT_TABS.map(t => {
-            const n = leagueCounts[t.key] || 0;
-            // T3: hide a thin league (College Baseball) until it has ≥ minCount stories, unless it's
-            // the one currently selected (so a deep link doesn't render a dead tab).
-            if (t.minCount && n < t.minCount && sportTab !== t.key) return null;
-            const zero = n === 0 && t.key !== 'all';
-            return (
-              <button key={t.key}
-                className={`sport-tab ${sportTab===t.key?'active':''} ${zero?'is-zero':''}`}
-                aria-label={t.full || t.label}
-                onClick={()=>{setSportTab(t.key); setActiveTeam(null); setTimeout(scrollToFeed,80);}}>
-                {SHOW_CHIP_ICONS && t.icon && <CatIcon icon={t.icon}/>}
-                <span className="sport-tab-label">{t.label}</span>
-                <span className="sport-tab-count" aria-label={`${n} stories`}>{n}</span>
-              </button>
-            );
-          })}
+        {/* ── LEAGUES (V1b) — the shared executive underline-TAB bar (ChipRow variant="tabs"), the
+            same component as every category's sub-topic row. Counts are muted tabular numerals. A thin
+            league (College Baseball, minCount) and 0-count leagues are hidden unless selected. ── */}
+        <div ref={sportTabsRef}>
+          <ChipRow
+            variant="tabs"
+            ariaLabel="Leagues"
+            showIcons={SHOW_CHIP_ICONS}
+            active={sportTab}
+            onSelect={(k)=>{ setSportTab(k); setActiveTeam(null); setTimeout(scrollToFeed,80); }}
+            items={SPORT_TABS.filter(t => {
+              if (t.key === 'all' || sportTab === t.key) return true;
+              const n = leagueCounts[t.key] || 0;
+              if (t.minCount && n < t.minCount) return false; // T3: thin league hidden until it fills
+              return n > 0;                                    // 0-count leagues hidden (except selected)
+            }).map(t => ({
+              key: t.key, label: t.label, title: t.full || t.label,
+              icon: t.icon,
+              count: t.key === 'all' ? undefined : (leagueCounts[t.key] || 0),
+            }))}
+          />
         </div>
 
-        {/* ── MY TEAMS — followed teams as a pill ribbon (Yahoo Sports style). A pill
-            click routes into the existing team-hub (setActiveTeam → filtered feed +
-            ESPN/Team links). Order follows the user's My Teams (favorites) config. ── */}
+        {/* ── MY TEAMS strip (V1b, Yahoo "My Teams" influence) — a fixed "MY TEAMS" label on the left
+            then a horizontally-scrolling row of followed teams: a 20px ESPN logo (same source the
+            scoreboard loads; neutral monogram fallback, no coloured initials circle) + the short name,
+            no borders. A click routes into the existing team hub. Strip height ≤44px. ── */}
         {!teamName && !activeSrc && !search && followedTeams.length > 0 && (
-          <div className="sport-tabs my-teams-ribbon" data-no-swipe>
-            {followedTeams.map((t, i) => (
-              <button key={`${t.slug}-${t.league}-${i}`}
-                className={`sport-tab ${activeTeam && activeTeam.team===t.team && activeTeam.league===t.league ? 'active' : ''}`}
-                onClick={()=>{ setActiveTeam(activeTeam && activeTeam.team===t.team ? null : t); setTimeout(scrollToFeed,80); }}>
-                <TeamLogo name={t.team} league={t.league} size={16}/>
-                {t.team}
-              </button>
-            ))}
+          <div className="my-teams-strip" data-no-swipe aria-label="My Teams">
+            <span className="my-teams-strip-label">My Teams</span>
+            <div className="my-teams-strip-scroll">
+              {followedTeams.map((t, i) => (
+                <button key={`${t.slug}-${t.league}-${i}`}
+                  className={`my-teams-item${activeTeam && activeTeam.team===t.team && activeTeam.league===t.league ? ' active' : ''}`}
+                  title={t.team}
+                  onClick={()=>{ setActiveTeam(activeTeam && activeTeam.team===t.team ? null : t); setTimeout(scrollToFeed,80); }}>
+                  <TeamLogo name={t.team} league={t.league} size={20}/>
+                  <span className="my-teams-item-name">{t.team}</span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
