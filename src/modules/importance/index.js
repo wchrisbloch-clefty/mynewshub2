@@ -75,6 +75,36 @@ export function categoryWeight(cluster, ctx = {}) {
   return HARD_NEWS.test(t) ? 1.0 : 0.6;
 }
 
+// V2.1b: pick the HERO by IMPORTANCE, not by whether it has an image. Groups items into clusters by
+// storyKey, scores each cluster, and returns the highest-importance cluster whose lead is ≤ withinH
+// (24h) old — relaxing the age window only when fewer than `minCandidates` fresh clusters exist. An
+// image NEVER changes the rank; the winning cluster adopts a usable image from ANY of its members
+// (so a text-only lead still shows a sibling's photo), and `hasImage` tells the caller to render a
+// TEXT hero when none is usable. Pure, unit-tested (hero-importance-v2.test.mjs). ctx is importanceScore's.
+export function pickHero(items, ctx = {}, { storyKey, usableImage, now = Date.now(), withinH = 24, minCandidates = 5 } = {}) {
+  if (typeof storyKey !== 'function' || !Array.isArray(items) || !items.length) return null;
+  const usable = typeof usableImage === 'function' ? usableImage : (u => !!u);
+  const by = new Map();
+  for (const a of items) {
+    const k = storyKey(a);
+    let c = by.get(k);
+    if (!c) { c = { key: k, rep: a, members: [], img: null }; by.set(k, c); }
+    c.members.push({ source: a.source, pubDate: a.pubDate, cat: a.cat, title: a.title });
+    if (!c.img && usable(a.img)) c.img = a.img; // adopt a usable image from any member (image ≠ rank)
+  }
+  const clusters = [...by.values()].map(c => {
+    const imp = importanceScore({ title: c.rep.title, desc: c.rep.desc, cat: c.rep.cat, pubDate: c.rep.pubDate, _clusterMembers: c.members }, ctx);
+    const lead = c.members.reduce((best, m) => { const t = new Date(m.pubDate).getTime(); return Number.isFinite(t) && t > best ? t : best; }, 0) || now;
+    return { c, score: imp.score, ageH: Math.max(0, (now - lead) / 3_600_000) };
+  });
+  const fresh = clusters.filter(x => x.ageH <= withinH);
+  const pool = fresh.length >= minCandidates ? fresh : clusters; // only reach past 24h if too few fresh
+  pool.sort((a, b) => b.score - a.score || a.ageH - b.ageH);
+  const win = pool[0];
+  if (!win) return null;
+  return { hero: { ...win.c.rep, img: win.c.img || win.c.rep.img }, key: win.c.key, score: win.score, hasImage: usable(win.c.img) };
+}
+
 // U4c: "why it matters" — turn a score's `parts` into ONE short reason, for the chip on a Top
 // Story. Picks the single most salient driver; returns null when nothing is strong enough (never a
 // weak/filler chip). Pure, unit-tested (importance-u1.test.mjs).

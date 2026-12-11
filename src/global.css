@@ -1710,6 +1710,10 @@ body:not(.dark) .pill-bar{
   font-size:var(--fs-label);font-weight:700;letter-spacing:0.1em;
   padding:4px 10px;border-radius:var(--radius-sm);
 }
+/* V2.1b: a TEXT hero (no usable image) drops the image column → single-column, and the MY TEAMS
+   badge becomes an inline accent chip above the headline (no photo to overlay). */
+.sports-hero-noimg{grid-template-columns:1fr;}
+.sports-hero-fav-text{position:static;top:auto;left:auto;align-self:flex-start;background:var(--accent);color:var(--on-accent);margin-bottom:8px;}
 .sports-hero-text{display:flex;flex-direction:column;justify-content:center;}
 .sports-hero-title{
   /* P3: the Sports page hero is an editorial lead → serif (dense Sports rows go sans). */

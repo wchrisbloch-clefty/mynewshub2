@@ -5,7 +5,8 @@
 // App). Lazy-loaded + idle/hover-prefetched; a skeleton is the Suspense fallback.
 import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from 'react';
 import { ChevronDown, ExternalLink, Star, Trophy, X as XIcon } from 'lucide-react';
-import { SourceImage } from '../source-image';
+import { SourceImage, hasUsableImage } from '../source-image';
+import { pickHero } from '../importance'; // V2.1b: Sports hero by importance, not image
 import { StateOfPlay, selectStateOfPlay } from '../state-of-play';
 import { strictEligible } from '../ranking'; // AI1.1: fan hot-takes can't lead Sports SoP
 import { SnapshotCard } from '../snapshot-card';
@@ -227,8 +228,13 @@ export function SportsPage({ ctx }) {
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [teamName]);
 
-    const heroItems = sportItems.filter(a => a.img);
-    const lead = heroItems[0] || null;
+    // V2.1b: Sports hero = highest-IMPORTANCE cluster ≤24h, image-independent (was the first item that
+    // merely HAD an image — which let a 1-day-old Thoroughbred photo lead over a fresh 6-outlet NFL
+    // story). A text hero shows when the winner has no usable image.
+    const _heroPick = pickHero(sportItems,
+      { now: Date.now(), cat: 'sports', keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: false },
+      { storyKey, usableImage: hasUsableImage, now: Date.now() });
+    const lead = (_heroPick && _heroPick.hero) || sportItems.find(a => a.img) || sportItems[0] || null;
     // O4: one story once per PAGE. Dedupe the feed by storyKey (title-key, the same rule Home
     // uses) so a syndicated copy of the lead — or of another story — can't reappear as a list
     // row or a second grid card.
@@ -501,12 +507,17 @@ export function SportsPage({ ctx }) {
           <div className="feed-col">
             {/* Hero lead article */}
             {lead && (
-              <article className="sports-hero" onClick={()=>onRead(lead)}>
-                <div className="sports-hero-img">
-                  <SourceImage src={lead.img} variant="lead" className="cover-img" alt=""/>
-                  {lead._favTeam && <span className="sports-hero-fav">★ MY TEAMS · {lead._favTeam}</span>}
-                </div>
+              <article className={`sports-hero${hasUsableImage(lead.img) ? '' : ' sports-hero-noimg'}`} onClick={()=>onRead(lead)}>
+                {/* V2.1b: a TEXT hero (importance winner with no usable image) drops the image box
+                    entirely — no empty dark panel. The badge then rides above the headline. */}
+                {hasUsableImage(lead.img) && (
+                  <div className="sports-hero-img">
+                    <SourceImage src={lead.img} variant="lead" className="cover-img" alt=""/>
+                    {lead._favTeam && <span className="sports-hero-fav">★ MY TEAMS · {lead._favTeam}</span>}
+                  </div>
+                )}
                 <div className="sports-hero-text">
+                  {!hasUsableImage(lead.img) && lead._favTeam && <span className="sports-hero-fav sports-hero-fav-text">★ MY TEAMS · {lead._favTeam}</span>}
                   <h1 className="sports-hero-title">{lead.title}</h1>
                   {lead.desc && <p className="sports-hero-desc">{lead.desc}</p>}
                   <div className="sports-hero-meta">

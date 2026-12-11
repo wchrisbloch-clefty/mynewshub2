@@ -88,7 +88,7 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 import { selectStateOfPlay, filterSopByCategory } from './modules/state-of-play/select.js';
 import { rankHomeTop } from './modules/top-stories/select';
-import { importanceScore, whyItMatters as impWhy } from './modules/importance'; // U1/U4c: importance score + "why it matters" reason (aliased — a reader-panel whyItMatters already exists)
+import { importanceScore, whyItMatters as impWhy, pickHero } from './modules/importance'; // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMove } from './modules/market/quote-cache'; // U4c3: share the ticker's quotes with the importance context + banner
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
@@ -5040,12 +5040,17 @@ function FeedPage({ cat, ctx }) {
     // Stories pool below, so it surfaces only in the feed's "Latest" with its "Alternative
     // perspective" chip (SnapshotCard) — where the Show-alternative-perspective switch can hide it.
     const heroItems=activeFilteredItems.filter(a=>a.img && !isAltSource(a.source));
-    // ADD-8b: hero rule — prefer the highest-scoring cluster carried by >=2 core outlets within 6h,
-    // tie-broken toward a neutral wire headline (AP/Reuters). Falls back to the first image item so
-    // the lead never disappears when nothing yet clears the bar.
+    // V2.1b: the hero is the highest-IMPORTANCE cluster ≤24h, image-independent (a text hero when the
+    // winner has no usable image). An image never changes rank — so a 1-day-old photo story no longer
+    // out-ranks a fresh, widely-covered text story. Falls back to the old score-based selectHero, then
+    // the first image item, so the lead never disappears.
     const _heroNow = Date.now();
-    const catLead = selectHero(heroItems, { now: _heroNow, coverageOf,
-      scoreOf: a => scoreStory(a, { cat, now: _heroNow, majorEvent: isMajorLocalEvent(a) }) }) || heroItems[0] || null;
+    const _heroPick = pickHero(activeFilteredItems.filter(a => !isAltSource(a.source)),
+      { now: _heroNow, cat, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: false },
+      { storyKey, usableImage: hasUsableImage, now: _heroNow });
+    const catLead = (_heroPick && _heroPick.hero)
+      || selectHero(heroItems, { now: _heroNow, coverageOf, scoreOf: a => scoreStory(a, { cat, now: _heroNow, majorEvent: isMajorLocalEvent(a) }) })
+      || heroItems[0] || null;
     const feedItems=catLead?activeFilteredItems.filter(a=>a.link!==catLead.link):activeFilteredItems;
 
     const isHome = cat === 'general';
