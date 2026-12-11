@@ -236,6 +236,14 @@ body{
 .my-teams-item.active{color:var(--text);background:var(--surface2);}
 .my-teams-item .team-logo{width:20px;height:20px;}
 .my-teams-item-name{white-space:nowrap;}
+/* V1d: compact "My Teams" list after Top Stories (≤3 rows, ≤72px each) — replaces the 127px box. */
+.my-teams-list{margin:0 0 20px;}
+.my-teams-list-head{margin:0 0 8px;}
+.my-teams-row{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;background:transparent;border:none;border-top:1px solid var(--border);padding:10px 2px;cursor:pointer;max-height:72px;overflow:hidden;}
+.my-teams-row:first-of-type{border-top:none;}
+.my-teams-row-team{font-family:var(--font-sans);font-size:var(--fs-label);font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:var(--accent);}
+.my-teams-row-title{font-family:var(--font-serif);font-size:var(--fs-title);font-weight:500;color:var(--text);line-height:1.25;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;}
+.my-teams-row-meta{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);}
 /* ── Entity mini-hub header (Markets/Energy/etc.) ── */
 .entity-hub-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:var(--s4);padding-bottom:var(--s3);border-bottom:1px solid var(--border2);}
 .entity-hub-title{font-family:var(--font-serif);font-weight:700;font-size:var(--fs-lead);letter-spacing:-0.4px;color:var(--text);line-height:1.1;text-transform:capitalize;}
