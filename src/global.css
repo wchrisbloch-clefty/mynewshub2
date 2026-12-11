@@ -3228,9 +3228,10 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .toh-card-noimg{background:var(--surface);border:1px solid var(--border);}
 .toh-card-noimg .toh-img,.toh-card-noimg .toh-img-ph,.toh-card-noimg .toh-grad{display:none;}
 .toh-card-noimg .toh-body{position:relative;justify-content:center;padding:22px 24px;}
-/* W6: the photo-less hero headline is clamped to 3 lines and capped at 32px on wide screens, so a long
-   text hero no longer runs 5 lines tall. */
-.toh-card-noimg .toh-title{color:var(--text);text-shadow:none;font-size:var(--fs-hero);line-height:1.15;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
+/* W6: the photo-less hero headline is capped at 32px on wide screens and height-clamped to ~3 lines, so
+   a long text hero no longer runs 5 lines tall. A plain max-height clamp (not -webkit-box) keeps the
+   centered body's layout stable. Explicit margin-bottom guarantees separation from the dek. */
+.toh-card-noimg .toh-title{color:var(--text);text-shadow:none;font-size:var(--fs-hero);line-height:1.15;max-height:calc(1.15em * 3);overflow:hidden;margin:0 0 8px;}
 @media(min-width:1100px){ .toh-card-noimg .toh-title{font-size:min(var(--fs-hero),32px);} }
 .toh-card-noimg .toh-meta{color:var(--text3);}
 .toh-meta{font-size:var(--fs-meta);color:var(--text3);font-weight:500;font-family:var(--font-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;} /* X4a */
