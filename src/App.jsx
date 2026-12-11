@@ -40,7 +40,7 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fra
 import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (escapes .nav-tabs overflow:hidden clip)
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
 import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
-import { opinionLabel, contentClass } from './modules/opinion';
+import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinion';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 import { CoveragePips } from './modules/coverage-pips'; // AI5.4: coverage pips + freshness dot
 import { CoverageStack } from './modules/coverage-stack'; // AI4.1: hero coverage stack (other outlets)
@@ -5090,7 +5090,7 @@ function FeedPage({ cat, ctx }) {
         const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c })));
         const outletCount = {};
         const membersByKey = new Map(); // U1: group a cluster's members (source/pubDate/cat) for importance
-        for (const a of flat) { const k = storyKey(a); outletCount[k] = (outletCount[k] || 0) + 1; if (!membersByKey.has(k)) membersByKey.set(k, []); membersByKey.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat }); }
+        for (const a of flat) { const k = storyKey(a); outletCount[k] = (outletCount[k] || 0) + 1; if (!membersByKey.has(k)) membersByKey.set(k, []); membersByKey.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat, title: a.title, link: a.link, _opinion: excludeFromBreadth(a) }); }
         const byKey = new Map();
         const impByKey = new Map(); // U4c: key → {score, parts} so the picks carry importance for the chip + __dbg
         const pool = [];
@@ -5135,7 +5135,7 @@ function FeedPage({ cat, ctx }) {
       // order, and carry importance + _impParts so the why-it-matters chip and __dbg work on category
       // pages too. Score a bounded window (the already-ranked top of the feed) to keep it cheap.
       const catMembers = new Map();
-      for (const a of feedItems) { const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); catMembers.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat || cat }); }
+      for (const a of feedItems) { const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); catMembers.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat || cat, title: a.title, link: a.link, _opinion: excludeFromBreadth(a) }); }
       const catImpCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
       const withImp = a => { const k = storyKey(a); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
       const lead = withImp(catLead);
@@ -5166,7 +5166,7 @@ function FeedPage({ cat, ctx }) {
         score: a.importance,
         why: impWhy(a._impParts),
         components: a._impParts || null,
-        members: (a._members || []).map(m => ({ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat })),
+        members: (a._members || []).map(m => ({ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat, opinion: !!m._opinion })),
       }));
       window.__dbg.marketMode = { active: !!mkt.active, moving: !!mkt.moving, spx: mkt.spx ?? null, dow: mkt.dow ?? null, nasdaq: mkt.nasdaq ?? null, oil: mkt.oil ?? null, gas: mkt.gas ?? null };
       // V4: imagesRendered — what the eye actually sees up top. heroKind is 'image' only when slot 1

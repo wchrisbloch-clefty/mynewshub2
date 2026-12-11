@@ -14,7 +14,7 @@ export const OPINION_SOURCES = new Set([
   'Project Syndicate', 'The American Conservative', 'The Bulwark',
 ]);
 
-const OPINION_PATH_RE  = /\/(opinion|opinions|commentary|editorial|editorials|column|columns|op-ed|oped)(\/|$)/i;
+const OPINION_PATH_RE  = /\/(opinion|opinions|commentary|commentisfree|editorial|editorials|column|columns|op-ed|oped)(\/|$)/i;
 const ANALYSIS_PATH_RE = /\/(analysis)(\/|$)/i;
 // AI1.5: lifestyle / soft-feature sections, plus "Opinion:" / "Analysis:" title prefixes.
 const LIFESTYLE_PATH_RE = /\/(lifestyle|life-style|style|fashion|living|food|dining|travel|wellness|home-garden|horoscope|celebrity)(\/|$)/i;
@@ -44,6 +44,25 @@ export function contentClass(a) {
 export function opinionLabel(a) {
   const c = contentClass(a);
   return c === 'opinion' ? 'Opinion' : c === 'analysis' ? 'Analysis' : c === 'lifestyle' ? 'Lifestyle' : null;
+}
+
+// V2.3: a pipe-byline — a title that ends with " | Firstname Lastname" (2–4 capitalised words),
+// the shape a columnist/op-ed feed uses (e.g. Guardian "commentisfree" items, "… | Marina Hyde").
+// Used ONLY to keep such a piece from counting as breadth (see excludeFromBreadth); it is NOT the
+// visible Opinion label, because a pipe is also a plain source separator on some ordinary headlines.
+const PIPE_BYLINE_RE = /[|｜]\s*[A-Z][\p{L}.'’-]+(?:\s+[A-Z][\p{L}.'’-]+){1,3}\s*$/u;
+export function hasPipeByline(a) {
+  const title = (a && a.title) || '';
+  return PIPE_BYLINE_RE.test(title);
+}
+
+// V2.3 (AU): opinion must never inflate a cluster's breadth/coverage. An item is excluded from the
+// breadth count when it is classed opinion (path incl. /commentisfree/, section, or an OPINION_SOURCES
+// outlet) OR carries a pipe-byline. Purely subtractive: it only ever removes a positively-identified
+// opinion member, so a member without a URL/title (which cannot be classified) always still counts.
+export function excludeFromBreadth(a) {
+  if (!a) return false;
+  return contentClass(a) === 'opinion' || hasPipeByline(a);
 }
 
 // Excluded from Top now (kept in Latest). Opinion + lifestyle lead nothing; analysis is only mildly
