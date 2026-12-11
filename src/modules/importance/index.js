@@ -79,6 +79,12 @@ const MACRO_RE = /\b(fed|federal reserve|rate hike|interest rate|rate cut|inflat
 // Hard-news cue for the 'general' bucket (politics / world / economy / security / legal / disaster /
 // health) — one combined test; a match lifts category weight to 1.0.
 const HARD_NEWS = /\b(trump|biden|harris|congress|senate|white house|election|supreme court|doj|fbi|impeach|veto|ukraine|russia|israel|gaza|china|iran|nato|united nations|brexit|war|ceasefire|airstrike|fed|rate hike|inflation|recession|tariff|terror|attack|shooting|cyberattack|national security|pentagon|nuclear|missile|charged|indicted|arrested|convicted|sentenced|lawsuit|verdict|murder|homicide|fraud|probe|earthquake|hurricane|tornado|wildfire|flood|evacuat|explosion|collapse|derail|outbreak|pandemic|vaccine|cdc|fda|recall)\b/i;
+// V2.6: Energy hub relevance. CB is in Houston — oil & gas, power/utilities and data-center energy
+// stories are in-lane for the Energy vertical and earn hub weight even without an explicit keyword
+// follow. ENERGY_HUB is the broad macro/commodity/power lane; ENERGY_PROJECT is a single named
+// plant/project/deal (a story that needs real breadth, ≥3 outlets, before it may lead).
+const ENERGY_HUB = /\b(oil|crude|natural gas|lng|gasoline|diesel|refinery|refining|pipeline|power grid|electric grid|ercot|grid operator|utility|utilities|power plant|nuclear|reactor|data center|data centre|hyperscaler|electricity|megawatt|gigawatt|petroleum|opec|shale|drilling|offshore wind|fuel cell|hydrogen|microgrid)\b/i;
+const ENERGY_PROJECT = /\b(project|plant|facility|terminal|reactor|farm|field|mine|well|contract|deal|signs?|announce[sd]?|to build|breaks? ground|unveils?|inaugurat)/i;
 function text(c) { return (((c && c.title) || '') + ' ' + ((c && c.desc) || '')).toLowerCase(); }
 
 // Category weight (0–1). Uses the feed category first, then content cues for 'general'.
@@ -166,8 +172,12 @@ export function importanceScore(cluster, ctx = {}) {
   const kwHit = kw.some(k => k.length > 2 && t.includes(k));
   const teamHit = (ctx.followedTeams || []).some(tm => { const m = String((tm && tm.match) || tm || '').toLowerCase(); return m.length > 2 && t.includes(m); });
   const houstonHit = !!ctx.houstonHit || /\b(houston|texas|harris county|galveston)\b/i.test(t);
+  // V2.6: on the Energy vertical (and the business/finance families that carry energy), an oil/gas/
+  // power/data-center story is in-lane by domain, so it earns hub weight even without a keyword follow.
+  const energyCat = /^(bloom|energy|business|finance)$/.test(category);
+  const energyHub = energyCat && ENERGY_HUB.test(t);
   let hub = 0;
-  if (teamHit) hub = 20; else if (kwHit && houstonHit) hub = 20; else if (kwHit || houstonHit) hub = 13;
+  if (teamHit) hub = 20; else if ((kwHit || energyHub) && houstonHit) hub = 20; else if (kwHit || houstonHit || energyHub) hub = 13;
 
   // Market impact (15): only when a market-move trigger is active and the story is macro.
   const market = (ctx.marketTrigger && MACRO_RE.test(t)) ? 15 : 0;
@@ -192,6 +202,10 @@ export function importanceScore(cluster, ctx = {}) {
   if (outletCount <= 1 && !isTier1) { penalty += 25; pen.push('single-outlet'); }
   if (COMMERCE_RE.test(t)) { penalty += 50; pen.push('commerce'); }
   if ((OBIT_RE.test(t) || RECAP_RE.test(t)) && outletCount < 2) { penalty += 20; pen.push('obit/recap-single'); }
+  // V2.6: a small single-PROJECT energy story (a named plant/project/deal, not a commodity/market
+  // macro) needs ≥3 outlets to lead — one wire picking up a foreign project announcement must not top
+  // the Energy hero on thin coverage. Does not touch oil/gas/power macro moves (those are the lane).
+  if (/^(bloom|energy)$/.test(category) && ENERGY_PROJECT.test(t) && !MACRO_RE.test(t) && outletCount < 3) { penalty += 22; pen.push('energy-single-project'); }
   if (ctx.duplicate) { penalty += 50; pen.push('duplicate'); }
 
   const R = Math.round;
