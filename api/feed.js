@@ -21,10 +21,14 @@ import { feedHeaders, hostTimeoutMs } from '../lib/feed-hosts.js'; // AR3/S5: pe
 const BATCH_MAX = 12;        // feeds per batch request
 // AQ2: fetch the whole batch in ONE wave (concurrency == BATCH_MAX). With concurrency 6 and 12 feeds
 // there were 2 waves — up to 2×6s ≈ 12s — which could overrun the serverless budget and cut off the
-// tail feeds (they came back empty → "N sources unavailable"). One wave of ≤12 at an 8s per-feed
-// timeout fits inside a single ~10s invocation and gives every feed the full budget.
+// tail feeds (they came back empty → "N sources unavailable"). One wave of ≤12 fits inside a single
+// ~10s invocation. U5.4: the per-feed cap is 3s (was 8s) so ONE slow feed can no longer hold the whole
+// batch — CB's Pop Culture batch sat at 6.8s because Variety took 3.8s. At the cap a slow feed returns
+// `timeout` and the fast feeds return at once; it falls back to its last-good cache + the Google-News
+// fallback and is re-fetched on the next refresh. A per-host TIMEOUT_MS override can still raise/lower
+// one host. The single-url GET path keeps its own 9s budget (this cap is batch-only).
 const BATCH_CONCURRENCY = 12; // one wave (== BATCH_MAX)
-const BATCH_TIMEOUT = 8000;   // per-feed, single attempt (was 6000)
+const BATCH_TIMEOUT = 3000;   // U5.4: per-feed, single attempt (was 8000 — one slow feed stalled the batch)
 const _batchThrottle = makeThrottle(60, 10 * 60e3); // 60 batch calls / 10 min / IP (each pulls ≤12 feeds)
 
 // A real browser UA + Accept headers. Many publishers 403 default/bot agents
