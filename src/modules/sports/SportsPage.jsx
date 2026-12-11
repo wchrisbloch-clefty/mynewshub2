@@ -364,7 +364,7 @@ export function SportsPage({ ctx }) {
             }).map(t => ({
               key: t.key, label: t.label, title: t.full || t.label,
               icon: t.icon,
-              count: t.key === 'all' ? undefined : (leagueCounts[t.key] || 0),
+              count: undefined, // W1: league tabs are label-only (counts removed; leagueCounts still gates thin/empty leagues above)
             }))}
           />
         </div>
@@ -419,7 +419,7 @@ export function SportsPage({ ctx }) {
                 <TeamLogo name={teamName} league={sportTab} size={40}/>
                 <div>
                   <h2 className="sport-league-title">{teamName}</h2>
-                  <div className="sport-league-count">{teamItems.length} {teamItems.length===1?'story':'stories'} · {sportTab.toUpperCase()}</div>
+                  <div className="sport-league-count">{sportTab.toUpperCase()}</div>
                 </div>
               </div>
               <div style={{display:'flex',gap:'8px',alignItems:'center'}}>
@@ -472,9 +472,7 @@ export function SportsPage({ ctx }) {
                 {lt?.emoji && <span className="sport-league-emoji">{lt.emoji}</span>}
                 <div>
                   <h2 className="sport-league-title">{lt?.label}</h2>
-                  <div className="sport-league-count">
-                    {sportItems.length > 0 ? `${sportItems.length} stories` : 'No stories yet — refresh to load'}
-                  </div>
+                  {sportItems.length === 0 && <div className="sport-league-count">No stories yet — refresh to load</div>}
                   <div className="sport-league-sub">Top Stories · Trending News</div>
                 </div>
               </div>
