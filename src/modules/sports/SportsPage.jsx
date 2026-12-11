@@ -9,6 +9,7 @@ import { SourceImage, hasUsableImage } from '../source-image';
 import { pickHero } from '../importance'; // V2.1b: Sports hero by importance, not image
 import { rankSportsTop } from '../sports-rank/select'; // W4f: Top Stories by importance, ≤24h, ≤2 consecutive/source
 import { TrendingEntities } from '../trending-v2/TrendingEntities'; // W2: Sports Trending = ranked entity list
+import { SportsRail } from './SportsRail'; // W3: Sports sidebar (My Teams · Scores · Moves · Trending)
 import { StateOfPlay, selectStateOfPlay } from '../state-of-play';
 import { strictEligible } from '../ranking'; // AI1.1: fan hot-takes can't lead Sports SoP
 import { SnapshotCard } from '../snapshot-card';
@@ -674,14 +675,11 @@ export function SportsPage({ ctx }) {
               • Team hub (activeTeam set) → SHOW, scoped to that team (sportItems is
                 already team-filtered). The Tier-3 team page renders its own in-column
                 StateOfPlay in the teamName block above. */}
-          <Sidebar cat="sports" voicesNode={voicesStripFor('sports')} arts={arts} kw={kw} health={health} onAsk={setChatContext}
-            activeKw={activeKw} setActiveKw={k=>{setActiveKw(k);setActiveSrc(null);}}
-            activeSource={activeSrc} setActiveSource={s=>{setActiveSrc(s);setActiveKw(null);}}
-            onRead={onRead}
-            showScoreboard={false} recommended={recommended}
-            isTopicFollowed={isTopicFollowed} toggleTopic={toggleTopic}
-            sopItems={(sportTab === 'all' || activeTeam) && !activeSrc && !search ? sopRailItems : null}
-            sopMeta={CATS.sports} sopCollapsed={sopCollapsed} onToggleSop={toggleSop} formatDate={fmtDate}/>
+          {/* W3: the Sports-specific rail (My Teams · Scores & schedule · Moves & injuries · Trending).
+              Standings is omitted until its ESPN shape verifies on device; Connections arrives in W5. */}
+          <SportsRail teams={[...(teams||[]), ...(myTeams||[]).map(t=>({match:t.name,name:t.name,league:t.league}))]}
+            feedItems={allItems} TeamLogo={TeamLogo} onRead={onRead}
+            onOpenEntity={t=>setSearch(String(t).toLowerCase())} onOpenGame={href=>{ try{ window.open(href,'_blank'); }catch{} }}/>
         </div>}
       </div>
     );

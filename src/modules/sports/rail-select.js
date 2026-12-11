@@ -1,0 +1,68 @@
+// W3 (AV) — Sports rail selection (PURE, unit-tested). Turns the data the app ALREADY has (the ESPN
+// scoreboard store + the loaded feed) into the rail's modules. No fetch here. Missing fields are
+// hidden by the caller (never guessed). ESPN response shapes are MOCKED in tests / NEEDS-DEVICE live.
+
+const lc = s => String(s || '').toLowerCase();
+function teamInGame(t, g) {
+  const keys = [lc(t.match), lc(t.team), lc(t.name)].filter(k => k && k.length > 1);
+  const fields = [lc(g.homeName), lc(g.awayName), lc(g.homeAbbr), lc(g.awayAbbr)];
+  return keys.some(k => fields.some(f => f && (f === k || f.includes(k) || k.includes(f))));
+}
+function sideOf(t, g) { // 'home' | 'away' | null
+  const keys = [lc(t.match), lc(t.team), lc(t.name)].filter(Boolean);
+  if (keys.some(k => lc(g.homeName).includes(k) || lc(g.homeAbbr) === k)) return 'home';
+  if (keys.some(k => lc(g.awayName).includes(k) || lc(g.awayAbbr) === k)) return 'away';
+  return null;
+}
+const ts = g => new Date(g && g.date).getTime();
+
+// Per followed team (≤max): logo, name, record, and the next game or last result — or "Offseason"
+// when the team has no games in the store at all.
+export function myTeamsSnapshot(teams, scoresByLeague = {}, now = Date.now(), { max = 7 } = {}) {
+  const all = Object.values(scoresByLeague || {}).flat().filter(Boolean);
+  return (teams || []).slice(0, max).map(t => {
+    const games = all.filter(g => teamInGame(t, g));
+    const name = t.name || t.team || t.match || '';
+    if (!games.length) return { name, league: t.league || '', logo: '', record: '', state: 'offseason' };
+    const side = g => sideOf(t, g);
+    const logo = (() => { for (const g of games) { const s = side(g); if (s === 'home' && g.homeLogo) return g.homeLogo; if (s === 'away' && g.awayLogo) return g.awayLogo; } return ''; })();
+    const record = (() => { for (const g of games) { const s = side(g); if (s === 'home' && g.homeRecord) return g.homeRecord; if (s === 'away' && g.awayRecord) return g.awayRecord; } return ''; })();
+    const live = games.find(g => g.state === 'in');
+    const upcoming = games.filter(g => g.state === 'pre' && ts(g) >= now - 3600e3).sort((a, b) => ts(a) - ts(b))[0];
+    const finals = games.filter(g => g.state === 'post').sort((a, b) => ts(b) - ts(a))[0];
+    let next = null, last = null;
+    if (live) next = { live: true, oppAbbr: side(live) === 'home' ? live.awayAbbr : live.homeAbbr, score: `${live.awayScore}-${live.homeScore}` };
+    else if (upcoming) { const s = side(upcoming); next = { when: upcoming.date, home: s === 'home', oppAbbr: s === 'home' ? upcoming.awayAbbr : upcoming.homeAbbr }; }
+    else if (finals) {
+      const s = side(finals); const my = Number(s === 'home' ? finals.homeScore : finals.awayScore);
+      const opp = Number(s === 'home' ? finals.awayScore : finals.homeScore);
+      last = { result: my > opp ? 'W' : my < opp ? 'L' : 'T', score: `${Math.max(my, opp)}-${Math.min(my, opp)}`, oppAbbr: s === 'home' ? finals.awayAbbr : finals.homeAbbr };
+    }
+    return { name, league: t.league || '', logo, record, state: 'active', next, last };
+  });
+}
+
+// Scores & schedule: live → today's upcoming → finals in the last 3h; followed teams first; ≤max.
+export function scheduleRows(scoresByLeague = {}, followedTeams = [], now = Date.now(), { max = 8 } = {}) {
+  const all = Object.values(scoresByLeague || {}).flat().filter(Boolean);
+  const isFollowed = g => (followedTeams || []).some(t => teamInGame(t, g));
+  const bucket = g => g.state === 'in' ? 0 : (g.state === 'pre' && ts(g) >= now ? 1 : (g.state === 'post' && ts(g) >= now - 3 * 3600e3 ? 2 : 3));
+  return all
+    .map(g => ({ g, b: bucket(g), fav: isFollowed(g) ? 0 : 1 }))
+    .filter(x => x.b < 3)
+    .sort((a, b) => a.b - b.b || a.fav - b.fav || (a.b === 1 ? ts(a.g) - ts(b.g) : ts(b.g) - ts(a.g)))
+    .slice(0, max)
+    .map(x => x.g);
+}
+
+// Moves & injuries: feed items whose title matches a transaction/injury lexicon; followed first; ≤max.
+export const MOVES_RE = /\b(out for|questionable|doubtful|ruled out|injured reserve|\bIR\b|day-to-day|tears? (?:an? )?acl|concussion|trade[ds]?|traded|signs?|signed|re-signs?|released|waived|suspend(?:ed|s)?|fir(?:e|es|ed|ing)|hir(?:e|es|ed|ing)|promoted|activated|placed on|transfer portal|retires?|retirement|opts out|contract extension)\b/i;
+export function movesInjuries(items, followedTeams = [], now = Date.now(), { max = 5 } = {}) {
+  const seen = new Set(); const out = [];
+  const scored = (items || [])
+    .filter(a => a && a.title && MOVES_RE.test(a.title))
+    .map(a => ({ a, fav: (followedTeams || []).some(t => lc(a.title).includes(lc(t.match) || '\u0000') || lc(a.title).includes(lc(t.name) || '\u0000')) ? 0 : 1, t: new Date(a.pubDate).getTime() || 0 }))
+    .sort((x, y) => x.fav - y.fav || y.t - x.t);
+  for (const { a } of scored) { const k = (a.title || '').slice(0, 48).toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(a); if (out.length >= max) break; }
+  return out;
+}
