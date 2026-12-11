@@ -18,14 +18,13 @@ async function measure(w, h) {
   await p.evaluate(() => window.__nav && window.__nav('sports')).catch(() => {});
   await p.waitForTimeout(2800);
   const r = await p.evaluate(() => {
-    const league = document.querySelector('.sport-tabs.sport-index');
-    const foll = document.querySelector('.my-teams-ribbon');
+    // V1b: the league row is now the shared executive tab bar (ChipRow variant="tabs"); the Following
+    // ribbon became the My Teams strip (covered, with seeded teams, by exec-myteams-v1b).
+    const league = document.querySelector('.cat-chip-row.tabs');
     const hero = document.querySelector('.sports-hero-title');
     const lr = league && league.getBoundingClientRect();
-    const fr = foll && foll.getBoundingClientRect();
     return {
       sopNodes: document.querySelectorAll('.sports-sop-hoist, .sidebar-sop, .sop-hoist, .sop-mobile').length,
-      combined: (lr && fr) ? Math.round(fr.bottom - lr.top) : null,
       leagueH: lr ? Math.round(lr.height) : null,
       heroTop: hero ? Math.round(hero.getBoundingClientRect().top) : null,
     };
@@ -38,7 +37,7 @@ for (const [w, h] of [[1366, 892], [820, 1180], [390, 844]]) {
   const r = await measure(w, h);
   ok(r.sopNodes === 0, `[sports ${w}] no State of Play rendered (${r.sopNodes} SoP nodes)`);
   ok(r.heroTop != null && r.heroTop <= 760, `[sports ${w}] first Top Stories headline at/above y=760 (top=${r.heroTop})`);
-  if (w >= 641) ok(r.combined != null && r.combined <= 96, `[sports ${w}] league + Following rows together ≤96px (combined=${r.combined}, leagueRow=${r.leagueH})`);
+  ok(r.leagueH != null && r.leagueH <= 45, `[sports ${w}] league tab row one line ≤45px (${r.leagueH})`);
 }
 
 console.log(`\nSPORTS-LAYOUT-U4D — ${fail ? fail + ' FAIL' : 'ALL PASS'}`);
