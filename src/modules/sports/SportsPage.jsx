@@ -15,7 +15,7 @@ import { isPromoItem } from '../breaking'; // K3: promo filter for the team wide
 import { CatIcon, SHOW_CHIP_ICONS } from '../cat-icon'; // U3: one quiet chip-icon treatment (off in Batch U)
 import { selectSportsBreaking } from './breaking-select'; // AF4.2: Breaking-in-sports gate (pure)
 import { LocalTeamsPanel } from '../local-teams'; // AI4.3: local teams headlines panel (sports chunk)
-import { favScore } from './fav'; // T3: whole-word, niche-aware "★ MY TEAMS" badge scoring
+import { favScore, favTeamName } from './fav'; // T3/V1c: whole-word niche-aware MY TEAMS scoring + named badge
 import { clusterStories } from '../clustering'; // T3: was used on Tier-3 team pages but never imported (ReferenceError)
 import { ChipRow } from '../chip-row/ChipRow'; // V1b: the shared executive tab bar (league row)
 
@@ -194,7 +194,7 @@ export function SportsPage({ ctx }) {
       // match + a racing/golf story never scores for a stick-and-ball team (no false "★ MY TEAMS"
       // badge on a "Kentucky Derby" story for UK Basketball).
       const favNiche = [...(SPORT_KWS.racing || []), ...(SPORT_KWS.golf || [])];
-      const scored = items.map(a => ({ ...a, _favScore: favScore(a, teams, { nicheKws: favNiche }) }));
+      const scored = items.map(a => ({ ...a, _favScore: favScore(a, teams, { nicheKws: favNiche }), _favTeam: favTeamName(a, teams, { nicheKws: favNiche }) }));
       scored.sort((a, b) => {
         if (b._favScore !== a._favScore) return b._favScore - a._favScore;
         return new Date(b.pubDate) - new Date(a.pubDate);
@@ -508,7 +508,7 @@ export function SportsPage({ ctx }) {
               <article className="sports-hero" onClick={()=>onRead(lead)}>
                 <div className="sports-hero-img">
                   <SourceImage src={lead.img} variant="lead" className="cover-img" alt=""/>
-                  {lead._favScore > 0 && <span className="sports-hero-fav">★ MY TEAMS</span>}
+                  {lead._favTeam && <span className="sports-hero-fav">★ MY TEAMS · {lead._favTeam}</span>}
                 </div>
                 <div className="sports-hero-text">
                   <h1 className="sports-hero-title">{lead.title}</h1>

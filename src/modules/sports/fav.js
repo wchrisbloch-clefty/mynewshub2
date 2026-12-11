@@ -36,3 +36,19 @@ export function favScore(item, teams, { nicheKws = [] } = {}) {
   }
   return n;
 }
+
+// V1c (badge truth): the display NAME of the first followed team a story genuinely matches, for the
+// "★ MY TEAMS · <team>" badge — or null when the story names no followed team (so the badge never
+// appears on a story that doesn't actually name a team, e.g. the Thoroughbred racing hero). Same
+// whole-word + niche-sport guards as favScore.
+export function favTeamName(item, teams, { nicheKws = [] } = {}) {
+  const text = (((item && item.title) || '') + ' ' + ((item && item.desc) || '')).toLowerCase();
+  const niche = isNicheStory(text, nicheKws);
+  for (const t of teams || []) {
+    const m = (t.match || '').toLowerCase();
+    if (!m) continue;
+    if (niche && !NICHE_SPORTS.has((t.sport || '').toLowerCase())) continue;
+    if (wordHit(text, m)) return t.name || t.team || (t.match ? t.match.replace(/\b\w/g, c => c.toUpperCase()) : null);
+  }
+  return null;
+}
