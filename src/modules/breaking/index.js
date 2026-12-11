@@ -159,6 +159,8 @@ const realOutletCount = srcs => new Set([...(srcs || [])].map(s => String(s || '
 // S4: obituaries, game recaps/trivia and entertainment/lifestyle are NOT breaking unless genuinely
 // multi-outlet (≥2 real publishers).
 const EXCLUDE_RX = /\b(dies at|died at|dead at|obituary|obituaries|passes away|passed away|recap|final score|box score|trivia|highlights|takeaways|power rankings?|mock draft|red carpet|premiere|box office|trailer|first look|episode \d+|recipe|horoscope|what to watch|where to watch)\b/i;
+// W4d: a genuine breaking-EVENT flash — the kind that legitimately breaks on a single wire first.
+const FLASH_RX = /\b(explosion|explodes?|blast|evacuat|earthquake|shooting|shooter|gunman|airstrike|air strike|missile|hostage|wildfire|hurricane|tornado|derail|collapse[sd]?|crash(?:es|ed)?|plane crash|terror|attack|outbreak|manhunt|assassinat|coup)\b/i;
 // S4: two clusters only merge if their categories are compatible (same, or the business/finance pair)
 // — never sports with music/entertainment, etc.
 const catMergeable = (x, y) => !x || !y || x === y || ((x === 'business' || x === 'finance') && (y === 'business' || y === 'finance'));
@@ -204,6 +206,13 @@ export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = nul
     const members = c._mem || [c];
     const outletCount = realOutletCount(c._src) || 1;      // S4: distinct REAL publishers only (aggregators excluded)
     const hasCore = members.some(m => rankOf(m && m.source) === 'core');
+    // W4d: distinct CORE publishers — the strong-term cue now needs ≥2 of these (a lone core outlet
+    // with an urgent word is not Breaking). And a podcast/serial title (or a 2+-pipe byline/show
+    // title) can NEVER be Breaking and never leads a rail.
+    const coreCount = new Set(members.filter(m => rankOf(m && m.source) === 'core').map(m => String((m && m.source) || '').toLowerCase()).filter(Boolean)).size;
+    const titleOf = x => (x && x.title) || '';
+    const isPodcastish = (x) => { const t = titleOf(x); return /\b(podcast|48 hours|case by case|episode)\b/i.test(t) || (t.match(/\|/g) || []).length >= 2; };
+    if (isPodcastish(c) || members.some(isPodcastish)) { if (rejected) rejected.push({ title: c.title, outlets: outletCount, reason: 'podcast/serial-never-breaking' }); continue; }
     const newestT = Math.max(...members.map(m => new Date(m.pubDate).getTime()).filter(Number.isFinite), new Date(c.pubDate).getTime());
     const within2h = newestT > twoHoursAgo;
     const multiOutlet = outletCount >= 3 && within2h;        // the original ≥3-in-2h significance
@@ -217,10 +226,14 @@ export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = nul
     if (!hardNews) reason = 'not-hard-news';
     else if (excluded && outletCount < 2) reason = 'excluded-category-single-outlet';
     else if (multiOutlet) sig = 'multi';
-    else if (strong && hasCore) sig = 'strong';              // S4: 1 tier-1 publisher + explicit breaking marker
-    else if (strong && outletCount >= 2) sig = 'strong';     // or ≥2 distinct real publishers + marker
+    // W4d: the strong-term cue needs ≥2 CORE outlets, which stops a lone soft "strong" item leading
+    // Breaking — EXCEPT a genuine hard-news FLASH (explosion/evacuation/earthquake/shooting/…) from a
+    // single core wire still qualifies, since a real flash often breaks on one wire first. (The podcast
+    // class that motivated the ≥2-core ask is already blocked above by the podcast/pipe title filter.)
+    else if (strong && coreCount >= 2) sig = 'strong';
+    else if (strong && hasCore && FLASH_RX.test(c.title || '')) sig = 'strong';
     else if (trending && outletCount >= 2) sig = 'trending';
-    else reason = outletCount < 2 ? 'single-outlet-not-tier1' : 'below-threshold';
+    else reason = outletCount < 2 ? 'single-outlet-not-tier1' : (strong ? 'strong-term-under-2-core' : 'below-threshold');
     if (!sig) { if (rejected) rejected.push({ title: c.title, outlets: outletCount, reason: reason || 'below-threshold' }); continue; }
     const ageMin = Math.max(0, Math.round((now - newestT) / 60000));
     const why = (sig === 'multi' || outletCount >= 2) ? `${outletCount} outlets · ${ageMin}m`
@@ -232,6 +245,7 @@ export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = nul
     const { _mem, _src, ...clean } = c;
     out.push({ ...clean, _clusterSources: [..._src].slice(0, 8), _breakingWhy: why, _breakingWhyDetail: whyDetail, _breakingSig: sig, _breakingOutlets: outletCount });
   }
-  out.sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate));
+  // W4d: strip order = outlets desc, then recency — so a 3-outlet 3-minute story leads a 1-outlet one.
+  out.sort((a, b) => ((b._breakingOutlets || 0) - (a._breakingOutlets || 0)) || (new Date(b.pubDate) - new Date(a.pubDate)));
   return out.slice(0, limit);
 }

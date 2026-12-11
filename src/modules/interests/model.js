@@ -63,11 +63,23 @@ function matchesLabel(item, label) {
  * (unless `hardNews` — a Breaking-class story is never muted). Returns { boost, matched:[labels],
  * muted:bool }.
  */
+// W4h: ambiguous Houston-area place follows — a bare neighbourhood word (Memorial, Heights, …) must
+// not match a story just because the word appears (a "Memorial" zoo-monkey story is not Houston news).
+// It counts only when the story also carries a local term OR comes from a local source.
+const AMBIG_LOCAL = new Set(['memorial', 'heights', 'montrose', 'galleria', 'river oaks', 'bellaire', 'spring', 'katy', 'pearland', 'sugar land', 'the woodlands', 'midtown', 'downtown']);
+const LOCAL_TERM = /\b(houston|harris county|texas|htx|bayou city|galveston|montgomery county|fort bend|greater houston)\b/i;
+const LOCAL_SRC = /(khou|chron\b|houston chronicle|community impact|the buzz|abc13|click2houston|houston public media|culturemap|houston landing)/i;
+function localContextOk(item) {
+  const text = (((item && item.title) || '') + ' ' + ((item && item.desc) || ''));
+  return LOCAL_TERM.test(text) || LOCAL_SRC.test(String((item && item.source) || ''));
+}
+
 export function interestBoost(item, interests = [], { cap = 2, hardNews = false } = {}) {
   let boost = 0; const matched = []; let muted = false;
   for (const it of interests) {
     if (it.label.length < 3) continue;
     if (!matchesLabel(item, it.label)) continue;
+    if (AMBIG_LOCAL.has(norm(it.label)) && !localContextOk(item)) continue; // W4h: disambiguate local follows
     if (it.muted) { if (!hardNews) muted = true; continue; }
     boost += it.weight === 'love' ? 1.5 : 1;
     matched.push(it.label);

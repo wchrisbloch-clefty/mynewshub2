@@ -22,7 +22,8 @@ async function check(route) {
   const r = await p.evaluate(() => {
     const imp = (window.__dbg && window.__dbg.importance) || null;
     const chips = document.querySelectorAll('.toh-why, .toh-why-inline').length;
-    const heroChip = document.querySelector('.toh-card-lead .toh-why');
+    // W4c: the hero "why" moved into the meta line as the inline caps chip (.toh-why-inline), not a block pill.
+    const heroChip = document.querySelector('.toh-card-lead .toh-why-inline, .toh-card-noimg .toh-why-inline');
     return { imp, chips, heroChipText: heroChip ? heroChip.textContent.trim() : null };
   });
   await ctx.close();

@@ -75,7 +75,15 @@ const COMMERCE_RE = /\b(editor-approved|best .{0,24}\bto buy\b|deals?|discount|c
 const OBIT_RE = /\b(dies? at \d+|passed? away|obituary|dead at \d+)\b/i;
 const RECAP_RE = /\b(recap|highlights|what to know|trivia|how to watch)\b/i;
 const CELEB_RE = /\b(actress|actor|celebrity|kardashian|dating|wedding|engaged|red carpet|met gala|rodgers ex|magical weekend)\b/i;
-const MACRO_RE = /\b(fed|federal reserve|rate hike|interest rate|rate cut|inflation|cpi|ppi|stocks?|s&p|nasdaq|dow|tariff|oil price|gas price|jobs report|unemployment|recession|yields?|bond market|jerome powell)\b/i;
+// W4b: the macro/market allowlist — real instruments & macro terms only. Bare singular "stock" is
+// gone (it fired on the idiom "stock up"); "stocks"/"stock market" stay. Added Fed/FOMC, Brent/WTI,
+// Treasury/bond yields, earnings, GDP, S&P 500.
+const MACRO_RE = /\b(fed|fomc|federal reserve|rate hike|interest rate|rate cut|inflation|cpi|ppi|stocks|stock market|s&p|s&p 500|nasdaq|dow|russell 2000|tariff|oil price|crude|brent|wti|gas price|henry hub|jobs report|unemployment|recession|yields?|treasury yield|bond market|earnings|gdp|jerome powell)\b/i;
+// W4b: idioms that must NEVER count as market impact, even if a macro token grazes them.
+const MARKET_IDIOM = /\b(stock(?:ing)?\s+up|in stock|out of stock|stock the shelves|stocking stuffer|laughing stock|livestock|rolling stock|stock photo|take stock)\b/i;
+function isMarketImpact(t) { return MACRO_RE.test(t) && !MARKET_IDIOM.test(t); }
+// W4f: betting / DFS / affiliate-promo content (never a Top Story / hero / My Teams item).
+export const BETTING_RE = /\b(sportsbook|sports betting|betting (?:promo|bonus|odds|site|app|guide)|promo code|bonus bet|free bet|best .{0,20}\bapps?\b|dfs|draftkings|fanduel|betmgm|caesars|parlay|same.game parlay|cheat sheet|picks? and parlays?|odds boost|wagering?)\b/i;
 // Hard-news cue for the 'general' bucket (politics / world / economy / security / legal / disaster /
 // health) — one combined test; a match lifts category weight to 1.0.
 const HARD_NEWS = /\b(trump|biden|harris|congress|senate|white house|election|supreme court|doj|fbi|impeach|veto|ukraine|russia|israel|gaza|china|iran|nato|united nations|brexit|war|ceasefire|airstrike|fed|rate hike|inflation|recession|tariff|terror|attack|shooting|cyberattack|national security|pentagon|nuclear|missile|charged|indicted|arrested|convicted|sentenced|lawsuit|verdict|murder|homicide|fraud|probe|earthquake|hurricane|tornado|wildfire|flood|evacuat|explosion|collapse|derail|outbreak|pandemic|vaccine|cdc|fda|recall)\b/i;
@@ -128,8 +136,17 @@ export function pickHero(items, ctx = {}, { storyKey, usableImage, now = Date.no
   const fresh = clusters.filter(x => x.ageH <= withinH);
   const pool = fresh.length >= minCandidates ? fresh : clusters; // only reach past 24h if too few fresh
   pool.sort((a, b) => b.score - a.score || a.ageH - b.ageH);
-  const win = pool[0];
+  let win = pool[0];
   if (!win) return null;
+  // W4e: slot-1 freshness. If the top-scoring cluster is >12h old and a ≥3-real-outlet SERIOUS cluster
+  // ≤3h old exists, the fresh one takes slot 1 (a day-old story must not hold the hero over a fresh,
+  // widely-covered serious story). "Serious" = categoryWeight ≥ 0.6 (excludes soft/opinion verticals).
+  if (win.ageH > 12) {
+    const freshStrong = pool.filter(x => x.ageH <= 3
+      && realOutlets({ _clusterMembers: x.c.members }, { category: x.c.rep && x.c.rep.cat }).size >= 3
+      && categoryWeight({ title: x.c.rep.title, desc: x.c.rep.desc, cat: x.c.rep.cat }, ctx) >= 0.6);
+    if (freshStrong.length) { freshStrong.sort((a, b) => b.score - a.score || a.ageH - b.ageH); win = freshStrong[0]; }
+  }
   return { hero: { ...win.c.rep, img: win.c.img || win.c.rep.img }, key: win.c.key, score: win.score, hasImage: usable(win.c.img) };
 }
 
@@ -180,7 +197,8 @@ export function importanceScore(cluster, ctx = {}) {
   if (teamHit) hub = 20; else if ((kwHit || energyHub) && houstonHit) hub = 20; else if (kwHit || houstonHit || energyHub) hub = 13;
 
   // Market impact (15): only when a market-move trigger is active and the story is macro.
-  const market = (ctx.marketTrigger && MACRO_RE.test(t)) ? 15 : 0;
+  // W4b: +15 only for a genuine market-impact story (allowlisted instrument/macro term, never an idiom).
+  const market = (ctx.marketTrigger && isMarketImpact(t)) ? 15 : 0;
 
   // Velocity (10): distinct real outlets whose item landed in the last 60 min.
   const recentOutlets = new Set();
@@ -194,7 +212,10 @@ export function importanceScore(cluster, ctx = {}) {
   // V2.2: on a market-DOMINANT day the market-impact clusters don't decay out of the lead while the
   // move is fresh — their recency floors at 80% of max, so a 5–6h-old "S&P sinks 2.9%" stays above a
   // fresh soft story until the next session resets the quotes.
-  if (ctx.marketDominant && MACRO_RE.test(t)) recency = Math.max(recency, 0.8 * 15);
+  // W4a: the floor NEVER applies to an item older than 18h, and only while the move is live
+  // (ctx.marketDominant is computed from live quotes, so it clears at the next regular session open
+  // when the quotes reset). So a 26h-old macro item decays normally and can't hold the lead overnight.
+  if (ctx.marketDominant && isMarketImpact(t) && ageH <= 18) recency = Math.max(recency, 0.8 * 15);
 
   // Penalties.
   let penalty = 0; const pen = [];
@@ -206,6 +227,9 @@ export function importanceScore(cluster, ctx = {}) {
   // macro) needs ≥3 outlets to lead — one wire picking up a foreign project announcement must not top
   // the Energy hero on thin coverage. Does not touch oil/gas/power macro moves (those are the lane).
   if (/^(bloom|energy)$/.test(category) && ENERGY_PROJECT.test(t) && !MACRO_RE.test(t) && outletCount < 3) { penalty += 22; pen.push('energy-single-project'); }
+  // W4f: betting / DFS / affiliate content is deprioritised hard (−40) so it stays in the full list but
+  // never leads Top Stories, the hero or My Teams.
+  if (BETTING_RE.test(t)) { penalty += 40; pen.push('betting-affiliate'); }
   if (ctx.duplicate) { penalty += 50; pen.push('duplicate'); }
 
   const R = Math.round;

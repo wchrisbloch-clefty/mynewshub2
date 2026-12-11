@@ -4699,8 +4699,8 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                   separate eyebrow, so every Top Stories row shows its topic in one consistent place
                   and the element count per row does not grow. */}
               <h3 className={`toh-title${(hero.title || '').length > 90 ? ' is-long' : ''}${(hero.title || '').length > 140 ? ' is-xlong' : ''}`}>{hero.title}</h3>
-              {/* U4c: "why it matters" chip — the single most salient importance driver (null when weak). */}
-              {(() => { const w = impWhy(hero._impParts); return w ? <span className="toh-why">{w}</span> : null; })()}
+              {/* W4c: the "why it matters" driver moved INTO the meta line as a small inline caps chip
+                  (was a full-width accent bar above the dek). See the .toh-meta line below. */}
               {/* AP4: one-line dek from the feed description, suppressed when it just repeats the
                   headline (equals / starts-with / ≥0.8 overlap / title+publisher). The card now grows
                   to show the WHOLE headline, so the dek no longer needs a title-length guard. */}
@@ -4708,6 +4708,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
                 {(() => { const c = coverageOf(hero); const o = (c.core||0)+(c.specialist||0); const ageMin = hero.pubDate ? Math.round((Date.now()-new Date(hero.pubDate).getTime())/60000) : null; return (o>0||ageMin!=null) ? <> · <CoveragePips outlets={o} ageMin={ageMin}/></> : null; })()}
+                {(() => { const w = impWhy(hero._impParts); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
               </div>
               {/* AI4.1: coverage stack — 2–3 other outlets covering the SAME cluster + Full coverage. */}
               <CoverageStack item={hero} relTime={fmtDate} isAlt={isAltSource} tierLabel={(t)=>TIER_LABEL[t]||t}
