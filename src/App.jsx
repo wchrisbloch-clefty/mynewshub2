@@ -2069,7 +2069,8 @@ function ScoreTile({ g }) {
   return (
     <div className={`score-tile ${live ? 'live' : ''} ${g._fav ? 'fav' : ''}`}
       onClick={() => g.link && window.open(g.link, '_blank')}>
-      {g._fav && <Star className="score-tile-star" size={9} fill="currentColor" aria-hidden="true"/>}
+      {/* V1c: the followed-team marker is an accent LEFT-EDGE tint on the tile (.score-tile.fav), not
+          an absolute ★ in the top-right corner — the corner star overlapped the score digit ("13★"). */}
       <div className="score-tile-row">
         <span className="score-tile-side">
           <ScoreLogo url={g.awayLogo} abbr={away}/>

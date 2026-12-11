@@ -1457,10 +1457,8 @@ body:not(.dark) .pill-bar{
 }
 .score-tile:hover{border-color:var(--text3);transform:translateY(-1px);}
 .score-tile.live,.score-tile.fav,.score-tile.fav.live{border-color:var(--border);}
-.score-tile-star{
-  position:absolute;top:4px;right:8px;
-  color:var(--accent);font-size:var(--fs-label);
-}
+/* V1c: followed-team marker = accent LEFT-EDGE tint (was an absolute ★ that overlapped the score). */
+.score-tile.fav{border-left:3px solid var(--accent);padding-left:7px;}
 /* H2: league moved INTO the status row (saves a line, hides no info). */
 .score-tile-lg{font-weight:600;color:var(--text3);}
 .score-tile-when{opacity:0.95;}
