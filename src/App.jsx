@@ -3259,7 +3259,7 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
         <div className="sidebar-section">
           <div className="sidebar-sec-head">
             <button className="sidebar-sec-collapse" onClick={()=>setTrendOpen(o=>!o)} aria-expanded={trendOpen}>
-              <span className="sidebar-sec-label">Trending · {topicItems.length}</span>
+              <span className="sidebar-sec-label">Trending</span>
               <span className="gs-collapse-chevron" style={{fontSize:'var(--fs-label)',color:'var(--text4)'}}><ChevronDown size={11} aria-hidden="true" style={{transform:trendOpen?'none':'rotate(-90deg)',transition:"transform .15s"}}/></span>
             </button>
             {activeKw && trendOpen && <button className="sidebar-sec-action" onClick={()=>setActiveKw(null)}>Clear</button>}
@@ -3920,7 +3920,7 @@ function PriorityNav({ tab, onPick, labels, classes }) {
             recordMoreTrace({ type: 'click', openBefore: o, openAfter: next, items: moreItems.length });
             return next;
           }); }}>
-          More{moreItems.length?` (${moreItems.length})`:''} <ChevronDown size={13} aria-hidden="true" style={{verticalAlign:'-2px'}}/>
+          More <ChevronDown size={13} aria-hidden="true" style={{verticalAlign:'-2px'}}/>
         </button>
         {/* AQ1: the menu shell is ALWAYS mounted (no lazy/Suspense gate) and PORTALED to <body> so it
             escapes .nav-tabs overflow:hidden (the clip that made it invisible on iPad). Fixed position
@@ -5560,7 +5560,7 @@ function FeedPage({ cat, ctx }) {
           const header = (
             <div className="page-header-row phr-desktop home-util">
               <span className="page-header" data-cat={cat}>
-                {cc.label}{feedItems.length>0?` — ${feedItems.length} articles`:''}
+                {cc.label}
                 <span className="home-util-upd"><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => { loadCat(cat); refreshVoiceSignals(cat); }}/></span>
               </span>
               <div className="home-util-actions">
@@ -5688,7 +5688,7 @@ function FeedPage({ cat, ctx }) {
 
             {!homeMain && <div className="page-header-row phr-desktop">
               <span className="page-header" data-cat={cat} style={{fontFamily:'var(--font-sans)'}}>
-                {cc.label}{feedItems.length>0?` — ${feedItems.length} articles`:''}
+                {cc.label}
                 {/* D6: per-page refresh — always present (shows "Refresh" before the first stamp). */}
                 <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => { loadCat(cat); refreshVoiceSignals(cat); }}/></span>
               </span>
@@ -5710,7 +5710,7 @@ function FeedPage({ cat, ctx }) {
                 <div className="sport-hub-inner">
                   <div>
                     <div className="team-hub-title">{EN_SUBTABS.find(t=>t.key===enSubTab)?.label || enSubTab}</div>
-                    <div className="team-hub-count">{enFilteredItems.length} stories · Energy</div>
+                    <div className="team-hub-count">Energy</div>
                   </div>
                   <button className="team-hub-back" onClick={()=>setEnSubTab('all')}>← All Energy</button>
                 </div>
@@ -5721,7 +5721,7 @@ function FeedPage({ cat, ctx }) {
               <div className="search-results-banner">
                 <span className="search-results-text">
                   {feedItems.length > 0
-                    ? <><strong>{feedItems.length} articles</strong> matching <em style={{fontStyle:'normal',fontWeight:700}}>"{search}"</em> — including web sources below</>
+                    ? <>Matching <em style={{fontStyle:'normal',fontWeight:700}}>"{search}"</em> — including web sources below</>
                     : <>No results for "<strong>{search}</strong>" — showing web results below</>}
                 </span>
                 <button className="search-results-clear" onClick={()=>setSearch('')}><XIcon size={12} aria-hidden="true"/> Clear</button>
@@ -5770,7 +5770,7 @@ function FeedPage({ cat, ctx }) {
                   {!activeKw && !activeSrc && !search && (
                     <div className="page-header-row phr-mobile">
                       <span className="page-header" data-cat={cat} style={{fontFamily:'var(--font-sans)'}}>
-                        {cc.label}{feedItems.length>0?` — ${feedItems.length} articles`:''}
+                        {cc.label}
                         <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => loadCat(cat)}/></span>
                       </span>
                       <div className="phr-actions">

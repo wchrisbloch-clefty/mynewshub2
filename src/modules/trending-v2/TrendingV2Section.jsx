@@ -139,12 +139,11 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   const _seen = new Set();
   const stripRows = [...inLane, ...beyondLane].filter((t) => { const k = String(t.term || '').toLowerCase(); if (_seen.has(k)) return false; _seen.add(k); return true; });
   const stripShown = stripRows.slice(0, cap);
-  const trendingCount = status === 'ok' ? stripRows.length : (status === 'error' ? heating.length : 0);
 
   return (
     <section className={`tv2 tv2-${variant}`} data-no-swipe>
       <div className="tv2-head">
-        <span className="section-label">Trending{trendingCount > 0 ? ` · ${trendingCount}` : ''}</span>
+        <span className="section-label">Trending</span>{/* W1: count removed */}
         <div className="tv2-head-controls">
           <div className="tv2-region" role="tablist" aria-label="Trending region">
             <button className={region === 'US' ? 'on' : ''} role="tab" aria-selected={region === 'US'} onClick={() => pickRegion('US')}>US</button>
