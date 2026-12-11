@@ -1130,6 +1130,11 @@ async function fetchScoreboard(sport, league) {
         homeLogo:home?.team?.logo||'', homeScore:home?.score||'',
         awayName:away?.team?.shortDisplayName||'', awayAbbr:away?.team?.abbreviation||'',
         awayLogo:away?.team?.logo||'', awayScore:away?.score||'',
+        // W3: optional ESPN fields for the Sports rail's My Teams snapshot / schedule. Safe optional
+        // chaining — when a field is absent the rail HIDES it (never guesses). Shapes NEEDS-DEVICE.
+        homeRecord:(home?.records?.find(x=>x.type==='total')||home?.records?.[0])?.summary||'',
+        awayRecord:(away?.records?.find(x=>x.type==='total')||away?.records?.[0])?.summary||'',
+        broadcast:comp?.broadcasts?.[0]?.names?.[0]||comp?.geoBroadcasts?.[0]?.media?.shortName||'',
         link:ev.links?.[0]?.href||'',
       };
     });
