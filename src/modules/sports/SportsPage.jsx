@@ -14,7 +14,6 @@ import { dbgRender, dbgMount } from '../debug';
 import { isPromoItem } from '../breaking'; // K3: promo filter for the team wide/gap scans
 import { CatIcon, SHOW_CHIP_ICONS } from '../cat-icon'; // U3: one quiet chip-icon treatment (off in Batch U)
 import { selectSportsBreaking } from './breaking-select'; // AF4.2: Breaking-in-sports gate (pure)
-import { LocalTeamsPanel } from '../local-teams'; // AI4.3: local teams headlines panel (sports chunk)
 import { favScore, favTeamName } from './fav'; // T3/V1c: whole-word niche-aware MY TEAMS scoring + named badge
 import { clusterStories } from '../clustering'; // T3: was used on Tier-3 team pages but never imported (ReferenceError)
 import { ChipRow } from '../chip-row/ChipRow'; // V1b: the shared executive tab bar (league row)
@@ -385,11 +384,8 @@ export function SportsPage({ ctx }) {
           </div>
         )}
 
-        {/* AI4.3: LOCAL TEAMS panel — each default/followed team's 2 latest headlines from the
-            loaded sports feed (text-only; collapsible on phone, open ≥768). No scores here. */}
-        {!teamName && !activeSrc && !search && (
-          <LocalTeamsPanel items={arts.sports || sorted || []} followed={followedTeams} onRead={onRead} fmtAge={(m) => (m < 1 ? 'now' : m < 60 ? `${m}m` : `${Math.round(m / 60)}h`)}/>
-        )}
+        {/* V1d: the 127px "Local Teams" box moved OUT from above the hero — it pushed Top Stories
+            down. It is now a compact "My Teams" list AFTER Top Stories (below the grid). */}
 
         {/* ── TEAM CHIP RAIL (Tier 3) — reuses sport-tabs styling ── */}
         {TEAM_CHIPS[sportTab] && (
@@ -550,6 +546,26 @@ export function SportsPage({ ctx }) {
                 ))}
               </div>
             )}
+
+            {/* V1d: compact "My Teams" list — up to 3 one-line rows from feed items that genuinely
+                name a followed team (_favTeam), AFTER Top Stories (replaces the 127px Local Teams box
+                that sat above the hero). Excludes the hero + grid so it doesn't repeat them. */}
+            {!activeTeam && !activeSrc && !search && (() => {
+              const myRows = sportItems.filter(a => a._favTeam && (!lead || storyKey(a) !== storyKey(lead)) && !gridKeys.has(storyKey(a))).slice(0, 3);
+              if (!myRows.length) return null;
+              return (
+                <div className="my-teams-list" aria-label="My Teams headlines">
+                  <div className="my-teams-list-head"><span className="eyebrow">My Teams</span></div>
+                  {myRows.map((a, i) => (
+                    <button key={a.link || i} className="my-teams-row" onClick={() => onRead(a)}>
+                      <span className="my-teams-row-team">{a._favTeam}</span>
+                      <span className="my-teams-row-title">{a.title}</span>
+                      <span className="my-teams-row-meta">{a.source} · {fmtDate(a.pubDate)}</span>
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
 
             {isLoading && !feedItems.length && !slowSports
               ? <div aria-busy="true" aria-label="Loading sports">{Array.from({length:5}).map((_,i)=>(
