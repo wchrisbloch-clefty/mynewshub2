@@ -5,6 +5,13 @@
 // assistant-coach-hire items are DEMOTED unless they hit CB's Houston-teams / energy / finance lanes.
 // Each row carries `outlets` (source count) and a `why`. Still reads the SAME items the page loaded.
 
+import { excludeFromBreadth } from '../opinion/index.js';
+
+// V2.4: Developing is SERIOUS-ONLY. Soft verticals (pop culture, comedy, entertainment, lifestyle)
+// and opinion/columns are never "developing news", whatever their outlet count — they belong in the
+// feed, not this rail. Sports/energy/finance/tech/health/general stay (CB's lanes live there).
+const SOFT_DEV_CAT = /^(popculture|comedy|entertainment|culture|lifestyle)$/i;
+
 // Low-value shapes (service/how-to, ticket prices, assistant/coordinator hires).
 const SERVICE_RE = /\b(what you need to know|here'?s what|everything you need to know|before you go|where to watch|how to watch|watch party|your guide to|a guide to)\b/i;
 const TICKET_RE = /\bticket prices?\b|\btickets?\b[^.]*\b(rise|soar|surge|climb|jump|drop|fall|above|under|over)\b|\bprices? (rise|soar|surge|climb|jump) (above|over|past|to)\b/i;
@@ -40,6 +47,8 @@ export function developingItems(items, { now = Date.now(), maxAgeMin = 90, max =
     // AP7 gate: real corroboration — ≥2 independent sources OR a tier-1/core outlet.
     if (!(outlets >= 2 || g.core)) continue;
     const rep = g.rep;
+    // V2.4: serious-only gate — drop soft-vertical and opinion clusters before scoring.
+    if (SOFT_DEV_CAT.test(String(rep.cat || '')) || excludeFromBreadth(rep)) continue;
     const title = rep.title || '';
     const inLane = LANE_RE.test(title);
     const laneExempt = LANE_STRICT_RE.test(title);
