@@ -103,22 +103,31 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
 
   const mute = (term) => { setMuted((p) => { const n = new Set(p); n.add(term); sv('tv2_muted', [...n]); return n; }); if (onMute) onMute(term); };
   const pickRegion = (r) => { setRegion(r); sv('tv2_region', r); };
+  const [menuFor, setMenuFor] = useState(null); // W2: which row's ⋯ overflow menu is open
 
-  // U3: ONE uniform row per trend — [rank] · [term ≤2 lines, clamped at a WORD boundary, never a
-  // mid-word "A…"] + [one-line context (t.why: outlet count·lane, or the Wikipedia/Trends dek)] +
-  // [Follow ☆ (≥44px hit, 28px visual)]. No tier solid/dashed mix — every row shares one border.
-  // "Not interested" (✕) reveals on row hover/focus (overflow affordance), touch keeps it visible.
-  const Row = (t, canMute, rank) => (
-    <div key={t.term} className="tv2-row">
+  // W2: ONE sleek row per trend — [rank numeral] · [title ≤2 lines, word-boundary clamp] · [one-line
+  // meta: "Energy · 12 outlets" / "Wikipedia · +368%"] · [one trailing 44×44 "⋯" overflow, always
+  // visible at 40% opacity, opening Follow topic / Not interested]. No per-row ☆/✕, no flame/heat icons.
+  const Row = (t, canMute, rank) => {
+    const open = menuFor === t.term;
+    return (
+    <div key={t.term} className={`tv2-row${open ? ' tv2-row-menu-open' : ''}`}>
       <span className="tv2-row-rank" aria-hidden="true">{rank}</span>
       <button className="tv2-row-main" onClick={() => onFollow && onFollow(t)} title={t.why || t.label}>
         <span className="tv2-row-term">{t.term}</span>
         <span className="tv2-row-ctx">{(() => { const ln = laneLabelOf(t); return ln ? `${ln} · ${t.why}` : t.why; })()}</span>
       </button>
-      <button className="tv2-star" aria-label={`Follow ${t.term}`} onClick={() => onFollow && onFollow(t)}>☆</button>
-      {canMute && <button className="tv2-mute" aria-label={`Not interested in ${t.term}`} onClick={() => mute(t.term)}>✕</button>}
+      <button className="tv2-ovf" aria-label={`More options for ${t.term}`} aria-haspopup="menu" aria-expanded={open}
+        onClick={(e) => { e.stopPropagation(); setMenuFor(open ? null : t.term); }}>⋯</button>
+      {open && (
+        <div className="tv2-ovf-menu" role="menu">
+          <button role="menuitem" onClick={(e) => { e.stopPropagation(); setMenuFor(null); onFollow && onFollow(t); }}>Follow topic</button>
+          {canMute && <button role="menuitem" onClick={(e) => { e.stopPropagation(); setMenuFor(null); mute(t.term); }}>Not interested</button>}
+        </div>
+      )}
     </div>
-  );
+    );
+  };
   const RowList = (items, canMute) => (
     <div className="tv2-rows">{items.map((t, i) => Row(t, canMute, i + 1))}</div>
   );
