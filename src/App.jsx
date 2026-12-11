@@ -4915,7 +4915,7 @@ function FeedPage({ cat, ctx }) {
       { key:'midstream',  label:'Midstream',       icon:Droplet },
       { key:'downstream', label:'Downstream',      icon:Droplet },
       { key:'power',      label:'Power & Utilities', icon:Zap },
-      { key:'datacenter', label:'Data-center',     icon:Zap },
+      { key:'datacenter', label:'Data Centers',     icon:Zap },
       { key:'clean',      label:'Clean Energy',    icon:Leaf },
       { key:'markets',    label:'Markets',         icon:TrendingUp },
       { key:'policy',     label:'Policy',          icon:Scale },
@@ -5567,7 +5567,7 @@ function FeedPage({ cat, ctx }) {
           else if (cat === 'tech') cfg = { items: TECH_SUBTABS, active: tcSubTab, onSelect: (k) => { setTcSubTab(k); window.scrollTo({ top: 0, behavior: 'instant' }); }, showIcons: SHOW_CHIP_ICONS };
           else if (cat === 'popculture') cfg = { items: PC_SUBTABS, active: pcSubTab, onSelect: (k) => { setPcSubTab(k); window.scrollTo({ top: 0, behavior: 'instant' }); }, showIcons: SHOW_CHIP_ICONS };
           if (!cfg) return null;
-          return <ChipRow items={cfg.items} active={cfg.active} onSelect={cfg.onSelect} showIcons={!!cfg.showIcons} ariaLabel={`${cc.label} sub-topics`} />;
+          return <ChipRow items={cfg.items} active={cfg.active} onSelect={cfg.onSelect} showIcons={!!cfg.showIcons} ariaLabel={`${cc.label} sub-topics`} variant="tabs" />;
         })()}
 
         {/* AO5: SmartBrief "From your inbox" card on Energy (newsletter headlines link out; empty
