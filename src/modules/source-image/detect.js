@@ -53,7 +53,7 @@ export function isGenericCard(src) {
 // it as no image (CB: Energy "gomining"/"edgeconnex" rows used cropped company LOGOS as thumbnails).
 // The token must be bounded by a path separator / dot / dash / underscore so "iconic", "logout" and
 // "default-share-card" (handled by generic-card) don't false-match.
-const LOGO_LIKE_RE = /(?:^|[/_.\-])(logos?|sprites?|placeholders?|defaults?|avatars?|icons?)(?:[/_.\-]|$)/i;
+const LOGO_LIKE_RE = /(?:^|[/_.\-])(logos?|sprites?|placeholders?|defaults?|fallbacks?|avatars?|icons?)(?:[/_.\-]|$)/i;
 export function isLogoLikeUrl(src) { return !!src && LOGO_LIKE_RE.test(String(src)); }
 export function hasUsableImage(src) { return !!src && !isVideoUrl(src) && !isGenericCard(src) && !isLogoLikeUrl(src); }
 
