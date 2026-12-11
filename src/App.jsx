@@ -340,7 +340,7 @@ const IPAD_PORTRAIT_SECTIONS = false;
 const SHOW_CATEGORY_SOP = false;
 
 const TICKERS = [
-  { sym:'BE',      label:'Bloom Energy', short:'BLOOM', color:'var(--accent)' }, // I0.9: NYSE:BE — themed pick for the Energy vertical
+  { sym:'BE',      label:'Bloom Energy', short:'BE', color:'var(--accent)' }, // W6: show the real NYSE symbol (BE), not the cryptic "BLOOM"; full name in the title attr
   { sym:'CL=F',    label:'Crude Oil',    short:'OIL',   color:'var(--green)' },
   // D3: fetch 'BTC-USD' (actual Bitcoin). Plain 'BTC' on Yahoo is a ~$36 Grayscale
   // fund, which is what produced the bogus "$36.86" tile. `short` keeps the label tidy.
@@ -4204,7 +4204,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
               {TICKERS.map(t=>{
                 const q=quotes[t.sym];
                 return (
-                  <button key={t.sym} className="ss-tk" title={q&&!Number.isFinite(q.pct)?'Market closed — last close':undefined} onClick={()=>onTickerClick&&onTickerClick(t)}>
+                  <button key={t.sym} className="ss-tk" title={`${t.label}${q&&!Number.isFinite(q.pct)?' — market closed, last close':''}`} onClick={()=>onTickerClick&&onTickerClick(t)}>
                     <span className="ss-tk-sym">{t.short||t.sym}</span>
                     <span className="ss-tk-val tnum">{q?`$${fmtQuotePrice(t.sym,q.price)}`:'—'}</span>
                     <TkChg q={q} sym={t.sym}/>
