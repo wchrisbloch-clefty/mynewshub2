@@ -41,6 +41,7 @@ import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
 import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinion';
+import { ogBudgetTake, ogBudgetState, OG_BUDGET_MAX as OG_BUDGET_MAX_ } from './modules/og-budget';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 import { CoveragePips } from './modules/coverage-pips'; // AI5.4: coverage pips + freshness dot
 import { CoverageStack } from './modules/coverage-stack'; // AI4.1: hero coverage stack (other outlets)
@@ -1726,20 +1727,9 @@ const _ogFail = new Set(); // links whose enrich failed THIS session — never r
 const OG_BAD_HOST = /(^|\.)(news\.google\.com|twitter\.com|x\.com|t\.co|facebook\.com|reddit\.com|youtube\.com|youtu\.be)$/i;
 const _ogHost = l => { try { return new URL(l).host.replace(/^www\./, ''); } catch { return ''; } };
 export function ogKnownBad(link) { return !link || !/^https:\/\//i.test(link) || OG_BAD_HOST.test(_ogHost(link)) || _ogFail.has(link); }
-// T5: GLOBAL og-enrichment budget — ≤24 /api/extract calls per page load across ALL categories (the
-// cap was 24 PER category, so a multi-category load fired ~127 /api/extract calls). A rolling 60s
-// window ≈ one page load; the categories that load first (the open page, then Home) spend the budget
-// on their highest-priority image-less rows first. ogBudgetTake(n) reserves up to n of the remainder.
-const OG_BUDGET_MAX = 24, OG_BUDGET_WINDOW = 60e3;
-let _ogBudget = { count: 0, at: 0 };
-function ogBudgetTake(n) {
-  const now = Date.now();
-  if (now - _ogBudget.at > OG_BUDGET_WINDOW) _ogBudget = { count: 0, at: now };
-  const take = Math.max(0, Math.min(n | 0, OG_BUDGET_MAX - _ogBudget.count));
-  _ogBudget.count += take;
-  if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.ogBudget = { attempted: _ogBudget.count, max: OG_BUDGET_MAX }; } catch {} }
-  return take;
-}
+// T5 + V3.3: og-enrichment budget lives in a pure, unit-tested module (≤24 /api/extract per page load
+// globally AND ≤8 per category). OG_BUDGET_MAX is re-exported here only for the imagesInFeed _total label.
+const OG_BUDGET_MAX = OG_BUDGET_MAX_;
 async function enrichImage(link) {
   if (!link || !/^https:\/\//i.test(link)) return { img: '', reason: 'insecure' };
   if (OG_BAD_HOST.test(_ogHost(link))) return { img: '', reason: 'gnews-skip' };
@@ -6581,7 +6571,8 @@ export default function App() {
     // link that already failed this session (so wasted attempts = 0). The rest are counted as skipped.
     // T5: take from the GLOBAL ≤24/page-load budget (highest-priority rows first), not 24 per category.
     const eligible = imgless.filter(a => !ogKnownBad(a.link));
-    const budgeted = ogBudgetTake(eligible.length);
+    const budgeted = ogBudgetTake(eligible.length, cat); // V3.3: pass the category so its take is capped at 8
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.ogBudget = ogBudgetState(); } catch {} }
     const toEnrich = eligible.slice(0, budgeted);
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; const IMG = (window.__dbg.images = window.__dbg.images || {}); IMG[cat] = { attempted: toEnrich.length, enriched: 0, failed: 0, skipped: imgless.length - toEnrich.length, reasonHistogram: {} }; IMG._total = (IMG._total || { attempted: 0, max: OG_BUDGET_MAX }); IMG._total.attempted += toEnrich.length; } catch {} }
     const enrichPaused = typeof window !== 'undefined' && window.__pauseEnrich > Date.now(); // S3.3
