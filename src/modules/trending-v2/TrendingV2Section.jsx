@@ -16,15 +16,20 @@ const WORLD_GEOS = ['US', 'GB', 'CA', 'AU', 'IN', 'DE', 'JP', 'BR', 'MX'];
 const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
 const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private */ } };
 
+// V2.4: human label for a trend's category lane (matches the app's CATS labels). A `catLabel` prop
+// overrides it; this default keeps the one-file change self-contained for every call site.
+const CAT_LANE = { general: 'News', world: 'World', sports: 'Sports', business: 'Business', finance: 'Markets', bloom: 'Energy', tech: 'AI & Tech', popculture: 'Pop Culture', comedy: 'Comedy', health: 'Health' };
+
 function clustersFromArticles(articles) {
   const by = new Map();
   for (const a of articles || []) {
     const k = clusterKey ? clusterKey(a.title) : (a.title || '').slice(0, 48).toLowerCase();
-    const c = by.get(k) || { key: k, title: a.title || '', outlets: new Set() };
+    const c = by.get(k) || { key: k, title: a.title || '', outlets: new Set(), cat: a.cat || null };
     if (a.source) c.outlets.add(a.source);
+    if (!c.cat && a.cat) c.cat = a.cat; // V2.4: carry the cluster's category so a trend shows its lane
     by.set(k, c);
   }
-  return [...by.values()].map((c) => ({ key: c.key, title: c.title, outlets: c.outlets.size }));
+  return [...by.values()].map((c) => ({ key: c.key, title: c.title, outlets: c.outlets.size, cat: c.cat || null }));
 }
 
 // Time one signal fetch → { ok, count, ms }.
@@ -34,7 +39,8 @@ async function timed(fn) {
   catch { return { ok: false, count: 0, ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0), data: [] }; }
 }
 
-export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf, cap = 6 }) {
+export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf, cap = 6, catLabel }) {
+  const laneLabelOf = (t) => { const c = t && t.cat; if (!c) return null; return (catLabel ? catLabel(c) : null) || CAT_LANE[c] || null; };
   const [region, setRegion] = useState(() => ld('tv2_region', 'US'));
   const [lanes, setLanes] = useState(null);           // { in, beyond } or null (loading)
   const [status, setStatus] = useState('loading');     // 'loading' | 'ok' | 'error'
@@ -107,7 +113,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
       <span className="tv2-row-rank" aria-hidden="true">{rank}</span>
       <button className="tv2-row-main" onClick={() => onFollow && onFollow(t)} title={t.why || t.label}>
         <span className="tv2-row-term">{t.term}</span>
-        <span className="tv2-row-ctx">{t.why}</span>
+        <span className="tv2-row-ctx">{(() => { const ln = laneLabelOf(t); return ln ? `${ln} · ${t.why}` : t.why; })()}</span>
       </button>
       <button className="tv2-star" aria-label={`Follow ${t.term}`} onClick={() => onFollow && onFollow(t)}>☆</button>
       {canMute && <button className="tv2-mute" aria-label={`Not interested in ${t.term}`} onClick={() => mute(t.term)}>✕</button>}

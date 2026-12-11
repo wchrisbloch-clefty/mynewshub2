@@ -59,6 +59,7 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
       term: t.term, tier: sc.tier, label: sc.label, rank: sc.rank,
       why: whyLine(t.detail), signals: [...sig],
       matchedKey: matched ? matched.key : null, matchedTitle: matched ? matched.title : '',
+      cat: matched ? (matched.cat || null) : null, // V2.4: the category lane this trend lives in
       velocity: vel, extCount, wikiOnly,
       // AN2 Beyond ranking score: independent-signal count dominates; then log(views)×ratio; then velocity.
       score: extCount * 1000 + (views > 0 ? Math.log10(1 + views) * Math.max(1, spike) : 0) + Math.min(vel, 20),
@@ -95,7 +96,7 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
         const via = inFocus(c.title) ? 'your lanes' : 'your interests';
         return { term: c.title, tier: 'heating', label: 'In your lanes', rank: 1,
           why: `${olOf(c)} outlet${olOf(c) === 1 ? '' : 's'} · ${via}`, signals: ['velocity'],
-          matchedKey: c.key, matchedTitle: c.title, velocity: 0, extCount: 0, wikiOnly: false,
+          matchedKey: c.key, matchedTitle: c.title, cat: c.cat || null, velocity: 0, extCount: 0, wikiOnly: false,
           score: olOf(c), lane: 'in', seeded: true, qualifiedVia: via };
       });
     inLane.push(...seeds);
