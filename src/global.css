@@ -486,9 +486,12 @@ body:not(.dark) .pill-bar{
 .feed-col:not(.home-feed) > .foryou{order:-1;margin-top:var(--s3);}
 .brk-strip{display:flex;gap:10px;align-items:flex-start;margin:0 0 16px;padding:0;}
 /* U4c3: market-move banner — a slim, NEUTRAL strip (markets moving is news, not a red/green alarm). */
-.mkt-banner{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 12px;padding:7px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-md);font-family:var(--font-sans);font-size:var(--fs-meta);}
-.mkt-banner-label{font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.04em;font-size:var(--fs-label);}
-.mkt-banner-move{color:var(--text2);font-weight:600;font-variant-numeric:tabular-nums;}
+/* V2.5: the market indicator is an INLINE CAPS chip, not a full-width band — no surface fill, no
+   border box. A quiet accent caps label + the real movers inline. It renders ONLY when a watched
+   index/commodity is genuinely moving (marketMove over live quotes), so it is truthful by construction. */
+.mkt-banner{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:0 0 10px;padding:0;background:none;border:none;font-family:var(--font-sans);font-size:var(--fs-meta);}
+.mkt-banner-label{font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:0.05em;font-size:var(--fs-label);}
+.mkt-banner-move{color:var(--text2);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;}
 .brk-strip-label{flex:0 0 auto;font:700 var(--fs-label)/1.4 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--red);padding:2px 0;}
 .brk-strip-rows{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}
 .brk-strip-row{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;background:none;border:0;padding:6px 0;cursor:pointer;border-bottom:1px solid var(--line);min-height:44px;}
