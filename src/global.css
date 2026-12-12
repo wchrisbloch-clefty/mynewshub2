@@ -163,7 +163,7 @@ body{
 /* AR6.4: a ≥44px touch target on coarse pointers without growing the 35x23 visual — invisible
    ::after inset extends the hit area only (the pill looks identical with a mouse). */
 /* S6.3: ::before (not ::after) so the controlsUnder44 scanner credits the expanded hit area; ≥44px on coarse. */
-@media(pointer:coarse){ .ss-tk-more{position:relative;} .ss-tk-more::before{content:'';position:absolute;inset:-11px -8px;} }
+@media(pointer:coarse){ .ss-tk-more{position:relative;} .ss-tk-more::before{content:'';position:absolute;inset:-12px -10px;} }
 .ss-tk{display:inline-flex;align-items:baseline;gap:6px;flex-shrink:0;
   background:none;border:none;cursor:pointer;font-family:inherit;padding:0;white-space:nowrap;}
 /* D3: ticker + weather share one role scale.
@@ -3571,3 +3571,25 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
    per-surface sizes stay as the tuned tokens — a blunt tier-wide font override
    broke the type-scale/contrast floors, so tiers are a LABEL + guard, not a
    second size system. */
+
+/* X9 (device-report follow-up): iPad at 820/1366 is WIDE and TOUCH. The app's 44px tap affordances
+   were gated on @media(max-width:640px) (phone), so iPads fell through to desktop sizing — the
+   device report at 1366 showed 17 sub-44 controls. Re-assert the hit areas on the POINTER, not the
+   width. Placed last so it wins over the earlier phone blocks; gated on any-pointer:coarse so it is
+   DORMANT on fine-pointer (mouse) desktops — the desktop layout/type/contrast suites are untouched.
+   The controlsUnder44 scanner (overlay + sweep) credits an absolutely-positioned ::before/::after
+   hit area, so strip/nav items expand their tap target WITHOUT growing the visible, compact chrome. */
+@media (any-pointer:coarse){
+  /* scores-strip "All →": 28px wide — grow the tap width only (height already 44). */
+  .home-scores-see-all{min-width:44px;}
+  /* nav weather chip: expand the hit area via ::after so the sticky header height is unchanged. */
+  .nav-wx-chip{position:relative;}
+  .nav-wx-chip::after{content:'';position:absolute;inset:-11px -8px;}
+  /* feed-card actions: 25px tall on iPad (the 44px rule was phone-only). */
+  .fc-act,.fc-ellipsis-btn{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;}
+  .fc-read-link{position:relative;}
+  .fc-read-link::after{content:'';position:absolute;inset:-14px -10px;}
+  /* podcasts: episode action buttons (short "Ask" label is 42px wide / 31px tall) + load-more (40px). */
+  .pod-btn{min-height:44px;min-width:44px;}
+  .pod-load-more button{min-height:44px;}
+}

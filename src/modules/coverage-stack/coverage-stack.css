@@ -12,3 +12,5 @@
 /* On the dark hero overlay the stack sits below the scrim in the body — keep on-media contrast. */
 .toh-card-lead .cov-stack-src, .toh-card-lead .cov-stack-time, .toh-card-lead .cov-stack-dot, .toh-card-lead .cov-stack-tier { color: var(--on-media); opacity: 0.88; }
 .toh-card-lead .cov-stack-full { color: var(--on-media); }
+/* X9: the "full coverage →" button is 32px tall — 44px on any coarse pointer (iPads too). */
+@media (any-pointer:coarse){ .cov-stack-full { min-height: 44px; } }

@@ -106,9 +106,10 @@ export function buildDeviceReport() {
       if (el.classList && el.classList.contains('hit44-ok')) continue; // explicitly given a pseudo hit area
       const rc = el.getBoundingClientRect(); const s = getComputedStyle(el);
       if (!(rc.width > 0 && rc.height > 0) || s.display === 'none' || s.visibility === 'hidden') continue;
-      // effective target includes an absolutely-positioned ::before hit area that overflows the box
+      // effective target includes an absolutely-positioned ::before OR ::after hit area that
+      // overflows the box (the codebase uses both conventions); take the larger expansion.
       let h = rc.height, w = rc.width;
-      try { const b = getComputedStyle(el, '::before'); if (b && b.content && b.content !== 'none' && b.position === 'absolute') { const ins = (p) => Math.abs(parseFloat(b[p]) || 0); h += ins('top') + ins('bottom'); w += ins('left') + ins('right'); } } catch {}
+      for (const pe of ['::before', '::after']) { try { const b = getComputedStyle(el, pe); if (b && b.content && b.content !== 'none' && b.position === 'absolute') { const ins = (p) => Math.abs(parseFloat(b[p]) || 0); h = Math.max(h, rc.height + ins('top') + ins('bottom')); w = Math.max(w, rc.width + ins('left') + ins('right')); } } catch {} }
       if (h < 44 || w < 44) offenders.push({ sel: selOf(el), w: Math.round(w), h: Math.round(h), area: Math.round(w * h) });
     }
     r.controlsUnder44 = offenders.length;

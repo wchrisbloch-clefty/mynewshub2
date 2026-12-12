@@ -220,4 +220,5 @@
 }
 
 /* AP9(b): ≥44px tap targets on touch (Ask / Save). */
-@media(pointer:coarse){ .snap-ask,.snap-save{min-height:44px;min-width:44px;} }
+/* X9: any-pointer (iPads are wide+touch), + the sources toggle (22px tall in the device report). */
+@media(any-pointer:coarse){ .snap-ask,.snap-save{min-height:44px;min-width:44px;} .snap-sources-btn{min-height:44px;} }

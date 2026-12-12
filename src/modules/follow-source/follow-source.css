@@ -17,3 +17,6 @@
   .gap-item:hover .follow-src-chip,
   .fc-row:hover .follow-src-chip{display:inline-flex;}
 }
+/* X9: the chip sits inline in the meta line (21px tall). Expand the tap target via ::before so the
+   meta line's height is unchanged; the controlsUnder44 scanner credits the ::before hit area. */
+@media(any-pointer:coarse){ .follow-src-chip{position:relative;} .follow-src-chip::before{content:'';position:absolute;inset:-12px 0;} }

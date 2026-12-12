@@ -19,15 +19,18 @@ import { installRealFixtures } from './realfix.mjs';
 
 const BASE = (process.env.BASE || 'http://localhost:8137') + '/?debug=1';
 const PAGES = [['Home', 'general'], ['Energy', 'bloom'], ['Sports', 'sports'], ['Podcasts', 'podcasts'], ['Saved', 'saved']];
-const VIEWPORTS = [[390, 844, true], [820, 1180, false], [1366, 892, false], [1440, 900, false]];
+// [w, h, isMobile, hasTouch]. Real iPads run desktop-class layout (isMobile:false — Safari sends a
+// desktop UA) but ARE coarse/touch pointers, so hasTouch:true at 820/1366 lets @media(any-pointer:coarse)
+// activate and the ≥44 tap-target assertion fire — the gap the device report at 1366 exposed.
+const VIEWPORTS = [[390, 844, true, true], [820, 1180, false, true], [1366, 892, false, true], [1440, 900, false, false]];
 const ROW_SEL = ['.fc', '.snap-card', '.snap-lead-hero', '.snap-lead-noimg', '.toh-card-lead', '.toh-compact-row', '.toh-text-row', '.houston-card', '.gf-item', '.sb-across-item', '.trend-row', '.mh-lead', '.mh-compact', '.mh-brk-row', '.sports-hero', '.gn-card', '.web-result', '.pod-card'].join(',');
 
 const browser = await chromium.launch();
 let totalFail = 0;
 const table = [];
 
-async function cell(pname, route, w, h, mobile, dark) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile, colorScheme: dark ? 'dark' : 'light' });
+async function cell(pname, route, w, h, mobile, touch, dark) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, isMobile: mobile, hasTouch: touch, colorScheme: dark ? 'dark' : 'light' });
   const p = await ctx.newPage();
   await installRealFixtures(p, { distinctImages: true });
   await p.goto(BASE, { waitUntil: 'domcontentloaded' });
@@ -68,6 +71,22 @@ async function cell(pname, route, w, h, mobile, dark) {
       if (parseFloat(getComputedStyle(el).fontSize) < 10.5) sub11++;
     }
     if (sub11 > 0) out.push('sub-11px-text:' + sub11);
+    // (8) AP9(b): coarse-pointer tap targets ≥44px in BOTH dimensions — mirrors the device report's
+    // effective-box logic exactly (same selector + exclusions, credits an absolutely-positioned
+    // ::before hit area). Only asserted under a coarse pointer (hasTouch contexts).
+    if (matchMedia('(any-pointer:coarse)').matches) {
+      const under = [];
+      for (const el of document.querySelectorAll('button,a,[role=button],input,select')) {
+        if (el.closest && (el.closest('.ss-ticker') || el.closest('[class*="debug"]') || el.closest('.dbg-overlay'))) continue;
+        if (el.classList && el.classList.contains('hit44-ok')) continue;
+        const rc = el.getBoundingClientRect(); const cs = getComputedStyle(el);
+        if (!(rc.width > 0 && rc.height > 0) || cs.display === 'none' || cs.visibility === 'hidden') continue;
+        let bh = rc.height, bw = rc.width;
+        for (const pe of ['::before', '::after']) { try { const b = getComputedStyle(el, pe); if (b && b.content && b.content !== 'none' && b.position === 'absolute') { const ins = p => Math.abs(parseFloat(b[p]) || 0); bh = Math.max(bh, rc.height + ins('top') + ins('bottom')); bw = Math.max(bw, rc.width + ins('left') + ins('right')); } } catch {} }
+        if (bh < 44 || bw < 44) under.push(((typeof el.className === 'string' ? el.className : '').trim().split(/\s+/)[0]) || el.tagName.toLowerCase());
+      }
+      if (under.length) out.push('touch<44:' + under.length + '[' + [...new Set(under)].slice(0, 6).join(',') + ']');
+    }
     // (7) phone sticky wrap ≤80; non-nav chrome ≤96 at ≥768
     const H = sel => { const el = document.querySelector(sel); return el && getComputedStyle(el).display !== 'none' ? Math.round(el.getBoundingClientRect().height) : 0; };
     return { fails: out, stickyH: H('.topbar-wrap'), scoresH: H('.topbar-scores'), stripH: H('.status-strip') };
@@ -80,9 +99,9 @@ async function cell(pname, route, w, h, mobile, dark) {
 }
 
 for (const dark of [false, true]) {
-  for (const [w, h, mobile] of VIEWPORTS) {
+  for (const [w, h, mobile, touch] of VIEWPORTS) {
     for (const [pname, route] of PAGES) {
-      const fails = await cell(pname, route, w, h, mobile, dark);
+      const fails = await cell(pname, route, w, h, mobile, touch, dark);
       const tag = `${pname} ${w}${dark ? ' dark' : ' light'}`;
       if (fails.length) { totalFail += fails.length; console.log(`FAIL  ${tag}: ${fails.join(', ')}`); table.push(`${tag.padEnd(22)} FAIL (${fails.join(',')})`); }
       else table.push(`${tag.padEnd(22)} PASS`);
