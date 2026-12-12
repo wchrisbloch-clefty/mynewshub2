@@ -15,10 +15,15 @@ export function ogBudgetTake(n, cat, now = Date.now()) {
   return take;
 }
 
+// X6: enrichments served for FREE from the 24h cache / negative-host cache (no /api/extract). Split
+// out so the report shows attemptedNonCached (real network spends) vs cachedFree (served free).
+let _cachedFree = 0;
+export function ogNoteCached(n = 1) { _cachedFree += Math.max(0, n | 0); }
+
 // Snapshot for the ?debug report (never mutates state).
 export function ogBudgetState() {
-  return { attempted: _ogBudget.count, max: OG_BUDGET_MAX, perCatMax: OG_PER_CAT_MAX, byCat: { ..._ogBudget.byCat } };
+  return { attempted: _ogBudget.count, attemptedNonCached: _ogBudget.count, cachedFree: _cachedFree, max: OG_BUDGET_MAX, perCatMax: OG_PER_CAT_MAX, byCat: { ..._ogBudget.byCat } };
 }
 
 // Tests only — reset the rolling window deterministically.
-export function __resetOgBudget() { _ogBudget = { count: 0, at: 0, byCat: {} }; }
+export function __resetOgBudget() { _ogBudget = { count: 0, at: 0, byCat: {} }; _cachedFree = 0; }

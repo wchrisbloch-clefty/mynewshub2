@@ -41,7 +41,7 @@ import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
 import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinion';
-import { ogBudgetTake, ogBudgetState, OG_BUDGET_MAX as OG_BUDGET_MAX_ } from './modules/og-budget';
+import { ogBudgetTake, ogBudgetState, ogNoteCached, OG_BUDGET_MAX as OG_BUDGET_MAX_ } from './modules/og-budget';
 import { sourceStatus } from './modules/source-health/status';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 import { CoveragePips } from './modules/coverage-pips'; // AI5.4: coverage pips + freshness dot
@@ -1728,11 +1728,19 @@ function ogCached(link) {
   if (!link) return false;
   try { const raw = localStorage.getItem(SK + 'og_' + link); if (!raw) return false; const c = JSON.parse(raw); return !!(c && Date.now() - c.at < 24 * 3600e3); } catch { return false; }
 }
+// X6: a 24h NEGATIVE cache of og-barren HOSTS. A host that returns no og:image repeatedly (≥3 links)
+// is skipped for 24h, so Pop-Culture-style feeds whose pages never carry og don't burn the budget on
+// every load. Persisted (localStorage) so it survives reloads; counted as cachedFree, not an attempt.
+const OG_HOSTNEG_KEY = SK + 'og_hostneg';
+function _ogHostNeg() { try { return JSON.parse(localStorage.getItem(OG_HOSTNEG_KEY) || '{}') || {}; } catch { return {}; } }
+function ogHostNegBad(host) { if (!host) return false; const m = _ogHostNeg()[host]; return !!(m && m.n >= 3 && Date.now() - m.at < 24 * 3600e3); }
+function ogHostNegMark(host) { if (!host) return; try { const m = _ogHostNeg(); const cur = m[host] && Date.now() - m[host].at < 24 * 3600e3 ? m[host] : { n: 0 }; m[host] = { n: cur.n + 1, at: Date.now() }; localStorage.setItem(OG_HOSTNEG_KEY, JSON.stringify(m)); } catch {} }
 async function enrichImage(link) {
   if (!link || !/^https:\/\//i.test(link)) return { img: '', reason: 'insecure' };
-  if (OG_BAD_HOST.test(_ogHost(link))) return { img: '', reason: 'gnews-skip' };
-  if (_ogFail.has(link)) return { img: '', reason: 'already-failed' };
-  try { const raw = localStorage.getItem(SK + 'og_' + link); if (raw) { const c = JSON.parse(raw); if (c && Date.now() - c.at < 24 * 3600e3) return { img: c.v || '', reason: 'cached' }; } } catch {}
+  if (OG_BAD_HOST.test(_ogHost(link))) { ogNoteCached(); return { img: '', reason: 'gnews-skip' }; }
+  if (_ogFail.has(link)) { ogNoteCached(); return { img: '', reason: 'already-failed' }; }
+  if (ogHostNegBad(_ogHost(link))) { ogNoteCached(); return { img: '', reason: 'host-og-barren' }; } // X6: 24h no-og host skip
+  try { const raw = localStorage.getItem(SK + 'og_' + link); if (raw) { const c = JSON.parse(raw); if (c && Date.now() - c.at < 24 * 3600e3) { ogNoteCached(); return { img: c.v || '', reason: 'cached' }; } } } catch {}
   try {
     const r = await fetchWithTimeout(`/api/extract?og=1&url=${encodeURIComponent(link)}`, 8000);
     if (!r.ok) { _ogFail.add(link); return { img: '', reason: r.status >= 500 ? 'server-5xx' : 'http-' + r.status }; }
@@ -1743,7 +1751,7 @@ async function enrichImage(link) {
     else if (d.err) reason = /too-large/.test(d.err) ? 'too-large' : /timeout/.test(d.err) ? 'timeout' : /blocked/.test(d.err) ? 'blocked' : 'error';
     else if (!img) reason = 'no-og';
     if (img) { try { localStorage.setItem(SK + 'og_' + link, JSON.stringify({ v: img, at: Date.now() })); } catch {} }
-    else _ogFail.add(link);
+    else { _ogFail.add(link); if (reason === 'no-og') ogHostNegMark(_ogHost(link)); } // X6: tally the barren host
     return { img, reason };
   } catch { _ogFail.add(link); return { img: '', reason: 'timeout' }; }
 }
@@ -6958,7 +6966,14 @@ export default function App() {
   // can reach any page deterministically at any width (the More-overflow menu is width-
   // dependent and brittle to drive by click). Zero cost when the flag is off.
   const [, __forceTick] = useState(0);
-  useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__nav = navigate; window.__openCustomize = openCustomize; window.__forceRender = () => __forceTick(n => n + 1); window.__scrollMem = () => (window.history.state || {}); } });
+  useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__nav = navigate; window.__openCustomize = openCustomize; window.__forceRender = () => __forceTick(n => n + 1); window.__scrollMem = () => (window.history.state || {});
+    // X6: the active route (so the report's DOM-scoped blocks name their page) + a floor for
+    // queueMsByCategory so EVERY category reports {ms,drained:0} when nothing drained — absence of a
+    // key must never read as a stall. The enrichment effect overwrites the categories that drained.
+    window.__dbg = window.__dbg || {}; window.__dbg.route = tab;
+    const qm = (window.__dbg.queueMsByCategory = window.__dbg.queueMsByCategory || {});
+    for (const c of Object.keys(CATS || {})) { if (!qm[c]) qm[c] = { ms: 0, drained: 0 }; }
+  } });
 
   // Phase 2: back/forward buttons re-apply the URL as source of truth.
   useEffect(()=>{
