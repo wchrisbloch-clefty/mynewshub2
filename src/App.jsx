@@ -776,7 +776,7 @@ function TeamLogo({ name, league, size = 28 }) {
   }, [name, league]);
   const style = { width: size, height: size };
   if (url && !err) return <img className="team-logo" style={style} src={url} alt="" onError={() => setErr(true)} loading="lazy"/>;
-  return <span className="team-logo team-logo-ph" style={{ ...style, fontSize: Math.round(size * 0.36) }} aria-hidden="true">{teamInitials(name)}</span>;
+  return <span className="team-logo team-logo-ph" style={{ ...style, fontSize: Math.max(11, Math.round(size * 0.36)) }} aria-hidden="true">{teamInitials(name)}</span>;
 }
 
 // Reusable scoped trending pills — the same hotClusterTopics engine, over any item
