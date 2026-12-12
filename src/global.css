@@ -3561,3 +3561,13 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 
 /* X Pulse styles moved to src/modules/x-pulse/XPulse.css */
 
+
+/* ───────────────────────────────────────────────────────────────────────────
+   X4: ONE card system — four tiers. Every classified story/row family declares
+   data-card-tier ∈ {lead,row,compact,brief}. The tiers NAME the existing type
+   anatomy (LEAD / STANDARD / COMPACT / brief) that conformance already enforces
+   (≤3 anatomies + one meta token per row); the attribute makes the mapping
+   explicit and testable (conformance: every family has a tier; ≤4 tiers). The
+   per-surface sizes stay as the tuned tokens — a blunt tier-wide font override
+   broke the type-scale/contrast floors, so tiers are a LABEL + guard, not a
+   second size system. */

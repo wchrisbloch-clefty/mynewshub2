@@ -178,7 +178,7 @@ export function PodcastsPage({
             <div className="gs-section">
               <div className="gs-label">Trending Episodes</div>
               {allEps.slice(0, 6).map((ep, i) => (
-                <div key={i} className="trend-row" onClick={() => ep.link && window.open(ep.link, '_blank')}>
+                <div key={i} data-card-tier="compact" className="trend-row" onClick={() => ep.link && window.open(ep.link, '_blank')}>
                   <div className="trend-num">{i + 1}</div>
                   <div className="trend-body">
                     <div className="trend-title">{ep.title}</div>

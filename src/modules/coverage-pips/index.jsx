@@ -15,7 +15,7 @@ export function CoveragePips({ outlets = 0, ageMin = null, max = 5 }) {
   // in CSS. A 4-step fade reads as "fading" without an inline color.
   const fc = f > 0.66 ? 'f3' : f > 0.33 ? 'f2' : f > 0 ? 'f1' : 'f0';
   return (
-    <span className="cov-pips" aria-label={n ? `${outlets} outlets` : undefined} title={n ? `${outlets} outlets` : undefined}>
+    <span className="cov-pips" aria-label={n ? `${outlets} sources` : undefined} title={n ? `${outlets} sources` : undefined}>
       {ageMin != null && <span className={`cov-fresh ${fc}`} aria-hidden="true"/>}
       {n > 0 && (
         <span className="cov-dots" aria-hidden="true">

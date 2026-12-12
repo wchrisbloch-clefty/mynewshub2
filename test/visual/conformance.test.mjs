@@ -159,8 +159,14 @@ async function scan(band, name, route, dark) {
     const probe2 = document.createElement('span'); probe2.style.cssText = 'position:absolute;visibility:hidden;font-size:var(--fs-meta)'; document.body.appendChild(probe2);
     const metaToken = Math.round(parseFloat(getComputedStyle(probe2).fontSize)); probe2.remove();
     const anatomies = new Set();
+    const tiers = new Set();
     for (const el of uniq(SEL.row)) {
       if (!vis(el)) continue;
+      // X4: every classified story/row family declares one of the 4 card tiers (on itself or an
+      // ancestor card). The tier owns padding + type scale, so the whole app renders in ≤4 tiers.
+      const tier = (el.closest('[data-card-tier]') || {}).getAttribute ? el.closest('[data-card-tier]').getAttribute('data-card-tier') : null;
+      if (!['lead', 'row', 'compact', 'brief'].includes(tier)) push(el, 'row-missing-card-tier', String(el.className).split(' ')[0] || '(row)');
+      else tiers.add(tier);
       // title = the largest-font visible text leaf inside the row
       let titleFs = 0;
       for (const d of el.querySelectorAll('*')) {
@@ -188,6 +194,7 @@ async function scan(band, name, route, dark) {
       }
     }
     if (anatomies.size > 3) push(document.body, 'too-many-anatomies', [...anatomies].join('+') + ' = ' + anatomies.size);
+    if (tiers.size > 4) push(document.body, 'too-many-card-tiers', [...tiers].join('+') + ' = ' + tiers.size); // X4: ≤4 tiers
     return { fails, counts: { chips: uniq([...SEL.chip, ...SEL.tile, ...SEL.button]).length, anatomies: anatomies.size } };
   }, SEL);
   await ctx.close();
