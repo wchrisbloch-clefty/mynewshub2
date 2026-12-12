@@ -65,7 +65,7 @@ function CompactRow({ a, fmtDate, onRead, onPerspectives }) {
   // the existing perspective/coverage view instead of the story. No numbers anywhere else.
   const sources = a._clusterSize || 1;
   return (
-    <button className="mh-compact" type="button" onClick={() => onRead(a)}>
+    <button data-card-tier="compact" className="mh-compact" type="button" onClick={() => onRead(a)}>
       <span className="mh-compact-title">{a.title}</span>
       <span className="mh-compact-meta">
         <TopicTag cat={a.cat}/> · {a.source} · {fmtDate(a.pubDate)}
@@ -212,7 +212,7 @@ function PodcastSection({ ctx, onNear }) {
       </div>
       {eps.length
         ? <div className="mh-rows">{eps.map((ep, i) => (
-            <button key={ep.link || i} className="mh-compact" type="button"
+            <button key={ep.link || i} data-card-tier="compact" className="mh-compact" type="button"
               onClick={() => ep.link ? window.open(ep.link, '_blank', 'noopener') : navigate('podcasts')}>
               <span className="mh-compact-title">{ep.title}</span>
               <span className="mh-compact-meta">Podcast · {ep.show} · {fmtDate(ep.pubDate)}{ep.duration ? ` · ${fmtDuration(ep.duration)}` : ''}</span>
@@ -373,8 +373,8 @@ export function MobileHome({ ctx }) {
           The phone skeleton is text-only (no image block) and sized to the committed text lead; the
           .mh-lead floor is set per band in mobile-home.css (phone floor = text-lead height). */}
       {model.lead
-        ? <div className={`mh-lead${isPhone ? ' mh-lead-noimg' : ''}`}><SnapshotCard a={model.lead} meta={sopMeta} isSaved={isSavedFn(model.lead)} onSave={onSave} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(model.lead)} lead={true} hideImage={isPhone}/></div>
-        : <div className={`mh-lead${isPhone ? ' mh-lead-noimg' : ''}`}>{isPhone
+        ? <div data-card-tier="lead" className={`mh-lead${isPhone ? ' mh-lead-noimg' : ''}`}><SnapshotCard a={model.lead} meta={sopMeta} isSaved={isSavedFn(model.lead)} onSave={onSave} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(model.lead)} lead={true} hideImage={isPhone}/></div>
+        : <div data-card-tier="lead" className={`mh-lead${isPhone ? ' mh-lead-noimg' : ''}`}>{isPhone
             ? <div className="mh-lead-skel mh-lead-skel-text" aria-busy="true" aria-label="Loading top story"><span className="mh-lead-skel-kicker"/><span className="mh-lead-skel-h1"/><span className="mh-lead-skel-h2"/><span className="mh-lead-skel-deck"/><span className="mh-lead-skel-meta"/></div>
             : <div className="mh-lead-skel" aria-busy="true" aria-label="Loading top story"><div className="mh-lead-skel-img"/><div className="mh-lead-skel-main"><span className="mh-lead-skel-ln1"/><span className="mh-lead-skel-ln2"/><span className="mh-lead-skel-deck"/></div></div>}</div>}
 
@@ -393,7 +393,7 @@ export function MobileHome({ ctx }) {
         ? <section className={`mh-section mh-breaking mh-breaking-n${Math.min(model.breaking.length, 3)}`}>
             <div className="mh-brk-strip" role="list">
               {model.breaking.slice(0, 3).map((b, i) => (
-                <button key={b.link || i} className="mh-brk-row" role="listitem" onClick={() => onRead(b)}
+                <button key={b.link || i} data-card-tier="brief" className="mh-brk-row" role="listitem" onClick={() => onRead(b)}
                   title={b._breakingWhy ? `Breaking — ${b._breakingWhy}` : 'Breaking'}>
                   <span className="mh-brk-tag">Breaking</span>
                   <span className="mh-brk-title">{b.title}</span>

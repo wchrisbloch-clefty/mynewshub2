@@ -51,7 +51,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   const isNew = Number.isFinite(_fms) && (Date.now() - _fms) < 15 * 60e3;
   const hotCoverage = a._clusterSize >= 5;
   return (
-    <article className={`snap-card ${a.isAlert ? 'snap-breaking' : ''}${lead ? ' snap-lead' : ''}${lead && !hasImg ? ' snap-lead-noimg' : ''}${heroImg ? ' snap-lead-hero' : ''}${!heroImg ? ' snap-row' : ''}`} onClick={() => onRead(a)}
+    <article data-card-tier={lead ? 'lead' : 'row'} className={`snap-card ${a.isAlert ? 'snap-breaking' : ''}${lead ? ' snap-lead' : ''}${lead && !hasImg ? ' snap-lead-noimg' : ''}${heroImg ? ' snap-lead-hero' : ''}${!heroImg ? ' snap-row' : ''}`} onClick={() => onRead(a)}
       data-img-src={a.img || ''} data-img-state={imgState} data-img-pattern={iv.pattern || ''} data-img-unverified={iv.unverified ? '1' : ''} data-newsince={newSince ? '1' : ''}>
       {/* K6: STANDARD row — the image is on the LEFT at a fixed 4:3 (112x84 / 88x66),
           its space reserved via aspect-ratio so nothing shifts; a text-only row keeps

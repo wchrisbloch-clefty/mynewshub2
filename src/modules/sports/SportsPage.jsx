@@ -524,7 +524,7 @@ export function SportsPage({ ctx }) {
           <div className="feed-col">
             {/* Hero lead article */}
             {lead && (
-              <article className={`sports-hero${hasUsableImage(lead.img) ? '' : ' sports-hero-noimg'}`} onClick={()=>onRead(lead)}>
+              <article data-card-tier="lead" className={`sports-hero${hasUsableImage(lead.img) ? '' : ' sports-hero-noimg'}`} onClick={()=>onRead(lead)}>
                 {/* V2.1b: a TEXT hero (importance winner with no usable image) drops the image box
                     entirely — no empty dark panel. The badge then rides above the headline. */}
                 {hasUsableImage(lead.img) && (
@@ -562,7 +562,7 @@ export function SportsPage({ ctx }) {
             {showGrid && (
               <div className="gn-row" style={{marginBottom:'24px'}}>
                 {gridCards.map((a, i) => (
-                  <article key={i} className="gn-card" onClick={()=>onRead(a)}>
+                  <article key={i} data-card-tier="row" className="gn-card" onClick={()=>onRead(a)}>
                     <div className="gn-card-img"><SourceImage src={a.img} variant="thumb" className="cover-img" alt="" source={a.source} cat={a.cat}/></div>
                     <h3 className="gn-card-title">{a.title}</h3>
                     <div className="gn-card-meta">

@@ -2291,7 +2291,7 @@ function FeedCard({a, cat, isSaved, onSave, onRead, relatedSources, isRead, user
   };
 
   return (
-    <div className={`fc ${cat}${isRead?' fc-read':''}`} onClick={() => onRead(a)}>
+    <div data-card-tier="row" className={`fc ${cat}${isRead?' fc-read':''}`} onClick={() => onRead(a)}>
       <div className="fc-meta">
         <span className="fc-source">{a.source}</span>
         {paywall && <span className="fc-paywall-badge" title="Subscription may be required"></span>}
@@ -3160,7 +3160,7 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
         {sbItems.length === 0
           ? <div style={{padding:'10px 0',fontSize:'var(--fs-label)',color:'var(--text3)'}}>No stories yet</div>
           : sbItems.map((a, i) => (
-              <div key={i} className="trend-row" onClick={()=>onRead(a)}>
+              <div key={i} data-card-tier="compact" className="trend-row" onClick={()=>onRead(a)}>
                 <div className="trend-num">{i+1}</div>
                 <div className="trend-body">
                   <div className="trend-title">{a.title}</div>
@@ -3214,7 +3214,7 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
                     {section.cc.label} →
                   </button>
                   {section.items.slice(0, 2).map((a, i) => (
-                    <div key={i} className="sb-across-item" onClick={()=>onRead(a)}>
+                    <div key={i} data-card-tier="compact" className="sb-across-item" onClick={()=>onRead(a)}>
                       <div className="sb-across-title">{a.title}</div>
                       <div className="sb-across-src">{a.source} · {(formatDate||fmtDate)(a.pubDate)}</div>
                     </div>
@@ -3641,7 +3641,7 @@ function PodPageSkeleton() {
   return (
     <div className="page"><div className="pod-page"><div className="pod-col">
       {Array.from({ length: 5 }).map((_, i) => (
-        <div key={i} className="pod-card" aria-busy="true">
+        <div key={i} data-card-tier="row" className="pod-card" aria-busy="true">
           <div className="pod-card-top">
             <div className="pod-skel-line" style={{ width: '22px', height: '15px', flexShrink: 0 }}/>
             <div className="pod-body">
@@ -4505,7 +4505,7 @@ function HoustonRow({ items, onRead, formatDate }) {
       <div className="houston-head"><span className="section-label">Local news</span><span className="houston-loc">Houston · your areas</span></div>
       <div className="houston-scroll" data-no-swipe>
         {items.map((a, i) => (
-          <button key={a.link || i} className="houston-card" onClick={() => onRead(a)}>
+          <button key={a.link || i} data-card-tier="row" className="houston-card" onClick={() => onRead(a)}>
             <SourceImage src={a.img} variant="thumb" className="houston-img" alt="" source={a.source} cat={a.cat}/>
             <div className="houston-card-title">{a.title}</div>
             <div className="houston-card-meta">
@@ -4541,7 +4541,7 @@ function AcrossHub({ sections, onRead, onSeeAll, formatDate }) {
             </button>
           </div>
           {section.items.map((a, i) => (
-            <div key={a.link || i} className="gf-item" onClick={() => onRead(a)}>
+            <div key={a.link || i} data-card-tier="compact" className="gf-item" onClick={() => onRead(a)}>
               <div className="gf-thumb-wrap">
                 <div className="gf-thumb-ph"/>
                 <SourceImage src={a.img} variant="thumb" className="gf-thumb-img" alt="" source={a.source} cat={a.cat}/>
@@ -4642,7 +4642,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
           No boxed grid; exactly one hero-weight element (.toh-card-lead). */}
       <div className="toh-grid">
         <div className="toh-lead-col">
-          <article className={`toh-card toh-card-lead${!hero.img ? ' toh-card-noimg' : ''}`} onClick={() => onRead(hero)}
+          <article data-card-tier="lead" className={`toh-card toh-card-lead${!hero.img ? ' toh-card-noimg' : ''}`} onClick={() => onRead(hero)}
             data-img-src={hero.img || ''} data-img-state={tohImgVerdict.verdict} data-img-pattern={tohImgVerdict.pattern || ''} data-img-unverified={tohImgVerdict.unverified ? '1' : ''}>
             <div className="toh-img-ph"><span className="ph-label">{hero.source}</span></div>
             <SourceImage src={hero.img} variant="lead" className="toh-img" alt="" source={hero.source} cat={hero.cat}/>
@@ -4671,7 +4671,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
           {textHeads.length > 0 && (
             <div className="toh-textlist">
               {textHeads.map((a, i) => (
-                <button key={i} className="toh-text-row" onClick={() => onRead(a)}>
+                <button key={i} data-card-tier="compact" className="toh-text-row" onClick={() => onRead(a)}>
                   <span className="toh-text-title">{a.title}</span>
                   <span className="toh-text-meta">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{a.source} · {fmtDate(a.pubDate)}</span>
                 </button>
@@ -4682,8 +4682,10 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
         {compact.length > 0 && (
           <div className="toh-side">
             {compact.map((a, i) => (
-              <button key={i} className="toh-compact-row" onClick={() => onRead(a)}>
-                <SourceImage src={a.img} variant="row" className="toh-compact-thumb" alt=""/>
+              <button key={i} data-card-tier="compact" className="toh-compact-row" onClick={() => onRead(a)}>
+                {/* X4: a rejected/absent thumbnail collapses the row to TEXT (no reserved blank) —
+                    the "Sanders bad-aspect" blank line in the Top Stories right column. */}
+                {hasUsableImage(a.img) && <SourceImage src={a.img} variant="row" className="toh-compact-thumb" alt=""/>}
                 <span className="toh-compact-body">
                   <span className="toh-compact-title">{a.title}</span>
                   <span className="toh-compact-meta">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{a.source} · {fmtDate(a.pubDate)}{(() => { const w = impWhy(a._impParts); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}</span>
@@ -5712,7 +5714,7 @@ function FeedPage({ cat, ctx }) {
                 <div className="rail-label" style={{margin:'24px 0 12px'}}>From the Web</div>
                 {pcWebLoading && <div style={{fontSize:'var(--fs-meta)',color:'var(--text3)',fontStyle:'italic',padding:'10px 0'}}>Searching the web…</div>}
                 {pcWebResults.map((r,i) => (
-                  <a key={i} className="web-result" href={r.link} target="_blank" rel="noreferrer">
+                  <a key={i} data-card-tier="row" className="web-result" href={r.link} target="_blank" rel="noreferrer">
                     <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
                     {r.desc && <div className="web-result-desc">{r.desc.slice(0,160)}</div>}
                     <div className="web-result-src">{r.source}{r.pubDate && <span className="web-result-date"> · {fmtDate(r.pubDate)}</span>}</div>
@@ -5727,7 +5729,7 @@ function FeedPage({ cat, ctx }) {
                 <div className="rail-label" style={{margin:'24px 0 12px'}}>From the Web</div>
                 {enWebLoading && <div style={{fontSize:'var(--fs-meta)',color:'var(--text3)',fontStyle:'italic',padding:'10px 0'}}>Searching the web…</div>}
                 {enWebResults.map((r,i) => (
-                  <a key={i} className="web-result" href={r.link} target="_blank" rel="noreferrer">
+                  <a key={i} data-card-tier="row" className="web-result" href={r.link} target="_blank" rel="noreferrer">
                     <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
                     {r.desc && <div className="web-result-desc">{r.desc.slice(0,160)}</div>}
                     <div className="web-result-src">{r.source}{r.pubDate && <span className="web-result-date"> · {fmtDate(r.pubDate)}</span>}</div>
@@ -5742,7 +5744,7 @@ function FeedPage({ cat, ctx }) {
                 <div className="rail-label" style={{margin:'24px 0 12px'}}>From the Web</div>
                 {webLoading && <div style={{fontSize:'var(--fs-meta)',color:'var(--text3)',fontStyle:'italic',padding:'10px 0'}}>Searching the web…</div>}
                 {webResults.filter(r => !isPromoItem(r)).map((r,i) => ( /* K3 */
-                  <a key={i} className="web-result" href={r.link} target="_blank" rel="noreferrer">
+                  <a key={i} data-card-tier="row" className="web-result" href={r.link} target="_blank" rel="noreferrer">
                     <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
                     {r.desc && <div className="web-result-desc">{r.desc.slice(0, 160)}</div>}
                     <div className="web-result-src">
@@ -5784,7 +5786,7 @@ function FeedPage({ cat, ctx }) {
                 <div className="rail-label" style={{margin:'24px 0 12px'}}>More from {activeSrc}</div>
                 {srcWebLoading && <div style={{fontSize:'var(--fs-meta)',color:'var(--text3)',fontStyle:'italic',padding:'10px 0'}}>Searching the web…</div>}
                 {srcWebResults.map((r,i) => (
-                  <a key={i} className="web-result" href={r.link} target="_blank" rel="noreferrer">
+                  <a key={i} data-card-tier="row" className="web-result" href={r.link} target="_blank" rel="noreferrer">
                     <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
                     {r.desc && <div className="web-result-desc">{r.desc.slice(0,160)}</div>}
                     <div className="web-result-src">{r.source}{r.pubDate && <span className="web-result-date"> · {fmtDate(r.pubDate)}</span>}</div>
