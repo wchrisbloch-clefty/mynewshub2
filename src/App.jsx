@@ -94,6 +94,7 @@ import { importanceScore, whyItMatters as impWhy, pickHero } from './modules/imp
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
+import { composePage, composeUsedSet, sopClaimedCount } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
 import { relTime, freshMs } from './modules/freshness'; // ADD-7.4: trustworthy dates + "3y ago" fix
@@ -5317,11 +5318,13 @@ function FeedPage({ cat, ctx }) {
       // duplicates (identical + bigram-near titles) collapse to one row.
       // AE2: then order by IMPORTANCE (scoreStory) in v2 — multi-outlet coverage + recency beat a
       // lone fan/local post — instead of pure recency. The kill switch keeps recency order.
-      () => {
-        const base = onePerCluster(feedItems.filter(a => !topStoryKeys.has(storyKey(a)) && !catBreakingKeys.has(storyKey(a)) && !sopShownKeys.has(storyKey(a)) && !houstonKeys.has(storyKey(a)) && !developingKeys.has(storyKey(a)) && !homeDupKeys.has(storyKey(a)))); /* AR4.1: Developing rows don't repeat in the list. T1: near-dup headlines of placed stories don't either */
-        // (AF3 ?debug feed-rank tallies — feedMultiOutlet/feedTotal/feedRankSpread — removed here: they
-        // were internal-only, read by no gate or report, and the bytes were reclaimed to keep the
-        // initial chunk under +1.1% for ADD-2's reader glue.)
+      // X3a: the exclusion + one-per-cluster skeleton now lives in the pure composePage(); the
+      // rankV2 ordering stays here as the `rank` closure (keeps scoreStory/interleave/geo-mix in
+      // scope) so the output is identical. `placed` is the feed column's precedence, highest first.
+      () => composePage({
+        feedItems, storyKey, onePerCluster,
+        placed: [topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys, developingKeys, homeDupKeys],
+        rank: (base) => {
         if (!rankV2) return base;
         const now = Date.now();
         // AI1.10: a major local event (severe-weather alert etc.) from a local OR core outlet gets a
@@ -5340,12 +5343,13 @@ function FeedPage({ cat, ctx }) {
         let out = interleaveByPublisher(ranked, 3);
         if (isHome || cat === 'general') out = ensureGeoMix(out, { isGeo: isGeoStory, isCore: a => isCore(a && a.source), topN: 5, onApply: p => { if (DEBUG && typeof window !== 'undefined') console.log('[geo-mix] promoted:', (p.title || '').slice(0, 60)); } });
         return out;
-      },
+        },
+      }).dedupedFeed,
       [feedItems, topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys, developingKeys, homeDupKeys, rankV2, cat]);
     // U4b-lite: prove the SoP SELECTION still runs and still feeds dedup even though SoP no longer
     // RENDERS on category pages — `selected` > 0 when there are SoP items, and `leakedIntoFeed` must
     // stay 0 (those keys are still excluded from the deduped feed). `rendered` echoes the flag.
-    useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; const fk = new Set(dedupedFeed.map(storyKey)); window.__dbg.sop = { selected: sopTopItems.length, shownKeys: [...sopShownKeys], leakedIntoFeed: [...sopShownKeys].filter(k => fk.has(k)).length, rendered: SHOW_CATEGORY_SOP }; } }, [sopTopItems, sopShownKeys, dedupedFeed]);
+    useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; const fk = new Set(dedupedFeed.map(storyKey)); window.__dbg.sop = { selected: sopTopItems.length, claimedCount: sopClaimedCount(sopShownKeys), shownKeys: [...sopShownKeys], leakedIntoFeed: [...sopShownKeys].filter(k => fk.has(k)).length, rendered: SHOW_CATEGORY_SOP }; } }, [sopTopItems, sopShownKeys, dedupedFeed]);
 
     // AF3: split the (score-ordered) feed into "Top now" and "Latest". Top now = the leading
     // eligible stories within 24h, max 2 per publisher, cap 6 — a multi-outlet story, never a lone
@@ -5449,10 +5453,9 @@ function FeedPage({ cat, ctx }) {
     // (Connections → Across). A story that qualifies for several lands in the top-priority
     // one and is suppressed below it. (railDedup.js is unit-tested in railDedup.test.mjs.)
     const { railConnections } = useMemo(() => {
-      const used = new Set();
-      topStoryKeys.forEach(k => used.add(k)); catBreakingKeys.forEach(k => used.add(k));
-      sopShownKeys.forEach(k => used.add(k)); houstonKeys.forEach(k => used.add(k));
-      dedupedFeed.forEach(a => used.add(storyKey(a)));
+      // X3a: the shared used-key set is built by the pure composeUsedSet() — the feed column's
+      // placed surfaces + the deduped feed — so the rail excludes everything the column placed.
+      const used = composeUsedSet({ placed: [topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys], dedupedFeed, storyKey });
       // W5: Connections is the single cross-category surface (Across MyNewsHub retired).
       const railConnections = claimConnections(railConnCandidates, used, storyKey).slice(0, 3);
       return { railConnections };
