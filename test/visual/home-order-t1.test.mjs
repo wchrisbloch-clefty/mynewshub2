@@ -31,7 +31,8 @@ async function run(width, height, wide) {
     // main column on narrow screens (desktop puts them in the rail).
     const order = wide
       ? ['.brk-strip', '.toh-strip, .toh-reserve', '.home-topnow', '.foryou', '.almv', '.home-latest']
-      : ['.brk-strip', '.toh-strip, .toh-reserve', '.dev-rail', '.tv2', '.foryou', '.home-topnow', '.almv', '.home-latest'];
+      // X3d phone/narrow order: breaking → top → developing → Top now → For You → Trending → Latest.
+      : ['.brk-strip', '.toh-strip, .toh-reserve', '.dev-rail', '.home-topnow', '.foryou', '.tv2', '.almv', '.home-latest'];
     const present = [];
     for (const sel of order) { const el = main.querySelector(sel); if (el) present.push({ sel, el }); }
     // Verify DOM order === visual order: sort present elements by document order, check rect.top ascends.
