@@ -371,20 +371,8 @@ const fmtQuotePrice = (sym, price) =>
     ? { maximumFractionDigits: 0 }
     : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-// U4c3: a slim, informational market-move banner. Shows only when the shared quote snapshot says the
-// market is moving (index ≥1% / commodity ≥3%); names the biggest movers with a direction arrow in a
-// NEUTRAL tone (markets moving is news, not a portfolio alarm). No fetch — reads the cached snapshot.
-function MarketMoveBanner({ move }) {
-  if (!move || !move.moving) return null;
-  return (
-    <div className="mkt-banner" role="note" aria-label="Markets are moving">
-      <span className="mkt-banner-label">Markets moving</span>
-      {move.moves.slice(0, 3).map(m => (
-        <span key={m.sym} className="mkt-banner-move">{m.label} {m.pct >= 0 ? '▲' : '▼'} {Math.abs(m.pct).toFixed(1)}%</span>
-      ))}
-    </div>
-  );
-}
+// X3b: the in-column MarketMoveBanner is removed — the status-strip ticker already carries the move
+// and the hero keeps its inline market chip, so a second in-feed banner was redundant.
 
 const PODCAST_FEEDS = [
   { name:'Joe Rogan Experience', host:'Joe Rogan',         url:'https://feeds.megaphone.fm/GLT1412515089',   emoji:'' },
@@ -5096,6 +5084,10 @@ function FeedPage({ cat, ctx }) {
           // AF2.3: alt sources never enter Top Stories (they never count toward coverage); they
           // flow to the feed's Latest with the "Alternative perspective" chip instead.
           if (used.has(k) || isPromoItem(a) || isAltSource(a.source)) continue;
+          // X3b: on General, a SPORTS cluster enters Top Stories only with heavy coverage (≥6 core
+          // outlets) — a routine game/transaction/draft item (e.g. a QB declaring) stays in the feed,
+          // so it never leads Home over hard news and never double-lists against the Sports page.
+          if ((a.cat === 'sports') && (membersByKey.get(k) || []).filter(m => isCore(m && m.source)).length < 6) continue;
           if (byKey.has(k)) { const rep = byKey.get(k); if (!hasUsableImage(rep.img) && hasUsableImage(a.img) && /^https:\/\//i.test(a.img)) rep.img = a.img; continue; }
           // S1.3: the cluster representative keeps the FIRST member (title/source), but ADOPTS a
           // usable https image from any member — a wire copy often leads the cluster with no image
@@ -5221,6 +5213,12 @@ function FeedPage({ cat, ctx }) {
     // State of Play shows the breaking rows ABOVE its ranked clusters, so those breaking
     // stories are claimed too — otherwise a breaking story repeats further down in the feed.
     const catBreakingKeys = useMemo(() => new Set(catBreaking.map(storyKey)), [catBreaking]);
+    // X3b: BREAKING WINS. A story shown in the Breaking strip — or a reworded sibling of the same
+    // cluster (sameStoryStrong) — is dropped from the Top Stories render, so one story occupies one
+    // slot only (never both Breaking and Top Stories). The dedupe keys below still treat Top Stories
+    // as claimed, so the feed is unchanged. Home only (category pages keep per-category Breaking).
+    const breakingClaim = useMemo(() => makeClusterClaim(storyKey, sameStoryStrong).claimAll(catBreaking), [catBreaking]);
+    const topStoriesShown = useMemo(() => (isHome ? topStoryItems.filter(a => !breakingClaim.has(a)) : topStoryItems), [isHome, topStoryItems, breakingClaim]);
     // V4: breakingRendered = exactly the rows this page shows in the Breaking strip (vs breakingRaw,
     // the global qualified pool). `macro` flags market stories so the booth can confirm a dominant day
     // actually surfaced one; marketActive echoes the dominance trigger that drove the V2.2 injection.
@@ -5542,9 +5540,11 @@ function FeedPage({ cat, ctx }) {
               </div>
             </div>
           );
-          const breaking = <><BreakingStrip items={catBreaking} onRead={onRead} formatDate={fmtDate}/><MarketMoveBanner move={mkt}/></>;
-          const topStories = (topStoriesCommitted || !isLoading) && topStoryItems.length
-            ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoryItems} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
+          /* X3b: the in-column "Markets moving" banner is removed — the status-strip ticker already
+             shows the move, and the hero keeps its inline market chip. Breaking is just the strip. */
+          const breaking = <BreakingStrip items={catBreaking} onRead={onRead} formatDate={fmtDate}/>;
+          const topStories = (topStoriesCommitted || !isLoading) && topStoriesShown.length
+            ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoriesShown} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (isLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
           const developing = <Suspense fallback={null}><DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey} exclude={developingExclude} max={3}/></Suspense>;
           const trending = <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/></Suspense>;
