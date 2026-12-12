@@ -176,7 +176,7 @@ const SOFT_BREAKING_REJECT = /\b(podcasts?|episode|odds|spreads?|betting lines?|
 // A case FOLLOW-UP is a later development in a known case — a plea, a trial, a sentence, a verdict.
 // The INITIAL charge/indictment ("CEO charged as … prosecutors say") is itself the break, so bare
 // "charged / accused / indicted" are NOT here (indicted is also a strong-term); only follow-up words.
-const CASE_FOLLOWUP_RX = /\b(sentenced|on trial|\btrial\b|arraigned|plea\w*|lawsuit|verdict|convicted|acquitted|appeals court|mistrial)\b/i;
+const CASE_FOLLOWUP_RX = /\b(sentenced|trial|arraigned|plea\w*|lawsuit|verdict|convicted|acquitted|mistrial)\b/i;
 
 // Global significance pass. Returns the qualified pool (NOT yet filtered by page
 // relevance), newest-first, each item stamped with _breakingWhy and _breakingSig.
