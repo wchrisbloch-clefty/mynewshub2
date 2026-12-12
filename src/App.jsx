@@ -5525,7 +5525,9 @@ function FeedPage({ cat, ctx }) {
             : <>{header}{breaking}{topStories}{developing}{trending}{feedCore}</>;
           return isWide
             ? <>{header}{breaking}{topStories}{topNowBlock}{forYou}{tail}</>
-            : <>{header}{breaking}{topStories}{developing}{trending}{forYou}{topNowBlock}{tail}</>;
+            /* X3d phone order: breaking → top stories → developing → Top now/Latest → For You →
+               Trending → (Connections, in the stacked rail). */
+            : <>{header}{breaking}{topStories}{developing}{topNowBlock}{forYou}{trending}{tail}</>;
         })()}
 
 
