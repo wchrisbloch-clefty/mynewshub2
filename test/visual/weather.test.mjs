@@ -18,7 +18,7 @@ ok(url.includes('forecast_days=3') && url.includes('fahrenheit'), '3-day + fahre
 
 // abbreviation: CB's home cities + generic fallback.
 ok(cityAbbr('Houston') === 'HOU', 'Houston → HOU');
-ok(cityAbbr('Louisville') === 'SDF', 'Louisville → SDF (his home)');
+ok(cityAbbr('Louisville') === 'LOU', 'Louisville → LOU (city label, not the SDF airport code)');
 ok(cityAbbr('San Diego') === 'SAN', 'generic → first 3 letters upper');
 ok(cityAbbr('') === '—', 'empty name → em-dash, never blank');
 
@@ -33,7 +33,7 @@ const resp = [ loc(71, 0), loc(48, 3) ];
 const parsed = parseMerged(resp, CITIES);
 ok(parsed.length === 2, 'both cities parsed from one response');
 ok(parsed[0].name === 'Houston' && parsed[0].temp === 71 && parsed[0].desc === 'Clear', 'Houston parsed in order');
-ok(parsed[1].name === 'Louisville' && parsed[1].temp === 48 && parsed[1].abbr === 'SDF', 'Louisville parsed, abbr attached');
+ok(parsed[1].name === 'Louisville' && parsed[1].temp === 48 && parsed[1].abbr === 'LOU', 'Louisville parsed, abbr attached');
 ok(parsed[0].daily.length === 3 && parsed[0].daily[0].hi === 75, '3-day outlook parsed');
 ok(parsed[0].tz === 'America/Chicago' && parsed[1].tz === 'America/New_York', 'per-city timezone carried for local clock');
 

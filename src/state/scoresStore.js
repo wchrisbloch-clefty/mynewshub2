@@ -8,7 +8,7 @@
 // Framework-agnostic: no React import. The React binding is useScores() (./useScores),
 // built on useSyncExternalStore. App wires the fetcher once via configureScores().
 
-let state = { scores: {}, loading: false };
+let state = { scores: {}, loading: false, logos: {} };
 let fetcher = null;              // async () => scoresByLeague — injected by App
 let inFlight = false;
 const listeners = new Set();
@@ -20,6 +20,14 @@ export function configureScores(fetchFn) { fetcher = fetchFn; }
 
 export function subscribeScores(cb) { listeners.add(cb); return () => listeners.delete(cb); }
 
+// X1: followed-team logos resolved independently of today's games (team-logos.js). Merged in and
+// kept across score ticks so a team without a game today still shows its real crest, not a monogram.
+export function setTeamLogos(map) {
+  if (!map || !Object.keys(map).length) return;
+  state = { ...state, logos: { ...state.logos, ...map } };
+  emit();
+}
+
 // Stable snapshot: the SAME object reference is returned until a real change, so
 // useSyncExternalStore never loops.
 export function getScoresSnapshot() { return state; }
@@ -29,12 +37,12 @@ export function getScoresSnapshot() { return state; }
 export async function loadScores() {
   if (!fetcher || inFlight) return;
   inFlight = true;
-  state = { scores: state.scores, loading: true }; emit();
+  state = { scores: state.scores, loading: true, logos: state.logos }; emit();
   try {
     const scores = await fetcher();
-    state = { scores: scores || {}, loading: false };
+    state = { scores: scores || {}, loading: false, logos: state.logos };
   } catch {
-    state = { scores: state.scores, loading: false };
+    state = { scores: state.scores, loading: false, logos: state.logos };
   } finally {
     inFlight = false;
     emit();
@@ -47,4 +55,4 @@ export function anyLiveGame(scores = state.scores) {
 }
 
 // Test seam: reset store between runs.
-export function __resetScores() { state = { scores: {}, loading: false }; fetcher = null; inFlight = false; listeners.clear(); }
+export function __resetScores() { state = { scores: {}, loading: false, logos: {} }; fetcher = null; inFlight = false; listeners.clear(); }
