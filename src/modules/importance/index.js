@@ -198,7 +198,9 @@ export function importanceScore(cluster, ctx = {}) {
 
   // Market impact (15): only when a market-move trigger is active and the story is macro.
   // W4b: +15 only for a genuine market-impact story (allowlisted instrument/macro term, never an idiom).
-  const market = (ctx.marketTrigger && isMarketImpact(t)) ? 15 : 0;
+  // X5.5a: live session → +15; RECAP (overnight/weekend, ctx.marketRecap) → capped at +5 so a stale
+  // move can't inflate a day-old macro story over fresh hard news.
+  const market = (ctx.marketTrigger && isMarketImpact(t)) ? (ctx.marketRecap ? 5 : 15) : 0;
 
   // Velocity (10): distinct real outlets whose item landed in the last 60 min.
   const recentOutlets = new Set();
@@ -215,7 +217,9 @@ export function importanceScore(cluster, ctx = {}) {
   // W4a: the floor NEVER applies to an item older than 18h, and only while the move is live
   // (ctx.marketDominant is computed from live quotes, so it clears at the next regular session open
   // when the quotes reset). So a 26h-old macro item decays normally and can't hold the lead overnight.
-  if (ctx.marketDominant && isMarketImpact(t) && ageH <= 18) recency = Math.max(recency, 0.8 * 15);
+  // X5.5a: the floor only holds for ≤6h (was 18) and only while the market is DOMINANT — and
+  // marketDominant is now forced off outside the regular session, so recap days get no floor at all.
+  if (ctx.marketDominant && isMarketImpact(t) && ageH <= 6) recency = Math.max(recency, 0.8 * 15);
 
   // Penalties.
   let penalty = 0; const pen = [];

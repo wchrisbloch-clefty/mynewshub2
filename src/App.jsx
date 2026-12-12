@@ -3104,9 +3104,6 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
   const [showAllSrcs, setShowAllSrcs] = useState(false);
   useEffect(() => { sv('sourcesOpen', showSources); }, [showSources]);
   useEffect(() => { if (activeSource) setShowSources(true); }, [activeSource]);
-  // F6: Trending is a secondary module — collapsed by default, state persisted.
-  const [trendOpen, setTrendOpen] = useState(() => ld('trendOpen', false));
-  useEffect(() => { sv('trendOpen', trendOpen); }, [trendOpen]);
 
   // Trending list respects active filters
   const sbItems = useMemo(() => {
@@ -3148,14 +3145,6 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
   }, [connItemsProp, arts, cat]);
 
   const visibleSrcs = showAllSrcs ? sources : sources.slice(0, 10);
-
-  const handleTopicClick = (label) => {
-    // Today's Topics tag → open the entity mini-hub (where available); otherwise
-    // fall back to the in-page keyword filter (e.g. on Sports).
-    if (onTopicOpen) { onTopicOpen(label); return; }
-    setActiveKw(activeKw === label ? null : label);
-    setTimeout(() => window.scrollTo({top: 0, behavior: 'smooth'}), 50);
-  };
 
   return (
     <div className="sidebar">
@@ -3266,44 +3255,10 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
             follow-chip pills + "+ Add"; General only (injected as a prop by FeedPage). */}
       {followingModule && !activeKw && !activeSource && followingModule}
 
-      {/* TRENDING — Trending Now + Today's Topics merged into one calm chip module
-          (Pass J item 3; polished + relocated below Across in Pass L items 1-2).
-          T1: on Home the rail's Trending is the TrendingV2 rows in railTop, so the chip module
-          is hidden there to avoid two Trending modules; category pages keep the chips. */}
-      {topicItems.length > 0 && cat !== 'general' && (
-        <div className="sidebar-section">
-          <div className="sidebar-sec-head">
-            <button className="sidebar-sec-collapse" onClick={()=>setTrendOpen(o=>!o)} aria-expanded={trendOpen}>
-              <span className="sidebar-sec-label">Trending</span>
-              <span className="gs-collapse-chevron" style={{fontSize:'var(--fs-label)',color:'var(--text4)'}}><ChevronDown size={11} aria-hidden="true" style={{transform:trendOpen?'none':'rotate(-90deg)',transition:"transform .15s"}}/></span>
-            </button>
-            {activeKw && trendOpen && <button className="sidebar-sec-action" onClick={()=>setActiveKw(null)}>Clear</button>}
-          </div>
-          {trendOpen && (
-          <div className="ttp-chips">
-            {topicItems.map((t, i) => {
-              const followed = isTopicFollowed?.(t.label);
-              return (
-                <span key={i}
-                  className={`ttp-chip${activeKw===t.label?' active':''}${t.isSaved?' saved':''}`}>
-                  <button type="button" className="ttp-chip-main"
-                    aria-pressed={activeKw===t.label}
-                    onClick={()=>handleTopicClick(t.label)}>
-                    {t.label}
-                    <span className="ttp-count">{t.count}</span>
-                  </button>
-                  {toggleTopic && (
-                    <button type="button" className={`ttp-chip-star${followed?' on':''}`}
-                      onClick={()=>toggleTopic(t.label)} aria-pressed={followed}
-                      aria-label={followed?`Unfollow ${t.label}`:`Follow ${t.label}`}><Star size={11} aria-hidden="true" fill={followed?'currentColor':'none'}/></button>
-                  )}
-                </span>
-              );
-            })}
-          </div>
-          )}
-        </div>
-      )}
+      {/* X5.5h: the legacy "Today's Topics" chip cloud (getTrendingTopics → topicItems, dashed star
+          pills with per-topic counts) is RETIRED on every page. TrendingV2 (the ranked, lane-split
+          rows in railTop + the Trending page) is now the one and only Trending surface. topicItems is
+          still computed below to seed the Prediction-Markets keyword query. */}
 
       {/* PREDICTION MARKETS (Pass: item 4) — compact market-sentiment snapshots near
           Trending, steered by the same topic/trending keywords. Clearly labeled and
@@ -5092,7 +5047,7 @@ function FeedPage({ cat, ctx }) {
     useEffect(() => { const u = () => setMkt(marketMode(getMarketQuotes())); u(); return subscribeMarketQuotes(u); }, []);
     const _heroNow = Date.now();
     const _heroPick = pickHero(activeFilteredItems.filter(a => !isAltSource(a.source)),
-      { now: _heroNow, cat, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: mkt.moving, marketDominant: mkt.active },
+      { now: _heroNow, cat, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap },
       { storyKey, usableImage: hasUsableImage, now: _heroNow });
     const catLead = (_heroPick && _heroPick.hero)
       || selectHero(heroItems, { now: _heroNow, coverageOf, scoreOf: a => scoreStory(a, { cat, now: _heroNow, majorEvent: isMajorLocalEvent(a) }) })
@@ -5127,7 +5082,7 @@ function FeedPage({ cat, ctx }) {
         // marketTrigger is false here (the live S&P quote lives in the ticker component, out of this
         // scope) — breadth+category still lift a widely-covered macro story; the +15 market boost and
         // the market banner are NEEDS-DEVICE until the quote is plumbed through.
-        const impCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] };
+        const impCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] };
         const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c })));
         const outletCount = {};
         const membersByKey = new Map(); // U1: group a cluster's members (source/pubDate/cat) for importance
@@ -5177,7 +5132,7 @@ function FeedPage({ cat, ctx }) {
       // pages too. Score a bounded window (the already-ranked top of the feed) to keep it cheap.
       const catMembers = new Map();
       for (const a of feedItems) { const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); catMembers.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat || cat, title: a.title, link: a.link, _opinion: excludeFromBreadth(a) }); }
-      const catImpCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
+      const catImpCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
       const withImp = a => { const k = storyKey(a); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
       const lead = withImp(catLead);
       const seen = new Set([storyKey(catLead)]);
@@ -5209,7 +5164,7 @@ function FeedPage({ cat, ctx }) {
         components: a._impParts || null,
         members: (a._members || []).map(m => ({ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat, opinion: !!m._opinion })),
       }));
-      window.__dbg.marketMode = { active: !!mkt.active, moving: !!mkt.moving, spx: mkt.spx ?? null, dow: mkt.dow ?? null, nasdaq: mkt.nasdaq ?? null, oil: mkt.oil ?? null, gas: mkt.gas ?? null };
+      window.__dbg.marketMode = { active: !!mkt.active, moving: !!mkt.moving, session: mkt.session || null, recap: !!mkt.recap, spx: mkt.spx ?? null, dow: mkt.dow ?? null, nasdaq: mkt.nasdaq ?? null, oil: mkt.oil ?? null, gas: mkt.gas ?? null };
       // V4: imagesRendered — what the eye actually sees up top. heroKind is 'image' only when slot 1
       // rendered a real photo (pickHero/hasUsableImage), else 'text'; thumbs counts the Top Stories
       // that rendered with a usable image. Lets the booth reconcile "blank slot" reports against truth.

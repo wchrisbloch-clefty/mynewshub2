@@ -165,6 +165,19 @@ const FLASH_RX = /\b(explosion|explodes?|blast|evacuat|earthquake|shooting|shoot
 // — never sports with music/entertainment, etc.
 const catMergeable = (x, y) => !x || !y || x === y || ((x === 'business' || x === 'finance') && (y === 'business' || y === 'finance'));
 
+// X5.5d — News/general Breaking is hard news only. These categories have their OWN surfaces (the
+// Sports page has selectSportsBreaking; pop-culture never breaks the News strip), so they never
+// qualify here however many outlets carry them.
+const SOFT_BREAKING_CAT = new Set(['sports', 'popculture', 'comedy', 'entertainment', 'lifestyle', 'music']);
+// X5.5d — feature / wagering / serial framings that are NOT a news flash (a Broadway feature, an
+// NFL-odds listicle, a podcast episode) and case-FOLLOW-UPS (an arrest/charge/trial update, as
+// opposed to the break itself). Either kind qualifies as Breaking ONLY with heavy (≥5 core) coverage.
+const SOFT_BREAKING_REJECT = /\b(podcasts?|episode|odds|spreads?|betting lines?|lines|picks?|predictions?|broadway|theat(?:re|er)|musicals?|review|box office|red carpet|premieres?)\b/i;
+// A case FOLLOW-UP is a later development in a known case — a plea, a trial, a sentence, a verdict.
+// The INITIAL charge/indictment ("CEO charged as … prosecutors say") is itself the break, so bare
+// "charged / accused / indicted" are NOT here (indicted is also a strong-term); only follow-up words.
+const CASE_FOLLOWUP_RX = /\b(sentenced|on trial|\btrial\b|arraigned|plea\w*|lawsuit|verdict|convicted|acquitted|appeals court|mistrial)\b/i;
+
 // Global significance pass. Returns the qualified pool (NOT yet filtered by page
 // relevance), newest-first, each item stamped with _breakingWhy and _breakingSig.
 // `now` is injectable for deterministic tests.
@@ -222,8 +235,17 @@ export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = nul
     const hardNews = isHardNewsTitle(c) || members.some(isHardNewsTitle);
     // S4: obituary / recap / entertainment headlines are breaking ONLY when multi-outlet (≥2 real).
     const excluded = EXCLUDE_RX.test(c.title || '') || members.some(m => EXCLUDE_RX.test((m && m.title) || ''));
+    // X5.5d — News/general Breaking only from hard-news categories; feature/wagering/serial framings
+    // and case follow-ups qualify only on heavy (≥5 core) coverage.
+    const catL = String(c.cat || '').toLowerCase();
+    const titleAll = [c, ...members].map(x => (x && x.title) || '').join('  ·  ');
+    const softFraming = SOFT_BREAKING_REJECT.test(titleAll);
+    const caseFollowup = CASE_FOLLOWUP_RX.test(titleAll);
     let sig = null, reason = '';
-    if (!hardNews) reason = 'not-hard-news';
+    if (SOFT_BREAKING_CAT.has(catL)) reason = 'soft-cat';
+    else if (!hardNews) reason = 'not-hard-news';
+    else if (softFraming && coreCount < 5) reason = 'feature<5core';
+    else if (caseFollowup && coreCount < 5) reason = 'case<5core';
     else if (excluded && outletCount < 2) reason = 'excluded-category-single-outlet';
     else if (multiOutlet) sig = 'multi';
     // W4d: the strong-term cue needs ≥2 CORE outlets, which stops a lone soft "strong" item leading

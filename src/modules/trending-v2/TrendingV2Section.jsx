@@ -46,7 +46,13 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // Also drop a Wikipedia-only trend with no matched news cluster: a bare "+368%" spike with no linked
   // headline / outlet count is not a context line.
   const onLane = (t) => {
-    if (laneCat && t && t.cat && t.cat !== laneCat) return false;
+    // X5.5g: on a CATEGORY page (laneCat set) a trend shows ONLY if it belongs to this lane or is a
+    // CB-lane seed. A cat-less EXTERNAL trend ("Time Person of the Year") is Home-only — it no longer
+    // leaks onto Energy. On Home (laneCat null) nothing is dropped here.
+    if (laneCat && t) {
+      if (!t.seeded && (t.cat == null || t.cat !== laneCat)) return false;
+      if (t.seeded && t.cat && t.cat !== laneCat) return false;
+    }
     if (t && (t.extCount === 1) && (t.signals || []).includes('wikipedia') && !t.matchedKey) return false;
     return true;
   };

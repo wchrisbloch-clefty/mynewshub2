@@ -79,11 +79,25 @@ export function scheduleRows(scoresByLeague = {}, followedTeams = [], now = Date
 }
 
 // Moves & injuries: feed items whose title matches a transaction/injury lexicon; followed first; ≤max.
-export const MOVES_RE = /\b(out for|questionable|doubtful|ruled out|injured reserve|\bIR\b|day-to-day|tears? (?:an? )?acl|concussion|trade[ds]?|traded|signs?|signed|re-signs?|released|waived|suspend(?:ed|s)?|fir(?:e|es|ed|ing)|hir(?:e|es|ed|ing)|promoted|activated|placed on|transfer portal|retires?|retirement|opts out|contract extension)\b/i;
+export const MOVES_RE = /\b(out for|questionable|doubtful|rules? out|ruled out|injured reserve|\bIR\b|day-to-day|tears? (?:an? )?acl|concussion|trade[ds]?|traded|signs?|signed|re-signs?|released|waived|suspend(?:ed|s)?|fir(?:e|es|ed|ing)|hir(?:e|es|ed|ing)|promoted|activated|placed on|transfer portal|retires?|retirement|opts out|contract extension)\b/i;
+// X5.5f — a real move is DECLARATIVE and about a named team/player. Reject modal/speculative framings
+// ("could/should/would/might trade", "targets", "buyout cost", "no plan to retire"), listicles that
+// open with a number ("10 transfer portal targets", "3 teams that should…") and questions.
+const MOVES_SPECULATION_RE = /\b(could|should|would|might|may|projected|predict(?:s|ed|ion)?|rumou?r(?:ed|s)?|reportedly|expected to|likely to|poised to|\btargets?\b|buyout cost|would cost|no plan to|plans? to|eyeing|linked to|candidates?|wish ?list|trade (?:bait|candidates?)|mock|if )\b/i;
 export function movesInjuries(items, followedTeams = [], now = Date.now(), { max = 5 } = {}) {
   const seen = new Set(); const out = [];
+  const declarative = a => {
+    const title = a.title || '';
+    if (!MOVES_RE.test(title)) return false;
+    if (/^\s*\d/.test(title)) return false;            // listicle opening with a number
+    if (/\?\s*$/.test(title)) return false;            // a question is not a transaction
+    if (MOVES_SPECULATION_RE.test(title)) return false; // modal / speculation / "targets" / "buyout cost"
+    // must name a team or player (a proper noun somewhere in the title)
+    if (!/[A-Z][a-zA-Z.'’-]{2,}/.test(title)) return false;
+    return true;
+  };
   const scored = (items || [])
-    .filter(a => a && a.title && MOVES_RE.test(a.title))
+    .filter(a => a && a.title && declarative(a))
     .map(a => ({ a, fav: (followedTeams || []).some(t => lc(a.title).includes(lc(t.match) || '\u0000') || lc(a.title).includes(lc(t.name) || '\u0000')) ? 0 : 1, t: new Date(a.pubDate).getTime() || 0 }))
     .sort((x, y) => x.fav - y.fav || y.t - x.t);
   for (const { a } of scored) { const k = (a.title || '').slice(0, 48).toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(a); if (out.length >= max) break; }

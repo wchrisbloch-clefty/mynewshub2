@@ -39,6 +39,7 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
   const EXT = new Set(['gtrends', 'wikipedia', 'hn', 'gdelt']);
   const out = [];
   for (const t of terms.values()) {
+    if (isFilingNoise(t.term)) continue; // X5.5g: SEC/EDGAR filing notices are never trends
     // match to a feed cluster (best = most entity overlap, here first match is fine for ranking)
     let matched = null;
     for (const c of clusters) { if (trendMatchesCluster(t.term, c.title)) { matched = c; break; } }
@@ -83,8 +84,8 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
   // Follow/Love interests), so a SINGLE outlet is enough — his focus does not need 2-outlet external
   // corroboration (that gate is for "Beyond"/discovery). Each seed carries WHY it qualified.
   const olOf = (c) => (typeof c.outlets === 'number' ? c.outlets : (c.outlets ? c.outlets.size : 0));
-  const inFocusClusters = (clusters || []).filter((c) => c && c.title && inFocus(c.title));
-  const interestClusters = (clusters || []).filter((c) => c && c.title && !inFocus(c.title) && matchesInterests(c.title, interests));
+  const inFocusClusters = (clusters || []).filter((c) => c && c.title && !isFilingNoise(c.title) && inFocus(c.title));
+  const interestClusters = (clusters || []).filter((c) => c && c.title && !isFilingNoise(c.title) && !inFocus(c.title) && matchesInterests(c.title, interests));
   const target = (caps && caps.in) || 3;
   if (inLane.length < target) {
     const have = new Set(inLane.map((t) => String(t.term).toLowerCase()));
@@ -101,10 +102,28 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
       });
     inLane.push(...seeds);
   }
+  // X5.5g: Home Trending must carry at least one REAL ≥2-outlet news cluster when one exists — a lane
+  // of only external/Wikipedia spikes is not trustworthy. If nothing in the lane is backed by a
+  // ≥2-outlet cluster, seed the heaviest ≥2-outlet cluster (deduped by term).
+  const backedByNews = (t) => t && t.matchedKey && (t.velocity > 0 || (t.detail && t.detail.velocity >= 2) || /\d+\s*outlet/.test(t.why || ''));
+  if (!inLane.some(backedByNews)) {
+    const have = new Set(inLane.map((t) => String(t.term).toLowerCase()));
+    const top2 = (clusters || [])
+      .filter((c) => c && c.title && !isFilingNoise(c.title) && olOf(c) >= 2 && !have.has(String(c.title).toLowerCase()))
+      .sort((a, b) => olOf(b) - olOf(a))[0];
+    if (top2) inLane.unshift({ term: top2.title, tier: 'heating', label: 'Trending', rank: 1,
+      why: `${olOf(top2)} outlets`, signals: ['velocity'], matchedKey: top2.key, matchedTitle: top2.title,
+      cat: top2.cat || null, velocity: 0, extCount: 0, wikiOnly: false, score: olOf(top2), lane: 'in', seeded: true, newsCluster: true });
+  }
   // AQ6: candidate-set sizes so the ?debug report can say WHICH sets were empty when the lane is thin.
   const _candidates = { clusters: (clusters || []).length, inFocus: inFocusClusters.length, interestMatch: interestClusters.length, inLane: inLane.length, beyond: beyond.length };
   return { in: inLane, beyond, _candidates };
 }
+
+// X5.5g: SEC/EDGAR filing-notice detector lives in ./filing.js (dependency-free) so the eager
+// also-moving selector can reuse it without pulling in the trending engine. Re-exported here.
+export { isFilingNoise } from './filing.js';
+import { isFilingNoise } from './filing.js';
 
 // AN2: Wikipedia list / disambiguation / non-article namespace titles are never real trends.
 export function isWikiNoise(term) {
