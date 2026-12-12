@@ -224,7 +224,7 @@ body{
 /* ── Team logos (ESPN CDN) + initials fallback (Sports only) ── */
 .team-logo{border-radius:var(--radius-md);object-fit:contain;flex-shrink:0;background:var(--surface2);}
 /* V1b: neutral monogram fallback (was accent-coloured — CB: "tiny coloured initials circles look broken"). */
-.team-logo-ph{display:inline-flex;align-items:center;justify-content:center;font-family:var(--font-serif);font-weight:700;color:var(--text2);letter-spacing:0.02em;line-height:1;}
+.team-logo-ph{display:inline-flex;align-items:center;justify-content:center;font-family:var(--font-serif);font-weight:700;color:var(--text2);letter-spacing:0.02em;line-height:1;font-size:var(--fs-label);overflow:hidden;} /* X8: monogram text never sub-11px (was inheriting the ~7-9px logo size) */
 /* V1b: My Teams strip — fixed "MY TEAMS" label + a borderless horizontal scroll of team items (20px
    logo + short name). Strip ≤44px, one line. */
 .my-teams-strip{display:flex;align-items:center;gap:10px;margin:0 0 12px;min-height:44px;}

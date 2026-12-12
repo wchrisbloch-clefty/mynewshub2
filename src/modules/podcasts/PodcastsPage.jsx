@@ -89,7 +89,7 @@ function EpisodeActions({ ep, idx, deps }) {
 export function PodCard({ ep, idx, deps }) {
   const { fmtDate, fmtDuration } = deps;
   return (
-    <div className="pod-card">
+    <div data-card-tier="row" className="pod-card">
       <div className="pod-card-top">
         <div className="pod-num">{idx + 1}</div>
         <div className="pod-body">
