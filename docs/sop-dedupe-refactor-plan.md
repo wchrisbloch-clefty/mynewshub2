@@ -1,5 +1,19 @@
 # Fresh-session plan (AU): SoP dead-code / dedupe refactor + remaining U5 + Sports follow-up
 
+## STATUS — DONE in Batch AV.1 X3c (PR to main)
+
+The main SoP dead-code / dedupe refactor (§1) is **done**, done as the X3a→X3c arc:
+- **X3a** extracted the dedupe cascade into the pure `composePage()` / `composeUsedSet()` (characterization, no visual change) and surfaced the silent-claim size as `__dbg.sop.claimedCount`.
+- **X3b** layered the new placement rules (Breaking wins, General sports gate, banner removed).
+- **X3c** DELETED the FeedPage SoP selection — `selectStateOfPlay`/`filterSopByCategory` import, `topClaim`, `sopSourceItems`, `liveSopTop`, `sopTopItems`, `sopShownKeys`, the coverage-gap fetch (`gapItems`), `sopCollapsed`/`toggleSop`, the `SHOW_CATEGORY_SOP` flag, and the three gated render sites (`.sidebar-sop`, `.sop-hoist`, `.sop-mobile`) plus the SoP props to Sidebar/FeedPage. The ≤5 clusters SoP used to silently withhold now flow into the feed (Latest). `sop-removal-u4b` updated to assert `sopNodes===0` and that no silent claim remains (`__dbg.sop = {removed:true}`). Initial JS went **down** (151,935 → 151,231 B gzip-9).
+
+**Still remaining (debt, NOT in X3c):**
+- `src/modules/sports/SportsPage.jsx`: the `SHOW_SPORTS_SOP`-gated `.sports-sop-hoist` dead block + its `sopTopList`/`sopHasRows`/`sopRailItems`. (The Sports rail is X1's Moves→Trending→Connections→My Teams; this hoist is already gated off.)
+- The full "All top stories" page (`StateOfPlayPage`, the `stateofplay` tab) and the entity/team + Finance StateOfPlay hubs are **kept** as separate views (unaffected, per the batch note).
+
+---
+
+
 Context: Batch AT shipped U1–U4 + U5.4. Rendering of State of Play is gated OFF everywhere
 (`SHOW_CATEGORY_SOP` in `src/App.jsx`, `SHOW_SPORTS_SOP` in `src/modules/sports/SportsPage.jsx`),
 but the SoP **selection** still runs and still feeds the dedupe machinery — intentionally, to keep the

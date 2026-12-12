@@ -1,9 +1,8 @@
-// U4b-lite: category pages no longer RENDER State of Play (the rail is Developing → Trending →
-// Connections), but the SoP SELECTION still runs and still feeds the cross-module dedup. Proves:
-// (1) no SoP render site is in the DOM on a category page (wide + narrow); (2) the SoP selection is
-// still computed (window.__dbg.sop.selected is a number, rendered:false); (3) the deduped feed still
-// EXCLUDES the SoP-selected keys (leakedIntoFeed === 0) — i.e. the dedupe output is unchanged;
-// (4) the rail leads with Developing + Trending on wide. Uses the shared fixtures + dist server.
+// X3c (V6): State of Play is FULLY REMOVED from category/Home — no render site AND no silent
+// selection/claim. Proves: (1) no SoP render site in the DOM (wide + narrow); (2) the silent SoP
+// selection is gone — __dbg.sop is just { removed:true } with NO claimedCount/selected/shownKeys
+// (nothing is withheld from the feed any more); (3) the rail leads with Trending on wide. The full
+// "All top stories" page and the entity/team StateOfPlay hubs are separate and keep their own logic.
 import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
 import { installRealFixtures } from './realfix.mjs';
 
@@ -28,9 +27,9 @@ async function check(route, w) {
   await ctx.close();
 
   ok(r.sopNodes === 0, `[${route} ${w}] State of Play is NOT rendered (${r.sopNodes} SoP nodes)`);
-  ok(r.sop && r.sop.rendered === false, `[${route} ${w}] __dbg.sop.rendered === false`);
-  ok(r.sop && typeof r.sop.selected === 'number', `[${route} ${w}] SoP selection still runs (selected=${r.sop && r.sop.selected})`);
-  ok(r.sop && r.sop.leakedIntoFeed === 0, `[${route} ${w}] dedupe unchanged — 0 SoP keys leaked into the feed (${r.sop && r.sop.leakedIntoFeed})`);
+  ok(r.sop && r.sop.removed === true, `[${route} ${w}] __dbg.sop.removed === true (V6)`);
+  // X3c: the silent selection/claim is gone — no claimedCount, no selected, no shownKeys.
+  ok(r.sop && r.sop.claimedCount === undefined && r.sop.selected === undefined && r.sop.shownKeys === undefined, `[${route} ${w}] no silent SoP claim remains (claimedCount/selected/shownKeys removed)`);
   // U3 "not collapsed on Energy": category-scoped Trending is mounted on the rail at wide. (The
   // Developing rail is recency-gated — it renders only with ≥3 fresh core items — so it is correctly
   // absent on a quiet fixture; its wiring is covered by Home where fresh items exist.)
