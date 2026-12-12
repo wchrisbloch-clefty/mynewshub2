@@ -88,13 +88,13 @@ import { VoicesStrip } from './modules/voices/VoicesStrip';
 // (the collapsed trigger is below the first screen and non-blocking).
 const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: m.XPulse })));
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
-import { selectStateOfPlay, filterSopByCategory } from './modules/state-of-play/select.js';
+// X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { rankHomeTop } from './modules/top-stories/select';
 import { importanceScore, whyItMatters as impWhy, pickHero } from './modules/importance'; // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
-import { composePage, composeUsedSet, sopClaimedCount } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
+import { composePage, composeUsedSet } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
 import { relTime, freshMs } from './modules/freshness'; // ADD-7.4: trustworthy dates + "3y ago" fix
@@ -333,12 +333,9 @@ const SWIPE_PAGES = ['business','bloom','tech','sports','health','popculture'];
 // in place of the desktop FeedPage, and the duplicate header scores band is hidden there. With
 // the flag OFF, every gate below short-circuits to false, so the output is identical to today.
 const IPAD_PORTRAIT_SECTIONS = false;
-// U4b-lite: category pages no longer RENDER State of Play (the rail is Developing → Trending →
-// Connections). The SoP SELECTION (selectStateOfPlay / sopTopItems / sopShownKeys) still runs and
-// still feeds the cross-module dedup — only the three render sites are gated off by this flag, so
-// the dedupe output is unchanged. Flip to true to restore the SoP surfaces. The full SoP page
-// (the 'stateofplay' tab / "All top stories") is a separate view and is unaffected.
-const SHOW_CATEGORY_SOP = false;
+// X3c (V6): category/Home State of Play is fully removed (rail = Developing → Trending →
+// Connections; the composer places the feed column explicitly). The full "All top stories" page
+// (the 'stateofplay' tab) and the entity/team StateOfPlay hubs are separate views and remain.
 
 const TICKERS = [
   { sym:'BE',      label:'Bloom Energy', short:'BE', color:'var(--accent)' }, // W6: show the real NYSE symbol (BE), not the cryptic "BLOOM"; full name in the title attr
@@ -3068,7 +3065,7 @@ function GithubSignal() {
 
 // ─── GHOST SIDEBAR ────────────────────────────────────────────────────────────
 function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, setActiveSource, onRead, showScoreboard, recommended, showBriefing, onOpenBriefing, briefingExcludeCats, onTopicOpen, trendingItems, isTopicFollowed, toggleTopic, onTrendingOpen,
-  sopItems, sopGapItems, sopMeta, sopCollapsed, onToggleSop, formatDate, acrossSections, acrossLoading, onAcrossSeeAll, followingModule, sopBreakingItems, feeds, onToggleFeed, favTeams, onAsk, hideSopMobile, voicesNode, connItems: connItemsProp, railTop}) {
+  formatDate, acrossSections, acrossLoading, onAcrossSeeAll, followingModule, feeds, onToggleFeed, favTeams, onAsk, voicesNode, connItems: connItemsProp, railTop}) {
   const cc = CATS[cat]||CATS.general;
   const catKws = kw[cat]||[];
   const catArts = arts[cat]||[];
@@ -3177,19 +3174,10 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
 
       {/* 1) STATE OF PLAY — moved into the sidebar (Pass J item 2), consistent
             sidebar-module styling, Coverage-Gap rows in a stacked (non-inline) layout. */}
-      {/* Q4: render the wrapper whenever sopItems is an array (even empty) so the desktop
-         sidebar State-of-Play slot is reserved from first paint — it then fills as breaking
-         streams in instead of appearing and shoving the rail modules below it. */}
-      {SHOW_CATEGORY_SOP && Array.isArray(sopItems) && !activeKw && !activeSource && cat !== 'general' && (
-        <div className={hideSopMobile ? 'sidebar-sop sop-hide-mobile' : 'sidebar-sop'}>
-          <StateOfPlay variant="sidebar" items={sopItems} gapItems={sopGapItems||[]} breakingItems={sopBreakingItems||[]}
-            meta={sopMeta||cc} onRead={onRead} onAsk={onAsk} formatDate={formatDate||fmtDate}
-            labelOk={a=>labelConfirmed(a,(x,c)=>(kw&&kw[c]||[]).filter(k=>((x.title||'')+(x.desc||'')).toLowerCase().includes(k.toLowerCase())))}
-            collapsed={sopCollapsed} onToggleCollapse={onToggleSop}/>
-        </div>
-      )}
+      {/* X3c (V6): the sidebar State-of-Play slot is removed — the rail is Developing → Trending →
+          Connections, and the feed column places every story explicitly. */}
 
-      {/* G6: Connections — cross-category bridges, under State of Play. Empty => nothing. */}
+      {/* G6: Connections — cross-category bridges. Empty => nothing. */}
       {!activeKw && !activeSource && (
         <ConnectionsStrip connections={connItems} onRead={onRead} formatDate={formatDate||fmtDate} debug={DEBUG}/>
       )}
@@ -4826,8 +4814,7 @@ function FeedPage({ cat, ctx }) {
     if (lastVisitRef.current === null) lastVisitRef.current = Number(ld('lastVisit', 0)) || 0;
     useEffect(() => { const id = setTimeout(() => sv('lastVisit', Date.now()), 3000); return () => clearTimeout(id); }, []);
     // Collapsible State of Play — expanded on first visit, choice remembered per category.
-    const [sopCollapsed, setSopCollapsed] = useState(()=>ld('sopCollapsed_'+cat, false));
-    const toggleSop = () => setSopCollapsed(v => { const nx = !v; sv('sopCollapsed_'+cat, nx); return nx; });
+    // X3c (V6): FeedPage's SoP collapse state is gone with the SoP renders.
     // AQ2: source-health sheet (the "N unavailable" pill opens it). Rows built from live feedHealth.
     const [srcSheet, setSrcSheet] = useState(false);
     const isWide = useIsWide(); // T1: ≥1101px → Developing+Trending render in the rail; narrow → in the main column
@@ -4875,7 +4862,6 @@ function FeedPage({ cat, ctx }) {
     const [enWebLoading, setEnWebLoading] = useState(false);
     // Coverage-Gap stories, folded into the State of Play list as tagged rows
     // (Home + merged Business/Markets only). No standalone "You may be missing this" panel.
-    const [gapItems, setGapItems] = useState([]);
 
     const PC_SUBTABS = [
       { key:'all',         label:'All',          icon:LayoutGrid },
@@ -5256,38 +5242,11 @@ function FeedPage({ cat, ctx }) {
     // AF2.3: alt sources never enter State of Play either (it is a promoted lead-like module; alt
     // never leads/counts coverage). Excluded here so an alt item falls through to the feed's Latest,
     // where SnapshotCard carries the "Alternative perspective" chip and the Show-alt switch hides it.
-    // AN4: cluster-aware claim — Top Stories (and the breaking rows shown above SoP) claim their
-    // CLUSTERS, so a near-identical headline of the same event from another outlet can't reappear
-    // in State of Play (the "French billionaire…" / "Tesla–SpaceX merger" double-listing). Breaking
-    // outranks Top Stories but, being claimed here, never shows twice either.
-    const topClaim = useMemo(
-      () => makeClusterClaim(storyKey, sameStory).claimAll([...catBreaking, ...topStoryItems]),
-      [catBreaking, topStoryItems]);
-    const sopSourceItems = useMemo(
-      () => {
-        const base = activeFilteredItems.filter(a => !topClaim.has(a) && !isPromoItem(a) && !isAltSource(a.source));
-        // AI1.4: on a category page, State of Play requires the item belong to that category (feed
-        // category OR a whole-word keyword match) — an off-category story (NFL-player on Business,
-        // humanoid-robot on Energy) can't lead. Home stays cross-category.
-        return isHome ? base : filterSopByCategory(base, cat, kw[cat] || DEFAULT_KW[cat] || []);
-      },
-      [activeFilteredItems, topClaim, isHome, cat, kw]);
-    // The numbered State-of-Play rows — ranked by the SAME pure selector the component uses, so
-    // what we claim for dedup is exactly what SoP shows. (Breaking is held/claimed above via
-    // catBreaking.) Coverage-gap rows are NOT claimed: they come from fetchDiscover — stories none
-    // of the reader's own sources carried — so by construction they never appear in the feed or in
-    // `arts`, and depending on that late async fetch here would re-dedup the feed/rail again (CLS).
-    const liveSopTop = useMemo(
-      () => selectStateOfPlay({ items: sopSourceItems, breakingItems: catBreaking, gapItems: [] }).top,
-      [sopSourceItems, catBreaking]);
-    // R2: HOLD the ranked rows the same way as Top Stories + breaking — once the first full set
-    // has rendered, keep those rows + order until refresh / page switch. A late story that would
-    // outrank a visible row waits for the next refresh. Holding the ranked pool here also freezes
-    // the dedup keys below, so the main feed and the rail stop re-flowing as slow feeds arrive.
-    const { items: sopTopItems } = useHeldList(liveSopTop, {
-      keyOf: storyKey, target: 5, done: !isLoading, refreshKey: lastUpdated[cat],
-    });
-    const sopShownKeys = useMemo(() => new Set(sopTopItems.map(storyKey)), [sopTopItems]);
+    // X3c (V6): the silent State-of-Play SELECTION (topClaim / sopSourceItems / liveSopTop /
+    // sopTopItems / sopShownKeys) is DELETED. It rendered nothing (SHOW_CATEGORY_SOP was false) yet
+    // withheld up to 5 clusters from the feed; now the composer places every surface explicitly, so
+    // those clusters flow into the feed (Latest). The full "All top stories" page (StateOfPlayPage)
+    // and the entity/team StateOfPlay hubs are separate views and keep their own selection.
     // Houston Local (General) claims its stories too.
     const houstonItems = useMemo(() => {
       if (!isHome) return [];
@@ -5301,13 +5260,13 @@ function FeedPage({ cat, ctx }) {
         // AF4.1: a local story that passes the Houston gate (>=2 outlets or a major-event term)
         // leaves the strip and flows into the main feed / Top now; the rest stay local-only.
         .filter(a => !houstonGateOpen(a))
-        .filter(a => !topStoryKeys.has(storyKey(a)) && !catBreakingKeys.has(storyKey(a)) && !sopShownKeys.has(storyKey(a)))
+        .filter(a => !topStoryKeys.has(storyKey(a)) && !catBreakingKeys.has(storyKey(a)))
         .filter(a => { const k = storyKey(a); if (seen.has(k)) return false; seen.add(k); return true; })
         // ADD-8: the areas CB FOLLOWS (Customize > Local) lead the strip — Bellaire/West U/River
         // Oaks/Meyerland +3, Heights/Galleria/Memorial +2 — then most-recent first.
         .sort((a, b) => (followedBoost(b, localAreas) - followedBoost(a, localAreas)) || (new Date(b.pubDate) - new Date(a.pubDate)))
         .slice(0, 6);
-    }, [isHome, arts, topStoryKeys, catBreakingKeys, sopShownKeys, localAreas]);
+    }, [isHome, arts, topStoryKeys, catBreakingKeys, localAreas]);
     const houstonKeys = useMemo(() => new Set(houstonItems.map(storyKey)), [houstonItems]);
     // The main feed excludes everything already placed above it (by title key, so
     // the same story from a different source can't slip back in).
@@ -5321,7 +5280,7 @@ function FeedPage({ cat, ctx }) {
       // scope) so the output is identical. `placed` is the feed column's precedence, highest first.
       () => composePage({
         feedItems, storyKey, onePerCluster,
-        placed: [topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys, developingKeys, homeDupKeys],
+        placed: [topStoryKeys, catBreakingKeys, houstonKeys, developingKeys, homeDupKeys],
         rank: (base) => {
         if (!rankV2) return base;
         const now = Date.now();
@@ -5343,11 +5302,11 @@ function FeedPage({ cat, ctx }) {
         return out;
         },
       }).dedupedFeed,
-      [feedItems, topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys, developingKeys, homeDupKeys, rankV2, cat]);
-    // U4b-lite: prove the SoP SELECTION still runs and still feeds dedup even though SoP no longer
-    // RENDERS on category pages — `selected` > 0 when there are SoP items, and `leakedIntoFeed` must
-    // stay 0 (those keys are still excluded from the deduped feed). `rendered` echoes the flag.
-    useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; const fk = new Set(dedupedFeed.map(storyKey)); window.__dbg.sop = { selected: sopTopItems.length, claimedCount: sopClaimedCount(sopShownKeys), shownKeys: [...sopShownKeys], leakedIntoFeed: [...sopShownKeys].filter(k => fk.has(k)).length, rendered: SHOW_CATEGORY_SOP }; } }, [sopTopItems, sopShownKeys, dedupedFeed]);
+      [feedItems, topStoryKeys, catBreakingKeys, houstonKeys, developingKeys, homeDupKeys, rankV2, cat]);
+    // X3c (V6): the silent State-of-Play claim is GONE. The composer places every surface
+    // explicitly, so the ≤5 clusters SoP used to withhold now flow into the feed (Latest). The
+    // report marks SoP removed so the booth can confirm no hidden claim remains.
+    useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.sop = { removed: true }; } }, []);
 
     // AF3: split the (score-ordered) feed into "Top now" and "Latest". Top now = the leading
     // eligible stories within 24h, max 2 per publisher, cap 6 — a multi-outlet story, never a lone
@@ -5413,29 +5372,8 @@ function FeedPage({ cat, ctx }) {
     }, [dedupedFeed, topNowSet, cat, activeKw, activeSrc, search, rankV2, followedTeams, kwMatch, trendingHas, voiceFlagFn, voiceTiles]);
     const alsoMovingKeys = useMemo(() => new Set(alsoMovingRows.map(r => storyKey(r.item))), [alsoMovingRows]);
 
-    // ── COVERAGE GAP (folded into State of Play) — widely-covered stories none of the
-    //    reader's own sources carried. Home keys off this category; the merged
-    //    Business+Markets page keys off both business + markets keywords/sources;
-    //    Energy (bloom) keys off its keywords + the active sub-tab so the gap
-    //    re-ranks with the State of Play list per Power / Oil & Gas / etc. ──
-    const isEnergy = cat === 'bloom';
-    const gapCat = isMergedBiz ? 'business' : cat;
-    const gapKws = isMergedBiz ? [...(kw.business||[]), ...(kw.finance||[])]
-      : isEnergy ? (enSubTab !== 'all' ? [...catKws, ...(EN_KWS[enSubTab] || [])] : catKws)
-      : catKws;
-    const gapSrcs = isMergedBiz
-      ? [...(feeds.business||[]), ...(feeds.finance||[])].filter(f=>f.on).map(f=>f.name)
-      : (feeds[cat]||[]).filter(f=>f.on).map(f=>f.name);
-    const gapOn = (isHome || isMergedBiz || isEnergy) && !activeKw && !activeSrc && !search;
-    const gapKwKey = gapKws.join('|');
-    const gapSrcKey = gapSrcs.join('|');
-    useEffect(() => {
-      let alive = true;
-      if (!gapOn || !gapKws.length) { setGapItems([]); return () => { alive = false; }; }
-      fetchDiscover(gapCat, gapKws, gapSrcs).then(r => { if (alive) setGapItems((r && r.items) || []); });
-      return () => { alive = false; };
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [gapCat, gapKwKey, gapSrcKey, gapOn]);
+    // X3c (V6): the COVERAGE-GAP fetch is removed — it only fed State of Play's gap rows, which no
+    // longer render. (The "All top stories" page keeps its own gap logic.)
 
     // L3: cross-category Connections bridges for the rail, computed HERE (not inside the
     // Sidebar) so the one-story-once used-keys set is built ONCE and shared across every
@@ -5453,11 +5391,11 @@ function FeedPage({ cat, ctx }) {
     const { railConnections } = useMemo(() => {
       // X3a: the shared used-key set is built by the pure composeUsedSet() — the feed column's
       // placed surfaces + the deduped feed — so the rail excludes everything the column placed.
-      const used = composeUsedSet({ placed: [topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys], dedupedFeed, storyKey });
+      const used = composeUsedSet({ placed: [topStoryKeys, catBreakingKeys, houstonKeys], dedupedFeed, storyKey });
       // W5: Connections is the single cross-category surface (Across MyNewsHub retired).
       const railConnections = claimConnections(railConnCandidates, used, storyKey).slice(0, 3);
       return { railConnections };
-    }, [topStoryKeys, catBreakingKeys, sopShownKeys, houstonKeys, dedupedFeed, railConnCandidates]);
+    }, [topStoryKeys, catBreakingKeys, houstonKeys, dedupedFeed, railConnCandidates]);
     // W7: "Across MyNewsHub" is still LOADING while any of its source categories is fetching. While
     // loading we reserve a floor so the streaming sections (0->N) do not shove the rail; once this is
     // false the module is KNOWN and sizes to content (and renders nothing if it resolved empty).
@@ -5640,22 +5578,7 @@ function FeedPage({ cat, ctx }) {
             : (isLoading && <div className="toh-reserve" aria-hidden="true"/>)
         )}
 
-        {/* State of Play hoisted into the main column right after Top Stories — shown
-            only on mobile/tablet (≤1100px), where the sidebar stacks below the feed and
-            would otherwise bury it. On desktop this copy is display:none and the sidebar
-            copy renders instead (see .sop-hoist CSS). */}
-        {SHOW_CATEGORY_SOP && !isHome && !activeKw && !activeSrc && !search && (
-          /* Q4: at iPad portrait this hoisted State of Play sits at the TOP (Q2, order:-1);
-             its slot is reserved permanently in CSS (.sop-hoist min-height) so breaking
-             streaming in never shoves Top Stories + the feed. T1: Home has no State of Play.
-             U4b-lite: gated off — category pages no longer render State of Play. */
-          <div className="sop-hoist">
-            <StateOfPlay variant="sidebar" items={sopTopItems} gapItems={gapItems} breakingItems={catBreaking}
-              meta={CATS[cat]||CATS.general} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate}
-              labelOk={a=>labelConfirmed(a,kwMatch)}
-              collapsed={sopCollapsed} onToggleCollapse={toggleSop}/>
-          </div>
-        )}
+        {/* X3c (V6): the hoisted State-of-Play copy is removed — category pages no longer render it. */}
 
         {/* Pop Culture sub-tabs → shared ChipRow (T2). Home Trending / For You / Houston render in the
             home-main block; their dead shared paths were removed (U1). */}
@@ -5753,14 +5676,7 @@ function FeedPage({ cat, ctx }) {
                       </div>
                     </div>
                   )}
-                  {SHOW_CATEGORY_SOP && !activeKw && !activeSrc && !search && (
-                    <div className="sop-mobile">
-                      <StateOfPlay variant="sidebar" items={sopTopItems} gapItems={gapItems} breakingItems={catBreaking} maxRows={3}
-                        onOpenFull={() => handleTabChange('stateofplay')} labelOk={a=>labelConfirmed(a,kwMatch)}
-                        meta={CATS[cat]||CATS.general} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate}
-                        collapsed={sopCollapsed} onToggleCollapse={toggleSop}/>
-                    </div>
-                  )}
+                  {/* X3c (V6): the phone State-of-Play copy is removed too. */}
                   {/* AG2: "Right now across outlets" glance — at a glance, what each top outlet leads
                       with. Lazy; only on the main category view (not keyword/source/search). */}
                   {/* W5: AcrossOutlets retired here too — see Connections in the rail. */}
@@ -5920,9 +5836,7 @@ function FeedPage({ cat, ctx }) {
                 <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/></Suspense>
               </>
             ) : null}
-            sopItems={!activeKw && !activeSrc && !search ? sopTopItems : null}
-            sopGapItems={gapItems} sopBreakingItems={!activeKw && !activeSrc && !search ? catBreaking : []} sopMeta={CATS[cat]||CATS.general}
-            sopCollapsed={sopCollapsed} onToggleSop={toggleSop} formatDate={fmtDate}
+            formatDate={fmtDate}
             acrossSections={null}
             acrossLoading={acrossLoading}
             connItems={!activeKw && !activeSrc && !search ? railConnections : null}
