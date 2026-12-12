@@ -67,3 +67,5 @@
 .cat-chip-row.tabs .cat-chip-count{font-size:var(--fs-meta);color:var(--text3);font-variant-numeric:tabular-nums;margin-left:4px;font-weight:var(--fw-medium);}
 .cat-chip-row.tabs .cat-chip.active .cat-chip-count{color:var(--text3);opacity:1;}
 .cat-chip-row.tabs .cat-chip-logo{border-radius:var(--radius-full);}
+/* X9: sub-tab chips are 43px wide / short on touch — re-assert 44px on the pointer (iPads too). */
+@media (any-pointer:coarse){ .cat-chip{min-width:44px;min-height:44px;} }

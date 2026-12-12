@@ -48,7 +48,9 @@
 
 /* U3 / AP9(b): ≥44px tap targets on touch (Follow star, Not-interested, region toggle). The row's
    main button is already ≥44px tall via its two lines + padding. */
-@media(pointer:coarse){ .tv2-ovf { min-width: 44px; min-height: 44px; } .tv2-seeall { min-height: 44px; } .tv2-region button { min-height: 44px; } }
+/* X9: gate on the POINTER, not phone width — iPads are wide AND touch. Region toggles are narrow
+   (17–34px), so they need min-WIDTH too; the row button can be a 1-line term (<44px tall). */
+@media(any-pointer:coarse){ .tv2-ovf { min-width: 44px; min-height: 44px; } .tv2-seeall { min-height: 44px; } .tv2-region button { min-height: 44px; min-width: 44px; } .tv2-row-main { min-height: 44px; justify-content: center; } }
 
 /* AQ7: tighter strip margin so the Developing/Trending gap stays ≤48px in both layouts. */
 .tv2-strip { margin: var(--s3) 0; }

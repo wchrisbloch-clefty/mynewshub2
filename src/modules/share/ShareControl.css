@@ -43,3 +43,5 @@
   .share-row{min-height:44px;font-size:var(--fs-title);padding:10px 12px;}
 }
 @keyframes share-sheet-up{from{transform:translateY(100%);}to{transform:translateY(0);}}
+/* X9: the share icon button is 21×21 — a 44px touch target on any coarse pointer (iPads too). */
+@media (any-pointer:coarse){ .share-btn{min-width:44px;min-height:44px;} }
