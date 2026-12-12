@@ -50,8 +50,14 @@ export function buildDeviceReport() {
     // AL3: More-menu interaction timing (pointerdown → 2 rAF, ms) + any long tasks captured.
     r.interaction = (typeof window !== 'undefined' && window.__dbg && window.__dbg.interaction) || null;
     r.interactionLongTasks = (typeof window !== 'undefined' && window.__dbg && window.__dbg.longtasks) || null;
+    // X6: the ACTIVE route every DOM-scoped block below describes (imagesRendered / breakingRendered
+    // / trendingRendered). Without it a "no images" reading was ambiguous — now it names its page.
+    r.page = (typeof window !== 'undefined' && window.__dbg && window.__dbg.route) || null;
     // AL2: Trending signal health (per-signal ok/count/ms, lane sizes, region, cache age).
     r.trending = (typeof window !== 'undefined' && window.__tv2debug) || null;
+    // X6: trendingRendered — exactly what the rail/strip RENDERS after the lane filter (term, its
+    // real category, and why), next to the raw __tv2debug pool. Lets the booth reconcile report==DOM.
+    r.trendingRendered = (typeof window !== 'undefined' && window.__dbg && window.__dbg.trendingRendered) || null;
     // AP2: feed fan-out accounting — batch POSTs, urls/batch, single GETs, fallbacks, failures,
     // retries, split by section. total /api/feed = batchPosts + singleGets. Pairs with network60s.
     r.feedCalls = (typeof window !== 'undefined' && window.__dbg && window.__dbg.feedCalls) || null;
@@ -187,6 +193,7 @@ export function buildDeviceReport() {
       const allImgs = [...main.querySelectorAll('img')];
       const brokenImgs = allImgs.filter((im) => im.getAttribute('src') && im.complete && im.naturalWidth === 0).length;
       r.imagesRendered = {
+        page: r.page, // X6: which route this DOM snapshot describes
         heroKind,
         thumbsExpected: thumbRows.length,
         thumbsRendered: thumbRows.filter((row) => imgOrBg(row)).length,
@@ -298,6 +305,9 @@ export default function DebugOverlayInner() {
     try { po = new PerformanceObserver((l) => { for (const e of l.getEntries()) longTasks.push(Math.round(e.duration)); }); po.observe({ entryTypes: ['longtask'] }); } catch {}
     try { eo = new PerformanceObserver((l) => { for (const e of l.getEntries()) maxEvent = Math.max(maxEvent, Math.round(e.duration)); }); eo.observe({ type: 'event', buffered: false, durationThreshold: 16 }); } catch {}
     const result = { picks: [] };
+    // X6: remember the starting route so we return to it at the end — imagesRendered then describes
+    // the page the booth started on (Home), not wherever the last More-menu pick navigated to.
+    const startRoute = (typeof window !== 'undefined' && window.__dbg && window.__dbg.route) || 'general';
     const findMore = () => document.querySelector('.nav-more-btn') || document.querySelector('.menu-trigger,.chip-more,[aria-label="More"],[aria-label="Menu"]');
     const findItems = () => [...document.querySelectorAll('.nav-more-menu .nav-more-item, .menu-sheet-item')];
     const coarse = (typeof matchMedia === 'function') && matchMedia('(pointer: coarse)').matches;
@@ -306,6 +316,9 @@ export default function DebugOverlayInner() {
     else {
       let t0 = performance.now(); moreBtn.click(); await twoFrames();
       result.open = Math.round(performance.now() - t0);
+      result.shellMs = result.open; // X6: time to the menu SHELL (target ≤150ms). Per-pick `ms` below
+      // is the CONTENT time (menu item → navigated view settled); ~370ms on device is the lazy page
+      // chunk + first feed paint (sandbox MOCKED; real split is NEEDS-DEVICE).
       const items = findItems();
       result.itemCount = items.length;
       result.itemMinTap = items.length ? Math.round(Math.min(...items.map((it) => { const r = it.getBoundingClientRect(); return Math.min(r.width, r.height); }))) : null;
@@ -318,8 +331,11 @@ export default function DebugOverlayInner() {
         await new Promise((r) => setTimeout(r, 120)); // let navigation settle before reopening
       }
     }
+    // X6: return to the starting page so the report's DOM-scoped blocks describe it, not the last pick.
+    try { if (window.__nav) { window.__nav(startRoute); await twoFrames(); } } catch {}
     try { po && po.disconnect(); } catch {}
     try { eo && eo.disconnect(); } catch {}
+    result.returnedTo = startRoute;
     result.longTasks = longTasks;
     result.maxLongTask = longTasks.length ? Math.max(...longTasks) : 0;
     result.maxEventMs = maxEvent;

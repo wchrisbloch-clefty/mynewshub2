@@ -166,6 +166,12 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   let stripRows = [...inLane, ...beyondLane].filter((t) => { const k = String(t.term || '').toLowerCase(); if (_seen.has(k)) return false; _seen.add(k); return true; });
   if (!laneCat) stripRows = stripRows.slice().sort((a, b) => outletsOf(b) - outletsOf(a));
   const stripShown = stripRows.slice(0, cap);
+  // X6: publish exactly what the strip RENDERS (term + real category + why), scoped to this lane, so
+  // the report's trendingRendered reconciles against the DOM (vs the raw __tv2debug pool).
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.__dbg) return;
+    try { window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, seeded: !!t.seeded })) }; } catch { /* */ }
+  });
 
   return (
     <section className={`tv2 tv2-${variant}`} data-no-swipe>
