@@ -45,7 +45,10 @@ ok(!champ || (champ._breakingOutlets || 0) < 2, 'cross-category same-title clust
 // zero single-outlet unless tier-1 + marker (the only single-outlet path stamps sig="strong")
 ok(q.every(b => (b._breakingOutlets || 0) >= 2 || b._breakingSig === 'strong'), 'no single-outlet item unless tier-1 + breaking marker (sig=strong)');
 ok(rejected.length >= 3 && rejected.every(r => r.reason), 'breaking.rejected present with reasons');
-ok(rejected.some(r => /excluded-category/.test(r.reason)), 'obituary/recap rejected as excluded-category');
+// X5.5d: pop-culture obituary/recap are now rejected even earlier — the News strip is hard-news
+// categories only — so they read as 'soft-cat' (still excluded, just a stricter reason than the old
+// 'excluded-category-single-outlet').
+ok(rejected.some(r => /excluded-category|soft-cat/.test(r.reason)), 'obituary/recap rejected (soft-cat / excluded-category)');
 
 console.log(`\nBREAKING-S4 — ${fail} failures, ${pass} passed`);
 console.log(fail ? 'FAIL' : 'ALL PASS');

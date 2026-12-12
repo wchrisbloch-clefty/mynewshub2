@@ -17,6 +17,14 @@ function Logo({ TeamLogo, name, league, logo }) {
   return <span className="srail-mono" aria-hidden="true">{mono}</span>;
 }
 
+// X5.5f: compact age label for a moves/injuries row ("3h", "20m").
+function ago(pubDate, now) {
+  const t = new Date(pubDate).getTime();
+  if (!Number.isFinite(t)) return '';
+  const m = Math.max(0, Math.round((now - t) / 60000));
+  return m < 60 ? `${m}m` : `${Math.round(m / 60)}h`;
+}
+
 export function SportsRail({ teams = [], feedItems = [], connections = [], TeamLogo, onRead, onOpenEntity }) {
   const { scores, logos = {} } = useScores();
   const now = Date.now();
@@ -34,7 +42,10 @@ export function SportsRail({ teams = [], feedItems = [], connections = [], TeamL
         <section className="srail-mod">
           <div className="srail-label">Moves &amp; injuries</div>
           {moves.map((a, i) => (
-            <button key={a.link || i} className="srail-move" onClick={() => onRead && onRead(a)} title={a.title}>{a.title}</button>
+            <button key={a.link || i} className="srail-move" onClick={() => onRead && onRead(a)} title={a.title}>
+              <span className="srail-move-title">{a.title}</span>
+              <span className="srail-move-meta">{[a.source, ago(a.pubDate, now)].filter(Boolean).join(' · ')}</span>
+            </button>
           ))}
         </section>
       )}

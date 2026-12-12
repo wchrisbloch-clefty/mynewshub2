@@ -13,6 +13,9 @@ export const CONNECTION_STOPLIST = new Set([
   // generic single tokens
   'news', 'report', 'update', 'market', 'markets', 'today', 'world', 'people', 'time',
   'year', 'week', 'day', 'story', 'video', 'photo', 'live', 'breaking', 'america',
+  // X5.5i: generic tokens that were bridging unrelated stories ("energy, times" / "cup, nba").
+  // Plurals/league abbreviations and vertical names are not entities that connect two stories.
+  'times', 'cup', 'nba', 'nfl', 'mlb', 'nhl', 'ncaa', 'energy', 'says', 'said',
 ]);
 
 import { isSatire } from '../satire/index.js';
@@ -121,6 +124,9 @@ export function findConnections(items, { kw = {}, max = 3, catLabel = (c) => c }
   const usedLinks = new Set();
   const usedEnts = new Set(); // W5: one connection per entity — a shared entity bridges at most once
   for (const c of connections) {
+    // X5.5i: a real bridge needs ≥1 substantive (proper-noun-ish) shared entity — a multi-word phrase
+    // or a token ≥4 chars. Two 3-letter league tags ("nba" + "cup") never connect two stories.
+    if (!c.shared.some(e => e.includes(' ') || e.length >= 4)) continue;
     // W5: if either shared entity already anchors a kept bridge, skip (collapses the "two OpenAI
     // pairs" into one) — the higher-ranked bridge for that entity wins.
     if (c.shared.some(e => usedEnts.has(e))) continue;

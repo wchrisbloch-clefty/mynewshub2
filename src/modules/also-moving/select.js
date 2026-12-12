@@ -3,6 +3,7 @@
 // neutral "why" chip. A fan/alt/local-ONLY story needs >=2 DISTINCT ranks to qualify on coverage (so
 // a lone fan blog or a single alt post can't surface). Max 2 per publisher.
 import { rankOf } from '../ranking/rank.js';
+import { isFilingNoise } from '../trending-v2/filing.js'; // X5.5g: SEC/EDGAR filing notices never "also move"
 
 const LOW = new Set(['fan', 'alt', 'local']);
 
@@ -17,6 +18,7 @@ export function selectAlsoMoving(pool, opts = {}) {
   const pubCount = {};
   for (const a of pool || []) {
     if (!a || !a.title || !a.link || excludeKeys.has(key(a))) continue;
+    if (isFilingNoise(a.title)) continue; // X5.5g: "Form 4 …", "8-K …", "For: <date> By Investing.com"
     const pub = (a.source || '').toLowerCase();
     if ((pubCount[pub] || 0) >= 2) continue;
 

@@ -18,6 +18,17 @@
 import { tierRankOf } from '../../../lib/provenance.js';
 import { strongEntityMatch, entityTokens, topicTokens } from './entity.js'; // ADD-7.1: entity+event clustering (Buffett ×5 → ×1)
 
+// X5.5b — event-noun lexicon + casualty extraction for the hard-news SECOND-PASS merge. Concrete
+// disaster/violence nouns only (no "fire"/"strike" — too polysemous), and the pass is gated to
+// hard-news cats. placeTokens folds trailing -s/-n so "Serbia"/"Serbian" match; casualtyNums reads
+// counts in either order ("kills 11" / "1,600 injured").
+const EVENT_NOUN = /\b(explosions?|blasts?|crash(?:es)?|shootings?|attacks?|earthquakes?|collapses?|wildfires?|derailments?)\b/i;
+const SOFT_CLUSTER_CAT = new Set(['sports', 'popculture', 'comedy', 'entertainment', 'lifestyle', 'music']);
+const CASUALTY_RE = /([\d][\d,]*)\s+(?:dead|killed|injured|wounded|missing)|(?:kill\w*|injur\w+|wound\w*)\s+(?:(?:more than|over|at least|about|nearly)\s+)?([\d][\d,]*)/gi;
+function placeTokens(title) { const o = new Set(); for (const t of entityTokens(title)) o.add(t.length > 4 ? t.replace(/[sn]$/, '') : t); return o; }
+function sharesToken(a, b) { for (const x of a) if (x.length > 2 && b.has(x)) return true; return false; }
+function casualtyNums(title) { const o = new Set(); let m; CASUALTY_RE.lastIndex = 0; while ((m = CASUALTY_RE.exec(title || ''))) o.add((m[1] || m[2]).replace(/,/g, '')); return o; }
+
 export const TREND_STOP = new Set([
   'the','and','for','that','with','this','from','have','will','are','was','were',
   'been','about','into','than','they','their','what','when','where','which','who',
@@ -98,7 +109,54 @@ export function clusterStories(articles) {
       _clusterMembers: cluster, // every article in the cluster — powers Full Coverage
     });
   }
-  return result;
+  return mergeEventClusters(result);
+}
+
+// X5.5b — SECOND PASS for hard news: the first pass (bigram / strongEntityMatch) under-clusters a
+// fast-breaking disaster whose outlets word the headline very differently (the 4 Serbia-blast titles
+// became 4 one-outlet clusters). Within 3h, merge two hard-news clusters when they share a place /
+// proper-noun token AND both name an event noun (explosion, blast, crash, …) — OR they cite the same
+// casualty number. Gated to hard-news categories so a "Wake Forest fires its coach" never merges.
+// Union–find keeps it transitive (t1↔t3 via place+event, t1↔t2 via casualty → one cluster of 4).
+function mergeEventClusters(reps) {
+  const H3 = 3 * 3600e3;
+  const n = reps.length;
+  if (n < 2) return reps;
+  const hard = reps.map(r => !SOFT_CLUSTER_CAT.has(String(r.cat || '').toLowerCase()));
+  const places = reps.map(r => placeTokens(r.title));
+  const evt = reps.map(r => EVENT_NOUN.test(r.title || ''));
+  const cas = reps.map(r => casualtyNums(r.title));
+  const ts = reps.map(r => new Date(r.pubDate).getTime());
+  const parent = reps.map((_, i) => i);
+  const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
+  for (let i = 0; i < n; i++) {
+    if (!hard[i]) continue;
+    for (let j = i + 1; j < n; j++) {
+      if (!hard[j]) continue;
+      if (Number.isFinite(ts[i]) && Number.isFinite(ts[j]) && Math.abs(ts[i] - ts[j]) > H3) continue;
+      const placeEvent = evt[i] && evt[j] && sharesToken(places[i], places[j]);
+      const sameCasualty = [...cas[i]].some(c => cas[j].has(c));
+      if (placeEvent || sameCasualty) union(i, j);
+    }
+  }
+  // Rebuild: one representative per union group (highest tier), members/sources merged.
+  const groups = new Map();
+  for (let i = 0; i < n; i++) { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(i); }
+  const out = [];
+  for (const idxs of groups.values()) {
+    if (idxs.length === 1) { out.push(reps[idxs[0]]); continue; }
+    const members = []; const sources = new Set();
+    let rep = reps[idxs[0]], repRank = tierRank(reps[idxs[0]]);
+    for (const i of idxs) {
+      const r = reps[i];
+      for (const m of (r._clusterMembers || [r])) members.push(m);
+      for (const s of (r._clusterSources || [r.source])) sources.add(s);
+      const rk = tierRank(r); if (rk > repRank) { rep = r; repRank = rk; }
+    }
+    out.push({ ...rep, _clusterSize: members.length, _clusterSources: [...sources].slice(0, 5), _clusterMembers: members });
+  }
+  return out;
 }
 
 // Decode HTML entities (numeric + named) so titles/topics never render raw

@@ -18,10 +18,16 @@ const items = [
 ];
 const ctxDom = { now, marketTrigger: true, marketDominant: true };
 
-// marketMode flags a −2.91% S&P as a dominant day
-const mode = marketMode({ '^GSPC': { pct: -2.91 }, '^DJI': { pct: -3.13 }, '^IXIC': { pct: -3.03 } });
-ok(mode.active === true && mode.spx === -2.91, `marketMode active on S&P −2.91% (active=${mode.active})`);
-ok(marketMode({ '^GSPC': { pct: -0.8 } }).active === false, 'a −0.8% S&P day is NOT dominant');
+// marketMode flags a −2.91% S&P as a dominant day — DURING the regular session (X5.5a). Use a fixed
+// Wed 10:00 ET so the assertion is deterministic (not dependent on when the suite runs).
+const REG = Date.parse('2026-12-09T15:00:00Z'); // Wed 10:00 EST
+const SAT = Date.parse('2026-12-12T15:00:00Z'); // Sat → recap
+const mode = marketMode({ '^GSPC': { pct: -2.91 }, '^DJI': { pct: -3.13 }, '^IXIC': { pct: -3.03 } }, REG);
+ok(mode.active === true && mode.spx === -2.91, `marketMode active on S&P −2.91% in-session (active=${mode.active})`);
+ok(marketMode({ '^GSPC': { pct: -0.8 } }, REG).active === false, 'a −0.8% S&P day is NOT dominant');
+// X5.5a: the SAME −2.91% move on a Saturday is RECAP, not dominant.
+const sat = marketMode({ '^GSPC': { pct: -2.91 }, '^DJI': { pct: -3.13 } }, SAT);
+ok(sat.active === false && sat.recap === true, `off-session: dominance off, recap on (active=${sat.active} recap=${sat.recap})`);
 
 // the market cluster leads (slot 1), not the fresher McLean cluster
 const pick = pickHero(items, ctxDom, { storyKey, usableImage, now });

@@ -6,21 +6,26 @@
 // Each row carries `outlets` (source count) and a `why`. Still reads the SAME items the page loaded.
 
 import { excludeFromBreadth } from '../opinion/index.js';
+import { isHardNewsTitle } from '../breaking/index.js'; // X5.5e: sports only develops as heavy hard news
 
 // V2.4: Developing is SERIOUS-ONLY. Soft verticals (pop culture, comedy, entertainment, lifestyle)
 // and opinion/columns are never "developing news", whatever their outlet count — they belong in the
-// feed, not this rail. Sports/energy/finance/tech/health/general stay (CB's lanes live there).
+// feed, not this rail. X5.5e: SPORTS is now soft too — it enters only as heavy hard news (≥6 core
+// outlets AND a hard-news headline); a routine game/transaction story stays in the feed.
 const SOFT_DEV_CAT = /^(popculture|comedy|entertainment|culture|lifestyle)$/i;
+// X5.5e: live-blogs / match threads / running score pages are never "developing" — reject outright.
+const LIVEBLOG_RE = /\b(live blog|liveblog|live updates?|live score|live scores|game cent(?:er|re)|game central|match thread|as it happened|minute-by-minute|play-by-play|live stream|live:)\b/i;
 
 // Low-value shapes (service/how-to, ticket prices, assistant/coordinator hires).
 const SERVICE_RE = /\b(what you need to know|here'?s what|everything you need to know|before you go|where to watch|how to watch|watch party|your guide to|a guide to)\b/i;
 const TICKET_RE = /\bticket prices?\b|\btickets?\b[^.]*\b(rise|soar|surge|climb|jump|drop|fall|above|under|over)\b|\bprices? (rise|soar|surge|climb|jump) (above|over|past|to)\b/i;
 const COACHHIRE_RE = /\bto hire\b[^.]*\b(assistant|coordinator|analyst|coach)\b|\bhires?\b[^.]*\bas\b[^.]*\b(assistant|coordinator|analyst)\b|\bnames?\b[^.]*\bas (?:its|their|an|the) (?:assistant|offensive|defensive|associate)\b/i;
-// Broad lane (scoring bonus): anything in CB's world, incl. a bare Houston/Texas mention.
-const LANE_RE = /\b(houston|harris county|texans|astros|rockets|dallas stars|energy|oil|gas|lng|ercot|grid|refinery|pipeline|markets?|stocks?|\bfed\b|inflation|earnings|nasdaq|dow jones|s&p|louisville|kentucky)\b/i;
-// Strict lane (demotion EXEMPTION): his teams / energy / finance only — NOT a bare city mention, so
-// "FSU to hire Houston's Robert Beacham" is still demoted (incidental hometown, not a Houston team).
-const LANE_STRICT_RE = /\b(texans|astros|rockets|dallas stars|energy|oil|gas|lng|ercot|grid|refinery|pipeline|markets?|stocks?|\bfed\b|inflation|earnings|nasdaq|dow jones|s&p|louisville|kentucky)\b/i;
+// Broad lane (scoring bonus): CB's world. X5.5e: sports TEAM names no longer grant the lane bonus
+// (a Texans/Rockets story is not "developing news" by virtue of the team) — energy/finance/markets
+// and the Houston/Louisville/Kentucky PLACES remain the lanes.
+const LANE_RE = /\b(houston|harris county|energy|oil|gas|lng|ercot|grid|refinery|pipeline|markets?|stocks?|\bfed\b|inflation|earnings|nasdaq|dow jones|s&p|louisville|kentucky)\b/i;
+// Strict lane (demotion EXEMPTION): energy / finance only (no team names) — NOT a bare city mention.
+const LANE_STRICT_RE = /\b(energy|oil|gas|lng|ercot|grid|refinery|pipeline|markets?|stocks?|\bfed\b|inflation|earnings|nasdaq|dow jones|s&p)\b/i;
 const CAT_WEIGHT = { general: 3, bloom: 3, finance: 3, business: 2, tech: 2, health: 1, sports: 1, popculture: 0, comedy: 0 };
 
 export function developingItems(items, { now = Date.now(), maxAgeMin = 90, max = 5, isCore, keyOf, isBreaking, exclude } = {}) {
@@ -34,9 +39,9 @@ export function developingItems(items, { now = Date.now(), maxAgeMin = 90, max =
     if (ageMin < 0 || ageMin > maxAgeMin) continue; // last 90 min only
     const k = (keyOf ? keyOf(a) : (a.title || '').slice(0, 60).toLowerCase().replace(/\s+/g, '')) || a.link;
     if (exclude && exclude.has(k)) continue; // AR4.1: a story already shown higher up (Top Stories) is not repeated here
-    const g = groups.get(k) || { k, rep: a, ageMin, sources: new Set(), core: false };
+    const g = groups.get(k) || { k, rep: a, ageMin, sources: new Set(), coreSources: new Set(), core: false };
     if (a.source) g.sources.add(String(a.source).toLowerCase());
-    if (isCore && isCore(a.source)) g.core = true;
+    if (isCore && isCore(a.source)) { g.core = true; if (a.source) g.coreSources.add(String(a.source).toLowerCase()); }
     if (ageMin < g.ageMin) { g.ageMin = ageMin; g.rep = a; } // freshest member represents the cluster
     groups.set(k, g);
   }
@@ -47,9 +52,15 @@ export function developingItems(items, { now = Date.now(), maxAgeMin = 90, max =
     // AP7 gate: real corroboration — ≥2 independent sources OR a tier-1/core outlet.
     if (!(outlets >= 2 || g.core)) continue;
     const rep = g.rep;
-    // V2.4: serious-only gate — drop soft-vertical and opinion clusters before scoring.
-    if (SOFT_DEV_CAT.test(String(rep.cat || '')) || excludeFromBreadth(rep)) continue;
     const title = rep.title || '';
+    const cat = String(rep.cat || '').toLowerCase();
+    // V2.4: serious-only gate — drop soft-vertical and opinion clusters before scoring.
+    if (SOFT_DEV_CAT.test(cat) || excludeFromBreadth(rep)) continue;
+    // X5.5e: live-blogs / match threads / running-score pages are never "developing".
+    if (LIVEBLOG_RE.test(title)) continue;
+    // X5.5e: sports develops ONLY as heavy hard news — ≥6 CORE outlets AND a hard-news headline;
+    // a routine game/transaction story stays in the feed.
+    if (cat === 'sports' && !(g.coreSources.size >= 6 && isHardNewsTitle(rep))) continue;
     const inLane = LANE_RE.test(title);
     const laneExempt = LANE_STRICT_RE.test(title);
     const isService = SERVICE_RE.test(title) || TICKET_RE.test(title) || COACHHIRE_RE.test(title);
