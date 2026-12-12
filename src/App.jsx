@@ -2104,8 +2104,12 @@ function ActiveScoresBar({ onGoToSports, favTeams }) {
   // the user's favorites config AND their My Teams follow set.
   const games = useMemo(() => {
     const all = [];
+    // X2: only games within ±24h of now — the strip hides entirely when there is nothing
+    // current (no stale "Final" from three days ago, no game a week out).
+    const now = Date.now();
+    const within24h = g => { const t = new Date(g && g.date).getTime(); return Number.isFinite(t) ? Math.abs(now - t) <= 24 * 3600e3 : true; };
     Object.entries(scores || {}).forEach(([key, gs]) =>
-      (gs || []).filter(isGameActive).forEach(g => all.push({ ...g, _league: key })));
+      (gs || []).filter(g => isGameActive(g) && within24h(g)).forEach(g => all.push({ ...g, _league: key })));
     if (!all.length) return [];
     // U2: FOLLOWED TEAMS FIRST — a followed team's game always leads the Home scores bar, even over a
     // live game the user doesn't follow (matches the Sports-page strip). Within each group: live →
@@ -2117,7 +2121,7 @@ function ActiveScoresBar({ onGoToSports, favTeams }) {
         ((b._fav ? 1 : 0) - (a._fav ? 1 : 0)) ||
         (stateOrd(a) - stateOrd(b)) ||
         (new Date(a.date) - new Date(b.date)))
-      .slice(0, 12);
+      .slice(0, 8); // X2: ≤8 cards
   }, [scores, favTeams]);
 
   if (!games.length) return null;
@@ -2127,7 +2131,7 @@ function ActiveScoresBar({ onGoToSports, favTeams }) {
       <div className="home-scores-head">
         {/* AA1: always plain "Scores" — the scores are shown, so there is no "live" shout and no dot. */}
         <span className="home-scores-label">Scores</span>
-        <button className="home-scores-see-all" onClick={onGoToSports}>Sports →</button>
+        <button className="home-scores-see-all" onClick={onGoToSports}>All →</button>
       </div>
       <div className="score-strip-scroll home-scores-scroll" data-no-swipe>
         {games.map((g, i) => <ScoreTile key={`${g._league}-${i}`} g={g}/>)}
@@ -4137,7 +4141,13 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
       // and every item after it — showing only the whole items that fit.
       const items = [...el.querySelectorAll('.ss-tk')];
       items.forEach(it => it.classList.remove('ss-tk-clipped'));
-      const right = clip.getBoundingClientRect().right - 6;
+      // X2: reserve the width of the "+N" overflow chip (it sits just past the ticker's right edge)
+      // so the last WHOLE item ends before it — never half-hidden behind "+1". The chip lives in the
+      // sibling .ss-right; measure it when present, else reserve a stable default so the fit doesn't
+      // oscillate as the chip appears/disappears.
+      const moreEl = clip.parentElement && clip.parentElement.querySelector('.ss-tk-more');
+      const reserve = (moreEl ? Math.ceil(moreEl.getBoundingClientRect().width) + 8 : 40);
+      const right = clip.getBoundingClientRect().right - 6 - reserve;
       let hide = false, clipped = 0;
       for (const it of items) {
         if (hide) { it.classList.add('ss-tk-clipped'); clipped++; continue; }
