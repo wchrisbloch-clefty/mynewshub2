@@ -3,7 +3,27 @@
 // hidden by the caller (never guessed). ESPN response shapes are MOCKED in tests / NEEDS-DEVICE live.
 
 const lc = s => String(s || '').toLowerCase();
+
+// X1 (CB): matching is LEAGUE-SCOPED. A followed team only matches an event of its OWN league,
+// then by id/abbr/name within that league. This is why "HOU" no longer resolves Texans (NFL),
+// Rockets (NBA) and Astros (MLB) to the same game: the league gate runs first.
+// Normalize a league value (ESPN path or short key) to the short key. Mirrors App's LEAGUES.
+const _LK = { nfl:'nfl', nba:'nba', mlb:'mlb', cfb:'cfb', cbb:'cbb',
+  'college-football':'cfb', 'mens-college-basketball':'cbb' };
+export const leagueKey = v => _LK[lc(v)] || lc(v);
+
+// Flatten scoresByLeague (keyed by league) into games each tagged with their league key,
+// so teamInGame can compare leagues even after the flatten.
+function flattenWithLeague(scoresByLeague = {}) {
+  return Object.entries(scoresByLeague || {}).flatMap(([lg, list]) =>
+    (list || []).filter(Boolean).map(g => (g.league ? g : { ...g, league: lg })));
+}
+
 function teamInGame(t, g) {
+  // League gate first: if both sides declare a league and they differ, never a match.
+  if (g.league && t.league && leagueKey(t.league) !== leagueKey(g.league)) return false;
+  // Strongest signal: ESPN team id, when both the team and the game carry it (NEEDS-DEVICE live).
+  if (t.id != null && (String(t.id) === String(g.homeId) || String(t.id) === String(g.awayId))) return true;
   const keys = [lc(t.match), lc(t.team), lc(t.name)].filter(k => k && k.length > 1);
   const fields = [lc(g.homeName), lc(g.awayName), lc(g.homeAbbr), lc(g.awayAbbr)];
   return keys.some(k => fields.some(f => f && (f === k || f.includes(k) || k.includes(f))));
@@ -16,10 +36,13 @@ function sideOf(t, g) { // 'home' | 'away' | null
 }
 const ts = g => new Date(g && g.date).getTime();
 
+// Stable per-team key for the cached-logo map (league-scoped so two "Kentucky" teams differ).
+export function teamLogoKey(t) { return leagueKey(t && t.league) + ':' + lc((t && (t.name || t.team || t.match)) || ''); }
+
 // Per followed team (≤max): logo, name, record, and the next game or last result — or "Offseason"
 // when the team has no games in the store at all.
 export function myTeamsSnapshot(teams, scoresByLeague = {}, now = Date.now(), { max = 7 } = {}) {
-  const all = Object.values(scoresByLeague || {}).flat().filter(Boolean);
+  const all = flattenWithLeague(scoresByLeague);
   return (teams || []).slice(0, max).map(t => {
     const games = all.filter(g => teamInGame(t, g));
     const name = t.name || t.team || t.match || '';
@@ -44,7 +67,7 @@ export function myTeamsSnapshot(teams, scoresByLeague = {}, now = Date.now(), { 
 
 // Scores & schedule: live → today's upcoming → finals in the last 3h; followed teams first; ≤max.
 export function scheduleRows(scoresByLeague = {}, followedTeams = [], now = Date.now(), { max = 8 } = {}) {
-  const all = Object.values(scoresByLeague || {}).flat().filter(Boolean);
+  const all = flattenWithLeague(scoresByLeague);
   const isFollowed = g => (followedTeams || []).some(t => teamInGame(t, g));
   const bucket = g => g.state === 'in' ? 0 : (g.state === 'pre' && ts(g) >= now ? 1 : (g.state === 'post' && ts(g) >= now - 3 * 3600e3 ? 2 : 3));
   return all

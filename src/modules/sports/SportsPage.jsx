@@ -9,7 +9,9 @@ import { SourceImage, hasUsableImage } from '../source-image';
 import { pickHero } from '../importance'; // V2.1b: Sports hero by importance, not image
 import { rankSportsTop } from '../sports-rank/select'; // W4f: Top Stories by importance, ≤24h, ≤2 consecutive/source
 import { TrendingEntities } from '../trending-v2/TrendingEntities'; // W2: Sports Trending = ranked entity list
-import { SportsRail } from './SportsRail'; // W3: Sports sidebar (My Teams · Scores · Moves · Trending)
+import { SportsRail } from './SportsRail'; // W3/X1: Sports sidebar (Moves · Trending · Connections · My Teams)
+import { fetchTeamLogos } from './team-logos'; // X1: real followed-team logos, resolved independently of today's games
+import { findConnections } from '../connections/connections'; // X1: Connections module in the sports rail (only when real)
 import { StateOfPlay, selectStateOfPlay } from '../state-of-play';
 import { strictEligible } from '../ranking'; // AI1.1: fan hot-takes can't lead Sports SoP
 import { SnapshotCard } from '../snapshot-card';
@@ -132,6 +134,14 @@ export function SportsPage({ ctx }) {
     // and never cache. `sorted` is a stable useCallback, so this recomputes only when
     // its inputs actually change.
     const allItems = useMemo(() => sorted('sports'), [sorted]);
+    // X1: followed-team logos, resolved ONCE from the ESPN teams endpoint and cached 24h, so a team
+    // with no game today still shows its crest (not a monogram). Best-effort; ESPN is 403 in the
+    // sandbox (NEEDS-DEVICE) — on failure nothing caches and the monogram fallback renders.
+    const railTeams = useMemo(() => [...(teams || []), ...(myTeams || []).map(t => ({ match: t.name, name: t.name, league: t.league }))], [teams, myTeams]);
+    useEffect(() => { fetchTeamLogos(railTeams); }, [railTeams]);
+    // X1: Connections in the sports rail — only real cross-category bridges (usually empty on a
+    // sports-only page, which is correct: the module hides when there is nothing genuine).
+    const railConnections = useMemo(() => findConnections(allItems, { kw, max: 3, catLabel: c => (CATS[c]?.label) || c }), [allItems, kw, CATS]);
     // AF4.2: Breaking-in-sports — heavily-covered (>=3 real outlets, >=1 core) stories in the last 2h,
     // with a +1 boost for the reader's followed teams. Only on the "All" overview.
     const sportsBreaking = useMemo(() => selectSportsBreaking(allItems, {
@@ -675,11 +685,12 @@ export function SportsPage({ ctx }) {
               • Team hub (activeTeam set) → SHOW, scoped to that team (sportItems is
                 already team-filtered). The Tier-3 team page renders its own in-column
                 StateOfPlay in the teamName block above. */}
-          {/* W3: the Sports-specific rail (My Teams · Scores & schedule · Moves & injuries · Trending).
-              Standings is omitted until its ESPN shape verifies on device; Connections arrives in W5. */}
-          <SportsRail teams={[...(teams||[]), ...(myTeams||[]).map(t=>({match:t.name,name:t.name,league:t.league}))]}
-            feedItems={allItems} TeamLogo={TeamLogo} onRead={onRead}
-            onOpenEntity={t=>setSearch(String(t).toLowerCase())} onOpenGame={href=>{ try{ window.open(href,'_blank'); }catch{} }}/>
+          {/* X1: the Sports-specific rail, top → bottom: Moves & injuries · Trending · Connections
+              (only when real) · My Teams (last). The Scores & Schedule module is gone — the top
+              scores strip is the only schedule surface. */}
+          <SportsRail teams={railTeams}
+            feedItems={allItems} connections={railConnections} TeamLogo={TeamLogo} onRead={onRead}
+            onOpenEntity={t=>setSearch(String(t).toLowerCase())}/>
         </div>}
       </div>
     );

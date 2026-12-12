@@ -4,8 +4,9 @@
 
 export const WX_CODES = {0:'Clear',1:'Mostly Clear',2:'Partly Cloudy',3:'Overcast',45:'Foggy',48:'Icy Fog',51:'Light Drizzle',53:'Drizzle',55:'Heavy Drizzle',61:'Light Rain',63:'Rain',65:'Heavy Rain',71:'Light Snow',73:'Snow',75:'Heavy Snow',80:'Showers',81:'Heavy Showers',95:'Thunderstorm',99:'Severe Storm'};
 
-// Airport-style abbreviations for CB's home cities; others fall back to the first 3 letters.
-const ABBR = { Houston:'HOU', Louisville:'SDF' };
+// City-label abbreviations for CB's home cities; others fall back to the first 3 letters.
+// Louisville reads LOU (city), not SDF (the airport IATA code) — X1 (CB ask).
+const ABBR = { Houston:'HOU', Louisville:'LOU' };
 export function cityAbbr(name){
   const n = String(name||'').trim();
   if (ABBR[n]) return ABBR[n];
