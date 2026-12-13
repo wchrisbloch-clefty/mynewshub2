@@ -48,7 +48,7 @@ async function scan(w, route, dark) {
           // AV.2 A1: only a pseudo that COVERS the element is its background — a 2px active-tab
           // underline (::after, height 2px) is decoration, not the text's backdrop (false positive).
           const ph=parseFloat(ps.height)||0, ch=cur.getBoundingClientRect().height||1;
-          if(ps.content && ps.content!=='none' && ps.position!=='static' && ph >= ch*0.6){
+          if(ps.content && ps.content!=='none' && ps.position!=='static' && (ph >= ch*0.6 || ph >= 16)){
             const pbc=parse(ps.backgroundColor);
             if(pbc && pbc.a>=0.999){ acc = acc? blend(acc,pbc): pbc; return {bg:acc}; }
           }
