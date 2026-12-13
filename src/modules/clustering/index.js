@@ -15,6 +15,9 @@
 // Input article shape (only these fields are read): { title, source, pubDate }.
 // clusterStories preserves every other field via spread.
 
+import { outletFamily, familySet } from '../ranking/family.js';
+// AV.2 J1a: one raw source name per outlet family (first seen), aggregators dropped.
+const byFamily = srcs => { const seen = new Set(), out = []; for (const x of srcs || []) { const f = outletFamily(x); if (!f || seen.has(f)) continue; seen.add(f); out.push(x); } return out; };
 import { tierRankOf } from '../../../lib/provenance.js';
 import { strongEntityMatch, entityTokens, topicTokens } from './entity.js'; // ADD-7.1: entity+event clustering (Buffett ×5 → ×1)
 
@@ -104,8 +107,9 @@ export function clusterStories(articles) {
     for (const m of cluster) { const rk = tierRank(m); if (rk > repRank) { rep = m; repRank = rk; } }
     result.push({
       ...rep,
-      _clusterSize: cluster.length,
-      _clusterSources: [...clusterSources].slice(0, 5),
+      // AV.2 J1a: "N sources" = distinct OUTLET FAMILIES (ESPN NFL + ESPN NBA = 1; aggregators 0).
+      _clusterSize: Math.max(1, familySet(cluster).size),
+      _clusterSources: byFamily(clusterSources).slice(0, 5),
       _clusterMembers: cluster, // every article in the cluster — powers Full Coverage
     });
   }
@@ -154,7 +158,7 @@ function mergeEventClusters(reps) {
       for (const s of (r._clusterSources || [r.source])) sources.add(s);
       const rk = tierRank(r); if (rk > repRank) { rep = r; repRank = rk; }
     }
-    out.push({ ...rep, _clusterSize: members.length, _clusterSources: [...sources].slice(0, 5), _clusterMembers: members });
+    out.push({ ...rep, _clusterSize: Math.max(1, familySet(members).size), _clusterSources: byFamily(sources).slice(0, 5), _clusterMembers: members });
   }
   return out;
 }

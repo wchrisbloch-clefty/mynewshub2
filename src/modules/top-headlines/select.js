@@ -12,6 +12,7 @@
 import { clusterStories } from '../clustering/index.js';
 import { isHardNewsTitle, isOpinionOrAnalysis, hasStrongTerm, isPromoItem, isJunkTitle } from '../breaking/index.js';
 import { importanceScore } from '../importance/index.js';
+import { outletFamily } from '../ranking/family.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 
 const SOFT_CAT = /^(popculture|comedy|entertainment|culture|lifestyle|music|podcasts?)$/i;
@@ -73,7 +74,7 @@ export function selectTopHeadlines(items, opts = {}) {
     const core = new Set();
     let freshest = -Infinity;
     for (const m of members) {
-      const s = lc(m.source); const t = tsOf(m);
+      const f = outletFamily(m.source, m.title); const s = f && lc(f); const t = tsOf(m); // AV.2 J1a: outlet FAMILY
       if (!s || !Number.isFinite(t)) continue;
       if (!srcFirst.has(s) || t < srcFirst.get(s)) srcFirst.set(s, t);
       if (isCore(m.source)) core.add(s);
@@ -103,7 +104,7 @@ export function selectTopHeadlines(items, opts = {}) {
     const imp = importanceScore({ ...rep, _clusterMembers: members }, { now, cat: lane === 'general' ? rep.cat : lane });
     const score = (imp && Number.isFinite(imp.score) ? imp.score : outlets * 5) + (breaking ? 15 : 0) + (developing ? 4 : 0) + (lanePass.myTeam ? 4 : 0);
     rows.push({
-      key: keyOf(rep), memberKeys: members.map(keyOf), item: rep, title: rep.title, source: rep.source,
+      key: keyOf(rep), memberKeys: members.map(keyOf), item: rep, title: rep.title, source: outletFamily(rep.source, rep.title) || rep.source,
       outlets, core: core.size, ageMin, pubDate: new Date(freshest).toISOString(), breaking, developing,
       myTeam: !!lanePass.myTeam, score,
       why: `${outlets}src·${core.size}core·${ageMin}m${breaking ? '·breaking' : ''}${developing ? '·developing' : ''}${lanePass.myTeam ? '·myteam' : ''}`,

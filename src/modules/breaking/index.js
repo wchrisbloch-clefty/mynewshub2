@@ -15,6 +15,7 @@
 // Promos (sportsbook / sponsored / "bet now") are excluded from Breaking AND from State
 // of Play ranking. Cap, 6h window and newest-first ordering are applied by qualifyBreaking.
 
+import { outletFamily } from '../ranking/family.js';
 import { clusterStories, clusterKey } from '../clustering/index.js';
 import { rankOf } from '../ranking/rank.js';
 import { breakingKey, entityTokens } from '../clustering/entity.js';
@@ -155,7 +156,8 @@ export function hasStrongTerm(item) {
 // "Billboard" must not read as two outlets of one story.
 const AGGREGATOR_RX = /^(google news|news\.google|techmeme|reddit|hacker ?news|y ?combinator|flipboard|smartnews|apple news|microsoft start|msn|yahoo news|bing news|feedly|ground news|memeorandum)\b/i;
 export function isAggregatorSource(name) { return AGGREGATOR_RX.test(String(name || '').trim()); }
-const realOutletCount = srcs => new Set([...(srcs || [])].map(s => String(s || '').trim().toLowerCase()).filter(s => s && !AGGREGATOR_RX.test(s))).size;
+// AV.2 J1a: distinct OUTLET FAMILIES (ESPN NFL + ESPN NBA = ESPN; an aggregator never counts).
+const realOutletCount = srcs => new Set([...(srcs || [])].map(s => outletFamily(s)).filter(Boolean)).size;
 // S4: obituaries, game recaps/trivia and entertainment/lifestyle are NOT breaking unless genuinely
 // multi-outlet (≥2 real publishers).
 const EXCLUDE_RX = /\b(dies at|died at|dead at|obituary|obituaries|passes away|passed away|recap|final score|box score|trivia|highlights|takeaways|power rankings?|mock draft|red carpet|premiere|box office|trailer|first look|episode \d+|recipe|horoscope|what to watch|where to watch)\b/i;
