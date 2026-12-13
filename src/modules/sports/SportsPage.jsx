@@ -9,7 +9,7 @@ import { SourceImage, hasUsableImage } from '../source-image';
 import { pickHero } from '../importance'; // V2.1b: Sports hero by importance, not image
 import { rankSportsTop } from '../sports-rank/select'; // W4f: Top Stories by importance, ≤24h, ≤2 consecutive/source
 import { TrendingEntities } from '../trending-v2/TrendingEntities'; // W2: Sports Trending = ranked entity list
-import { SportsRail } from './SportsRail'; // W3/X1: Sports sidebar (Moves · Trending · Connections · My Teams)
+import { SportsRail, MovesModule } from './SportsRail'; // W3/X1: Sports sidebar (Moves · Trending · Connections · My Teams)
 import { fetchTeamLogos } from './team-logos'; // X1: real followed-team logos, resolved independently of today's games
 import { findConnections } from '../connections/connections'; // X1: Connections module in the sports rail (only when real)
 import { StateOfPlay, selectStateOfPlay } from '../state-of-play';
@@ -23,6 +23,12 @@ import { selectTopHeadlines } from '../top-headlines/select.js'; // AV.2 A2: Top
 import { TopHeadlines } from '../top-headlines/TopHeadlines.jsx';
 import { isCore } from '../ranking/rank.js';
 import { sameStory } from '../clustering/index.js';
+import { selectForMe } from '../interests/forMe.js'; // AV.2 A3: For Me (followed topics + teams) in the Sports rail
+import { selectAlsoMoving } from '../also-moving/select.js';
+import { ForYouLane } from '../interests/ForYouLane.jsx';
+import { AlsoMoving } from '../also-moving/AlsoMoving.jsx';
+import { movesInjuries } from './rail-select.js';
+import { composeLayout, storyKeysOf } from '../compose/composePage.js';
 import { favScore, favTeamName } from './fav'; // T3/V1c: whole-word niche-aware MY TEAMS scoring + named badge
 import { clusterStories } from '../clustering'; // T3: was used on Tier-3 team pages but never imported (ReferenceError)
 import { ChipRow } from '../chip-row/ChipRow'; // V1b: the shared executive tab bar (league row)
@@ -47,7 +53,7 @@ const SPORT_KWS = {
 };
 
 export function SportsPage({ ctx }) {
-  const { tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, FeedCard, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, SportsScoreStrip, TEAM_CHIPS, TeamLogo, TrendingPills, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
+  const { tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, FeedCard, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, SportsScoreStrip, TEAM_CHIPS, TeamLogo, TrendingPills, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
     dbgRender('SportsPage'); // D8: ?debug=1 render counter (no-op when off)
     useEffect(() => dbgMount('SportsPage'), []); // J1: remount counter (no-op when off)
     // I3: SportsPage no longer subscribes to the scores store — the live-score tile strip
@@ -151,6 +157,9 @@ export function SportsPage({ ctx }) {
     // AV.2 A2: Breaking-in-sports is retired — Top Headlines (sports lane) is computed below, after the
     // hero + grid are known, so it can exclude them (one story, one place).
     const [isWide, setIsWide] = useState(wideMQ);
+    // AV.2 A3: Sports Latest never ends early — "Load more" adds 20 rows (resets on league/team change).
+    const [sportsLimit, setSportsLimit] = useState(30);
+    useEffect(() => { setSportsLimit(30); }, [sportTab, activeTeam]);
     useEffect(() => { if (typeof window === 'undefined' || !window.matchMedia) return undefined; const mq = window.matchMedia('(min-width:1101px)'); const on = () => setIsWide(mq.matches); mq.addEventListener ? mq.addEventListener('change', on) : mq.addListener(on); return () => { mq.removeEventListener ? mq.removeEventListener('change', on) : mq.removeListener(on); }; }, []);
     const isLoading = loading.sports;
     // AQ3: the news area never shows a bare empty box. After ≤3s of loading with nothing (or on an
@@ -303,7 +312,30 @@ export function SportsPage({ ctx }) {
     if (!activeSrc && !search && sportTab !== 'all' && thRows.length < 3) thRows = selectTopHeadlines(allItems, thOpts);
     const thKeys = new Set(thRows.flatMap(r => r.memberKeys || [r.key]));
     if (DEBUG) { window.__dbg = window.__dbg || {}; const rj = []; selectTopHeadlines(sportItems, { ...thOpts, rejected: rj }); window.__dbg.topHeadlines = { cat: 'sports', lane: 'sports', rows: thRows.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, outlets: r.outlets, core: r.core, ageMin: r.ageMin, breaking: r.breaking, myTeam: r.myTeam })) }; window.__dbg.topHeadlinesDropped = rj.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); }
-    const listItems = (activeTeam ? feedItems : topOrdered.filter(a => !gridKeys.has(storyKey(a)))).filter(a => !thKeys.has(storyKey(a))).slice(0, 30);
+    // AV.2 A3: the Sports page is composed in ONE precedence pass, like every other page:
+    //   hero → grid → Top Headlines → For Me → Also Moving → Moves & injuries → Latest (remainder).
+    // For Me / Also Moving / Moves register their keys, so nothing repeats across main column + rail.
+    const ks = a => storyKeysOf(a, storyKey);
+    const latestPool = (activeTeam ? feedItems : topOrdered.filter(a => !gridKeys.has(storyKey(a)))).filter(a => !thKeys.has(storyKey(a)));
+    const plain = !activeTeam && !activeSrc && !search;
+    const teamLabel = a => { const hay = `${a.title || ''} ${a.desc || ''}`; const t = (railTeams || []).find(t => { const w = String(t.match || t.name || '').trim().split(/\s+/).pop(); return w && w.length > 3 && new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(hay); }); return t ? (t.name || t.match) : null; };
+    const spForMe = plain ? selectForMe(latestPool, { interests, storyKey, extraMatch: teamLabel }) : [];
+    const spAlso = plain ? selectAlsoMoving(latestPool, { storyKey, cat: 'sports', followedTeams: (railTeams || []).map(t => t.name || t.match).filter(Boolean) }) : [];
+    const spMoves = plain ? movesInjuries(allItems, railTeams, Date.now(), { max: 5 }) : [];
+    const spLayout = composeLayout([
+      { id: 'topStories', rows: thPlaced, keysOf: ks, keep: true },
+      { id: 'topHeadlines', rows: thRows, keysOf: r => r.memberKeys || [r.key], keep: true },
+      { id: 'forMe', rows: spForMe, keysOf: r => ks(r.item) },
+      { id: 'alsoMoving', rows: spAlso, keysOf: r => ks(r.item) },
+      { id: 'moves', rows: spMoves, keysOf: ks },
+      { id: 'latest', rows: latestPool, keysOf: ks },
+    ]);
+    const listItems = spLayout.slots.latest.slice(0, sportsLimit);
+    const sportsMoreN = spLayout.slots.latest.length - listItems.length;
+    const forMeNode = spLayout.slots.forMe.length ? <ForYouLane rows={spLayout.slots.forMe} onRead={onRead} formatDate={fmtDate}/> : null;
+    const alsoMovingNode = spLayout.slots.alsoMoving.length ? <AlsoMoving rows={spLayout.slots.alsoMoving} onRead={onRead} formatDate={fmtDate}/> : null;
+    const movesRows = spLayout.slots.moves;
+    if (DEBUG) { window.__dbg = window.__dbg || {}; window.__dbg.layout = { cat: 'sports', forMe: spLayout.slots.forMe.length, alsoMoving: spLayout.slots.alsoMoving.length, moves: movesRows.length, latest: spLayout.slots.latest.length, dropped: spLayout.dropped.length }; }
 
     // League pills are text-only (Pass J item 7): lucide-react has no per-league
     // glyphs and emoji rendered inconsistently. Team pills below carry real icons
@@ -568,6 +600,8 @@ export function SportsPage({ ctx }) {
 
             {/* AV.2 A2: narrow (<1101) — Top Headlines directly after Top Stories (≤5, Show more). */}
             {!isWide && !teamName && <TopHeadlines rows={thRows} onRead={onRead} compact/>}
+            {/* AV.2 A3: narrow Sports order — Moves & injuries right after Top Headlines (rail stacks the rest). */}
+            {!isWide && !teamName && <MovesModule rows={movesRows} onRead={onRead}/>}
 
             {/* V1d: compact "My Teams" list — up to 3 one-line rows from feed items that genuinely
                 name a followed team (_favTeam), AFTER Top Stories (replaces the 127px Local Teams box
@@ -603,9 +637,12 @@ export function SportsPage({ ctx }) {
                         ))}
                       </>
                     : <EmptyState message={activeTeam ? `No stories for ${activeTeam.team} yet.` : `Sports feeds are slow right now.`} actionLabel="Retry" onAction={()=>loadCat('sports')}/>)
-                : listItems.map((a, i) => (
-                    <FeedCard key={i} a={a} cat="sports" isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} relatedSources={getRelated(a,'sports')} isRead={isReadFn(a)} userKw={kw} userTeams={teams}/>
-                  ))
+                : <>
+                    {listItems.map((a, i) => (
+                      <FeedCard key={i} a={a} cat="sports" isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} relatedSources={getRelated(a,'sports')} isRead={isReadFn(a)} userKw={kw} userTeams={teams}/>
+                    ))}
+                    {sportsMoreN > 0 && <button className="feed-load-more" onClick={() => setSportsLimit(n => n + 20)}>Load more</button>}
+                  </>
             }
 
             {/* v36: Web results for active league tab */}
@@ -683,7 +720,8 @@ export function SportsPage({ ctx }) {
               (only when real) · My Teams (last). The Scores & Schedule module is gone — the top
               scores strip is the only schedule surface. */}
           <SportsRail teams={railTeams} topHeadlines={isWide ? <TopHeadlines rows={thRows} onRead={onRead}/> : null}
-            feedItems={allItems} connections={railConnections} TeamLogo={TeamLogo} onRead={onRead}
+            moves={isWide ? movesRows : []} forMe={forMeNode} alsoMoving={alsoMovingNode}
+            feedItems={allItems} connections={railConnections.filter(c => !(c.lead && spLayout.used.has(storyKey(c.lead))))} TeamLogo={TeamLogo} onRead={onRead}
             onOpenEntity={t=>setSearch(String(t).toLowerCase())}/>
         </div>}
       </div>

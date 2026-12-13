@@ -1,9 +1,12 @@
-/* AJ3: For You lane. Lazy-chunk styles (not in initial GLOBAL_CSS). Text rows — no image slots. Tokens only. */
-.foryou { margin: var(--s5) 0; }
-.foryou-head { margin-bottom: var(--s3); }
+/* AJ3 → AV.2 A3: For Me — the one rail container style (flat on white, 1px top hairline, 16px above the
+   label, 12px small-caps label). Text rows, no image slots. Tokens only. */
+.foryou { border-top: 1px solid var(--border); padding-top: var(--s3); min-width: 0; }
+.foryou-head { margin-bottom: var(--s1); }
+.foryou-label { font-family: var(--font-sans); font-size: var(--fs-label); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text3); margin: 0; }
 .foryou-list { display: flex; flex-direction: column; }
-.foryou-row { text-align: left; background: none; border: none; border-bottom: 1px solid var(--border2); font-family: inherit; cursor: pointer; padding: 10px 0; }
-.foryou-row:last-child { border-bottom: none; }
-.foryou-title { font-family: var(--font-serif); font-size: var(--fs-body); font-weight: 600; line-height: 1.35; color: var(--text); margin-bottom: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.foryou-meta { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
-.foryou-because { font-weight: 600; color: var(--accent); }
+.foryou-row { display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 44px; text-align: left; background: none; border: none; border-top: 1px solid var(--border2); font-family: inherit; cursor: pointer; padding: 7px 0; }
+.foryou-row:first-child { border-top: none; }
+@media (hover: hover) { .foryou-row:hover .foryou-title { color: var(--accent); } }
+.foryou-title { font-family: var(--font-serif); font-size: var(--fs-body); font-weight: 600; line-height: 1.3; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.foryou-meta { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foryou-because { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); }

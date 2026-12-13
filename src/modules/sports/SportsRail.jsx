@@ -6,7 +6,7 @@
 // surface — and My Teams rows are just logo + name + record (no next-game text). Lives in the lazy
 // SportsPage chunk.
 import { useScores } from '../../state/useScores.js';
-import { myTeamsSnapshot, movesInjuries, teamLogoKey } from './rail-select.js';
+import { myTeamsSnapshot, teamLogoKey } from './rail-select.js';
 import { TrendingEntities } from '../trending-v2/TrendingEntities.jsx';
 import './SportsRail.css';
 
@@ -25,32 +25,41 @@ function ago(pubDate, now) {
   return m < 60 ? `${m}m` : `${Math.round(m / 60)}h`;
 }
 
-export function SportsRail({ teams = [], feedItems = [], connections = [], TeamLogo, onRead, onOpenEntity, topHeadlines = null }) {
+// AV.2 A3: Moves & injuries as its own module — shared by the wide rail and the narrow column (where it
+// sits right after Top Headlines). Rows come from the composer (keys registered, never repeated).
+export function MovesModule({ rows = [], onRead }) {
+  const now = Date.now();
+  if (!rows || rows.length < 2) return null;
+  return (
+    <section className="srail-mod" data-rail-mod="moves">
+      <div className="srail-label">Moves &amp; injuries</div>
+      {rows.map((a, i) => (
+        <button key={a.link || i} className="srail-move" onClick={() => onRead && onRead(a)} title={a.title}>
+          <span className="srail-move-title">{a.title}</span>
+          <span className="srail-move-meta">{[a.source, ago(a.pubDate, now)].filter(Boolean).join(' · ')}</span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
+// AV.2 A3 rail order: Top Headlines → Moves & injuries → For Me → Also Moving → Trending → Connections
+// → My Teams (last). Empty modules render nothing.
+export function SportsRail({ teams = [], feedItems = [], connections = [], TeamLogo, onRead, onOpenEntity, topHeadlines = null, moves = [], forMe = null, alsoMoving = null }) {
   const { scores, logos = {} } = useScores();
   const now = Date.now();
   const snapshot = myTeamsSnapshot(teams, scores, now);
-  const moves = movesInjuries(feedItems, teams, now, { max: 5 });
   const conns = (connections || []).slice(0, 3);
 
   const hasSnap = snapshot.length > 0;
-  const hasMoves = moves.length >= 2;
   const hasConns = conns.length > 0;
 
   return (
     <aside className="sidebar srail" aria-label="Sports sidebar">
       {topHeadlines /* AV.2 A2: Top Headlines leads the Sports rail */}
-      {hasMoves && (
-        <section className="srail-mod">
-          <div className="srail-label">Moves &amp; injuries</div>
-          {moves.map((a, i) => (
-            <button key={a.link || i} className="srail-move" onClick={() => onRead && onRead(a)} title={a.title}>
-              <span className="srail-move-title">{a.title}</span>
-              <span className="srail-move-meta">{[a.source, ago(a.pubDate, now)].filter(Boolean).join(' · ')}</span>
-            </button>
-          ))}
-        </section>
-      )}
-
+      <MovesModule rows={moves} onRead={onRead}/>
+      {forMe}
+      {alsoMoving}
       <section className="srail-mod">
         <TrendingEntities label="Trending" items={feedItems} onOpen={onOpenEntity}/>
       </section>
