@@ -7,6 +7,7 @@
 //   score = breadth(35) + category(15) + hub(20) + market(15) + velocity(10) + recency(≤15) − penalties
 //
 // Each part is returned under `parts` for the ?debug=1 `importance` block.
+import { outletFamily } from '../ranking/family.js';
 import { rankOf } from '../ranking/rank.js';
 import { isAggregatorSource } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
@@ -53,8 +54,12 @@ export function realOutlets(cluster, { category, repTitle } = {}) {
     // cluster join and is dropped from the coverage count (it still renders in the coverage list).
     if (m && (m._opinion === true || excludeFromBreadth(m))) continue;
     if (tokenGate && m && m.title && sharedCount(repTok, sigTokens(m.title)) < 2) continue;
+    // AV.2 J1a: key by OUTLET FAMILY — ESPN NFL/NBA/CFB are one outlet, CNBC Top News + CNBC Energy one,
+    // an aggregator only via the publisher in its title suffix.
+    const fam = outletFamily(s, m && m.title);
+    if (!fam) continue;
     const w = tierWeight(s);
-    if (!seen.has(s) || seen.get(s) < w) seen.set(s, w);
+    if (!seen.has(fam) || seen.get(fam) < w) seen.set(fam, w);
   }
   return seen; // Map source -> weight
 }

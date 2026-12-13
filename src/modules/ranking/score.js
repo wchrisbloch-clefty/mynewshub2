@@ -10,6 +10,7 @@
 // followed team or a voice flag (AE5). A kill switch (?rank=legacy / stored flag) restores pure
 // recency so CB can compare.
 
+import { outletFamily } from './family.js';
 import { rankOf } from './rank.js';
 import { freshWindow } from './freshness.js';
 
@@ -38,8 +39,9 @@ export function coverageOf(cluster) {
   let hasFan = false, hasAlt = false, hasLocal = false, hasReal = false;
   for (const m of clusterMembers(cluster)) {
     const r = rankOf(m && m.source);
-    if (r === 'core') { core.add(m.source); hasReal = true; }
-    else if (r === 'specialist') { spec.add(m.source); hasReal = true; }
+    const fam = outletFamily(m && m.source, m && m.title); // AV.2 J1a: one outlet family = one outlet
+    if (r === 'core' && fam) { core.add(fam); hasReal = true; }
+    else if (r === 'specialist' && fam) { spec.add(fam); hasReal = true; }
     else if (r === 'fan') hasFan = true;
     else if (r === 'alt') hasAlt = true;
     else if (r === 'local') hasLocal = true;

@@ -15,6 +15,7 @@
 //
 // Styling: co-located SnapshotCard.css + design tokens (src/styles/tokens.css).
 
+import { outletFamily } from '../ranking/family.js'; // AV.2 J1a: the outlet, never a feed's section name
 import { useState } from 'react';
 import { hasUsableImage, imgReferrerPolicy, imageVerdict } from '../source-image';
 import { FollowSourceChip } from '../follow-source';
@@ -63,7 +64,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
           <img className="snap-hero-img" src={a.img} loading="lazy" alt="" referrerPolicy={imgReferrerPolicy(a.img)} onError={() => setImgErr(true)} onLoad={e => { if (!e.currentTarget.naturalWidth) setImgErr(true); }} />
           <div className="snap-hero-overlay">
             <div className="snap-meta snap-hero-meta">
-              <span className="snap-hero-source">{a.source}</span>
+              <span className="snap-hero-source">{outletFamily(a.source, a.title) || a.source}</span>
               {persp && <span className={`snap-persp snap-persp-${persp}`}>{perspLabel}</span>}
               {opinionLabel && <span className="snap-opinion">{opinionLabel}</span>}
               {a.isAlert && <span className="snap-live">● LIVE</span>}
@@ -80,7 +81,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
         <div className="snap-meta">
           {newSince && <span className="snap-new-dot" aria-hidden="true" title="New since your last visit"/>}
           {local && <span className="snap-local" title="Local story" aria-label="Local"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></span>}
-          <span className="snap-source">{a.source}</span>
+          <span className="snap-source">{outletFamily(a.source, a.title) || a.source}</span>
           <FollowSourceChip name={a.source} url={a.sourceUrl}/>
           {a.author && <span className="snap-byline">{a.author}</span>}
           {a.isAlert && <span className="snap-live">● LIVE</span>}
