@@ -4,7 +4,7 @@
 //  - Trending carries its CATEGORY LANE: a trend matched to a feed cluster adopts that cluster's cat.
 //  - Connections already means CROSS-CATEGORY + ≥2 shared entities + ≥2 outlets — asserted here so a
 //    same-category or single-entity set never bridges.
-import { developingItems } from '../../src/modules/developing-rail/select.js';
+import { selectTopHeadlines } from '../../src/modules/top-headlines/select.js'; // AV.2 A2: Developing retired → Top Headlines
 import { buildTrends } from '../../src/modules/trending-v2/index.js';
 import { findConnections } from '../../src/modules/connections/connections.js';
 
@@ -20,7 +20,7 @@ const devItems = [
   { title: 'Why the budget deal is a betrayal | George Monbiot', link: 'o1', source: 'The Guardian US', pubDate: ago(10), cat: 'general', url: 'https://www.theguardian.com/commentisfree/2026/dec/10/budget-betrayal' },
   { title: 'Why the budget deal is a betrayal | George Monbiot', link: 'o2', source: 'The Nation', pubDate: ago(11), cat: 'general' },
 ];
-const dev = developingItems(devItems, { now, isCore: () => false, keyOf: a => (a.title || '').slice(0, 60).toLowerCase().replace(/\s+/g, ''), max: 5 });
+const dev = selectTopHeadlines(devItems, { now, lane: 'general', isCore: () => false, keyOf: a => (a.title || '').slice(0, 60).toLowerCase().replace(/\s+/g, ''), max: 8 });
 ok(dev.some(r => /Senate passes/.test(r.title)), 'serious hard-news cluster appears in Developing');
 ok(!dev.some(r => /Taylor Swift/.test(r.title)), 'pop-culture cluster is excluded (serious-only)');
 ok(!dev.some(r => /betrayal/.test(r.title)), 'opinion/pipe-byline cluster is excluded (serious-only)');

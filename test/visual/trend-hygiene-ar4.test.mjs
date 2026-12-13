@@ -1,6 +1,6 @@
 // AR4.1 + AR4.2 — cross-module dedupe (developingItems `exclude`) + trend hygiene (adult / non-English
 // / context-required for Beyond).
-import { developingItems } from '../../src/modules/developing-rail/select.js';
+import { selectTopHeadlines } from '../../src/modules/top-headlines/select.js'; // AV.2 A2: Developing retired → Top Headlines
 import { isAdultTrend, isNonEnglishTrend, hasTrendContext, keepLite, keepTrend } from '../../lib/trend-denylist.js';
 
 let pass = 0, fail = 0;
@@ -12,13 +12,13 @@ const art = (title, source, agoMin, cat = 'general') => ({ title, link: 'https:/
 
 // ── AR4.1: developingItems excludes keys already claimed by Top Stories ──
 const items = [
-  art('Big Houston story', 'Reuters', 5), art('Big Houston story', 'AP', 6),   // 2 sources → eligible
-  art('Second developing item', 'CNN', 10), art('Second developing item', 'BBC', 11),
+  art('Houston refinery fire forces evacuation of Pasadena homes', 'Reuters', 5), art('Houston refinery fire forces evacuation of Pasadena homes', 'AP', 6),   // 2 sources → eligible
+  art('Senate passes stopgap bill as Schumer and Thune strike deal', 'CNN', 10), art('Senate passes stopgap bill as Schumer and Thune strike deal', 'BBC', 11),
 ];
-const noExcl = developingItems(items, { keyOf, now, isCore: () => true });
+const noExcl = selectTopHeadlines(items, { keyOf, now, isCore: () => true });
 ok(noExcl.length === 2, `developing: 2 clusters without exclude (got ${noExcl.length})`);
-const withExcl = developingItems(items, { keyOf, now, isCore: () => true, exclude: new Set([sk('Big Houston story')]) });
-ok(withExcl.length === 1 && sk(withExcl[0].title) === sk('Second developing item'), 'developing: excluded Top-Stories key is dropped, next candidate kept');
+const withExcl = selectTopHeadlines(items, { keyOf, now, isCore: () => true, exclude: new Set([sk('Houston refinery fire forces evacuation of Pasadena homes')]) });
+ok(withExcl.length === 1 && sk(withExcl[0].title) === sk('Senate passes stopgap bill as Schumer and Thune strike deal'), 'developing: excluded Top-Stories key is dropped, next candidate kept');
 
 // ── AR4.2: adult denylist ──
 ok(isAdultTrend('Missionary position') === true, 'adult: "Missionary position" blocked');

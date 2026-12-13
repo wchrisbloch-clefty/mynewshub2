@@ -16,10 +16,13 @@ import { StateOfPlay, selectStateOfPlay } from '../state-of-play';
 import { strictEligible } from '../ranking'; // AI1.1: fan hot-takes can't lead Sports SoP
 import { SnapshotCard } from '../snapshot-card';
 import { XPulse } from '../x-pulse';
-import { dbgRender, dbgMount } from '../debug';
+import { dbgRender, dbgMount, DEBUG } from '../debug';
 import { isPromoItem } from '../breaking'; // K3: promo filter for the team wide/gap scans
 import { CatIcon, SHOW_CHIP_ICONS } from '../cat-icon'; // U3: one quiet chip-icon treatment (off in Batch U)
-import { selectSportsBreaking } from './breaking-select'; // AF4.2: Breaking-in-sports gate (pure)
+import { selectTopHeadlines } from '../top-headlines/select.js'; // AV.2 A2: Top Headlines (sports lane) replaces Breaking-in-sports
+import { TopHeadlines } from '../top-headlines/TopHeadlines.jsx';
+import { isCore } from '../ranking/rank.js';
+import { sameStory } from '../clustering/index.js';
 import { favScore, favTeamName } from './fav'; // T3/V1c: whole-word niche-aware MY TEAMS scoring + named badge
 import { clusterStories } from '../clustering'; // T3: was used on Tier-3 team pages but never imported (ReferenceError)
 import { ChipRow } from '../chip-row/ChipRow'; // V1b: the shared executive tab bar (league row)
@@ -27,7 +30,8 @@ import { ChipRow } from '../chip-row/ChipRow'; // V1b: the shared executive tab 
 // U4d: the Sports category page no longer renders the up-front State-of-Play card (SoP is removed
 // from every category page). The selection (selectStateOfPlay) still runs — only the render is gated,
 // so nothing downstream changes. The team drill-down's own StateOfPlay (its main content) is kept.
-const SHOW_SPORTS_SOP = false;
+// AV.2: the SHOW_SPORTS_SOP dead hoist (gated off since X3c) is deleted — Top Headlines leads the rail.
+const wideMQ = () => typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(min-width:1101px)').matches;
 
 // Per-league keyword sets (lifted to module scope, P5) so the feed filter AND the index-tile
 // counts share ONE source of truth — a tile's number is exactly what selecting it would show.
@@ -144,9 +148,10 @@ export function SportsPage({ ctx }) {
     const railConnections = useMemo(() => findConnections(allItems, { kw, max: 3, catLabel: c => (CATS[c]?.label) || c }), [allItems, kw, CATS]);
     // AF4.2: Breaking-in-sports — heavily-covered (>=3 real outlets, >=1 core) stories in the last 2h,
     // with a +1 boost for the reader's followed teams. Only on the "All" overview.
-    const sportsBreaking = useMemo(() => selectSportsBreaking(allItems, {
-      favMatches: teams.map(t => (t.match || '').toLowerCase()).filter(Boolean), storyKey,
-    }), [allItems, teams, storyKey]);
+    // AV.2 A2: Breaking-in-sports is retired — Top Headlines (sports lane) is computed below, after the
+    // hero + grid are known, so it can exclude them (one story, one place).
+    const [isWide, setIsWide] = useState(wideMQ);
+    useEffect(() => { if (typeof window === 'undefined' || !window.matchMedia) return undefined; const mq = window.matchMedia('(min-width:1101px)'); const on = () => setIsWide(mq.matches); mq.addEventListener ? mq.addEventListener('change', on) : mq.addListener(on); return () => { mq.removeEventListener ? mq.removeEventListener('change', on) : mq.removeListener(on); }; }, []);
     const isLoading = loading.sports;
     // AQ3: the news area never shows a bare empty box. After ≤3s of loading with nothing (or on an
     // outright empty result), fall back to sports stories already loaded in OTHER feeds + a Retry.
@@ -289,7 +294,16 @@ export function SportsPage({ ctx }) {
       ? topOrdered.slice(0, 6).filter(a => a.img).slice(0, 3).concat(topOrdered.slice(0, 6).filter(a => !a.img)).slice(0, 3)
       : [];
     const gridKeys = new Set(gridCards.map(storyKey));
-    const listItems = (activeTeam ? feedItems : topOrdered.filter(a => !gridKeys.has(storyKey(a)))).slice(0, 30);
+    // AV.2 A2: TOP HEADLINES — sports lane, scoped to the league tab (falls back to all Sports when the
+    // tab has <3), excluding the hero + grid (by key and cluster sibling); its member keys leave the list.
+    const thPlaced = [lead, ...gridCards].filter(Boolean);
+    const thMatchers = railTeams.map(t => String(t.match || t.name || '').trim().split(/\s+/).pop().toLowerCase()).filter(w => w.length > 3);
+    const thOpts = { lane: 'sports', isCore, keyOf: storyKey, exclude: new Set(thPlaced.map(storyKey)), isClaimed: a => thPlaced.some(t => sameStory(a, t)), followedTeam: thMatchers.length ? (a => thMatchers.some(w => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(a.title || ''))) : null, max: 8 };
+    let thRows = (activeSrc || search) ? [] : selectTopHeadlines(sportItems, thOpts);
+    if (!activeSrc && !search && sportTab !== 'all' && thRows.length < 3) thRows = selectTopHeadlines(allItems, thOpts);
+    const thKeys = new Set(thRows.flatMap(r => r.memberKeys || [r.key]));
+    if (DEBUG) { window.__dbg = window.__dbg || {}; const rj = []; selectTopHeadlines(sportItems, { ...thOpts, rejected: rj }); window.__dbg.topHeadlines = { cat: 'sports', lane: 'sports', rows: thRows.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, outlets: r.outlets, core: r.core, ageMin: r.ageMin, breaking: r.breaking, myTeam: r.myTeam })) }; window.__dbg.topHeadlinesDropped = rj.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); }
+    const listItems = (activeTeam ? feedItems : topOrdered.filter(a => !gridKeys.has(storyKey(a)))).filter(a => !thKeys.has(storyKey(a))).slice(0, 30);
 
     // League pills are text-only (Pass J item 7): lucide-react has no per-league
     // glyphs and emoji rendered inconsistently. Team pills below carry real icons
@@ -350,20 +364,6 @@ export function SportsPage({ ctx }) {
 
         {/* ── SCORES — live scoreboard, anchored at the very top of the ribbon ── */}
         {!teamName && <SportsScoreStrip sportTab={sportTab} teams={[...teams, ...myTeams.map(t=>({match:t.name, league:t.league}))]}/>}
-
-        {/* ── AF4.2: BREAKING IN SPORTS — only on the "All" overview, only when a story clears the
-            >=3-real-outlet + >=1-core gate (fan/alt never trigger). ── */}
-        {sportTab === 'all' && !teamName && !activeTeam && !activeSrc && !search && sportsBreaking.length > 0 && (
-          <div className="sports-breaking" data-no-swipe>
-            <div className="sports-breaking-head"><span className="sports-breaking-label">Breaking in sports</span></div>
-            {sportsBreaking.map((a, i) => (
-              <button key={a.link || i} className="sports-breaking-row" onClick={() => onRead(a)}>
-                <span className="sports-breaking-title">{a.title}</span>
-                <span className="sports-breaking-meta">{a.source} · {a._outlets} outlets{a._fav ? ' · your team' : ''}</span>
-              </button>
-            ))}
-          </div>
-        )}
 
         {/* ── LEAGUES (V1b) — the shared executive underline-TAB bar (ChipRow variant="tabs"), the
             same component as every category's sub-topic row. Counts are muted tabular numerals. A thin
@@ -549,15 +549,6 @@ export function SportsPage({ ctx }) {
             {/* S4: State of Play up front on single-column widths (<=1100) — directly after the
                 lead, before the long feed. The rail copy (buried at the bottom when the rail
                 stacks) is hidden <=1100 via CSS. CB: State of Play is the draw on Sports. */}
-            {SHOW_SPORTS_SOP && (sportTab === 'all' || activeTeam) && !activeSrc && !search && sopHasRows && (
-              <div className="sports-sop-hoist">
-                <StateOfPlay variant="sidebar" items={sopRailItems} meta={CATS.sports} maxRows={3}
-                  onOpenFull={() => navigate('stateofplay')}
-                  onRead={onRead} onAsk={setChatContext} formatDate={fmtDate}
-                  collapsed={sopCollapsed} onToggleCollapse={toggleSop}/>
-              </div>
-            )}
-
             {/* 3-column story grid — ESPN visual punch for top stories */}
             {showGrid && (
               <div className="gn-row" style={{marginBottom:'24px'}}>
@@ -574,6 +565,9 @@ export function SportsPage({ ctx }) {
                 ))}
               </div>
             )}
+
+            {/* AV.2 A2: narrow (<1101) — Top Headlines directly after Top Stories (≤5, Show more). */}
+            {!isWide && !teamName && <TopHeadlines rows={thRows} onRead={onRead} compact/>}
 
             {/* V1d: compact "My Teams" list — up to 3 one-line rows from feed items that genuinely
                 name a followed team (_favTeam), AFTER Top Stories (replaces the 127px Local Teams box
@@ -688,7 +682,7 @@ export function SportsPage({ ctx }) {
           {/* X1: the Sports-specific rail, top → bottom: Moves & injuries · Trending · Connections
               (only when real) · My Teams (last). The Scores & Schedule module is gone — the top
               scores strip is the only schedule surface. */}
-          <SportsRail teams={railTeams}
+          <SportsRail teams={railTeams} topHeadlines={isWide ? <TopHeadlines rows={thRows} onRead={onRead}/> : null}
             feedItems={allItems} connections={railConnections} TeamLogo={TeamLogo} onRead={onRead}
             onOpenEntity={t=>setSearch(String(t).toLowerCase())}/>
         </div>}

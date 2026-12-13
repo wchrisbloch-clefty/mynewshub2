@@ -26,6 +26,9 @@ import { hasUsableImage, imgReferrerPolicy } from '../source-image';
 import { isPromoItem } from '../breaking';
 import { selectTopStories } from '../top-stories/select.js';
 import { sameStory } from '../clustering/index.js';
+import { selectTopHeadlines } from '../top-headlines/select.js'; // AV.2 A2: Top Headlines replaces the phone Breaking strip
+import { TopHeadlines } from '../top-headlines/TopHeadlines.jsx';
+import { isCore } from '../ranking';
 import './mobile-home.css';
 
 // Section order + labels. There is no user category-order setting in the app today, so
@@ -259,10 +262,8 @@ export function MobileHome({ ctx }) {
     // Z2.3: a non-general story is eligible for Home breaking only with MULTI significance (>=3
     // distinct outlets in 2h — qualifyBreaking stamps _breakingSig='multi'). The single-outlet
     // strong-term path (_breakingSig='strong') stays for the story's own category page, not Home.
-    const breaking = (breakingItems || [])
-      .filter(b => b && (((b.cat || 'general') === 'general') || b._breakingSig === 'multi'))
-      .filter(b => !(lead && sameStory(b, lead)))
-      .slice(0, 3);
+    // AV.2 A2: the phone Breaking strip is retired — Top Headlines (below Top Stories) carries it.
+    const breaking = [];
     // Z1: ONE "Top stories" list — the single cross-category ranked list that replaces BOTH the old
     // category round-robin AND the phone State-of-Play card (the double dip). It excludes the lead
     // and the breaking rows so no story shows twice. Z2: non-general needs >=3 outlets (minOutlets).
@@ -316,6 +317,13 @@ export function MobileHome({ ctx }) {
     top.forEach(t => used.add(storyKey(t)));
     breaking.forEach(b => { used.add(storyKey(b)); const c = b.cat || 'general'; cov[c] = cov[c] || { found: 0, filtered: 0, shown: 0, breaking: 0 }; cov[c].breaking++; });
 
+    // AV.2 A2: TOP HEADLINES — same lane-scoped selection as every other page (General lane), after
+    // the lead + Top Stories; every cluster member's key joins the used set (one story, one place).
+    const favRx = (() => { const ws = (ctx.favTeams || []).map(t => String((t && (t.match || t.name)) || '').trim().split(/\s+/).pop().toLowerCase()).filter(w => w.length > 3); return ws.length ? new RegExp(`\\b(${ws.join('|')})\\b`, 'i') : null; })();
+    const thAll = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => (a && !a.cat ? { ...a, cat: c } : a)));
+    const topHeadlines = committed ? selectTopHeadlines(thAll, { lane: 'general', isCore, keyOf: storyKey, exclude: new Set(used), isClaimed: a => !!(lead && sameStory(a, lead)) || top.some(t => sameStory(a, t)), followedTeam: favRx ? (a => favRx.test(a.title || '')) : null, max: 8 }) : [];
+    topHeadlines.forEach(r => (r.memberKeys || [r.key]).forEach(k => used.add(k)));
+
     // SECTIONS — each shows up to 3 not-yet-used stories (promote past duplicates).
     const sections = SECTIONS.map(s => {
       const cats = [s.cat, ...(s.extra || [])];
@@ -333,8 +341,8 @@ export function MobileHome({ ctx }) {
     houston.forEach(a => used.add(storyKey(a)));
 
     cov.general.shown = (lead ? 1 : 0) + top.filter(t => (t.cat || 'general') === 'general').length;
-    return { lead, top, breaking, sections, houston, cov };
-  }, [arts, breakingItems, head, liveHead]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { lead, top, breaking, topHeadlines, sections, houston, cov };
+  }, [arts, breakingItems, head, liveHead, committed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ?debug=1 coverage readout: per category = found / shown / breaking / filtered / hidden.
   useEffect(() => {
@@ -352,7 +360,6 @@ export function MobileHome({ ctx }) {
   // pre-commit reserve that collapses — that collapse was the dominant mobile-Home CLS source (the
   // Y "R2" breaking churn), and the Z0 text lead amplified it by moving everything up. With breaking
   // gated on `committed`, the breaking strip (0-3 rows) appears in the same frame Top Stories does.
-  const hasBreaking = committed && model.breaking.length > 0;
   const generalLoaded = !!(lastUpdated && lastUpdated.general != null);
   // AL2: flattened feed for the Trending strip's own-cluster ("Heating up") fallback.
   const trendingArticles = useMemo(() => Object.values(ctx.arts || {}).flat(), [ctx.arts]);
@@ -389,28 +396,6 @@ export function MobileHome({ ctx }) {
           fixed at the source — the held head no longer re-picks on the initial-load refreshKey
           burst (see the coalescing effect above), so `model.breaking` no longer flips 0->N after
           `generalLoaded`. */}
-      {hasBreaking
-        ? <section className={`mh-section mh-breaking mh-breaking-n${Math.min(model.breaking.length, 3)}`}>
-            <div className="mh-brk-strip" role="list">
-              {model.breaking.slice(0, 3).map((b, i) => (
-                <button key={b.link || i} data-card-tier="brief" className="mh-brk-row" role="listitem" onClick={() => onRead(b)}
-                  title={b._breakingWhy ? `Breaking — ${b._breakingWhy}` : 'Breaking'}>
-                  <span className="mh-brk-tag">Breaking</span>
-                  <span className="mh-brk-title">{b.title}</span>
-                  <span className="mh-brk-age">{fmtDate(b.pubDate)}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        // Z1: pre-commit, reserve the breaking slot so when the strip commits it fills the reserve
-        // instead of shoving Top stories down (the dominant mobile-Home CLS source). The row count is
-        // not known until the head freezes, so the reserve is sized to the LIVE head's breaking count
-        // when known, else to the breakingItems prop (available from first paint), else a 2-row
-        // default — the typical Home breaking height. Fully eliminating the residual needs the atomic
-        // head reserve (R2, see batch-Z-report).
-        : (!committed &&
-            <div className={`mh-section mh-breaking mh-breaking-reserve mh-breaking-n${Math.min(Math.max(liveHead.breaking.length, (breakingItems || []).length ? 2 : 0, 2), 3)}`} aria-hidden="true"/>)}
-
       {/* Z1: ONE "Top stories" — the single ranked cross-category list (selectTopStories). It
           replaces BOTH the old category round-robin AND the State-of-Play card (the double dip). It
           shows 5 rows + "Show all N" which opens the full State-of-Play page ("All top stories"). The
@@ -429,6 +414,9 @@ export function MobileHome({ ctx }) {
             </>
           : <SectionSkeleton rows={TOP_SHOWN} thumbRows={2} footer label="Top stories"/>}
       </section>
+
+      {/* AV.2 A2: Top Headlines directly after Top Stories (≤5, Show more). */}
+      <TopHeadlines rows={model.topHeadlines} onRead={onRead} compact/>
 
       {/* AL2: Trending strip — directly under Top stories on phone (two lanes, why-lines, US|World,
           "See all" → full Trending page). Lazy; fetches after paint; never silent. */}

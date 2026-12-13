@@ -22,6 +22,7 @@ const PRIMARY = {
   tech:'https://www.theverge.com/rss/index.xml', comedy:'https://babylonbee.com/feed',
   health:'https://www.sciencedaily.com/rss/health_medicine.xml',
 };
+const SPORTS_ALSO = ['https://sports.yahoo.com/rss/', 'https://www.nbcsports.com/profootballtalk.rss', 'https://www.cbssports.com/rss/headlines/nba'];
 const urlToCat = Object.fromEntries(Object.entries(PRIMARY).map(([c,u])=>[u,c]));
 const LABEL = { general:'News', sports:'Sports', business:'Business', finance:'Markets', bloom:'Energy', popculture:'Pop Culture', tech:'AI & Tech', comedy:'Comedy', health:'Health' };
 // Real-shape multi-line headlines (observed from CB's screenshots + realistic desk copy).
@@ -165,8 +166,19 @@ export async function installRealFixtures(page, { emptyCats = [], failCats = [],
       return { items: eps, status: 200 };
     }
     if (feedUrl in GENERAL_FEED_IDX) {
-      if (!emptyCats.includes('general') && !failCats.includes('general')) return { items: generalItemsForFeed(GENERAL_FEED_IDX[feedUrl]), status: 200 };
+      // AV.2: general extraItems are injected per general feed; an item with `feeds:[i,…]` is carried
+      // only by those general feeds (distinct link per feed, so clustering sees N real outlets).
+      const fi = GENERAL_FEED_IDX[feedUrl];
+      const ginj = ((extraItems && extraItems.general) || []).filter(x => !x.feeds || x.feeds.includes(fi)).map(x => { const { feeds, ...rest } = x; return { ...rest, link: `${x.link}/f${fi}` }; });
+      if (!emptyCats.includes('general') && !failCats.includes('general')) return { items: [...ginj, ...generalItemsForFeed(fi)], status: 200 };
       return { items: [], status: 200 };
+    }
+    // AV.2: `perFeedLink` sports extraItems are ALSO carried by these real sports feeds (URLs from
+    // App.jsx DEFAULT_FEEDS.sports), each with its own link — a genuine multi-outlet sports story.
+    const sxi = SPORTS_ALSO.indexOf(feedUrl);
+    if (sxi >= 0) {
+      const sinj = ((extraItems && extraItems.sports) || []).filter(x => x.perFeedLink).map(x => { const { perFeedLink, ...rest } = x; return { ...rest, link: `${x.link}/f${sxi + 1}` }; });
+      return { items: sinj, status: 200 };
     }
     const cat = urlToCat[feedUrl];
     if (cat && failCats.includes(cat)) return { items: [], status: 503 };
@@ -174,7 +186,8 @@ export async function installRealFixtures(page, { emptyCats = [], failCats = [],
       // AO2: tests may INJECT extra items into a category (e.g. a duplicate story from several
       // outlets to exercise dedupe) — appended to every feed of that category so the app clusters
       // them, using the real render path. Injected FIRST so they rank among the freshest.
-      const inj = (extraItems && extraItems[cat]) || [];
+      // AV.2: an item marked `perFeedLink` gets a distinct link per feed (a real multi-outlet story).
+      const inj = ((extraItems && extraItems[cat]) || []).map(x => { if (!x.perFeedLink) return x; const { perFeedLink, ...rest } = x; return { ...rest, link: `${x.link}/f0` }; });
       return { items: inj.length ? [...inj, ...catItems(cat)] : catItems(cat), status: 200 };
     }
     return { items: [], status: 200 };

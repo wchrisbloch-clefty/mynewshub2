@@ -118,7 +118,7 @@ import { migrateFeedsZ2, migrateFeedsAE, FEEDS_MIG_V } from './modules/feeds-mig
 import { PROMPT_VERSION } from '../lib/ai-models.js';
 import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
 import { isRetiredFeed, hostBackoffMs } from '../lib/feed-hosts.js'; // AR3: retired-feed hiding + 429 backoff
-import { developingItems } from './modules/developing-rail/select.js'; // AR4.1: precompute Developing's picks for cross-module dedupe
+import { selectTopHeadlines, laneForPage } from './modules/top-headlines/select.js'; // AV.2 A2
 import { TIER_LABEL, tagProvenance, TierBadge } from './modules/provenance';
 const ChatBot = lazy(() => import('./modules/concierge').then(m => ({ default: m.ChatBot })));
 const AnalyzePanel = lazy(() => import('./modules/analyze/AnalyzePanel').then(m => ({ default: m.AnalyzePanel })));
@@ -176,6 +176,9 @@ const prefetchCustomize = () => import('./modules/customize/CustomizePanel');
 // AG2: "Right now across outlets" glance — lazy (not first paint).
 // W5: AcrossOutlets retired — Connections (the locked cross-category component) is the single surface.
 // AG3: "Also moving" strip — lazy (not first paint).
+// AV.2 A2: the Top Headlines VIEW is a lazy chunk (selection stays in the main bundle for dedupe).
+const TopHeadlinesLazy = lazy(() => import('./modules/top-headlines/TopHeadlines.jsx').then(m => ({ default: m.TopHeadlines })));
+function TopHeadlines(props) { return <Suspense fallback={null}><TopHeadlinesLazy {...props}/></Suspense>; }
 const AlsoMoving = lazy(() => import('./modules/also-moving/AlsoMoving').then(m => ({ default: m.AlsoMoving })));
 // AJ2: Trending v2 — lazy surface (two lanes + why-lines + region toggle). Engine/signals are inside.
 const TrendingV2Section = lazy(() => import('./modules/trending-v2/TrendingV2Section').then(m => ({ default: m.TrendingV2Section })));
@@ -185,7 +188,6 @@ const ForYouLane = lazy(() => import('./modules/interests/ForYouLane').then(m =>
 const SearchV2Panel = lazy(() => import('./modules/search-v2/SearchV2Panel').then(m => ({ default: m.SearchV2Panel })));
 // AI3: Radar tab — lazy chunk (0 bytes on first paint).
 const RadarPage = lazy(() => import('./modules/radar/RadarPage').then(m => ({ default: m.RadarPage })));
-const DevelopingRail = lazy(() => import('./modules/developing-rail').then(m => ({ default: m.DevelopingRail }))); // AI4.2
 const SmartBriefCard = lazy(() => import('./modules/smartbrief/SmartBriefCard').then(m => ({ default: m.SmartBriefCard }))); // AO5
 const SourceHealthSheet = lazy(() => import('./modules/source-health/SourceHealthSheet').then(m => ({ default: m.SourceHealthSheet }))); // AQ2
 const prefetchLazy = () => { import('./modules/concierge'); import('./modules/voices/ResolveModal'); import('./modules/x-pulse'); import('./modules/analyze/AnalyzePanel'); import('./modules/reader/ArticleReader'); prefetchCustomize(); Object.values(PAGE_IMPORTERS).forEach(f => f()); };
@@ -4571,30 +4573,6 @@ function AcrossHub({ sections, onRead, onSeeAll, formatDate }) {
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
 // ChatBot now lives in ./modules/concierge
 
-// ─── BREAKING STRIP (T1) ──────────────────────────────────────────────────────
-// A compact flush strip at the very top of Home — up to 3 real Breaking rows from the
-// `breaking` module (qualifyBreaking). Red "Breaking" label (red is reserved for real
-// Breaking only). Hidden entirely when there is nothing (no empty box). Text-only, so it
-// never adds an image slot or shifts the hero. Eager (above the fold) but tiny.
-function BreakingStrip({ items, onRead, formatDate }) {
-  const rows = (items || []).slice(0, 3);
-  if (!rows.length) return null;
-  return (
-    <section className="brk-strip" aria-label="Breaking news">
-      <span className="brk-strip-label" aria-hidden="true">Breaking</span>
-      <div className="brk-strip-rows">
-        {rows.map((a, i) => (
-          <button key={a.link || i} className="brk-strip-row" onClick={() => onRead && onRead(a)}>
-            <span className="brk-strip-dot" aria-hidden="true"/>
-            <span className="brk-strip-title">{a.title}</span>
-            <span className="brk-strip-meta">{a.source}{a.pubDate && formatDate ? ` · ${formatDate(a.pubDate)}` : ''}</span>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 // ─── TOP OF HOUR STRIP ────────────────────────────────────────────────────────
 function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat = null, kwFor = null, onFull = null }) {
   // X2c: hide the category label when it equals the page's own category (redundant — "ENERGY" on
@@ -5173,54 +5151,52 @@ function FeedPage({ cat, ctx }) {
     // D2 relevance (gate a): a story shows on a page only if it belongs to that page.
     // Category page = its own feed-category OR a DEFAULT_KW match for that category.
     // General = general/world-US top-news OR a match on ANY category's keywords.
-    const liveCatBreaking = useMemo(() => {
-      if (!breakingItems || !breakingItems.length) return [];
-      const anyKw = (b) => {
-        const txt = (b.title + ' ' + (b.desc || '')).toLowerCase();
-        return Object.keys(DEFAULT_KW).some(c =>
-          (kw[c] || DEFAULT_KW[c] || []).some(k => txt.includes(String(k).toLowerCase())));
-      };
-      const relevant = (b) => {
-        if (isHome) return b.cat === 'general' || anyKw(b);
-        if (b.cat === cat) return true;
-        if (isMergedBiz && (b.cat === 'business' || b.cat === 'finance')) return true;
-        return kwMatch(b, cat).length > 0;
-      };
-      const base = breakingItems.filter(relevant).filter(b => !topStoryKeys.has(storyKey(b))).slice(0, 3);
-      // V2.2: a market-DOMINANT day must surface a market story in the Breaking strip (CB: a −3% day
-      // had "no market item" in Breaking — a crash IS breaking). If Breaking has no macro row, inject
-      // the top market story: a distinct one if available, else the slot-1 market story itself.
-      if (!(isHome && mkt.active)) return base;
-      const MACRO_RX = /\b(s&p|nasdaq|dow|fed|federal reserve|rate (?:hike|cut)|interest rate|inflation|cpi|tariff|oil price|gas price|recession|yields?|stocks?|wall street|jerome powell)\b/i;
-      const isMacro = b => MACRO_RX.test(((b && b.title) || '') + ' ' + ((b && b.desc) || ''));
-      if (base.some(isMacro)) return base;
-      const macro = breakingItems.filter(relevant).find(b => isMacro(b) && !topStoryKeys.has(storyKey(b)))
-        || activeFilteredItems.find(a => isMacro(a) && !topStoryKeys.has(storyKey(a)) && (coverageOf(a).core || 0) >= 3)
-        || activeFilteredItems.find(a => isMacro(a) && (coverageOf(a).core || 0) >= 3);
-      return macro ? [macro, ...base].slice(0, 3) : base;
-    }, [breakingItems, cat, isHome, isMergedBiz, topStoryKeys, kw, kwMatch, mkt, activeFilteredItems]);
-    // R2: hold the State-of-Play breaking rows stable the same way as Top Stories, so a late
-    // breaking story streaming in from another category doesn't reorder the visible rows (it is
-    // picked up on the next refresh). Same selection rules / max 3 / dedupe against Top Stories.
-    const { items: catBreaking } = useHeldList(liveCatBreaking, {
-      keyOf: storyKey, target: 3, done: !isLoading,
-      refreshKey: lastUpdated[cat],
+    // AV.2 A2: TOP HEADLINES replaces the Breaking strip AND the Developing rail on every page. One
+    // lane-scoped selection (selectTopHeadlines: hard news, corroborated, ≤3h unless ≥6 core, betting /
+    // celebrity / game-thread / routine-sports rules) that excludes the hero + secondary Top Stories by
+    // key AND cluster sibling — precedence hero → secondary → Top Headlines → … → Latest. A sub-tab with
+    // fewer than 3 rows falls back to its parent category. Held (no reorder after first paint); a late
+    // row that would change the held set is counted for the "↑ N new" pill instead.
+    const thLane = laneForPage(cat, isHome);
+    const thFollowed = useMemo(() => {
+      const names = (followedTeams || []).map(t => String(t.match || t.name || '').trim().split(/\s+/).pop().toLowerCase()).filter(w => w.length > 3);
+      if (!names.length) return null;
+      const rx = new RegExp(`\\b(${names.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'i');
+      return a => rx.test((a && a.title) || '');
+    }, [followedTeams]);
+    const topStoryClaim = useMemo(() => makeClusterClaim(storyKey, sameStoryStrong).claimAll(topStoryItems), [topStoryItems]);
+    const liveTopHeadlines = useMemo(() => {
+      const rejected = DEBUG ? [] : null;
+      const opts = { lane: thLane, isCore, keyOf: storyKey, exclude: topStoryKeys, isClaimed: a => topStoryClaim.has(a), followedTeam: thFollowed, max: 8, rejected };
+      let rows = selectTopHeadlines(activeFilteredItems.filter(a => !isAltSource(a.source)), opts);
+      const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
+      if (subActive && rows.length < 3) rows = selectTopHeadlines((arts[cat] || []).filter(a => !isAltSource(a.source)), opts);
+      if (rejected && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topHeadlinesDropped = rejected.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); }
+      return rows;
+    }, [activeFilteredItems, thLane, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts]);
+    const [thBump, setThBump] = useState(0);
+    const { items: topHeadlines } = useHeldList(liveTopHeadlines, {
+      keyOf: r => r.key, target: 5, done: !isLoading,
+      refreshKey: lastUpdated[cat] ? `${lastUpdated[cat]}|${thBump}` : lastUpdated[cat],
     });
+    const thPending = useMemo(() => { const held = new Set(topHeadlines.map(r => r.key)); return liveTopHeadlines.slice(0, topHeadlines.length).filter(r => !held.has(r.key)).length; }, [liveTopHeadlines, topHeadlines]);
+    // The Top Headlines rows are the page's placed "breaking-class" surface: the existing dedupe
+    // plumbing (catBreaking / catBreakingKeys → Houston, near-dups, composer, Connections) now reads
+    // them, with EVERY cluster member's key claimed so a reworded sibling never reappears in Latest.
+    const catBreaking = useMemo(() => topHeadlines.map(r => r.item), [topHeadlines]);
     // State of Play shows the breaking rows ABOVE its ranked clusters, so those breaking
     // stories are claimed too — otherwise a breaking story repeats further down in the feed.
-    const catBreakingKeys = useMemo(() => new Set(catBreaking.map(storyKey)), [catBreaking]);
-    // X3b: BREAKING WINS. A story shown in the Breaking strip — or a reworded sibling of the same
-    // cluster (sameStoryStrong) — is dropped from the Top Stories render, so one story occupies one
-    // slot only (never both Breaking and Top Stories). The dedupe keys below still treat Top Stories
-    // as claimed, so the feed is unchanged. Home only (category pages keep per-category Breaking).
-    const breakingClaim = useMemo(() => makeClusterClaim(storyKey, sameStoryStrong).claimAll(catBreaking), [catBreaking]);
-    const topStoriesShown = useMemo(() => (isHome ? topStoryItems.filter(a => !breakingClaim.has(a)) : topStoryItems), [isHome, topStoryItems, breakingClaim]);
+    const catBreakingKeys = useMemo(() => new Set(topHeadlines.flatMap(r => r.memberKeys || [r.key])), [topHeadlines]);
+    // AV.2 A2: Top Stories come FIRST (hero → secondary → Top Headlines); Top Headlines already excludes
+    // them and their cluster siblings, so Top Stories render unfiltered.
+    const topStoriesShown = topStoryItems;
     // V4: breakingRendered = exactly the rows this page shows in the Breaking strip (vs breakingRaw,
     // the global qualified pool). `macro` flags market stories so the booth can confirm a dominant day
     // actually surfaced one; marketActive echoes the dominance trigger that drove the V2.2 injection.
     useEffect(() => { if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {};
       const MR = /\b(s&p|nasdaq|dow|fed|federal reserve|rate (?:hike|cut)|interest rate|inflation|cpi|tariff|oil price|gas price|recession|yields?|stocks?|wall street|jerome powell)\b/i;
-      window.__dbg.breakingRendered = { cat, marketActive: !!mkt.active, rows: catBreaking.map(b => ({ title: (b.title || '').slice(0, 70), source: b.source, why: b._breakingWhy, macro: MR.test((b.title || '') + ' ' + (b.desc || '')) })) }; } catch {} } }, [catBreaking, cat, mkt]);
+      window.__dbg.breakingRendered = { cat, marketActive: !!mkt.active, rows: topHeadlines.filter(r => r.breaking).map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, why: r.why, macro: MR.test(r.title || '') })) };
+      window.__dbg.topHeadlines = { cat, lane: thLane, pending: thPending, rows: topHeadlines.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, outlets: r.outlets, core: r.core, ageMin: r.ageMin, breaking: r.breaking, developing: r.developing, myTeam: r.myTeam, why: r.why })) }; } catch {} } }, [topHeadlines, thPending, thLane, cat, mkt]);
     // T1: near-duplicate keys. The modules below dedupe by title-key (storyKey = first 60 chars);
     // a reworded headline of an already-placed story (Breaking / Top Stories) has a DIFFERENT key
     // and slips through, so the same event showed up to four times on Home (the Luigi Mangione
@@ -5241,9 +5217,9 @@ function FeedPage({ cat, ctx }) {
     }, [isHome, catBreaking, topStoryItems, activeFilteredItems, topStoryKeys, catBreakingKeys]);
     // Moved from above (AR4.1): Developing excludes Top Stories + Breaking + near-dups; Trending
     // excludes all of those plus Developing — one story in the highest-priority module only.
-    const developingExclude = useMemo(() => { const s = new Set(topStoryKeys); if (isHome) { catBreakingKeys.forEach(k => s.add(k)); homeDupKeys.forEach(k => s.add(k)); } return s; }, [isHome, topStoryKeys, catBreakingKeys, homeDupKeys]);
-    const developingKeys = useMemo(() => new Set(developingItems(activeFilteredItems, { isCore, keyOf: storyKey, exclude: developingExclude, max: 5 }).map(r => storyKey(r._item))), [activeFilteredItems, developingExclude, isCore]);
-    const trendExcludeKeys = useMemo(() => { const s = new Set(topStoryKeys); developingKeys.forEach(k => s.add(k)); if (isHome) { catBreakingKeys.forEach(k => s.add(k)); homeDupKeys.forEach(k => s.add(k)); } return s; }, [isHome, topStoryKeys, catBreakingKeys, developingKeys, homeDupKeys]);
+    // A2: the Developing rail is retired (Top Headlines replaced it). Trending excludes Top Stories +
+    // Top Headlines (+ near-dups on Home) — one story in the highest-priority module only.
+    const trendExcludeKeys = useMemo(() => { const s = new Set(topStoryKeys); catBreakingKeys.forEach(k => s.add(k)); if (isHome) homeDupKeys.forEach(k => s.add(k)); return s; }, [isHome, topStoryKeys, catBreakingKeys, homeDupKeys]);
     // State of Play ranks only from what Top Stories didn't already take.
     // D2: promos/sportsbook content are excluded from SoP ranking too, not just Breaking.
     // NB: breaking is NOT subtracted here — selectStateOfPlay already drops any ranked row that
@@ -5290,7 +5266,7 @@ function FeedPage({ cat, ctx }) {
       // scope) so the output is identical. `placed` is the feed column's precedence, highest first.
       () => composePage({
         feedItems, storyKey, onePerCluster,
-        placed: [topStoryKeys, catBreakingKeys, houstonKeys, developingKeys, homeDupKeys],
+        placed: [topStoryKeys, catBreakingKeys, houstonKeys, homeDupKeys],
         rank: (base) => {
         if (!rankV2) return base;
         const now = Date.now();
@@ -5312,7 +5288,7 @@ function FeedPage({ cat, ctx }) {
         return out;
         },
       }).dedupedFeed,
-      [feedItems, topStoryKeys, catBreakingKeys, houstonKeys, developingKeys, homeDupKeys, rankV2, cat]);
+      [feedItems, topStoryKeys, catBreakingKeys, houstonKeys, homeDupKeys, rankV2, cat]);
     // X3c (V6): the silent State-of-Play claim is GONE. The composer places every surface
     // explicitly, so the ≤5 clusters SoP used to withhold now flow into the feed (Latest). The
     // report marks SoP removed so the booth can confirm no hidden claim remains.
@@ -5490,11 +5466,11 @@ function FeedPage({ cat, ctx }) {
           );
           /* X3b: the in-column "Markets moving" banner is removed — the status-strip ticker already
              shows the move, and the hero keeps its inline market chip. Breaking is just the strip. */
-          const breaking = <BreakingStrip items={catBreaking} onRead={onRead} formatDate={fmtDate}/>;
+          // A2: the main-column Breaking strip is gone — Top Headlines (rail on wide, after Top Stories on narrow).
+          const topHeadlinesNarrow = <TopHeadlines rows={topHeadlines} onRead={onRead} compact pendingCount={thPending} onShowPending={() => setThBump(b => b + 1)}/>;
           const topStories = (topStoriesCommitted || !isLoading) && topStoriesShown.length
             ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoriesShown} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (isLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
-          const developing = <Suspense fallback={null}><DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey} exclude={developingExclude} max={3}/></Suspense>;
           const trending = <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/></Suspense>;
           const forYou = interests.length > 0
             ? <Suspense fallback={null}><ForYouLane articles={activeFilteredItems} interests={interests} excludeKeys={new Set([...trendExcludeKeys, ...catBreakingKeys])} storyKey={storyKey} onRead={onRead} formatDate={fmtDate} cap={8}/></Suspense>
@@ -5531,13 +5507,13 @@ function FeedPage({ cat, ctx }) {
           // DOM order below IS the visual order at each width (no CSS order tricks). Desktop puts
           // Top now before For you; narrow puts For you first (after the inlined Developing/Trending).
           if (feedCore) return isWide
-            ? <>{header}{breaking}{topStories}{feedCore}</>
-            : <>{header}{breaking}{topStories}{developing}{trending}{feedCore}</>;
+            ? <>{header}{topStories}{feedCore}</>
+            : <>{header}{topStories}{topHeadlinesNarrow}{feedCore}</>;
           return isWide
-            ? <>{header}{breaking}{topStories}{topNowBlock}{forYou}{tail}</>
-            /* X3d phone order: breaking → top stories → developing → Top now/Latest → For You →
+            ? <>{header}{topStories}{topNowBlock}{forYou}{tail}</>
+            /* A2 phone order: Top Stories → Top Headlines (≤5, Show more) → Top now/Latest → For You →
                Trending → (Connections, in the stacked rail). */
-            : <>{header}{breaking}{topStories}{developing}{topNowBlock}{forYou}{trending}{tail}</>;
+            : <>{header}{topStories}{topHeadlinesNarrow}{topNowBlock}{forYou}{trending}{tail}</>;
         })()}
 
 
@@ -5568,9 +5544,6 @@ function FeedPage({ cat, ctx }) {
         {!homeMain && !isWide && !activeKw && !activeSrc && !search && (
           <>
             <Suspense fallback={null}>
-              <DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey} exclude={developingExclude}/>
-            </Suspense>
-            <Suspense fallback={null}>
               <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/>
             </Suspense>
           </>
@@ -5588,6 +5561,10 @@ function FeedPage({ cat, ctx }) {
           catLead && (topStoriesCommitted || !isLoading)
             ? <TopOfHourStrip stories={topStoryItems} catLead={catLead} arts={arts} onRead={onRead} pageCat={cat} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (isLoading && <div className="toh-reserve" aria-hidden="true"/>)
+        )}
+        {/* A2: narrow (<1101) — Top Headlines directly after Top Stories (≤5, Show more). Wide = rail top. */}
+        {!homeMain && !isWide && !activeKw && !activeSrc && !search && (
+          <TopHeadlines rows={topHeadlines} onRead={onRead} compact pendingCount={thPending} onShowPending={() => setThBump(b => b + 1)}/>
         )}
 
         {/* X3c (V6): the hoisted State-of-Play copy is removed — category pages no longer render it. */}
@@ -5844,7 +5821,7 @@ function FeedPage({ cat, ctx }) {
                  category-scoped Trending is NOT collapsed on Energy (U3 item 4). Narrow screens get
                  these inline in the column below instead (same as Home). */
               <>
-                <Suspense fallback={null}><DevelopingRail items={activeFilteredItems} onRead={onRead} isCore={isCore} keyOf={storyKey} exclude={developingExclude} max={5}/></Suspense>
+                <TopHeadlines rows={topHeadlines} onRead={onRead} pendingCount={thPending} onShowPending={() => setThBump(b => b + 1)}/>
                 <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/></Suspense>
               </>
             ) : null}
@@ -6410,7 +6387,7 @@ export default function App() {
   // image from a later member — a wire copy often leads the cluster with no image while a sibling
   // carries the photo, which is why the deduped feed + the hero showed no images though the feed
   // carried hundreds. Push a COPY so the shared arts item is never mutated.
-  const dedupe = arr=>{const seen=new Map();const out=[];for(const a of arr){const k=a.title.slice(0,60).toLowerCase().replace(/\s+/g,'');const rep=seen.get(k);if(rep===undefined){const c={...a};seen.set(k,c);out.push(c);}else if(!hasUsableImage(rep.img)&&hasUsableImage(a.img)&&/^https:\/\//i.test(a.img))rep.img=a.img;}return out;};
+  const dedupe = arr=>{const seen=new Map();const out=[];for(const a of arr){const k=a.title.slice(0,60).toLowerCase().replace(/\s+/g,'');const rep=seen.get(k);if(rep===undefined){const c={...a};seen.set(k,c);out.push(c);}else{if(a.source&&a.source!==rep.source)(rep._dups||(rep._dups=[])).push(a);if(!hasUsableImage(rep.img)&&hasUsableImage(a.img)&&/^https:\/\//i.test(a.img))rep.img=a.img;}}return out;}; // A2: identical-title copies from OTHER outlets are kept as _dups (breadth), not dropped
 
   const specificCatKeys = useMemo(()=>{
     const keys=new Set();

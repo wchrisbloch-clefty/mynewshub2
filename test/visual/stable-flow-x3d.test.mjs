@@ -11,7 +11,7 @@ const browser = await chromium.launch();
 let fail = 0;
 const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) fail++; };
 
-const ROW_SEL = '.fc, .snap-card, .snap-lead-hero, .snap-lead-noimg, .toh-card-lead, .toh-compact-row, .toh-text-row, .brk-strip-item, .mh-lead, .mh-compact, .sports-hero, .gn-card, .gf-item, .houston-card';
+const ROW_SEL = '.fc, .snap-card, .snap-lead-hero, .snap-lead-noimg, .toh-card-lead, .toh-compact-row, .toh-text-row, .mh-lead, .mh-compact, .sports-hero, .gn-card, .gf-item, .houston-card';
 
 async function page(route) {
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 892 }, deviceScaleFactor: 1 });
@@ -23,7 +23,7 @@ async function page(route) {
   // snapshot of the stable surfaces (Breaking strip + Top Stories), by text
   const snap = () => p.evaluate(() => {
     const txt = el => (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 50);
-    const brk = [...document.querySelectorAll('.brk-strip .brk-strip-title, .brk-strip-item')].map(txt);
+    const brk = [...document.querySelectorAll('.th-row .th-title')].map(txt); // A2: Top Headlines (held)
     const top = [...document.querySelectorAll('.toh-card-lead, .toh-compact-row, .toh-text-row')].map(txt);
     return { brk, top };
   });

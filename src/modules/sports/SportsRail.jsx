@@ -25,7 +25,7 @@ function ago(pubDate, now) {
   return m < 60 ? `${m}m` : `${Math.round(m / 60)}h`;
 }
 
-export function SportsRail({ teams = [], feedItems = [], connections = [], TeamLogo, onRead, onOpenEntity }) {
+export function SportsRail({ teams = [], feedItems = [], connections = [], TeamLogo, onRead, onOpenEntity, topHeadlines = null }) {
   const { scores, logos = {} } = useScores();
   const now = Date.now();
   const snapshot = myTeamsSnapshot(teams, scores, now);
@@ -38,6 +38,7 @@ export function SportsRail({ teams = [], feedItems = [], connections = [], TeamL
 
   return (
     <aside className="sidebar srail" aria-label="Sports sidebar">
+      {topHeadlines /* AV.2 A2: Top Headlines leads the Sports rail */}
       {hasMoves && (
         <section className="srail-mod">
           <div className="srail-label">Moves &amp; injuries</div>
