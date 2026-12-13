@@ -37,3 +37,43 @@ export function sopClaimedCount(sopShownKeys) {
   if (!sopShownKeys) return 0;
   return sopShownKeys.size != null ? sopShownKeys.size : (Array.isArray(sopShownKeys) ? sopShownKeys.length : 0);
 }
+
+// AV.2 A3 — every story's keys: the cluster rep, its nested members and the same-title copies dedupe()
+// folded into `_dups`. Matching on all of them is what makes "one story, one place" hold across
+// surfaces that each picked a DIFFERENT outlet's copy of the same story.
+export function storyKeysOf(a, storyKey) {
+  const key = storyKey || (x => x);
+  const out = new Set();
+  const walk = (x, depth) => {
+    if (!x || depth > 3) return;
+    out.add(key(x));
+    for (const m of x._clusterMembers || []) if (m && m !== x) walk(m, depth + 1);
+    for (const d of x._dups || []) if (d && d !== x) walk(d, depth + 1);
+  };
+  walk(a, 0);
+  return [...out];
+}
+
+// AV.2 A3 — the final ASSEMBLY of a page, main column AND rail, in explicit precedence order:
+//   hero → secondary (Top Stories) → Top Headlines → For Me → Also Moving → Moves & injuries →
+//   Latest (remainder) → (Connections claims from `used` afterwards).
+// slots: [{ id, rows, keysOf(row) → [keys], keep?:bool }]. A row any of whose keys an EARLIER slot
+// already placed is dropped from its slot (`keep:true` slots — Top Stories — are never trimmed, they
+// only claim). Returns { slots:{id:rows}, used:Set, dropped:[{id,key}] }. Pure.
+export function composeLayout(slots = []) {
+  const used = new Set();
+  const out = {};
+  const dropped = [];
+  for (const s of slots) {
+    if (!s) continue;
+    const kept = [];
+    for (const row of s.rows || []) {
+      const keys = (s.keysOf ? s.keysOf(row) : [row]).filter(Boolean);
+      if (!s.keep && keys.some(k => used.has(k))) { dropped.push({ id: s.id, key: keys[0] }); continue; }
+      keys.forEach(k => used.add(k));
+      kept.push(row);
+    }
+    out[s.id] = kept;
+  }
+  return { slots: out, used, dropped };
+}

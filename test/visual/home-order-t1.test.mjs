@@ -29,10 +29,11 @@ async function run(width, height, wide) {
     if (!main) return { noMain: true };
     // Modules expected in the main column, in intended order. Developing/Trending are only in the
     // main column on narrow screens (desktop puts them in the rail).
+    // AV.2 A3: main column = Top Stories → Latest (Top now bucket first); For Me / Also Moving / Trending
+    // are rail modules — on narrow they stack AFTER Latest (in .rail-stack).
     const order = wide
-      ? ['.toh-strip, .toh-reserve', '.home-topnow', '.foryou', '.almv', '.home-latest']
-      // AV.2 A2 narrow order: top → Top Headlines → Top now → For You → Trending → Latest (no Breaking strip).
-      : ['.toh-strip, .toh-reserve', '.th-mod', '.home-topnow', '.foryou', '.tv2', '.almv', '.home-latest'];
+      ? ['.toh-strip, .toh-reserve', '.home-topnow', '.home-latest']
+      : ['.toh-strip, .toh-reserve', '.th-mod', '.home-topnow', '.home-latest', '.foryou', '.almv', '.tv2'];
     const present = [];
     for (const sel of order) { const el = main.querySelector(sel); if (el) present.push({ sel, el }); }
     // Verify DOM order === visual order: sort present elements by document order, check rect.top ascends.
@@ -53,7 +54,7 @@ async function run(width, height, wide) {
     const unavail = document.querySelectorAll('.across-row-off').length;
     // Duplicate headline detection across the listed modules.
     const norm = t => (t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').slice(0, 8).join(' ');
-    const titleSels = ['.th-title', '.toh-card-lead .toh-lead-title', '.toh-compact-title', '.home-topnow .snap-title', '.home-latest .snap-title', '.almv-title'];
+    const titleSels = ['.th-title', '.toh-card-lead .toh-lead-title', '.toh-compact-title', '.home-topnow .snap-title', '.home-latest .snap-title', '.almv-title', '.foryou-title'];
     const titles = [];
     for (const s of titleSels) document.querySelectorAll(s).forEach(n => { const t = norm(n.textContent); if (t && t.length > 8) titles.push(t); });
     const seen = new Set(); const dups = [];

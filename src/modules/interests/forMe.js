@@ -1,0 +1,35 @@
+// AV.2 A3 — "For Me" (renamed from "For You"). Pure selector, so FeedPage / SportsPage can register the
+// rows' keys with the composer BEFORE Latest is built (one story, one place). <=5 rows from followed
+// topics / teams / places / keywords, fresh within 72 h, each with the interest that matched it
+// ("because you follow X"). Muted interests never surface. Empty → [] (the module hides).
+import { interestBoost } from './model.js';
+
+// articles: candidate items (cluster reps). opts.excludeKeys: keys a higher-precedence surface placed.
+// opts.extraMatch(a) → label|null: an additional follow source (e.g. Sports followed teams).
+export function selectForMe(articles, { interests = [], excludeKeys, storyKey, now = Date.now(), max = 5, maxAgeH = 72, extraMatch } = {}) {
+  const followed = (interests || []).filter(i => i && !i.muted);
+  if (!followed.length && !extraMatch) return [];
+  const key = storyKey || (a => (a.title || '').slice(0, 48).toLowerCase());
+  const ex = excludeKeys || new Set();
+  const seen = new Set();
+  const out = [];
+  for (const a of articles || []) {
+    if (!a || !a.title) continue;
+    const k = key(a);
+    if (ex.has(k) || seen.has(k)) continue;
+    const t = a.pubDate ? new Date(a.pubDate).getTime() : NaN;
+    if (!Number.isFinite(t) || now - t > maxAgeH * 3_600_000) continue;
+    let because = null;
+    if (followed.length) {
+      const r = interestBoost(a, followed);
+      if (r.muted) continue;
+      if (r.matched.length) because = r.matched[0];
+    }
+    if (!because && extraMatch) because = extraMatch(a);
+    if (!because) continue;
+    seen.add(k);
+    out.push({ item: a, because });
+    if (out.length >= max) break;
+  }
+  return out;
+}

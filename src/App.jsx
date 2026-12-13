@@ -94,7 +94,8 @@ import { importanceScore, whyItMatters as impWhy, pickHero } from './modules/imp
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
-import { composePage, composeUsedSet } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
+import { selectForMe } from './modules/interests/forMe.js'; // AV.2 A3
+import { composePage, composeUsedSet, composeLayout, storyKeysOf } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
 import { relTime, freshMs } from './modules/freshness'; // ADD-7.4: trustworthy dates + "3y ago" fix
@@ -335,6 +336,10 @@ const SWIPE_PAGES = ['business','bloom','tech','sports','health','popculture'];
 // in place of the desktop FeedPage, and the duplicate header scores band is hidden there. With
 // the flag OFF, every gate below short-circuits to false, so the output is identical to today.
 const IPAD_PORTRAIT_SECTIONS = false;
+// AV.2 A3: ONE page structure on every device. The phone Home now uses the same FeedPage narrow path
+// as every other page (Top Stories → Top Headlines → Latest → For Me → Also Moving → Trending →
+// Connections) instead of the sectioned <MobileHome/>. One-line rollback: set this to true.
+const PHONE_SECTIONED_HOME = false;
 // X3c (V6): category/Home State of Play is fully removed (rail = Developing → Trending →
 // Connections; the composer places the feed column explicitly). The full "All top stories" page
 // (the 'stateofplay' tab) and the entity/team StateOfPlay hubs are separate views and remain.
@@ -2972,55 +2977,6 @@ function PredictionMarkets({ keywords }) {
   );
 }
 
-// ─── SOURCE DIRECTORY (Pass L item 4) ─────────────────────────────────────────
-// A real directory of every CONFIGURED feed for a category (not just the ones that
-// currently returned articles): each row shows its tier (verified/reported/inferred)
-// and a switch to turn it on — so a reader can discover and enable a source without
-// already knowing it exists. Used on AI & Tech and Energy.
-const SD_TIER_RANK = { verified: 0, reported: 1, inferred: 2, unverified: 2 };
-const SD_TIER_BADGE = {
-  verified: { label: 'Verified', cls: 'sd-tier-verified' },
-  reported: { label: 'Reported', cls: 'sd-tier-reported' },
-  inferred: { label: 'Inferred', cls: 'sd-tier-inferred' },
-  unverified: { label: 'Unverified', cls: 'sd-tier-inferred' },
-};
-function SourceDirectory({ cat, feeds, onToggleFeed }) {
-  const [open, setOpen] = useState(false);
-  const list = (feeds[cat] || []).slice().sort((a, b) => {
-    const ta = SD_TIER_RANK[a.tier || 'reported'] ?? 1, tb = SD_TIER_RANK[b.tier || 'reported'] ?? 1;
-    if (ta !== tb) return ta - tb;
-    return (a.name || '').localeCompare(b.name || '');
-  });
-  if (!list.length) return null;
-  const onCount = list.filter(f => f.on).length;
-  return (
-    <div className="sidebar-section sd-section">
-      <div className="sidebar-sec-head">
-        <button className="sidebar-sec-collapse" onClick={() => setOpen(o => !o)} aria-expanded={open}>
-          <span className="sidebar-sec-label">Source Directory · {onCount}/{list.length}</span>
-          <span className="gs-collapse-chevron" style={{ fontSize: 'var(--fs-label)', color: 'var(--text4)' }}><ChevronDown size={11} aria-hidden="true" style={{transform:open?'none':'rotate(-90deg)',transition:"transform .15s"}}/></span>
-        </button>
-      </div>
-      {open && (
-        <div className="sd-list">
-          {list.map((f, i) => {
-            const t = SD_TIER_BADGE[f.tier || 'reported'] || SD_TIER_BADGE.reported;
-            return (
-              <div key={(f.name || '') + i} className="sd-row">
-                <button className={`sd-toggle${f.on ? ' on' : ''}`} role="switch" aria-checked={f.on}
-                  aria-label={`${f.on ? 'Disable' : 'Enable'} ${f.name}`} onClick={() => onToggleFeed(cat, f.name)}>
-                  <span className="sd-knob"/>
-                </button>
-                <span className="sd-name">{f.name}</span>
-                <span className={`sd-tier ${t.cls}`}>{t.label}</span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ─── GITHUB SIGNAL (Batch B item 3c) ──────────────────────────────────────────
 // Click-to-load "Trending on GitHub" street signal, AI & Tech only. Mirrors XPulse:
@@ -3254,11 +3210,8 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
         <PredictionMarkets keywords={topicItems.map(t => t.label)}/>
       )}
 
-      {/* SOURCE DIRECTORY (Pass L item 4) — AI & Tech and Energy get a real tiered,
-          toggleable directory so sources can be discovered, not just filtered. */}
-      {onToggleFeed && feeds && (cat === 'tech' || cat === 'bloom') && !activeKw && !activeSource && (
-        <SourceDirectory cat={cat} feeds={feeds} onToggleFeed={onToggleFeed}/>
-      )}
+      {/* AV.2 A3: the boxed SOURCE DIRECTORY (Energy / AI & Tech) is removed — sources are managed in
+          Customize; the only rail source line is "Sources · N unavailable" when one is actually down. */}
 
       {/* 5) SOURCES — U2.6: shown only when ≥1 source is actually down, or a source filter is active;
             otherwise it renders nothing (no tall empty box, no "0/25 live"). Collapsed by default. */}
@@ -5175,6 +5128,9 @@ function FeedPage({ cat, ctx }) {
       return rows;
     }, [activeFilteredItems, thLane, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts]);
     const [thBump, setThBump] = useState(0);
+    // AV.2 A3: Latest never ends early — "Load more" adds 20 rows; resets when the page changes.
+    const [feedLimit, setFeedLimit] = useState(20);
+    useEffect(() => { setFeedLimit(20); }, [cat]);
     const { items: topHeadlines } = useHeldList(liveTopHeadlines, {
       keyOf: r => r.key, target: 5, done: !isLoading,
       refreshKey: lastUpdated[cat] ? `${lastUpdated[cat]}|${thBump}` : lastUpdated[cat],
@@ -5254,6 +5210,12 @@ function FeedPage({ cat, ctx }) {
         .slice(0, 6);
     }, [isHome, arts, topStoryKeys, catBreakingKeys, localAreas]);
     const houstonKeys = useMemo(() => new Set(houstonItems.map(storyKey)), [houstonItems]);
+    // AV.2 A3: For Me (renamed from For You) — a RAIL module now, registered with the composer ahead of
+    // Also Moving and Latest so a followed-topic story shows once. <=5 rows, fresh within 72 h.
+    const forMeRows = useMemo(() => (activeKw || activeSrc || search) ? []
+      : selectForMe(activeFilteredItems, { interests, excludeKeys: trendExcludeKeys, storyKey }),
+      [activeFilteredItems, interests, trendExcludeKeys, activeKw, activeSrc, search]);
+    const forMeKeys = useMemo(() => new Set(forMeRows.flatMap(r => storyKeysOf(r.item, storyKey))), [forMeRows]);
     // The main feed excludes everything already placed above it (by title key, so
     // the same story from a different source can't slip back in).
     const dedupedFeed = useMemo(
@@ -5266,7 +5228,7 @@ function FeedPage({ cat, ctx }) {
       // scope) so the output is identical. `placed` is the feed column's precedence, highest first.
       () => composePage({
         feedItems, storyKey, onePerCluster,
-        placed: [topStoryKeys, catBreakingKeys, houstonKeys, homeDupKeys],
+        placed: [topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, homeDupKeys],
         rank: (base) => {
         if (!rankV2) return base;
         const now = Date.now();
@@ -5288,7 +5250,7 @@ function FeedPage({ cat, ctx }) {
         return out;
         },
       }).dedupedFeed,
-      [feedItems, topStoryKeys, catBreakingKeys, houstonKeys, homeDupKeys, rankV2, cat]);
+      [feedItems, topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, homeDupKeys, rankV2, cat]);
     // X3c (V6): the silent State-of-Play claim is GONE. The composer places every surface
     // explicitly, so the ≤5 clusters SoP used to withhold now flow into the feed (Latest). The
     // report marks SoP removed so the booth can confirm no hidden claim remains.
@@ -5320,7 +5282,7 @@ function FeedPage({ cat, ctx }) {
         const pub = a.source || '?'; const c = perPub[pub] || 0;
         if (c >= 2) continue;
         perPub[pub] = c + 1; set.add(a.link || a);
-        if (set.size >= 6) break;
+        if (set.size >= 5) break; // AV.2 A3: Top now is Latest's first bucket, <=5
       }
       // ADD-7.4: surface how many items the freshness guard dropped from Top now, for the ?debug report.
       if (DEBUG && typeof window !== 'undefined') { try { window.__freshness = { topNowStaleDropped: _staleDropped }; } catch {} }
@@ -5357,6 +5319,33 @@ function FeedPage({ cat, ctx }) {
       return selectAlsoMoving(pool, { storyKey, kwMatch, cat, followedTeams, trendingHas, voiceFlag });
     }, [dedupedFeed, topNowSet, cat, activeKw, activeSrc, search, rankV2, followedTeams, kwMatch, trendingHas, voiceFlagFn, voiceTiles]);
     const alsoMovingKeys = useMemo(() => new Set(alsoMovingRows.map(r => storyKey(r.item))), [alsoMovingRows]);
+    // AV.2 A3: the final ASSEMBLY — main column and rail in ONE explicit precedence pass (composeLayout):
+    // Top Stories → Top Headlines → For Me → Also Moving → Latest (Top now is Latest's first bucket).
+    // Any row whose story (rep, cluster member or same-title copy) an earlier surface placed is dropped,
+    // so a story appears once across main + rail. Filter/search views skip it (a filtered list is a list).
+    const filteredView = !!(activeKw || activeSrc || search);
+    const layout = useMemo(() => {
+      const ks = a => storyKeysOf(a, storyKey);
+      if (filteredView) return { slots: { forMe: [], alsoMoving: [], latest: feedItems }, dropped: [] };
+      return composeLayout([
+        { id: 'topStories', rows: topStoriesShown, keysOf: ks, keep: true },
+        { id: 'topHeadlines', rows: topHeadlines, keysOf: r => r.memberKeys || [r.key], keep: true },
+        { id: 'forMe', rows: forMeRows, keysOf: r => ks(r.item) },
+        { id: 'alsoMoving', rows: alsoMovingRows, keysOf: r => ks(r.item) },
+        { id: 'latest', rows: orderedFeed, keysOf: ks },
+      ]);
+    }, [filteredView, feedItems, topStoriesShown, topHeadlines, forMeRows, alsoMovingRows, orderedFeed]);
+    const forMeShown = layout.slots.forMe;
+    const alsoMovingShown = layout.slots.alsoMoving;
+    const latestAll = layout.slots.latest;
+    const latestList = latestAll.slice(0, feedLimit);
+    const topNowShownN = filteredView ? 0 : latestList.filter(a => topNowSet.has(a.link || a)).length;
+    useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.layout = { cat, forMe: forMeShown.length, alsoMoving: alsoMovingShown.length, latest: latestAll.length, topNow: topNowShownN, dropped: layout.dropped.length }; } }, [layout, cat]);
+    const loadMoreNode = latestAll.length > feedLimit
+      ? <button className="feed-load-more" onClick={() => setFeedLimit(n => n + 20)}>Load more</button>
+      : null;
+    const forMeNode = forMeShown.length ? <Suspense fallback={null}><ForYouLane rows={forMeShown} onRead={onRead} formatDate={fmtDate}/></Suspense> : null;
+    const alsoMovingNode = alsoMovingShown.length ? <Suspense fallback={null}><AlsoMoving rows={alsoMovingShown} onRead={onRead} formatDate={fmtDate}/></Suspense> : null;
 
     // X3c (V6): the COVERAGE-GAP fetch is removed — it only fed State of Play's gap rows, which no
     // longer render. (The "All top stories" page keeps its own gap logic.)
@@ -5377,11 +5366,11 @@ function FeedPage({ cat, ctx }) {
     const { railConnections } = useMemo(() => {
       // X3a: the shared used-key set is built by the pure composeUsedSet() — the feed column's
       // placed surfaces + the deduped feed — so the rail excludes everything the column placed.
-      const used = composeUsedSet({ placed: [topStoryKeys, catBreakingKeys, houstonKeys], dedupedFeed, storyKey });
+      const used = composeUsedSet({ placed: [topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys], dedupedFeed, storyKey });
       // W5: Connections is the single cross-category surface (Across MyNewsHub retired).
       const railConnections = claimConnections(railConnCandidates, used, storyKey).slice(0, 3);
       return { railConnections };
-    }, [topStoryKeys, catBreakingKeys, houstonKeys, dedupedFeed, railConnCandidates]);
+    }, [topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, dedupedFeed, railConnCandidates]);
     // W7: "Across MyNewsHub" is still LOADING while any of its source categories is fetching. While
     // loading we reserve a floor so the streaming sections (0->N) do not shove the rail; once this is
     // false the module is KNOWN and sizes to content (and renders nothing if it resolved empty).
@@ -5472,31 +5461,28 @@ function FeedPage({ cat, ctx }) {
             ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoriesShown} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (isLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
           const trending = <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/></Suspense>;
-          const forYou = interests.length > 0
-            ? <Suspense fallback={null}><ForYouLane articles={activeFilteredItems} interests={interests} excludeKeys={new Set([...trendExcludeKeys, ...catBreakingKeys])} storyKey={storyKey} onRead={onRead} formatDate={fmtDate} cap={8}/></Suspense>
-            : null;
-          // Feed split: Top now (ranked lead) → Also moving → Latest. Same data the shared feed uses.
-          const feedList = orderedFeed.filter(a => !alsoMovingKeys.has(storyKey(a))).slice(0, 20);
-          const split = rankV2 && topNowN > 0;
-          const topNowCards = split ? feedList.slice(0, topNowN) : [];
-          const latestCards = split ? feedList.slice(topNowN) : feedList;
+          // AV.2 A3: For Me + Also Moving are RAIL modules (precomputed + composed above). On wide they
+          // sit in railTop; on narrow they follow Latest in the stacked order.
+          const forMe = forMeNode;
+          const alsoMovingBlock = alsoMovingNode;
+          const feedList = latestList;
+          const split = rankV2 && topNowShownN > 0;
+          const topNowCards = split ? feedList.slice(0, topNowShownN) : [];
+          const latestCards = split ? feedList.slice(topNowShownN) : feedList;
           const card = (a, i, inLatest) => (
             <SnapshotCard key={a.link||i} a={a} meta={CATS[cat]||CATS.general} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={inLatest ? i>=3 : i>=3} lead={false} newSince={newSince.keys.has(a.link||a)} local={houstonLocalSignal(a) || /\b(louisville|kentucky)\b/i.test(a.title||'')}/>
           );
           const topNowBlock = topNowCards.length
             ? <div className="snap-feed home-topnow" data-no-swipe><span className="eyebrow feed-rank-eyebrow">Top now</span>{topNowCards.map((a,i)=>card(a,i,false))}</div>
             : null;
-          const alsoMovingBlock = (alsoMovingRows && alsoMovingRows.length)
-            ? <Suspense fallback={null}><AlsoMoving rows={alsoMovingRows} onRead={onRead} formatDate={fmtDate}/></Suspense>
-            : null;
           let _grp = null;
           const latestBlock = latestCards.length
-            ? <div className="snap-feed home-latest" data-no-swipe>{split && <span className="eyebrow feed-rank-eyebrow">Latest</span>}{latestCards.map((a,i)=>{ const g=timeGroup(a.pubDate); const show=g&&g!==_grp; if(g)_grp=g; return <Fragment key={a.link||i}>{show&&<span className="eyebrow feed-rank-eyebrow feed-time-group">{g}</span>}{card(a,i,true)}{i===2 && <XPulse topic={cc?.label||cat} variant="feed"/>}</Fragment>; })}</div>
+            ? <div className="snap-feed home-latest" data-no-swipe>{latestCards.map((a,i)=>{ const g=timeGroup(a.pubDate); const show=g&&g!==_grp; if(g)_grp=g; return <Fragment key={a.link||i}>{show&&<span className="eyebrow feed-rank-eyebrow feed-time-group">{g}</span>}{card(a,i,true)}{i===2 && <XPulse topic={cc?.label||cat} variant="feed"/>}</Fragment>; })}</div>
             : null;
           // W5: AcrossOutlets ("Across MyNewsHub") retired — Connections (the locked cross-category
           // component, in the rail) is the single cross-category surface now.
           const houston = <HoustonRow items={houstonItems} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate}/>;
-          const tail = <>{alsoMovingBlock}{latestBlock}{houston}</>;
+          const tail = <>{latestBlock}{loadMoreNode}{houston}</>;
           const loadingFeed = isLoading && !feedItems.length;
           const emptyFeed = !loadingFeed && feedItems.length === 0;
           const feedCore = loadingFeed
@@ -5509,11 +5495,12 @@ function FeedPage({ cat, ctx }) {
           if (feedCore) return isWide
             ? <>{header}{topStories}{feedCore}</>
             : <>{header}{topStories}{topHeadlinesNarrow}{feedCore}</>;
+          // AV.2 A3: main column = header → Top Stories → Latest (Top now bucket first, then time
+          // groups) → Load more. Narrow appends the stacked rail order: For Me → Also Moving → Trending
+          // (Connections follows in the stacked sidebar).
           return isWide
-            ? <>{header}{topStories}{topNowBlock}{forYou}{tail}</>
-            /* A2 phone order: Top Stories → Top Headlines (≤5, Show more) → Top now/Latest → For You →
-               Trending → (Connections, in the stacked rail). */
-            : <>{header}{topStories}{topHeadlinesNarrow}{topNowBlock}{forYou}{trending}{tail}</>;
+            ? <>{header}{topStories}{topNowBlock}{tail}</>
+            : <>{header}{topStories}{topHeadlinesNarrow}{topNowBlock}{tail}<div className="rail-stack">{forMe}{alsoMovingBlock}{trending}</div></>;
         })()}
 
 
@@ -5536,17 +5523,6 @@ function FeedPage({ cat, ctx }) {
           <Suspense fallback={null}>
             <SmartBriefCard fetchNewsletters={fetchNewsletters} isOwner={!!signedIn} max={8}/>
           </Suspense>
-        )}
-
-        {/* AI4.2 / U4b-lite: DEVELOPING + TRENDING. On WIDE they live in the right rail (railTop);
-            on NARROW there is no rail, so they render inline here, Developing → Trending, matching
-            Home's narrow layout. Newest core items + the category-scoped trending rows. */}
-        {!homeMain && !isWide && !activeKw && !activeSrc && !search && (
-          <>
-            <Suspense fallback={null}>
-              <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/>
-            </Suspense>
-          </>
         )}
 
         {/* U1: the dead Home Top Stories / Trending / For You / Houston shared paths (T1 moved Home
@@ -5669,28 +5645,39 @@ function FeedPage({ cat, ctx }) {
                   {/* AG2: "Right now across outlets" glance — at a glance, what each top outlet leads
                       with. Lazy; only on the main category view (not keyword/source/search). */}
                   {/* W5: AcrossOutlets retired here too — see Connections in the rail. */}
-                  {(()=>{ const feedList = (activeKw||activeSrc||search ? feedItems.slice(0,20) : orderedFeed.filter(a=>!alsoMovingKeys.has(storyKey(a))).slice(0,20)); let _lastGrp=null; return feedList.map((a,i)=>{
+                  {(()=>{ const feedList = latestList; const topNowN = topNowShownN; let _lastGrp=null; return feedList.map((a,i)=>{
                     const showSplit = !activeKw && !activeSrc && !search && rankV2 && topNowN > 0;
                     // AQ10.3: break the Latest wall with coarse time-group dividers. Only within the
                     // Latest flow (after Top now); the first Latest row sits under the "Latest" label,
                     // so a divider shows only when the group CHANGES below it.
                     const inLatest = !showSplit || i>=topNowN;
                     const grp = inLatest ? timeGroup(a.pubDate) : null;
-                    const showGrp = grp && grp!==_lastGrp && !(showSplit && i===topNowN);
+                    const showGrp = grp && grp!==_lastGrp;
                     if (inLatest && grp) _lastGrp = grp;
                     return (
                     <Fragment key={a.link||i}>
                       {showSplit && i===0 && <span className="eyebrow feed-rank-eyebrow">Top now</span>}
-                      {/* AG3: "Also moving" sits under Top now, before Latest (lazy). */}
-                      {showSplit && i===topNowN && <Suspense fallback={null}><AlsoMoving rows={alsoMovingRows} onRead={onRead} formatDate={fmtDate}/></Suspense>}
-                      {showSplit && i===topNowN && <span className="eyebrow feed-rank-eyebrow">Latest</span>}
+                      {/* AV.2 A3: Also Moving moved to the rail; after the Top now bucket the time groups
+                          ("Last hour" / "Earlier today" / "Yesterday") label the Latest stream. */}
                       {showGrp && <span className="eyebrow feed-rank-eyebrow feed-time-group">{grp}</span>}
                       <SnapshotCard a={a} meta={CATS[cat]||CATS.general} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={i>=3} lead={false} newSince={newSince.keys.has(a.link||a)} local={houstonLocalSignal(a) || /\b(louisville|kentucky)\b/i.test(a.title||'')}/>
                       {i===2 && <XPulse topic={cc?.label||cat} variant="feed"/>}
                     </Fragment>
                     );
                   }); })()}
+                  {!activeKw && !activeSrc && !search && loadMoreNode}
                  </div>
+            )}
+            {/* AV.2 A3: NARROW (<1101) stacked rail order after Latest: For Me → Also Moving → Trending
+                (Connections follows in the stacked sidebar). On wide these live in railTop. */}
+            {!homeMain && !isWide && !activeKw && !activeSrc && !search && (
+              <div className="rail-stack">
+                {forMeNode}
+                {alsoMovingNode}
+            <Suspense fallback={null}>
+              <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/>
+            </Suspense>
+              </div>
             )}
 
             {/* Pop culture sub-tab web results */}
@@ -5816,12 +5803,13 @@ function FeedPage({ cat, ctx }) {
             onTopicOpen={label => navigate(cat, 'topic', teamSlug(label))}
             isTopicFollowed={isTopicFollowed} toggleTopic={toggleTopic}
             railTop={isWide && !activeKw && !activeSrc && !search ? (
-              /* U4b-lite: Developing → Trending lead the right rail on Home AND every category page
-                 (was Home-only) — so a category rail reads Developing → Trending → Connections, and
-                 category-scoped Trending is NOT collapsed on Energy (U3 item 4). Narrow screens get
-                 these inline in the column below instead (same as Home). */
+              /* AV.2 A3: the right rail on Home AND every category page reads Top Headlines → For Me →
+                 Also Moving → Trending → Connections (empty modules render nothing). Narrow screens
+                 stack the same modules after Latest instead. */
               <>
                 <TopHeadlines rows={topHeadlines} onRead={onRead} pendingCount={thPending} onShowPending={() => setThBump(b => b + 1)}/>
+                {forMeNode}
+                {alsoMovingNode}
                 <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={trendExcludeKeys} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/></Suspense>
               </>
             ) : null}
@@ -7417,7 +7405,7 @@ export default function App() {
                 </Suspense>
               )}
               {tab==='sports'&&<Suspense fallback={<SportsSkeleton/>}><SportsPage ctx={{
-                tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams,
+                tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests,
                 activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated,
                 pendingNew, recommended, search, sorted,
                 setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch,
@@ -7431,7 +7419,7 @@ export default function App() {
               }}/></Suspense>}
               {/* M1: the phone Home is a dedicated sectioned surface. Desktop/iPad (and any
                   active filter/search) keep the existing FeedPage render unchanged. */}
-              {tab==='general' && (isMobile || ipadSections) && !search && !activeKw && !activeSrc
+              {tab==='general' && ((PHONE_SECTIONED_HOME && isMobile) || ipadSections) && !search && !activeKw && !activeSrc
                 ? <Suspense fallback={<div className="page mobile-home" style={{minHeight:'100vh'}} aria-busy="true"/>}><MobileHome ctx={{
                     arts, breakingItems, loadCat, loading, lastUpdated, onRead, onSave, isSavedFn,
                     setChatContext, navigate, openCustomize, feeds, feedHealth,
