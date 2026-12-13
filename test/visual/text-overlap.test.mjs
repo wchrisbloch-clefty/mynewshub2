@@ -37,7 +37,11 @@ async function run(w,h,route,dark) {
       }
       return false;
     };
-    const vis = el => { const s=getComputedStyle(el); if(s.display==='none'||s.visibility==='hidden'||+s.opacity<0.1) return false; const r=el.getBoundingClientRect(); if(r.width<=1||r.height<=1) return false; return !clippedOut(el); };
+    // AV.2: content inside an OFF-SCREEN `content-visibility:auto` ancestor is skipped by the browser
+    // (not painted; the ancestor is laid out at its contain-intrinsic-size placeholder), so its
+    // children's rects are not a visual overlap. On-screen it re-lays out at its real size.
+    const cvSkipped = el => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { if (getComputedStyle(p).contentVisibility === 'auto') { const r = p.getBoundingClientRect(); if (r.top >= innerHeight || r.bottom <= 0) return true; } } return false; };
+    const vis = el => { const s=getComputedStyle(el); if(s.display==='none'||s.visibility==='hidden'||+s.opacity<0.1) return false; const r=el.getBoundingClientRect(); if(r.width<=1||r.height<=1) return false; return !clippedOut(el) && !cvSkipped(el); };
     // text-bearing leaves: has non-space text, and no child ELEMENT carrying its own visible text
     const leaves=[];
     const all=document.querySelectorAll('.hub *');

@@ -6,7 +6,7 @@ import { marketMode, marketSession } from '../../src/modules/market/quote-cache.
 import { importanceScore, pickHero } from '../../src/modules/importance/index.js';
 import { clusterStories } from '../../src/modules/clustering/index.js';
 import { qualifyBreaking } from '../../src/modules/breaking/index.js';
-import { developingItems } from '../../src/modules/developing-rail/select.js';
+import { selectTopHeadlines } from '../../src/modules/top-headlines/select.js'; // AV.2 A2: Developing retired → Top Headlines
 import { movesInjuries } from '../../src/modules/sports/rail-select.js';
 import { findConnections } from '../../src/modules/connections/connections.js';
 import { rankOf } from '../../src/modules/ranking/rank.js';
@@ -75,7 +75,7 @@ ok(!/odds|picks/i.test(brkTitles), 'Breaking EXCLUDES the NFL-odds listicle');
 ok(!/pleads|charged|trial/i.test(brkTitles), 'Breaking EXCLUDES the case follow-up (<5 core)');
 ok(!/Mestemaker/i.test(brkTitles), 'Breaking EXCLUDES the sports item (News strip is hard-news cats only)');
 
-console.log('\n── 5e developing serious-only ──');
+console.log('\n── 5e Top Headlines (was Developing) serious-only ──');
 const isCore = s => rankOf(s) === 'core';
 const devPool = [
   ...clus('Blasts at Serbian arms plant kill 11, injure more than 1,600', 4, 0.5, 'general'),
@@ -84,7 +84,7 @@ const devPool = [
   ...clus('Astros add bullpen depth with trade', 2, 0.6, 'sports'),
   { title: 'NFL live updates: Sunday Week 15 scores and highlights', source: 'ESPN', pubDate: iso(0.2), cat: 'sports', link: 'https://ex.com/live' },
 ];
-const dev = developingItems(devPool, { now, maxAgeMin: 90, max: 5, isCore, keyOf: storyKey });
+const dev = selectTopHeadlines(devPool, { now, lane: 'general', max: 8, isCore, keyOf: storyKey });
 const devTitles = dev.map(d => d.title).join(' || ');
 ok(/Serbia|blast/i.test(devTitles), 'Developing keeps the Serbia hard-news cluster');
 ok(!/Texans|Rockets|Astros/i.test(devTitles), 'Developing drops the routine sports clusters (need ≥6 core + hard news)');

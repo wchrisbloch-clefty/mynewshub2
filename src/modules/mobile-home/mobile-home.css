@@ -127,17 +127,6 @@
    case and bounded in the 0-/2-image cases. Once committed, the block SIZES TO CONTENT — no floor,
    so there is no blank gap whatever the image count. */
 .mh-topstories-loading{min-height:500px;}
-/* Breaking is conditional; reserve its slot only while General is still loading so it does not
-   shove content when it arrives, then it collapses if there is nothing breaking. T1: sized to the
-   one-line strip (~2 rows) — the old 300px reserve was for the retired breaking CARD and collapsing
-   it to the lean strip was the Home CLS. */
-.mh-breaking{min-height:0;} /* collapses to 0px when nothing is breaking (Batch T). */
-/* Z1: the breaking slot is reserved at its PREDICTED row count so the committed strip fills the
-   reserve instead of shoving Top stories. A .mh-brk-row is 36px (7+7 padding + ~22 line). */
-.mh-breaking-n1{min-height:36px;}
-.mh-breaking-n2{min-height:72px;}
-.mh-breaking-n3{min-height:108px;}
-
 /* Live scores strip — ActiveScoresBar styles itself (.home-scores); just spacing. */
 .mh-scores{min-height:0;}
 .mh-scores:empty{display:none;}
@@ -150,25 +139,6 @@
   border:1px solid var(--border);border-radius:var(--radius);cursor:pointer;
   font-family:var(--font-sans);font-size:var(--fs-body);font-weight:700;color:var(--text2);}
 .mh-edit-sections:active{background:var(--border);}
-
-/* S4: the breaking block under the lead is breaking ROWS only — hide its "State of Play" header
-   so it doesn't duplicate the ranked State of Play card below (each row's red "BREAKING" word is
-   the label). The ranked card (.mh-sop) keeps the header. */
-.mh-breaking .sop-head{display:none;}
-
-/* T1: one-line breaking strip under the lead. Red BREAKING word (no dot) + 1-line ellipsised
-   headline + age, on a single row; the whole row opens the story (>=44px hit via ::after). */
-.mh-brk-strip{display:flex;flex-direction:column;}
-.mh-brk-row{position:relative;display:flex;align-items:center;gap:8px;width:100%;min-height:36px;
-  padding:7px 0;background:none;border:none;border-bottom:1px solid var(--border2);text-align:left;
-  cursor:pointer;font-family:inherit;}
-.mh-brk-row:last-child{border-bottom:none;}
-.mh-brk-row::after{content:'';position:absolute;inset:-4px 0;} /* 44px effective tap target */
-.mh-brk-tag{flex-shrink:0;color:var(--red);font-family:var(--font-sans);font-weight:700;
-  font-size:var(--fs-eyebrow);text-transform:uppercase;letter-spacing:0.06em;}
-.mh-brk-title{flex:1;min-width:0;font-family:var(--font-serif);font-weight:600;font-size:var(--fs-body);
-  color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;} /* AA2: story headline = serif */
-.mh-brk-age{flex-shrink:0;font-size:var(--fs-meta);color:var(--text3);white-space:nowrap;}
 
 /* Z4: "N new stories" pill on the phone Home — FIXED (out of flow) so its appearance during a
    staged refresh shifts nothing. Overrides the in-flow sticky base (.new-stories-pill). */
