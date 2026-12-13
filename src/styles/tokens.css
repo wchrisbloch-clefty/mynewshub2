@@ -21,8 +21,8 @@
 
   /* ── LIGHT (primary) — S12: CRISP WHITE canvas (was pearl #f4f4f2), white cards separated by
      the 1px --border, near-black ink. Dark mode is unchanged (its tokens live under .dark). ── */
-  --bg:#f4f4f2;          /* AR6.3 surface tiers: faint off-white PAGE so white cards/modules read as a raised tier (hierarchy, not flat white). Dark already tiers (bg #0b0b0c vs surface #141416). */
-  --surface:#ffffff;     /* clean white card — now decisive against the off-white page */
+  --bg:#ffffff;          /* AV.2 A1: WHITE DOMINATES — the page, the main column and every rail module are the same white; modules are separated by 1px hairlines, never by a tinted page (was AR6.3 off-white #f4f4f2). Off-white (--surface2) is only for chips, hover, inputs and skeletons. */
+  --surface:#ffffff;     /* A1: identical to --bg — one surface tone */
   --surface2:#ededea;    /* subtle raised / hover */
   --border:#d8d8d4;      /* hairline divider (1.30:1 on canvas — visible but quiet) */
   --border2:#e6e6e3;     /* faintest divider */
@@ -113,7 +113,7 @@
   --wash-warm:#fffbeb;--wash-cool:#f0f9ff;--wash-pink:#fdeff5;
   --brand-linkedin:#0a66c2;--brand-instagram:#e1306c;--brand-reddit:#ff4500;--brand-hn:#ff6600;
   --black:#000;--gray-mid:#9ca3af;--line-muted:#cbd5e1;--accent-pink:#db2777;--accent-deep:#1e2d42;--accent-brown:#7c2d12;--chat-text:#444;--chat-surface:#222;
-  --rail-gap:12px;   /* L4: the ONE vertical gap between right-rail modules */
+  --rail-gap:24px;   /* L4: the ONE vertical gap between right-rail modules */
   /* Minimal shadow — structure comes from hairlines, not elevation. */
   --shadow-sm:0 1px 2px rgba(17,17,19,0.04);
   --shadow-md:0 2px 10px rgba(17,17,19,0.06);
@@ -137,7 +137,7 @@
 .dark{
   color-scheme: dark;  /* N2: match native controls/scrollbars to the dark theme */
   /* ── DARK (first-class) — near-black canvas, pearl text (not pure #fff) ── */
-  --bg:#0b0b0c;          /* near-black canvas */
+  --bg:#141416;          /* A1: one surface tone in dark too (was #0b0b0c canvas under #141416 cards) */
   --surface:#141416;     /* raised surface */
   --surface2:#1b1b1f;    /* hover / raised-2 */
   --border-strong:#44444b; /* U2: hover edge in dark — one step LIGHTER than --border (#2e2e33) */

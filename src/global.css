@@ -778,9 +778,12 @@ body:not(.dark) .pill-bar{
    StateOfPlay.css, was still drawing the outer card). When StateOfPlay renders nothing (fewer than
    3 ranked rows and no breaking) the wrapper is empty and collapses completely — no border, no
    reserved height, no gap (T4: never an empty box). */
+/* AV.2 A1/A3: ONE rail container style for every module — flat on the white page, a 1px top
+   hairline, 16px padding above the label, 24px (--rail-gap) between modules. No boxed white card on a
+   tinted page, no shadow. (.dev-rail / .almv adopt the same rule in their own CSS.) */
 .sidebar-section{
-  border:1px solid var(--border);border-radius:8px;background:var(--surface);
-  padding:12px 14px;min-width:0;
+  border:none;border-top:1px solid var(--border);border-radius:0;background:transparent;
+  padding:var(--s3) 0 0;min-width:0;
 }
 .sidebar-sop{min-width:0;}
 /* V6: when State of Play has no rows the wrapper is empty — it keeps its reserved height (the Q4
@@ -3246,6 +3249,8 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .toh-why-inline{color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:0.04em;font-size:var(--fs-label);}
 /* over a photo the meta line is white; keep the why legible there (on-media), accent on surface cards. */
 .toh-card-lead .toh-why-inline{color:var(--on-media);}
+/* A1: a no-image lead is ink on white — the why chip returns to the accent text (was white-on-white). */
+.toh-card-lead.toh-card-noimg .toh-why-inline{color:var(--accent);}
 /* G7f item 2: no-image lead — typographic (D5 style), NOT a giant watermark. Surface
    card, small-caps source kicker + oversized serif headline in ink. */
 .toh-card-noimg{background:var(--surface);border:1px solid var(--border);}
