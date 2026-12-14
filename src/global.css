@@ -507,7 +507,8 @@ body:not(.dark) .pill-bar{
 /* Review item 5: category header below the lead on mobile (desktop keeps it on top).
    Two-class selectors so these beat the base .page-header-row{display:flex} rule. */
 .page-header-row.phr-mobile{display:none;}
-@media(max-width:640px){ .sop-mobile{display:block;margin:4px 0 8px;} .sop-hide-mobile{display:none;} .page-header-row.phr-desktop{display:none;} .page-header-row.phr-mobile{display:flex;} }
+@media(max-width:640px){ .sop-mobile{display:block;margin:4px 0 8px;} .sop-hide-mobile{display:none;} } /* AV.2 A6 (D10): ONE page header at the top on every width — the phone used to hide it and repeat a
+   second copy INSIDE the feed below Top Stories, which read as a second page ("Energy rendered two structures"). */
 /* State of Play lives in the sidebar on desktop; the main-column hoisted copy is
    hidden here and only shown ≤1100px (see the single-column media block). */
 .sop-hoist{display:none;}
@@ -3614,3 +3615,10 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 @media(max-width:640px){ .mobile-logo-sub{display:none;} }
 @media(max-width:400px){ .mobile-refresh-btn{display:none;} .mobile-actions{gap:4px;} }
 @media(max-width:380px){ .mobile-actions{gap:2px;} }
+.gn-card-img:empty{display:none;} /* AV.2 A6 (D9-2): a grid card with no real image collapses its slot */
+/* AV.2 A6: the page header now shows on phones too — its "N sources unavailable" status pill stays a
+   short pill (conformance) with a ≥44px touch target from an invisible ::after, and the header ≤48px. */
+.page-header-row .feed-degraded{min-height:0;position:relative;}
+.page-header-row .feed-degraded::before{content:'';position:absolute;inset:-12px -2px;} /* ::before — the hit area every scanner credits */
+.page-header-row .page-header{display:inline-flex;align-items:center;flex-wrap:nowrap;white-space:nowrap;min-width:0;overflow:hidden;} /* A6: label + "Updated …" on ONE line — the phone header stays ≤48px */
+@media(max-width:640px){ .page-header-row:has(.feed-degraded) .last-updated-label{display:none;} } /* A6: labels fit or drop — the refresh icon (aria-label carries the time) stays */

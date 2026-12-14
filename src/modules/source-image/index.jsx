@@ -25,9 +25,12 @@ function logImageReject(src, reason, w, h) {
   try { window.__dbg = window.__dbg || {}; (window.__dbg.imageRejects = window.__dbg.imageRejects || []).push({ src: String(src || '').slice(0, 120), reason, w, h }); } catch { /* */ }
 }
 
-export function SourceImage({ src, alt = '', variant = 'row', className = '', source = '', cat = '' }) {
+export function SourceImage({ src, alt = '', variant = 'row', className = '', source = '', cat = '', onFail = null }) {
   const usable = hasUsableImage(src);
   const [failed, setFailed] = useState(!usable);
+  // AV.2 A6 (D9-1): tell the caller the image failed, so a hero can switch to its WHITE text layout
+  // instead of keeping a 360px dark placeholder field.
+  useEffect(() => { if (failed && onFail) onFail(); }, [failed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setFailed(!usable); }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
   // V2.1 image guard: a slot image must be a real content photo. Reject (→ no-image fallback / text
   // row) a blank/404, one under 400px wide, or one whose aspect ratio is outside 1.2–2.4 (logos,

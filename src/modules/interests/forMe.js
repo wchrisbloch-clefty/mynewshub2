@@ -3,6 +3,7 @@
 // topics / teams / places / keywords, fresh within 72 h, each with the interest that matched it
 // ("because you follow X"). Muted interests never surface. Empty → [] (the module hides).
 import { interestBoost } from './model.js';
+import { BETTING_RE } from '../lanes/index.js';
 
 // articles: candidate items (cluster reps). opts.excludeKeys: keys a higher-precedence surface placed.
 // opts.extraMatch(a) → label|null: an additional follow source (e.g. Sports followed teams).
@@ -15,6 +16,7 @@ export function selectForMe(articles, { interests = [], excludeKeys, storyKey, n
   const out = [];
   for (const a of articles || []) {
     if (!a || !a.title) continue;
+    if (BETTING_RE.test(a.title)) continue; // AV.2 A6: betting never rides a follow into the rail
     const k = key(a);
     if (ex.has(k) || seen.has(k)) continue;
     const t = a.pubDate ? new Date(a.pubDate).getTime() : NaN;

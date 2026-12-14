@@ -4,7 +4,7 @@
 import { rankTrendingEntities } from './entities.js';
 import './TrendingEntities.css';
 
-export function TrendingEntities({ items = [], label = 'Trending', onOpen, max = 6 }) {
+export function TrendingEntities({ items = [], label = 'Trending', onOpen, max = 5 }) {
   const rows = rankTrendingEntities(items, { max });
   if (rows.length < 2) return null; // not worth a module for <2
   return (
@@ -15,7 +15,8 @@ export function TrendingEntities({ items = [], label = 'Trending', onOpen, max =
           <button key={r.key} className="trend-ent-row" onClick={() => onOpen && onOpen(r.key)} title={r.term}>
             <span className="trend-ent-rank" aria-hidden="true">{i + 1}</span>
             <span className="trend-ent-term">{r.term}</span>
-            <span className="trend-ent-bar" aria-hidden="true"><span className={`trend-ent-fill w${Math.max(1, Math.round(r.weight * 10))}`}/></span>
+            {/* AV.2 A6: the REAL mention count (a thin bar of 2-vs-3 stories carried no information) */}
+            <span className="trend-ent-count">{r.count} stories</span>
           </button>
         ))}
       </div>
