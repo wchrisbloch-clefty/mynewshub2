@@ -1,6 +1,6 @@
 # Batch AV.2 + AW — report
 
-Status: **Round 2 in progress — A1, A2, A3, J1a, J1b, J1c, J2, A4a, A4b merged.** **Next unit: A5** (D8 chrome: ticker → nav → scores strip on Home/Sports only, same position; merge the iPad-portrait tool nav + chip bar; headerHeight ≤124 — measured Home 140/194/155; phone header clipping + "Daily briefing" overlap; th-pill 44; theme toggle → Account menu; Trending ⋯ 60%), then A6, B3 remainder, B5, B6, B7, B8, C.
+Status: **Round 2 in progress — A1–A3, J1a–J1c, J2, A4a, A4b, A5 merged.** **Next unit: A6** (D9 + D10: Sports text hero when no image, no grey thumbnail placeholders, summary≠headline, remove the middle My Teams list with the 5-point guarantee, one TeamLogo incl. chips + phone score cards, betting demotion beats team boost incl. For Me, Trending entity stoplist, Energy double structure), then B3 remainder, B5, B6, B7, B8, C.
 
 ## Units
 | unit | PR | squash SHA | bundle gz9 (initial JS) | acceptance | prod |
@@ -14,13 +14,14 @@ Status: **Round 2 in progress — A1, A2, A3, J1a, J1b, J1c, J2, A4a, A4b merged
 | J2 Energy TH + Trending (D5, D6, B4) | [#196](https://github.com/wchrisbloch-clefty/mynewshub2/pull/196) | `bf77545` | 155,775 → 155,871 (+0.06%) | energy-j2: Energy All + 9 sub-tabs TH ≥3 rows, 0 dupes incl. Trending (1366/390); rail-assembly-a3 counts Trending; trending-j2: American Pie → Pop Culture, suffix stripped, Game Awards ×2 → 1, HN gated; text hero line-clamp 3 | deploy ✔; visual NEEDS-BOOTH |
 | A4a Standard row (D7 rows/actions) | [#198](https://github.com/wchrisbloch-clefty/mynewshub2/pull/198) | `840661f` | 155,871 → 152,131 (−2.4%) | rows-a4a: Home/Energy/Sports × 1366/820/390 rows 66 px (1-line) / 85 px (2-line) ≤88 (was 143/196), no gap, actions on the meta line, ≥44 effective; FeedCard deleted (Sports + Saved use the shared row) | deploy ✔; visual NEEDS-BOOTH |
 | A4b rail density / header / strip (D7) | [#200](https://github.com/wchrisbloch-clefty/mynewshub2/pull/200) | `94793a1` | 152,131 → 152,137 (+6 B) | density-a4b: 1366 main rows above fold 9/8/6, rail rows 8/6/6 (Home/Energy/Sports), rail rows ≤61 px, modules ≤5 rows, gaps ≤32, page header 44, ghost Customize; headerHeight 140/194/155 (Home) → A5 | deploy ✔; visual NEEDS-BOOTH |
+| A5 chrome consistency (D8) | [#202](https://github.com/wchrisbloch-clefty/mynewshub2/pull/202) | `e4ed1f0` | 152,137 → 152,290 (+0.10%) | chrome-a5: one order ticker → nav → strip (Home = Sports offset 74/140/91); headerHeight 74/120/79 (was Home 140/194/155) ≤124; status chips, cards 176 px, edge ≥11 px; theme toggle in Account; phone header fits 390/375; ticker gap closed; phone sticky 79 | deploy ✔; visual NEEDS-BOOTH |
 | A4 space | — | | | | |
 | A5 chrome | — | | | | |
 | A6 sports cleanup | — | | | | |
 | B1–B8 | — | | | | |
 | C1–C4 | not started (gated on A+B merged, sweep green, context <60%) | | | | |
 
-Cumulative initial JS: **152,137 B** (cap 179,617; pre-AQ 189,070). `ls api | wc -l` = 12.
+Cumulative initial JS: **152,290 B** (cap 179,617; pre-AQ 189,070). `ls api | wc -l` = 12.
 
 ## Browser-suite baseline
 Clean main 12d5002: 14 pre-existing failures (alt-governance, contrast, counts-sweep-w1, empty-box, fixed-overlap, hero-ap4, images-ap3, metric-images-t5, my-teams-list-v1d, p5-sports-index, sop-up-front, top-stories-images-s1, type-scale-aq9, type). After A2: 13 (contrast fixed by A1); after every Round-2 unit through A4b: the same 13 (A4b's 2 spec-encoding tests updated and re-run individually → PASS); no new failure (J1b fixed a real text-hero contrast bug and a report null it exposed).
@@ -56,8 +57,8 @@ All acceptance numbers are PASS on MOCKED fixtures (Playwright, real render). Sa
 | D4 phone vs iPad hero | **FIXED / diagnosed** (J1b #192) | one composer since A3; same data → same hero at 1366/820/390 (Playwright). Booth split = two loads 6 min apart + D1 inflation (soccer league feeds as 6 outlets). |
 | D5 Energy Top Headlines / Trending used-set | **FIXED** (J2 #196) | root causes: TH needed ≥2 outlets (Energy is single-outlet trade press) → `fillTo:3` on category lanes; Trending exclusion keyed `storyKey(string)` = '' → never fired; now `layout.used`. `energy-j2` 20/20 PASS (MOCKED) |
 | D6 Trending junk | **FIXED** (J2 #196) | `trending-j2` PASS (MOCKED); live signals NEEDS-DEVICE (egress-blocked) |
-| D7 space | PARTIAL (A4a #198 + A4b #200) → A5 | rows 66/85 px (≤88), rail rows ≤61, ≥6+≥6 above fold, page header 44, hero ≤261 ✔; **headerHeight still 140/194/155 on Home** (scores strip in chrome, iPad two nav rows) → A5 |
-| D8 chrome order, phone header clipping, th-pill 44 | OPEN → A5 | |
+| D7 space | **FIXED** (A4a #198, A4b #200, A5 #202) | rows 66/85 px ≤88; rail rows ≤61; ≥6 main + ≥6 rail rows above y=892 (Home/Energy/Sports); page header 44; hero ≤261; headerHeight 74/120/79 ≤124 (MOCKED) |
+| D8 chrome order, phone header clipping, th-pill 44 | **FIXED** (A5 #202) | `chrome-a5` PASS (MOCKED): one order, same strip offset Home/Sports, status chips, theme in Account, phone 390/375 no clipping, th-pill + ⋯ ≥44; live ESPN status fields NEEDS-DEVICE |
 | D9 Sports cleanup | PARTIAL (J1c) → A6 | item 5 (junk in Sports hero/grid/Top Headlines) and betting-never-leads done in J1c; items 1–4, 6 remain for A6 |
 | D10 phone logos, Energy double structure, hero clamp | PARTIAL (J2) → A6 | hero clamp FIXED (line-clamp 3 + ellipsis); phone score-card logos and the Energy double structure remain for A6 |
 | D11 card grammar | PARTIAL (A4a) → B6 | rows: no +FOLLOW / byline / topic tag / "Perspectives ›" / Full Story ↗ (FeedCard deleted); ⋯ overflow, chip styles ≤2, dashed X Pulse, "IN YOUR L…" label, 12 px meta → B6 |
