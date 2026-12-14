@@ -12,6 +12,9 @@ const STOP = new Set([
   'team', 'teams', 'coach', 'coaches', 'league', 'match', 'matchup', 'standings', 'schedule',
   'news', 'update', 'report', 'rankings', 'ranking', 'poll', 'odds', 'score', 'scores', 'today',
   'win', 'loss', 'wins', 'losses', 'vs', 'draft', 'trade', 'star', 'stars',
+  // AV.2 A6 (D9 Trending): broadcast / listing words are never a trending entity.
+  'time', 'live', 'stream', 'live stream', 'tv', 'channel', 'tv channel', 'highlights', 'preview', 'recap',
+  'watch', 'how to watch', 'kickoff', 'tipoff', 'final', 'halftime', 'weekend', 'tonight',
 ]);
 
 const norm = s => String(s || '').toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
@@ -23,7 +26,8 @@ function entitiesOf(title) {
   const text = String(title || '');
   const multi = /\b([A-Z][a-zA-Z0-9.&'-]+(?:\s+[A-Z][a-zA-Z0-9.&'-]+)+)\b/g;
   let m; const covered = [];
-  while ((m = multi.exec(text))) { const p = norm(m[1]); if (p && ![...STOP].some(s => p === s)) { out.push(p); covered.push(p); } }
+  // A6: a phrase made only of stop words ("Live Stream", "Tv Channel") is not an entity either.
+  while ((m = multi.exec(text))) { const p = norm(m[1]); if (p && !STOP.has(p) && !p.split(' ').every(w => STOP.has(w))) { out.push(p); covered.push(p); } }
   const single = /\b([A-Z][a-zA-Z]{3,})\b/g;
   while ((m = single.exec(text))) {
     const w = norm(m[1]);

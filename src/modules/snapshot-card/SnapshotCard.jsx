@@ -103,6 +103,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
           <span className="snap-foot-left">
             {!lead && newSince && <span className="snap-new-dot" aria-hidden="true" title="New since your last visit"/>}
             {!lead && local && <span className="snap-local" title="Local story" aria-label="Local">●</span>}
+            {!lead && a._favTeam && <span className="snap-fav" title={`Your team: ${a._favTeam}`}>★ {a._favTeam}</span>}{/* A6 guarantee 1 */}
             {!lead && <span className="snap-source">{outletFamily(a.source, a.title) || a.source}</span>}
             {!lead && a.isAlert && <span className="snap-live">● LIVE</span>}
             {!lead && persp && <span className={`snap-persp snap-persp-${persp}`}>{perspLabel}</span>}

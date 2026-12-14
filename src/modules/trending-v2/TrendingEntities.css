@@ -11,3 +11,6 @@
 /* W8/W3: bucketed widths (no inline style, respects the token ratchet). */
 .trend-ent-fill.w1{width:10%;} .trend-ent-fill.w2{width:20%;} .trend-ent-fill.w3{width:30%;} .trend-ent-fill.w4{width:40%;} .trend-ent-fill.w5{width:50%;}
 .trend-ent-fill.w6{width:60%;} .trend-ent-fill.w7{width:70%;} .trend-ent-fill.w8{width:80%;} .trend-ent-fill.w9{width:90%;} .trend-ent-fill.w10{width:100%;}
+
+/* AV.2 A6: the row ends with the real story count instead of a near-identical bar. */
+.trend-ent-count { margin-left: auto; flex: 0 0 auto; font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); font-variant-numeric: tabular-nums; }

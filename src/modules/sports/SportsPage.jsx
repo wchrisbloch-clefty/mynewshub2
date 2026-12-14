@@ -12,15 +12,15 @@ import { TrendingEntities } from '../trending-v2/TrendingEntities'; // W2: Sport
 import { SportsRail, MovesModule } from './SportsRail'; // W3/X1: Sports sidebar (Moves · Trending · Connections · My Teams)
 import { fetchTeamLogos } from './team-logos'; // X1: real followed-team logos, resolved independently of today's games
 import { findConnections } from '../connections/connections'; // X1: Connections module in the sports rail (only when real)
-import { StateOfPlay, selectStateOfPlay } from '../state-of-play';
-import { strictEligible } from '../ranking'; // AI1.1: fan hot-takes can't lead Sports SoP
+import { StateOfPlay } from '../state-of-play';
 import { SnapshotCard } from '../snapshot-card';
 import { XPulse } from '../x-pulse';
 import { dbgRender, dbgMount, DEBUG } from '../debug';
 import { isPromoItem } from '../breaking'; // K3: promo filter for the team wide/gap scans
 import { CatIcon, SHOW_CHIP_ICONS } from '../cat-icon'; // U3: one quiet chip-icon treatment (off in Batch U)
 import { selectTopHeadlines } from '../top-headlines/select.js';
-import { laneVerdict } from '../lanes/index.js'; // AV.2 J1c: junk never leads Sports // AV.2 A2: Top Headlines (sports lane) replaces Breaking-in-sports
+import { laneVerdict, BETTING_RE } from '../lanes/index.js'; // AV.2 J1c: junk never leads Sports
+import { dekIsRedundant } from '../../../lib/titles.js'; // AV.2 A6: summary never repeats the headline // AV.2 A2: Top Headlines (sports lane) replaces Breaking-in-sports
 import { TopHeadlines } from '../top-headlines/TopHeadlines.jsx';
 import { isCore } from '../ranking/rank.js';
 import { sameStory } from '../clustering/index.js';
@@ -158,6 +158,8 @@ export function SportsPage({ ctx }) {
     // AV.2 A2: Breaking-in-sports is retired — Top Headlines (sports lane) is computed below, after the
     // hero + grid are known, so it can exclude them (one story, one place).
     const [isWide, setIsWide] = useState(wideMQ);
+    // AV.2 A6 (D9-1): the hero whose image FAILED (404/blank/logo) renders as the white text hero.
+    const [heroImgFailedFor, setHeroImgFailedFor] = useState('');
     // AV.2 A3: Sports Latest never ends early — "Load more" adds 20 rows (resets on league/team change).
     const [sportsLimit, setSportsLimit] = useState(30);
     useEffect(() => { setSportsLimit(30); }, [sportTab, activeTeam]);
@@ -267,6 +269,17 @@ export function SportsPage({ ctx }) {
       { now: Date.now(), cat: 'sports', keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: false },
       { storyKey, usableImage: hasUsableImage, now: Date.now() });
     const lead = (_heroPick && _heroPick.hero) || leadPool.find(a => a.img) || leadPool[0] || sportItems[0] || null;
+    const heroHasImg = !!lead && hasUsableImage(lead.img) && heroImgFailedFor !== (lead.link || lead.title);
+    const setHeroImgFailed = () => lead && setHeroImgFailedFor(lead.link || lead.title);
+    // AV.2 A6 (D9-3): a summary that repeats the headline (≥0.8 token overlap) is hidden, and a trailing
+    // source name ("… Miami NBC Sports") is stripped.
+    const heroDesc = (() => {
+      if (!lead || !lead.desc) return '';
+      let d = String(lead.desc).trim();
+      const src = String(lead.source || '').trim();
+      if (src) d = d.replace(new RegExp(`\\s*[-–—|·]?\\s*${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i'), '').trim();
+      return d && !dekIsRedundant(lead.title, d) ? d : '';
+    })();
     // O4: one story once per PAGE. Dedupe the feed by storyKey (title-key, the same rule Home
     // uses) so a syndicated copy of the lead — or of another story — can't reappear as a list
     // row or a second grid card.
@@ -285,16 +298,11 @@ export function SportsPage({ ctx }) {
     // and the list render what SoP did NOT take — one story once per page, the same claim-order Home
     // uses (SoP/Top Stories before the feed). The rail + the <=1100 hoist both rank from `feedItems`
     // and so render exactly this same top set, disjoint from the grid/list below.
-    const sopRailItems = feedItems; // StateOfPlay selects its top from here
-    // AI1.1: a fan hot-take can't lead Sports State of Play. Require ≥1 core outlet + ≥2 outlets
-    // (followed teams are exempt — isTeamFollowed → followBoost). Guarded: if strict filtering
-    // leaves fewer than 3 eligible rows, fall back to the full list so SoP never blanks.
-    const sopEligibleItems = feedItems.filter(a =>
-      strictEligible(a, 0, { cat: 'sports', followBoost: isTeamFollowed && a.team && isTeamFollowed(a.team, sportTab) ? 1 : 0 }));
-    const sopTopList = selectStateOfPlay({ items: sopEligibleItems.length >= 3 ? sopEligibleItems : feedItems, breakingItems: [], gapItems: [] }).top;
-    const sopKeys = new Set(sopTopList.map(storyKey));
-    const sopHasRows = sopTopList.length >= 3; // the up-front card renders only with a real list
-    const feedAfterSop = feedItems.filter(a => !sopKeys.has(storyKey(a)));
+    // AV.2 A6: the SILENT State-of-Play claim is REMOVED here too (X3c removed it everywhere else). On the
+    // main Sports view State of Play renders nowhere, yet its top ≤5 stories were withheld from the hero,
+    // grid and Latest — they simply vanished (a betting item, a followed-team story). The composer
+    // (spLayout) now places every story explicitly.
+    const feedAfterSop = feedItems;
     // W4f: on the main Sports view, order the Top-Stories remainder by IMPORTANCE (≤24h, ≤2 consecutive
     // rows per source, betting/DFS sunk by the −40 penalty) so the 12-outlet story leads a betting promo
     // or a 2-day-old bracketology item. A followed-team view keeps its fav/recency order.
@@ -340,6 +348,20 @@ export function SportsPage({ ctx }) {
     const forMeNode = spLayout.slots.forMe.length ? <ForYouLane rows={spLayout.slots.forMe} onRead={onRead} formatDate={fmtDate}/> : null;
     const alsoMovingNode = spLayout.slots.alsoMoving.length ? <AlsoMoving rows={spLayout.slots.alsoMoving} onRead={onRead} formatDate={fmtDate}/> : null;
     const movesRows = spLayout.slots.moves;
+    // AV.2 A6 (D9-4 guarantee 2): each followed team's latest headline (newest, never a betting item)
+    // for the rail's My Teams box — replaces the removed middle list.
+    const teamNews = (() => {
+      const out = {};
+      const byNew = [...allItems].sort((x, y) => new Date(y.pubDate || 0) - new Date(x.pubDate || 0));
+      for (const t of railTeams || []) {
+        const nm = String(t.name || t.team || t.match || '').trim(); if (!nm) continue;
+        const w = nm.split(/\s+/).pop(); if (!w || w.length < 3) continue;
+        const re = new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+        const a = byNew.find(x => x && x.title && !BETTING_RE.test(x.title) && ((x._favTeam && x._favTeam.toLowerCase() === nm.toLowerCase()) || re.test(x.title)));
+        if (a) out[nm.toLowerCase()] = a;
+      }
+      return out;
+    })();
     if (DEBUG) { window.__dbg = window.__dbg || {}; window.__dbg.layout = { cat: 'sports', forMe: spLayout.slots.forMe.length, alsoMoving: spLayout.slots.alsoMoving.length, moves: movesRows.length, latest: spLayout.slots.latest.length, dropped: spLayout.dropped.length }; }
 
     // League pills are text-only (Pass J item 7): lucide-react has no per-league
@@ -561,19 +583,19 @@ export function SportsPage({ ctx }) {
           <div className="feed-col">
             {/* Hero lead article */}
             {lead && (
-              <article data-card-tier="lead" className={`sports-hero${hasUsableImage(lead.img) ? '' : ' sports-hero-noimg'}`} onClick={()=>onRead(lead)}>
+              <article data-card-tier="lead" className={`sports-hero${heroHasImg ? '' : ' sports-hero-noimg'}`} onClick={()=>onRead(lead)}>
                 {/* V2.1b: a TEXT hero (importance winner with no usable image) drops the image box
                     entirely — no empty dark panel. The badge then rides above the headline. */}
-                {hasUsableImage(lead.img) && (
+                {heroHasImg && (
                   <div className="sports-hero-img">
-                    <SourceImage src={lead.img} variant="lead" className="cover-img" alt=""/>
+                    <SourceImage src={lead.img} variant="lead" className="cover-img" alt="" onFail={() => setHeroImgFailed(true)}/>
                     {lead._favTeam && <span className="sports-hero-fav">★ MY TEAMS · {lead._favTeam}</span>}
                   </div>
                 )}
                 <div className="sports-hero-text">
-                  {!hasUsableImage(lead.img) && lead._favTeam && <span className="sports-hero-fav sports-hero-fav-text">★ MY TEAMS · {lead._favTeam}</span>}
+                  {!heroHasImg && lead._favTeam && <span className="sports-hero-fav sports-hero-fav-text">★ MY TEAMS · {lead._favTeam}</span>}
                   <h1 className="sports-hero-title">{lead.title}</h1>
-                  {lead.desc && <p className="sports-hero-desc">{lead.desc}</p>}
+                  {heroDesc && <p className="sports-hero-desc">{heroDesc}</p>}
                   <div className="sports-hero-meta">
                     <span className="sports-hero-source">{lead.source}</span>
                     <span>·</span>
@@ -591,7 +613,7 @@ export function SportsPage({ ctx }) {
               <div className="gn-row" style={{marginBottom:'24px'}}>
                 {gridCards.map((a, i) => (
                   <article key={i} data-card-tier="row" className="gn-card" onClick={()=>onRead(a)}>
-                    <div className="gn-card-img"><SourceImage src={a.img} variant="thumb" className="cover-img" alt="" source={a.source} cat={a.cat}/></div>
+                    {hasUsableImage(a.img) && <div className="gn-card-img"><SourceImage src={a.img} variant="row" className="cover-img" alt="" source={a.source} cat={a.cat}/></div>}{/* A6 (D9-2): no grey placeholder box when there is no real image */}
                     <h3 className="gn-card-title">{a.title}</h3>
                     <div className="gn-card-meta">
                       <span className="gn-card-source">{a.source}</span>
@@ -608,26 +630,11 @@ export function SportsPage({ ctx }) {
             {/* AV.2 A3: narrow Sports order — Moves & injuries right after Top Headlines (rail stacks the rest). */}
             {!isWide && !teamName && <MovesModule rows={movesRows} onRead={onRead}/>}
 
-            {/* V1d: compact "My Teams" list — up to 3 one-line rows from feed items that genuinely
-                name a followed team (_favTeam), AFTER Top Stories (replaces the 127px Local Teams box
-                that sat above the hero). Excludes the hero + grid so it doesn't repeat them. */}
-            {!activeTeam && !activeSrc && !search && (() => {
-              const myRows = sportItems.filter(a => a._favTeam && (!lead || storyKey(a) !== storyKey(lead)) && !gridKeys.has(storyKey(a))).slice(0, 3);
-              if (!myRows.length) return null;
-              return (
-                <div className="my-teams-list" aria-label="My Teams headlines">
-                  <div className="my-teams-list-head"><span className="eyebrow">My Teams</span></div>
-                  {myRows.map((a, i) => (
-                    <button key={a.link || i} className="my-teams-row" onClick={() => onRead(a)}>
-                      <span className="my-teams-row-team">{a._favTeam}</span>
-                      <span className="my-teams-row-title">{a.title}</span>
-                      <span className="my-teams-row-meta">{a.source} · {fmtDate(a.pubDate)}</span>
-                    </button>
-                  ))}
-                </div>
-              );
-            })()}
-
+            {/* AV.2 A6 (D9-4): the middle "My Teams" story list is REMOVED. Nothing about CB's teams is lost:
+                (1) followed-team stories carry ★ in Top Stories / Latest (never above the betting demotion);
+                (2) the rail's My Teams box shows each team's latest headline + next/last game, tappable;
+                (3) a breaking followed-team story is in Sports and General Top Headlines (★ My Team);
+                (4) the chip row stays (tap = filter Latest to that team); (5) For Me includes team stories. */}
             {isLoading && !feedItems.length && !slowSports
               ? <div aria-busy="true" aria-label="Loading sports">{Array.from({length:5}).map((_,i)=>(
                   <div key={i} className="fc-skeleton"><div className="fc-skeleton-title"/><div className="fc-skeleton-line"/><div className="fc-skeleton-line" style={{width:'60%'}}/></div>
@@ -725,7 +732,7 @@ export function SportsPage({ ctx }) {
               (only when real) · My Teams (last). The Scores & Schedule module is gone — the top
               scores strip is the only schedule surface. */}
           <SportsRail teams={railTeams} topHeadlines={isWide ? <TopHeadlines rows={thRows} onRead={onRead}/> : null}
-            moves={isWide ? movesRows : []} forMe={forMeNode} alsoMoving={alsoMovingNode}
+            moves={isWide ? movesRows : []} forMe={forMeNode} alsoMoving={alsoMovingNode} teamNews={teamNews}
             feedItems={allItems} connections={railConnections.filter(c => !(c.lead && spLayout.used.has(storyKey(c.lead))))} TeamLogo={TeamLogo} onRead={onRead}
             onOpenEntity={t=>setSearch(String(t).toLowerCase())}/>
         </div>}

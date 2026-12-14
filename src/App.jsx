@@ -769,7 +769,15 @@ function teamInitials(name = '') {
   if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
   return words.slice(0, 3).map(w => w[0]).join('').toUpperCase();
 }
+// AV.2 A6 (D9-4/D10): ONE TeamLogo for chips, the My Teams box, scores and badges. It reads the SAME
+// logo store the rail uses (team-logos.js → ESPN teams endpoint, matched by id/abbr, cached 24h) FIRST;
+// the old by-name list fetch is only a fallback. Before, chips fetched ESPN by name on their own and
+// showed monograms (TEX/ROC/AST/BRA/UB/UF/CF) while the rail showed real logos. Monogram ≥24px / ≥12px.
 function TeamLogo({ name, league, size = 28 }) {
+  const { logos = {} } = useScores();
+  // same key as rail-select.teamLogoKey (league KEY : lowercased name) — inlined so the Sports-rail
+  // module stays out of the initial chunk.
+  const stored = logos[`${String(leagueKey(String(league || '').toLowerCase()) || '').toLowerCase()}:${String(name || '').toLowerCase()}`] || '';
   const [url, setUrl] = useState('');
   const [err, setErr] = useState(false);
   useEffect(() => {
@@ -783,9 +791,10 @@ function TeamLogo({ name, league, size = 28 }) {
     });
     return () => { live = false; };
   }, [name, league]);
-  const style = { width: size, height: size };
-  if (url && !err) return <img className="team-logo" style={style} src={url} alt="" onError={() => setErr(true)} loading="lazy"/>;
-  return <span className="team-logo team-logo-ph" style={{ ...style, fontSize: Math.max(11, Math.round(size * 0.36)) }} aria-hidden="true">{teamInitials(name)}</span>;
+  const src = stored || url;
+  if (src && !err) return <img className="team-logo" style={{ width: size, height: size }} src={src} alt="" onError={() => setErr(true)} loading="lazy"/>;
+  const ph = Math.max(24, size);
+  return <span className="team-logo team-logo-ph" style={{ width: ph, height: ph, fontSize: Math.max(12, Math.round(ph * 0.4)) }} aria-hidden="true">{teamInitials(name)}</span>;
 }
 
 // Reusable scoped trending pills — the same hotClusterTopics engine, over any item
@@ -1975,11 +1984,11 @@ const SCORE_LEAGUE_LABEL = { nfl:'NFL', nba:'NBA', mlb:'MLB', cfb:'CFB', cbb:'CB
 // ADD-5.4: the scoreboard strip loaded ~30 ESPN logo images, breaking the phone image budget. On
 // phone (<=640) render the abbreviation placeholder only — NO <img>, so nothing is fetched; iPad/
 // desktop keep the lazy logo within their image budget.
-const PHONE_NO_LOGO = () => typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width:640px)').matches;
 // H2: consistent circular abbreviation fallback when a team logo image fails/blocks.
 function ScoreLogo({ url, abbr }) {
   const [err, setErr] = useState(false);
-  if (!url || err || PHONE_NO_LOGO()) return <span className="score-tile-logo score-tile-logo-ph" aria-hidden="true">{(abbr || '').replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase()}</span>;
+  // AV.2 A6 (D10): phones showed monograms because of a deliberate PHONE_NO_LOGO gate — logos render everywhere now.
+  if (!url || err) return <span className="score-tile-logo score-tile-logo-ph" aria-hidden="true">{(abbr || '').replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase()}</span>;
   return <img className="score-tile-logo" src={url} alt="" loading="lazy" onError={() => setErr(true)}/>;
 }
 // AA1: calm scores. A live game shows its period/clock when the data has it ("Q3 4:12", "Top 7",
@@ -2441,14 +2450,14 @@ function Scoreboard({compact=false, favTeams}) {
       <div key={g.id} className={`sb-game ${isFav?'fav':''} ${live?'live':''}`} onClick={()=>g.link&&window.open(g.link,'_blank')}>
         <div className="sb-game-row">
           <div className="sb-side">
-            {g.awayLogo&&!PHONE_NO_LOGO()&&<img className="sb-logo" src={g.awayLogo} alt="" loading="lazy" onError={e=>e.target.style.display='none'}/>}
+            {g.awayLogo&&<img className="sb-logo" src={g.awayLogo} alt="" loading="lazy" onError={e=>e.target.style.display='none'}/>}
             <span className="sb-abbr">{g.awayAbbr||g.awayName}</span>
           </div>
           <span className={`sb-num ${awayWin?'winner':final?'loser':''}`}>{g.awayScore||'—'}</span>
         </div>
         <div className="sb-game-row">
           <div className="sb-side">
-            {g.homeLogo&&!PHONE_NO_LOGO()&&<img className="sb-logo" src={g.homeLogo} alt="" loading="lazy" onError={e=>e.target.style.display='none'}/>}
+            {g.homeLogo&&<img className="sb-logo" src={g.homeLogo} alt="" loading="lazy" onError={e=>e.target.style.display='none'}/>}
             <span className="sb-abbr">{g.homeAbbr||g.homeName}</span>
           </div>
           <span className={`sb-num ${homeWin?'winner':final?'loser':''}`}>{g.homeScore||'—'}</span>
@@ -3288,7 +3297,7 @@ function LastUpdated({ timestamp, onRefresh }) {
       title="Refresh this page" aria-label={`Refresh this page — ${label}`}>
       <RefreshCw size={12} strokeWidth={2.4} className="last-updated-icon"/>
       {/* U5.4: the green/amber dot is dropped — "Updated just now" needs no status dot. */}
-      {label}
+      <span className="last-updated-label">{label}</span>
     </button>
   );
 }

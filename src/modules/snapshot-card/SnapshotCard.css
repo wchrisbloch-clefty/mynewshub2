@@ -247,3 +247,6 @@
   .snap-row:not(.snap-lead) .snap-ask,.snap-row:not(.snap-lead) .snap-save{min-height:24px;min-width:24px;}
   .snap-row:not(.snap-lead) .snap-sources-btn{min-height:24px;}
 }
+
+/* AV.2 A6 (D9-4): followed-team rows carry a quiet amber ★ team label on the meta line. */
+.snap-fav{font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:700;color:var(--amber);}
