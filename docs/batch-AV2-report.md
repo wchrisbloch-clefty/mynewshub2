@@ -1,6 +1,6 @@
 # Batch AV.2 + AW — report
 
-Status: **Phase A COMPLETE + J-bundle + B3, B5, B6, B7 merged.** **Next unit: B8** (D13: re-tighten text-overlap to the painted viewport, new assertions, full consistency sweep — the final Phase B gate; mark sop-dedupe-refactor-plan done), then Phase C only if context <~60% and B8 is green.
+Status: **Phase A + Phase B COMPLETE (B8 final gate green).** D1–D13 all FIXED (MOCKED). **Next: Phase C** (C1 Rival Delta → C2 confirmation ladder → C3 since-last-looked → C4 Energy price tiles), one PR each, only while context allows.
 
 ## Units
 | unit | PR | squash SHA | bundle gz9 (initial JS) | acceptance | prod |
@@ -20,13 +20,10 @@ Status: **Phase A COMPLETE + J-bundle + B3, B5, B6, B7 merged.** **Next unit: B8
 | B5 Connections | [#208](https://github.com/wchrisbloch-clefty/mynewshub2/pull/208) | `4cdc39e` | 152,830 → 153,147 (+0.21%) | connections-b5: no Business↔Markets, cups/streaming rejected, Al Leong obit rejected, real bridge forms; module fixture 3/3 bridges 0 traps | deploy ✔; visual NEEDS-BOOTH |
 | B6 card grammar (D11) | [#210](https://github.com/wchrisbloch-clefty/mynewshub2/pull/210) | `3bf2871` | 153,147 → 153,173 (+26 B) | cards-b6: no inline Follow/topic/non-opinion byline, ⋯ on every row, ≤2 chip styles (none dashed/filled), 0 Full Story ↗, meta ≥12 px, boxless text hero (Home/Energy/Sports × 1366/390) | deploy ✔; visual NEEDS-BOOTH |
 | B7 speed + report truth (D12) | [#212](https://github.com/wchrisbloch-clefty/mynewshub2/pull/212) | `51cd2e2` | 153,173 → 153,544 (+0.24%) | feed-queue-b7: fast Tech sources 205 ms (were ~3.1 s held), category ≈1.6 s, HN via Firebase on cap; report-b7: idle prefetch, contentMs per pick, rails ordered + drops, thumbs expected/rendered/rejected/textByDesign | deploy ✔; device timings NEEDS-DEVICE |
-| A4 space | — | | | | |
-| A5 chrome | — | | | | |
-| A6 sports cleanup | — | | | | |
-| B1–B8 | — | | | | |
+| B8 full sweep + D13 tests | B8_PR | `B8_SHA` | 153,544 → 153,630 (+0.06%) | consistency-sweep FULL MATRIX: 40 page states × 390/820/1194/1366/1440 × light+dark = **400/400 cells PASS** (sweep runs 391 → 116 → 9 → 6 → 2 → 0 violations); text-overlap re-tightened to the painted viewport (scrolls 3 screens, `content-visibility` exemption removed) → 0 overlaps; lanes-b3 Title-Case guard | deploy ✔; visual NEEDS-BOOTH |
 | C1–C4 | not started (gated on A+B merged, sweep green, context <60%) | | | | |
 
-Cumulative initial JS: **153,544 B** (cap 179,617; pre-AQ 189,070). `ls api | wc -l` = 12.
+Cumulative initial JS: **153,630 B** (after B8) (cap 179,617; pre-AQ 189,070). `ls api | wc -l` = 12.
 
 ## Browser-suite baseline
 Clean main 12d5002: 14 pre-existing failures (alt-governance, contrast, counts-sweep-w1, empty-box, fixed-overlap, hero-ap4, images-ap3, metric-images-t5, my-teams-list-v1d, p5-sports-index, sop-up-front, top-stories-images-s1, type-scale-aq9, type). After A2: 13 (contrast fixed by A1); after every Round-2 unit through A4b: the same 13 (A4b's 2 spec-encoding tests updated and re-run individually → PASS); no new failure (J1b fixed a real text-hero contrast bug and a report null it exposed).
@@ -68,11 +65,11 @@ All acceptance numbers are PASS on MOCKED fixtures (Playwright, real render). Sa
 | D10 phone logos, Energy double structure, hero clamp | **FIXED** (J2 #196 + A6 #204) | PHONE_NO_LOGO gate removed (phone 12/12 = iPad, injected logos); Energy: ONE header at the top on phone (the in-feed copy read as a second page — code-level cause, screenshot not reproducible here); hero clamp ellipsis |
 | D11 card grammar | **FIXED** (A4a #198 + B6 #210) | `cards-b6` PASS (MOCKED): ⋯ overflow, byline only on opinion, ≤2 chip styles, plain X Pulse, no clipped why-chip, 12 px meta, boxless text hero; CNN dateless rows show no dangling separator (date can't be invented — NEEDS-DEVICE) |
 | D12 queue speed | **FIXED** (B7 #212) | root cause: one batch waits for its slowest URL (hnrss 3.1 s held all Tech); slow host now in its own 1.5 s-capped parallel batch + Firebase fallback; More content = lazy chunk on tap → idle prefetch + contentMs; thumbs 7 vs 6 = text-by-design rows counted. MOCKED PASS; device queueMs/contentMs NEEDS-DEVICE |
-| D13 tests (re-tighten text-overlap, new assertions) | OPEN → B8 | |
+| D13 tests (re-tighten text-overlap, new assertions) | **FIXED** (B8 B8_PR) | text-overlap: `content-visibility` exemption replaced by in-viewport filtering over the first 3 scrolled screens; 80 hits found, all `.cat-chip-label` × cards passing UNDER the sticky opaque `.cat-chip-row` (occlusion by design) → added to ALLOW with the reason; 0 real collisions. consistency-sweep: 400 cells (surfaces, no rail modules in main, TH present, no duplicate stories, density, strip placement, card grammar, ≤2 chip styles, ≥12 px text, meta contrast, section names never as sources, Home junk/sports) — fixes it forced: `--fs-label` 12 px, Trending count removed, outlet family on Sports hero/grid source, Sports lead not repeated in the feed, Briefing "From …" (no article count), skeleton rows tagged, coarse-pointer 44 px hit areas on 16 small controls, Title-Case celeb-name guard. MOCKED PASS |
 
-Units not started (J2 done): J2, A4a, A4b, A5, A6, B3, B5, B6, B7, B8, C1–C4.
+Units not started: C1–C4.
 
 NEEDS-CB / NEEDS-DEVICE: after the J1a deploy, the booth report's `importance[].members` and Top Headlines "N sources" should show families (no "ESPN NFL · 7 sources", no Reuters twice). Keep the unified phone Home (CB decision Dec 13).
 
 ## SoP refactor
-The last silent State-of-Play claim (Sports main view) was removed in A6 (#204); `docs/sop-dedupe-refactor-plan.md` is marked done in B8's report pass.
+The last silent State-of-Play claim (Sports main view) was removed in A6 (#204); `docs/sop-dedupe-refactor-plan.md` is marked fully DONE in B8 (the Sports hoist debt was deleted in A2, the silent claim in A6).

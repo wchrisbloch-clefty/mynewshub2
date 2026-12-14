@@ -39,9 +39,16 @@ export function namePairs(title) {
   while ((m = NAME_PAIR.exec(String(title || '')))) { if (!NOT_NAME.test(m[1])) out.push(`${m[1]} ${m[2]}`.toLowerCase()); }
   return out;
 }
+// A Title-Case headline ("Major Explosion And Emergency Evacuation") capitalises EVERY word, so its word
+// pairs are not names — learn only from sentence-case titles, where capitals actually mark names.
+export function isTitleCase(title) {
+  const w = String(title || '').split(/\s+/).filter(x => /^[A-Za-z]{4,}$/.test(x));
+  if (w.length < 4) return false;
+  return w.filter(x => /^[A-Z]/.test(x)).length / w.length >= 0.8;
+}
 export function celebNamesFrom(popTitles = [], minHits = 2) {
   const n = new Map();
-  for (const t of popTitles) for (const p of new Set(namePairs(t))) n.set(p, (n.get(p) || 0) + 1);
+  for (const t of popTitles) { if (isTitleCase(t)) continue; for (const p of new Set(namePairs(t))) n.set(p, (n.get(p) || 0) + 1); }
   return new Set([...n].filter(([, c]) => c >= minHits).map(([p]) => p));
 }
 // "X and Y recall … plane / marriage / divorce" — a celebrity memoir framing, not hard news.

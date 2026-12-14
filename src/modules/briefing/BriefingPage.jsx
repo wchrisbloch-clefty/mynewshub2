@@ -146,7 +146,7 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
             <div className="briefing-sources-head">
               <span className="briefing-sources-label">Priority briefings</span>
               <span className="briefing-sources-meta">
-                {tier1.items.length} articles from {briefingSourceList().join(' · ')}
+                From {briefingSourceList().join(' · ')}{/* AV.2 B8: no count text ("N articles") — the standing X8 rule */}
               </span>
             </div>
             {tier1.items.length === 0

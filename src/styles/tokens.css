@@ -96,7 +96,7 @@
   --space-7:24px;--space-8:32px;--space-10:40px;--space-12:48px;--space-16:64px;
   --radius-md:8px;--radius-lg:12px;--radius-full:9999px;
   /* type roles (names for sizes we already use; --fs-meta stays 11 = the floor, already defined) */
-  --fs-label:11px;   /* 11/14 w600 uppercase +0.06em — category labels */
+  --fs-label:12px;   /* AV.2 B8: 12px everywhere (CB) — was 11; w600 uppercase +0.06em — category labels */
   --fs-title:15px;   /* 15/20 w500 — list-row title */
   --lh-label:14px;--lh-meta:16px;--lh-title:20px;
   --fw-regular:400;--fw-medium:500;--fw-semibold:600;
