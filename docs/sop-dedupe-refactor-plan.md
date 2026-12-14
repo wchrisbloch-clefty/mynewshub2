@@ -1,6 +1,10 @@
 # Fresh-session plan (AU): SoP dead-code / dedupe refactor + remaining U5 + Sports follow-up
 
-## STATUS — DONE in Batch AV.1 X3c (PR to main)
+## STATUS — FULLY DONE (AV.1 X3c + AV.2 A2/A6/B8)
+
+AV.2 closed the remaining debt: the `SHOW_SPORTS_SOP` dead hoist + `sopTopList`/`sopHasRows`/`sopRailItems` were deleted in A2, and the last silent State-of-Play claim on the Sports main view was removed in A6. Nothing below is outstanding; the `StateOfPlayPage` ("All top stories") and entity/Finance hubs remain as separate views by design.
+
+## History — DONE in Batch AV.1 X3c (PR to main)
 
 The main SoP dead-code / dedupe refactor (§1) is **done**, done as the X3a→X3c arc:
 - **X3a** extracted the dedupe cascade into the pure `composePage()` / `composeUsedSet()` (characterization, no visual change) and surfaced the silent-claim size as `__dbg.sop.claimedCount`.

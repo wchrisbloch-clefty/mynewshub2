@@ -5079,7 +5079,7 @@ function FeedPage({ cat, ctx }) {
           const loadingFeed = isLoading && !feedItems.length;
           const emptyFeed = !loadingFeed && feedItems.length === 0;
           const feedCore = loadingFeed
-            ? <div className="snap-feed hs-skel" data-no-swipe aria-busy="true" aria-label={`Loading ${cc.label}`}>{Array.from({length: Math.min(10, Math.max(4, Math.ceil((typeof window!=='undefined'?window.innerHeight:800)/160)))}).map((_,i)=>(<div key={i} className="snap-card snap-skel"><div className="snap-accent"/><div className="snap-skel-main"><div className="snap-skel-line l1"/><div className="snap-skel-line l2"/><div className="snap-skel-line l3"/></div><div className="snap-skel-thumb"/></div>))}</div>
+            ? <div className="snap-feed hs-skel" data-no-swipe aria-busy="true" aria-label={`Loading ${cc.label}`}>{Array.from({length: Math.min(10, Math.max(4, Math.ceil((typeof window!=='undefined'?window.innerHeight:800)/160)))}).map((_,i)=>(<div key={i} className="snap-card snap-skel" data-card-tier="row" aria-hidden="true"><div className="snap-accent"/><div className="snap-skel-main"><div className="snap-skel-line l1"/><div className="snap-skel-line l2"/><div className="snap-skel-line l3"/></div><div className="snap-skel-thumb"/></div>))}</div>
             : emptyFeed
               ? <EmptyState message={lastUpdated&&lastUpdated[cat]?'Nothing new in the last 2 hours.':`Couldn't load ${cc.label}. Try refresh.`} actionLabel="Retry" onAction={()=>loadCat(cat)}/>
               : null;
@@ -5194,7 +5194,7 @@ function FeedPage({ cat, ctx }) {
                       not a fixed 6, so the loading state covers the first screen and the
                       skeleton->content swap shifts nothing above the fold. */}
                   {Array.from({length: Math.min(12, Math.max(4, Math.ceil((typeof window!=='undefined'?window.innerHeight:800)/160)))}).map((_,i)=>(
-                    <div key={i} className="snap-card snap-skel">
+                    <div key={i} className="snap-card snap-skel" data-card-tier="row" aria-hidden="true">
                       <div className="snap-accent"/>
                       <div className="snap-skel-main">
                         <div className="snap-skel-line" style={{width:'30%',height:'11px'}}/>

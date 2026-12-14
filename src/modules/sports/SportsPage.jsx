@@ -19,7 +19,8 @@ import { dbgRender, dbgMount, DEBUG } from '../debug';
 import { isPromoItem } from '../breaking'; // K3: promo filter for the team wide/gap scans
 import { CatIcon, SHOW_CHIP_ICONS } from '../cat-icon'; // U3: one quiet chip-icon treatment (off in Batch U)
 import { selectTopHeadlines } from '../top-headlines/select.js';
-import { laneVerdict, BETTING_RE } from '../lanes/index.js'; // AV.2 J1c: junk never leads Sports
+import { laneVerdict, BETTING_RE } from '../lanes/index.js';
+import { outletFamily } from '../ranking/family.js'; // AV.2 B8 (D1): the outlet, never a feed section name // AV.2 J1c: junk never leads Sports
 import { dekIsRedundant } from '../../../lib/titles.js'; // AV.2 A6: summary never repeats the headline // AV.2 A2: Top Headlines (sports lane) replaces Breaking-in-sports
 import { TopHeadlines } from '../top-headlines/TopHeadlines.jsx';
 import { isCore } from '../ranking/rank.js';
@@ -287,12 +288,13 @@ export function SportsPage({ ctx }) {
     if (lead) feedSeen.add(storyKey(lead));
     let feedItems = sportItems.filter(a => {
       if (a === lead) return false;
+      if (lead && sameStory(a, lead)) return false; // AV.2 B8: the hero's story never repeats as a grid card / row (near-identical titles, other outlet)
       const k = storyKey(a);
       if (feedSeen.has(k)) return false;
       feedSeen.add(k);
       return true;
     });
-    if (feedItems.length === 0 && sportItems.length > 0) { feedItems = sportItems.filter(a => a !== lead); } // never blank when stories exist
+    if (feedItems.length === 0 && sportItems.length > 0) { feedItems = sportItems.filter(a => a !== lead && !(lead && sameStory(a, lead))); } // never blank when stories exist — B8: but never a copy of the hero
     // T4: State of Play claims the heat-ranked TOP of the feed FIRST (so the up-front card shows the
     // stories actually driving the day, not the low-heat leftovers O4 handed it), then the hero grid
     // and the list render what SoP did NOT take — one story once per page, the same claim-order Home
@@ -597,7 +599,7 @@ export function SportsPage({ ctx }) {
                   <h1 className="sports-hero-title">{lead.title}</h1>
                   {heroDesc && <p className="sports-hero-desc">{heroDesc}</p>}
                   <div className="sports-hero-meta">
-                    <span className="sports-hero-source">{lead.source}</span>
+                    <span className="sports-hero-source">{outletFamily(lead.source, lead.title) || lead.source}</span>
                     <span>·</span>
                     <span>{fmtDate(lead.pubDate)}</span>
                   </div>
@@ -616,7 +618,7 @@ export function SportsPage({ ctx }) {
                     {hasUsableImage(a.img) && <div className="gn-card-img"><SourceImage src={a.img} variant="row" className="cover-img" alt="" source={a.source} cat={a.cat}/></div>}{/* A6 (D9-2): no grey placeholder box when there is no real image */}
                     <h3 className="gn-card-title">{a.title}</h3>
                     <div className="gn-card-meta">
-                      <span className="gn-card-source">{a.source}</span>
+                      <span className="gn-card-source">{outletFamily(a.source, a.title) || a.source}</span>
                       <span>·</span><span>{fmtDate(a.pubDate)}</span>
                       {a._favScore > 0 && <Star size={11} aria-hidden="true" style={{marginLeft:'4px',color:'var(--amber)'}} fill="currentColor"/>}
                     </div>

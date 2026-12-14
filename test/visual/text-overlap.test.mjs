@@ -17,8 +17,17 @@ async function run(w,h,route,dark) {
   await installRealFixtures(p,{delayMax:150});
   await p.goto(BASE,{waitUntil:'domcontentloaded'}); await p.waitForTimeout(1600);
   if (route!=='general'){ await p.evaluate(r=>window.__nav(r),route).catch(()=>{}); await p.waitForTimeout(1600); }
-  const pairs = await p.evaluate(() => {
-    const ALLOW = (el)=> el.closest('.toh-card-lead,.snap-lead,.snap-hero,.mh-lead,.hero-band,.sports-hero,.gn-lead,.ph-label,.cat-tag,.toh-cat,.snap-badge,.chatbot-fab,.chat-fab,[class*="chat"],.toh-img-ph,.bottom-tabs,.topbar-wrap,.header-scroll,.nav-bar,.nav-wrap,.topbar-scores,.more-sheet,.mobile-search,.score-strip-scroll,.ss-ticker,.home-scores-scroll,.sports-score-strip,.bottom-topics-chips,.chip-bar,.trending-now-row');
+  // AV.2 B8 (D13): RE-TIGHTENED — assert on the PAINTED viewport. Scroll through the first three
+  // screens; at each stop only text actually inside the viewport counts (content-visibility rows are
+  // rendered there, so no exemption is needed). Replaces A2's off-screen content-visibility skip.
+  const pairsAll = [];
+  for (let step = 0; step < 3; step++) {
+  await p.evaluate(s => window.scrollTo(0, s * window.innerHeight), step);
+  await p.waitForTimeout(220);
+  const pairsStep = await p.evaluate(() => {
+    const ALLOW = (el)=> el.closest('.toh-card-lead,.snap-lead,.snap-hero,.mh-lead,.hero-band,.sports-hero,.gn-lead,.ph-label,.cat-tag,.toh-cat,.snap-badge,.chatbot-fab,.chat-fab,[class*="chat"],.toh-img-ph,.bottom-tabs,.topbar-wrap,.header-scroll,.nav-bar,.nav-wrap,.topbar-scores,.more-sheet,.mobile-search,.score-strip-scroll,.ss-ticker,.home-scores-scroll,.sports-score-strip,.bottom-topics-chips,.chip-bar,.cat-chip-row,.trending-now-row');
+    // .cat-chip-row is position:sticky with an opaque --bg (ChipRow.css): once the test scrolls the
+    // painted viewport, cards pass UNDER it by design — occlusion, not a text collision.
     // An element scrolled/clipped OUT of an overflow ancestor is not painted, so it cannot visually
     // overlap anything — getBoundingClientRect still reports its laid-out position (e.g. a chip in a
     // one-line horizontally-scrolling row lays out past the column edge). Skip those: for each ancestor
@@ -40,8 +49,8 @@ async function run(w,h,route,dark) {
     // AV.2: content inside an OFF-SCREEN `content-visibility:auto` ancestor is skipped by the browser
     // (not painted; the ancestor is laid out at its contain-intrinsic-size placeholder), so its
     // children's rects are not a visual overlap. On-screen it re-lays out at its real size.
-    const cvSkipped = el => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { if (getComputedStyle(p).contentVisibility === 'auto') { const r = p.getBoundingClientRect(); if (r.top >= innerHeight || r.bottom <= 0) return true; } } return false; };
-    const vis = el => { const s=getComputedStyle(el); if(s.display==='none'||s.visibility==='hidden'||+s.opacity<0.1) return false; const r=el.getBoundingClientRect(); if(r.width<=1||r.height<=1) return false; return !clippedOut(el) && !cvSkipped(el); };
+    const inView = el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+    const vis = el => { const s=getComputedStyle(el); if(s.display==='none'||s.visibility==='hidden'||+s.opacity<0.1) return false; const r=el.getBoundingClientRect(); if(r.width<=1||r.height<=1) return false; return !clippedOut(el) && inView(el); };
     // text-bearing leaves: has non-space text, and no child ELEMENT carrying its own visible text
     const leaves=[];
     const all=document.querySelectorAll('.hub *');
@@ -69,6 +78,9 @@ async function run(w,h,route,dark) {
     }}
     return [...new Set(out)];
   });
+  pairsAll.push(...pairsStep);
+  }
+  const pairs = [...new Set(pairsAll)];
   await ctx.close();
   const tag=`${w}x${h} ${route} ${dark?'dark':'light'}`;
   const railp=pairs.filter(x=>x.startsWith('RAIL')); if (pairs.length){ totalFails += pairs.length; railTotal += railp.length; const show=railp.length?railp:pairs; if(railp.length && railSample.length<12){ railSample.push(`[${tag}]`); show.slice(0,3).forEach(x=>railSample.push('   '+x)); } }

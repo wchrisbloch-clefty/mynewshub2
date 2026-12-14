@@ -3522,15 +3522,6 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
     /* Y2: no drop shadow — the hairline bottom (from the base rule) is the only separator. */
   }
 }
-/* S4: on the Sports page the State of Play lives in the rail, which stacks LAST on a single
-   column (<=1100) — buried. Hoist a copy to the top of the feed column there and hide the rail
-   copy, so "what's driving the day" is on the first screen. >=1101 (two-column) is unchanged. */
-.sports-sop-hoist{display:none;}
-@media(max-width:1100px){
-  .sports-sop-hoist{display:block;margin-bottom:18px;}
-  .sports-page .sidebar .sidebar-sop{display:none;}
-}
-
 /* ═══════════ v46 — CARD MICRO-ANIM ═══════════ */
 .gn-card{transition:transform 0.16s ease,box-shadow 0.16s ease;}
 .gn-card:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(0,0,0,0.10);}
@@ -3622,3 +3613,12 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .page-header-row .feed-degraded::before{content:'';position:absolute;inset:-12px -2px;} /* ::before — the hit area every scanner credits */
 .page-header-row .page-header{display:inline-flex;align-items:center;flex-wrap:nowrap;white-space:nowrap;min-width:0;overflow:hidden;} /* A6: label + "Updated …" on ONE line — the phone header stays ≤48px */
 @media(max-width:640px){ .page-header-row:has(.feed-degraded) .last-updated-label{display:none;} } /* A6: labels fit or drop — the refresh icon (aria-label carries the time) stays */
+/* AV.2 B8 (full-matrix sweep): every remaining under-44 touch control gets the ONE credited pattern — an
+   invisible ::before hit area (no visual change). Verified none of these already uses position or ::before. */
+@media(any-pointer:coarse){
+  :is(.refresh-btn,.team-hub-back,.sport-league-all-btn,.today-section-link,.sources-manage-btn,.sources-cat-head,.source-row,.fin-refresh,.briefing-inline-refresh-btn,.trending-follow,.trending-chip,.ghs-trigger,.mkt-mover-tab,.social-handle,.briefing-sources a:not([class]),.briefing-quick-list a){position:relative;}
+  :is(.refresh-btn,.team-hub-back,.sport-league-all-btn,.today-section-link,.sources-manage-btn,.sources-cat-head,.source-row,.fin-refresh,.briefing-inline-refresh-btn,.trending-follow,.trending-chip,.ghs-trigger,.mkt-mover-tab,.social-handle,.briefing-sources a:not([class]),.briefing-quick-list a)::before{content:'';position:absolute;inset:-14px -12px;}
+  .briefing-sources a:not([class]),.briefing-quick-list a{display:inline-block;}
+  input.sources-search{min-height:44px;}
+}
+@media(any-pointer:coarse){ .trending-follow{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;} } /* B8: same as the phone rule — every touch iPad width */

@@ -17,6 +17,9 @@ const pop = [
 const names = celebNamesFrom(pop);
 ok(names.has('lacey turner') && names.has('pedro pascal'), `celebrity names learned from Pop Culture titles (${[...names].join(', ')})`);
 ok(!names.has('box office'), 'a generic phrase is not a learned name');
+// B8: a Title-Case headline's word pairs are NOT names ("Major Explosion" was learned and rejected hard news).
+const tc = celebNamesFrom(['Major Explosion And Emergency Evacuation Ordered', 'Major Explosion And Emergency Evacuation Ordered Downtown', 'Pedro Pascal joins Western', 'Pedro Pascal spotted']);
+ok(!tc.has('major explosion') && tc.has('pedro pascal'), `Title-Case headlines teach no names (${[...tc].join(', ')})`);
 ok(namePairs('Senate passes stopgap bill').length === 0, 'no false name pair in a hard-news headline');
 for (const lane of ['general', 'business', 'tech', 'bloom', 'health']) {
   const v = laneVerdict({ title: 'Pedro Pascal spotted house-hunting in Austin', cat: 'general' }, lane, { celebNames: names, families: 2 });
