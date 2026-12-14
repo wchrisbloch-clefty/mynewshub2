@@ -30,6 +30,23 @@ export const SPORTS_RE = new RegExp('\\b(?:' + [
 const SOFT_CAT = /^(popculture|comedy|entertainment|culture|lifestyle|music|podcasts?)$/i;
 const lc = s => String(s || '').trim().toLowerCase();
 
+// AV.2 B3: celebrity NAMES learned from the Pop Culture feeds' own recent titles — a two-word proper name
+// that appears in ≥2 entertainment headlines. Pure; the caller passes the Pop Culture titles.
+const NAME_PAIR = /\b([A-Z][a-z]{2,})\s+([A-Z][a-z]{2,})\b/g;
+const NOT_NAME = /^(The|This|That|What|Why|How|New|First|Last|Best|Top|Big|Next|Live|Watch|Season|Episode|Netflix|Disney|Taylor|Grammy|Oscar|Emmy|Golden|Box|Office)$/;
+export function namePairs(title) {
+  const out = []; let m; NAME_PAIR.lastIndex = 0;
+  while ((m = NAME_PAIR.exec(String(title || '')))) { if (!NOT_NAME.test(m[1])) out.push(`${m[1]} ${m[2]}`.toLowerCase()); }
+  return out;
+}
+export function celebNamesFrom(popTitles = [], minHits = 2) {
+  const n = new Map();
+  for (const t of popTitles) for (const p of new Set(namePairs(t))) n.set(p, (n.get(p) || 0) + 1);
+  return new Set([...n].filter(([, c]) => c >= minHits).map(([p]) => p));
+}
+// "X and Y recall … plane / marriage / divorce" — a celebrity memoir framing, not hard news.
+export const RECALL_RE = /\brecalls?\b.{0,60}\b(plane|flight|marriage|divorce|romance|wedding|split|affair|feud)\b/i;
+
 export function isSportsContent(a) {
   return lc(a && a.cat) === 'sports' || SPORTS_RE.test(String((a && a.title) || ''));
 }
@@ -49,6 +66,10 @@ export function laneVerdict(a, lane = 'general', ctx = {}) {
   if (lane === 'sports') return { ok: true };
   if (lane === 'popculture') return { ok: true };
   if (CELEB_RE.test(t)) return { ok: false, reason: 'celebrity' };
+  if (RECALL_RE.test(t)) return { ok: false, reason: 'celebrity' };
+  // B3: a name the Pop Culture feeds are talking about is celebrity on a hard-news page — unless the
+  // story is genuinely wide (≥5 outlet families: a famous actor's death is news).
+  if (ctx.celebNames && ctx.celebNames.size && (ctx.families || 0) < 5 && namePairs(t).some(p => ctx.celebNames.has(p))) return { ok: false, reason: 'celebrity' };
   if (isSportsContent(a)) {
     // Sports leads a non-Sports page only by exception: (a) breaking AND about a followed team
     // (shown with ★ My Team), or (b) ≥8 distinct outlet families within 2h.

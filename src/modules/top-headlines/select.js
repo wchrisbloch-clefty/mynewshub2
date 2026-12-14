@@ -28,7 +28,7 @@ const tsOf = a => { const t = new Date(a && a.pubDate).getTime(); return Number.
 export function selectTopHeadlines(items, opts = {}) {
   const {
     now = Date.now(), lane = 'general', isCore = () => false, keyOf = a => lc(a && a.title).slice(0, 60),
-    exclude = null, isClaimed = null, followedTeam = null, max = 8, rejected = null, fillTo = 0,
+    exclude = null, isClaimed = null, followedTeam = null, max = 8, rejected = null, fillTo = 0, celebNames = null,
   } = opts;
   const pool = (items || []).filter(a => a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && Number.isFinite(tsOf(a)) && now - tsOf(a) <= 12 * H && tsOf(a) - now <= 10 * 60e3);
   const clusters = clusterStories(pool);
@@ -76,7 +76,7 @@ export function selectTopHeadlines(items, opts = {}) {
     const memberTitles = [rep, ...members].map(x => (x && x.title) || '').join('  ·  ');
     const lanePass = /\b(podcast|episode \d+)\b/i.test(memberTitles) ? { ok: false, reason: 'podcast' }
       : (lane !== 'popculture' && lane !== 'sports' && members.some(m => laneVerdict({ title: m.title, cat: m.cat }, lane, {}).reason === 'celebrity')) ? { ok: false, reason: 'celebrity' }
-      : laneVerdict(rep, lane, { myTeam, sportsBreaking, families: outlets, ageMin });
+      : laneVerdict(rep, lane, { myTeam, sportsBreaking, families: outlets, ageMin, celebNames });
     if (!lanePass.ok) { rej(lanePass.reason); continue; }
     const newOutlets = [...srcFirst.values()].filter(t => now - t <= 30 * 60e3).length;
     const developing = !breaking && newOutlets >= 2;
