@@ -1,6 +1,6 @@
 # Batch AV.2 + AW — report
 
-Status: **Round 2 in progress — A1, A2, A3, J1a, J1b merged.** **Next unit: J1c** (D3 sports on General + B1 event clustering: Zelenskyy aliases, Jaguars/Sewell, Kashkari merge, and the over-merge J1b found — two different Trump events joined on entity + event class), then J2, A4a, A4b, A5, A6, B3, B5, B6, B7, B8, C.
+Status: **Round 2 in progress — A1, A2, A3, J1a, J1b, J1c merged.** **Next unit: J2** (D5 + D6 + B4: Top Headlines on every page incl. Energy sub-tabs, Trending in the composer used-set, Trending junk rules, family counting, Energy hero clamp), then A4a, A4b, A5, A6, B3 remainder, B5, B6, B7, B8, C.
 
 ## Units
 | unit | PR | squash SHA | bundle gz9 (initial JS) | acceptance | prod |
@@ -10,16 +10,17 @@ Status: **Round 2 in progress — A1, A2, A3, J1a, J1b merged.** **Next unit: J1
 | A3 rail assembly / composer | [#188](https://github.com/wchrisbloch-clefty/mynewshub2/pull/188) | `fad68cc` | 152,622 → 153,010 (+0.25%) | compose-layout-a3 (pure) PASS; rail-assembly-a3: 0 duplicate stories across main + rail on Home/Energy/Business/AI&Tech/Sports × 1366/820/390; rail + stacked order per spec; Jaguars/Sewell once | deploy ✔; visual NEEDS-BOOTH |
 | J1a outlet families (D1) | [#190](https://github.com/wchrisbloch-clefty/mynewshub2/pull/190) | `f0ca503` | 153,010 → 153,602 (+0.39%) | outlet-family-j1a: family map PASS; Man United 7 feeds → 2 families (≤3) in N sources/core/importance/TH; Lee Majors 15 feeds → 13 families (≥8) | deploy ✔; visual NEEDS-BOOTH |
 | J1b breadth / hero / spread (D2, D4, B2) | [#192](https://github.com/wchrisbloch-clefty/mynewshub2/pull/192) | `d7f1c3e` | 153,602 → 154,558 (+0.62%) | hero-breadth-j1b: hero = Serbia (7 fam), breadth scales with families, floor PASS, 5/6 rows ≥3 fam, transcript out, ≤2 Trump, score order; D4 same hero at 1366/820/390; clustering 5.4 s → 73 ms worst case (equivalent output) | deploy ✔; visual NEEDS-BOOTH |
+| J1c lanes + event clustering (D3, B1, B3) | [#194](https://github.com/wchrisbloch-clefty/mynewshub2/pull/194) | `76deca1` | 154,558 → 155,775 (+0.79%) | judgement-j1c: Zelenskyy ×3 → 1, Jaguars ×2 → 1, Sewell → 1, Kashkari → 1; Trump hiring-freeze ≠ pardon; two Lions players apart; Serbia merges; Home hero/TS/TH free of soccer, fake punt, game thread, auto page, listings, meme, Strictly; ★ My Team breaking present | deploy ✔; visual NEEDS-BOOTH |
 | A4 space | — | | | | |
 | A5 chrome | — | | | | |
 | A6 sports cleanup | — | | | | |
 | B1–B8 | — | | | | |
 | C1–C4 | not started (gated on A+B merged, sweep green, context <60%) | | | | |
 
-Cumulative initial JS: **154,558 B** (cap 179,617; pre-AQ 189,070). `ls api | wc -l` = 12.
+Cumulative initial JS: **155,775 B** (cap 179,617; pre-AQ 189,070). `ls api | wc -l` = 12.
 
 ## Browser-suite baseline
-Clean main 12d5002: 14 pre-existing failures (alt-governance, contrast, counts-sweep-w1, empty-box, fixed-overlap, hero-ap4, images-ap3, metric-images-t5, my-teams-list-v1d, p5-sports-index, sop-up-front, top-stories-images-s1, type-scale-aq9, type). After A2: 13 (contrast fixed by A1); after A3, J1a and J1b: the same 13 (41 pass); no new failure (J1b fixed a real text-hero contrast bug and a report null it exposed).
+Clean main 12d5002: 14 pre-existing failures (alt-governance, contrast, counts-sweep-w1, empty-box, fixed-overlap, hero-ap4, images-ap3, metric-images-t5, my-teams-list-v1d, p5-sports-index, sop-up-front, top-stories-images-s1, type-scale-aq9, type). After A2: 13 (contrast fixed by A1); after A3, J1a, J1b and J1c: the same 13 (41 pass); no new failure (J1b fixed a real text-hero contrast bug and a report null it exposed).
 
 ## Claims
 All acceptance numbers are PASS on MOCKED fixtures (Playwright, real render). Sandbox egress blocks ESPN, image hosts and the production domain → live look is NEEDS-DEVICE / NEEDS-BOOTH.
@@ -47,19 +48,19 @@ All acceptance numbers are PASS on MOCKED fixtures (Playwright, real render). Sa
 | defect | status | evidence |
 |---|---|---|
 | D1 outlet families | **FIXED** (J1a #190) | `outlet-family-j1a` PASS (MOCKED); live counts NEEDS-BOOTH. Trending's use of families lands with J2. League tag from the item (vs the outlet name) is B6. |
-| D2 importance breadth / hero | **FIXED** (J1b #192) | root cause: members grouped by exact title, not cluster → every row `outlets:1, breadth:11`. `hero-breadth-j1b` PASS (MOCKED); live NEEDS-BOOTH. Kashkari merge → J1c (B1). |
-| D3 sports on General | OPEN → J1c | |
+| D2 importance breadth / hero | **FIXED** (J1b #192) | root cause: members grouped by exact title, not cluster → every row `outlets:1, breadth:11`. `hero-breadth-j1b` PASS (MOCKED); live NEEDS-BOOTH. Kashkari merge done in J1c. |
+| D3 sports on General | **FIXED** (J1c #194) | content-based `laneVerdict` (lanes/index.js) on hero + Top Stories + Top Headlines; exceptions ★ My Team breaking or ≥8 families ≤2 h. `judgement-j1c` PASS (MOCKED); live NEEDS-BOOTH. Known limit: all-Title-Case two-player headlines may still merge (B8 fixture). |
 | D4 phone vs iPad hero | **FIXED / diagnosed** (J1b #192) | one composer since A3; same data → same hero at 1366/820/390 (Playwright). Booth split = two loads 6 min apart + D1 inflation (soccer league feeds as 6 outlets). |
 | D5 Energy Top Headlines / Trending used-set | OPEN → J2 | |
 | D6 Trending junk | OPEN → J2 | |
 | D7 space | OPEN → A4a/A4b | |
 | D8 chrome order, phone header clipping, th-pill 44 | OPEN → A5 | |
-| D9 Sports cleanup | OPEN → A6 | |
+| D9 Sports cleanup | PARTIAL (J1c) → A6 | item 5 (junk in Sports hero/grid/Top Headlines) and betting-never-leads done in J1c; items 1–4, 6 remain for A6 |
 | D10 phone logos, Energy double structure, hero clamp | OPEN → A6 | |
 | D11 card grammar | OPEN → B6 | |
 | D12 queue speed | OPEN → B7 | |
 | D13 tests (re-tighten text-overlap, new assertions) | OPEN → B8 | |
 
-Units not started: J1c, J2, A4a, A4b, A5, A6, B3, B5, B6, B7, B8, C1–C4.
+Units not started: J2, A4a, A4b, A5, A6, B3, B5, B6, B7, B8, C1–C4.
 
 NEEDS-CB / NEEDS-DEVICE: after the J1a deploy, the booth report's `importance[].members` and Top Headlines "N sources" should show families (no "ESPN NFL · 7 sources", no Reuters twice). Keep the unified phone Home (CB decision Dec 13).
