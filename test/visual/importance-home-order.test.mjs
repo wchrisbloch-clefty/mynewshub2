@@ -32,7 +32,9 @@ async function check(route) {
   if (Array.isArray(r.imp) && r.imp.length) {
     ok(r.imp.every(e => typeof e.score === 'number' && e.score >= 0 && e.score <= 100), `[${route}] every Top Story carries a numeric importance score 0–100`);
     if (r.imp.length >= 3) ok(r.imp[1].score >= r.imp[r.imp.length - 1].score, `[${route}] importance drives order (first ranked ${r.imp[1].score} ≥ last ${r.imp[r.imp.length - 1].score})`);
-    const chipSlots = [0, 3, 4, 5].filter(i => r.imp[i] && r.imp[i].why).length;
+    // AV.2 B6 (D11 "labels fit or drop"): the why-chip stays on the HERO only — on the compact rows it was
+    // clipped ("IN YOUR L…"), so it left them.
+    const chipSlots = [0].filter(i => r.imp[i] && r.imp[i].why).length;
     ok(r.chips === chipSlots, `[${route}] why-it-matters chip renders in exactly the ${chipSlots} slot(s) with a driver (rendered ${r.chips})`);
     if (r.imp[0] && r.imp[0].why) ok(r.heroChipText === r.imp[0].why, `[${route}] hero chip text matches the reason ("${r.heroChipText}")`);
   }

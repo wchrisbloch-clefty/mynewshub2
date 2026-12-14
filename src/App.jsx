@@ -44,7 +44,7 @@ import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinio
 import { ogBudgetTake, ogBudgetState, ogNoteCached, OG_BUDGET_MAX as OG_BUDGET_MAX_ } from './modules/og-budget';
 import { sourceStatus } from './modules/source-health/status';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
-import { CoveragePips } from './modules/coverage-pips'; // AI5.4: coverage pips + freshness dot
+// AV.2 B6: CoveragePips retired (plain "N sources" text — ≤2 chip styles)
 import { CoverageStack } from './modules/coverage-stack'; // AI4.1: hero coverage stack (other outlets)
 import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/wx.js'; // AL1/AN1: one weather fetch + header-band glyph
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
@@ -95,7 +95,7 @@ import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } f
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { selectForMe } from './modules/interests/forMe.js'; // AV.2 A3
-import { familySet } from './modules/ranking/family.js'; // AV.2 J1b
+import { familySet, outletFamily } from './modules/ranking/family.js'; // AV.2 J1b / B6
 import { laneVerdict, isSportsContent, celebNamesFrom } from './modules/lanes/index.js'; // AV.2 J1c / B3
 import { composePage, composeUsedSet, composeLayout, storyKeysOf } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
@@ -4091,6 +4091,8 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
   // business + finance render the SAME nav label ("Business & Markets"), so on either page a story
   // from the other key is still redundant.
   const sameGroup = (x, y) => x === y || ((x === 'business' || x === 'finance') && (y === 'business' || y === 'finance'));
+  // AV.2 B6: "N sources" = outlet families (the J1a count), from the story's real members when known.
+  const srcN = (a) => (a && a._members && a._members.length ? familySet(a._members).size : (a && a._clusterSize) || 0);
   const showLabel = (a) => {
     if (!a || !a.cat) return false;
     if (pageCat && sameGroup(a.cat, pageCat)) return false;
@@ -4156,7 +4158,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {(() => { const d = dekFor(hero.title, hero.desc, hero.source); return d ? <p className="toh-dek">{d}</p> : null; })()}
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
-                {(() => { const c = coverageOf(hero); const o = (c.core||0)+(c.specialist||0); const ageMin = hero.pubDate ? Math.round((Date.now()-new Date(hero.pubDate).getTime())/60000) : null; return (o>0||ageMin!=null) ? <> · <CoveragePips outlets={o} ageMin={ageMin}/></> : null; })()}
+                {srcN(hero) >= 2 ? ` · ${srcN(hero)} sources` : ''}{/* AV.2 B6: plain "N sources" text — the dot/pip chip style is gone (≤2 chip styles) */}
                 {(() => { const w = impWhy(hero._impParts); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
               </div>
               {/* AI4.1: coverage stack — 2–3 other outlets covering the SAME cluster + Full coverage. */}
@@ -4169,7 +4171,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {textHeads.map((a, i) => (
                 <button key={i} data-card-tier="compact" className="toh-text-row" onClick={() => onRead(a)}>
                   <span className="toh-text-title">{a.title}</span>
-                  <span className="toh-text-meta">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{a.source} · {fmtDate(a.pubDate)}</span>
+                  <span className="toh-text-meta">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}{srcN(a) >= 2 ? ` · ${srcN(a)} sources` : ''}</span>
                 </button>
               ))}
             </div>
@@ -4184,7 +4186,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                 {hasUsableImage(a.img) && <SourceImage src={a.img} variant="row" className="toh-compact-thumb" alt=""/>}
                 <span className="toh-compact-body">
                   <span className="toh-compact-title">{a.title}</span>
-                  <span className="toh-compact-meta">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{a.source} · {fmtDate(a.pubDate)}{(() => { const w = impWhy(a._impParts); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}</span>
+                  <span className="toh-compact-meta">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}{srcN(a) >= 2 ? ` · ${srcN(a)} sources` : ''}</span>{/* B6: SOURCE · time · N sources — the clipped "IN YOUR L…" why-chip left the compact rows */}
                 </span>
               </button>
             ))}
@@ -6934,7 +6936,7 @@ export default function App() {
   // ─── RENDER ────────────────────────────────────────────────────────────
   return (
     <>
-      <FollowSourceContext.Provider value={{ isSourceFollowed, followSource, claimFollowFirst, releaseFollowFirst }}>
+      <FollowSourceContext.Provider value={{ isSourceFollowed, followSource, claimFollowFirst, releaseFollowFirst, toggleTopic, isTopicFollowed }}>
       <div className={`hub${dark?' dark':''}${ipadSections?' ipad-sections':''}`}>
         <TopBar tab={tab} setTab={handleTabChange} search={search} setSearch={setSearch}
           dark={dark} setDark={setDark}

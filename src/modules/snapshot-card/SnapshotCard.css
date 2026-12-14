@@ -250,3 +250,14 @@
 
 /* AV.2 A6 (D9-4): followed-team rows carry a quiet amber ★ team label on the meta line. */
 .snap-fav{font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:700;color:var(--amber);}
+/* AV.2 B6 (D11): the ONE ghost "⋯" overflow (Follow source / Follow topic) — no box, text3, ≥44 effective. */
+.snap-more-wrap{position:relative;display:inline-flex;}
+.snap-more{position:relative;background:none;border:none;padding:2px 4px;min-height:24px;cursor:pointer;color:var(--text3);font-size:var(--fs-body);line-height:1;font-family:inherit;}
+.snap-more::after{content:'';position:absolute;inset:-10px -12px;}
+@media(hover:hover){ .snap-more:hover{color:var(--accent);} }
+.snap-more-menu{position:absolute;right:0;top:100%;z-index:30;display:flex;flex-direction:column;min-width:190px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);padding:4px 0;}
+.snap-more-menu button{background:none;border:none;text-align:left;padding:10px 14px;min-height:44px;font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text);cursor:pointer;}
+.snap-more-menu button:disabled{color:var(--text3);cursor:default;}
+@media(hover:hover){ .snap-more-menu button:not(:disabled):hover{background:var(--surface2);color:var(--accent);} }
+.snap-sources-n{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);}
+.snap-live{color:var(--red);background:none;padding:0;border-radius:0;font-size:var(--fs-meta);} /* AV.2 B6: LIVE is a red ACCENT LABEL (no filled pill) — ≤2 chip styles */
