@@ -41,7 +41,9 @@ const SEL = {
   // V5: .snap-ask/.snap-save are now GHOST ICON actions (no box/border — the Y1.2 hero treatment
   // extended to every card), so like .nav-btn-brief/.nav-btn-blue and .snap-lead-act they left the
   // bordered-secondary class. The remaining entries are the genuinely bordered secondary buttons.
-  button: ['.sop-showall', '.page-customize-btn', '.sport-league-all-btn', '.load-more'],
+  // AV.2 A4b: the page header's Customize (.page-customize-btn) is now a GHOST icon (D7 header ≤48px),
+  // so like .snap-ask/.snap-save and .nav-btn-brief it left the bordered-button class.
+  button: ['.sop-showall', '.sport-league-all-btn', '.load-more'],
   band: ['.status-strip', '.ss-ticker', '.topbar-scores', '.sports-score-strip', '.home-scores', '.score-strip-scroll'],
   status: ['.last-updated', '.feed-degraded'],
   // Z3: every list row that renders a story / episode / item headline+meta. The ANATOMY block

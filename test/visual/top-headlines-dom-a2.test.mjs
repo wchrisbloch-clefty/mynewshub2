@@ -62,7 +62,9 @@ for (const [re, lbl] of [[/serbian arms plant/, 'Serbia'], [/strikes kill dozens
 ok(!hw.thRows.some(x => /Army-Navy|Strictly|Boys Soccer/.test(x.t)), 'Home 1366: Army-Navy / Strictly / Boys Soccer not in Top Headlines');
 const serb = hw.thRows.find(x => /Serbian/.test(x.t));
 ok(!serb || serb.dot, `Home 1366: Serbia row (if in Top Headlines) carries the red dot (${serb ? 'in TH' : 'placed in Top Stories'})`);
-ok(hw.thRows.filter(x => x.top < 892).length >= 6, `Home 1366: ≥6 Top Headlines rows above y=892 (${hw.thRows.filter(x => x.top < 892).length})`);
+// AV.2 A4b: no rail module is taller than 5 rows (Show more reveals up to 8); ≥6 RAIL rows above the
+// fold is now asserted across the whole rail by density-a4b.
+ok(hw.thRows.filter(x => x.top < 892).length >= 5, `Home 1366: Top Headlines shows its 5 rows above y=892 (${hw.thRows.filter(x => x.top < 892).length})`);
 ok(hw.stable, 'Home 1366: Top Headlines order unchanged across the settle window');
 
 // Home — narrow (iPad portrait FeedPage) and phone (MobileHome)
