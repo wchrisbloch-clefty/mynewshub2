@@ -19,7 +19,8 @@ import { XPulse } from '../x-pulse';
 import { dbgRender, dbgMount, DEBUG } from '../debug';
 import { isPromoItem } from '../breaking'; // K3: promo filter for the team wide/gap scans
 import { CatIcon, SHOW_CHIP_ICONS } from '../cat-icon'; // U3: one quiet chip-icon treatment (off in Batch U)
-import { selectTopHeadlines } from '../top-headlines/select.js'; // AV.2 A2: Top Headlines (sports lane) replaces Breaking-in-sports
+import { selectTopHeadlines } from '../top-headlines/select.js';
+import { laneVerdict } from '../lanes/index.js'; // AV.2 J1c: junk never leads Sports // AV.2 A2: Top Headlines (sports lane) replaces Breaking-in-sports
 import { TopHeadlines } from '../top-headlines/TopHeadlines.jsx';
 import { isCore } from '../ranking/rank.js';
 import { sameStory } from '../clustering/index.js';
@@ -258,10 +259,14 @@ export function SportsPage({ ctx }) {
     // V2.1b: Sports hero = highest-IMPORTANCE cluster ≤24h, image-independent (was the first item that
     // merely HAD an image — which let a 1-day-old Thoroughbred photo lead over a fresh 6-outlet NFL
     // story). A text hero shows when the winner has no usable image.
-    const _heroPick = pickHero(sportItems,
+    // AV.2 J1c (B3/D9-5): betting, ESPN auto pages ("(Dec 13, 2026) Live Score"), listings, memes and
+    // game threads never lead — they stay in Latest. Falls back to everything only if nothing is clean.
+    const leadOk = a => laneVerdict(a, 'sports').ok;
+    const leadPool = sportItems.filter(leadOk);
+    const _heroPick = pickHero(leadPool.length ? leadPool : sportItems,
       { now: Date.now(), cat: 'sports', keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: false },
       { storyKey, usableImage: hasUsableImage, now: Date.now() });
-    const lead = (_heroPick && _heroPick.hero) || sportItems.find(a => a.img) || sportItems[0] || null;
+    const lead = (_heroPick && _heroPick.hero) || leadPool.find(a => a.img) || leadPool[0] || sportItems[0] || null;
     // O4: one story once per PAGE. Dedupe the feed by storyKey (title-key, the same rule Home
     // uses) so a syndicated copy of the lead — or of another story — can't reappear as a list
     // row or a second grid card.
@@ -300,7 +305,7 @@ export function SportsPage({ ctx }) {
     // disjoint from each other AND from State of Play. The grid takes its 3 cards image-first.
     const showGrid = !activeTeam && topOrdered.length > 0;
     const gridCards = showGrid
-      ? topOrdered.slice(0, 6).filter(a => a.img).slice(0, 3).concat(topOrdered.slice(0, 6).filter(a => !a.img)).slice(0, 3)
+      ? topOrdered.filter(leadOk).slice(0, 6).filter(a => a.img).slice(0, 3).concat(topOrdered.filter(leadOk).slice(0, 6).filter(a => !a.img)).slice(0, 3)
       : [];
     const gridKeys = new Set(gridCards.map(storyKey));
     // AV.2 A2: TOP HEADLINES — sports lane, scoped to the league tab (falls back to all Sports when the

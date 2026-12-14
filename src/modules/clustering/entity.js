@@ -8,6 +8,8 @@
 const COMMON = new Set(('the a an of to in on at for and or but with from by as is are was be says said after over amid before '
   + 'could would should will us uk house senate congress wanted remembered teacher legendary billionaire investor ceo '
   + 'president officials dies dead death passes passed approves approved signs strips stripped testifies testimony').split(/\s+/).filter(Boolean));
+// AV.2 J1c (B1): spelling variants of one name → one token (transliterations differ by outlet).
+const ALIAS = { zelenskyy: 'zelensky', zelenskiy: 'zelensky', zelenskyi: 'zelensky', zelenskii: 'zelensky', zelenski: 'zelensky' };
 const HONORIFICS = new Set(['sir', 'mr', 'mrs', 'ms', 'dr', 'sen', 'rep', 'gov', 'pres', 'president']);
 
 // Named-entity tokens: capitalised, length > 1, not a common word or honorific. "BAJA" (all-caps) and
@@ -28,7 +30,8 @@ function _memo(cache, title, fn) {
 export function entityTokens(title) { return _memo(_entityTokensCache, title, _entityTokensRaw); }
 function _entityTokensRaw(title) {
   const caps = (String(title || '').match(/\b[A-Z][a-zA-Z.'’-]*\b/g) || [])
-    .map(w => w.replace(/[.'’-]+$/, '').toLowerCase())
+    .map(w => w.replace(/[.'’-]+$/, '').toLowerCase().replace(/['’]s$/, '')) // AV.2 J1c: "Trump's" = "trump"
+    .map(w => ALIAS[w] || w)
     .filter(w => w.length > 1 && !HONORIFICS.has(w) && !COMMON.has(w));
   return new Set(caps);
 }
@@ -58,11 +61,52 @@ function _eventClassRaw(title) {
   return '';
 }
 
-function jaccardSet(a, b) { if (!a.size || !b.size) return 0; let inter = 0; for (const x of a) if (b.has(x)) inter++; return inter / (a.size + b.size - inter); }
 function sharedCount(a, b) { let n = 0; for (const x of a) if (b.has(x)) n++; return n; }
 
-// Are a and b the same event? Entity overlap (Jaccard >= 0.5) within `hours`, OR a shared named entity
-// plus a shared event class, OR a shared event class plus >= 2 shared topic tokens (bills/votes).
+// AV.2 J1c (B1): NON-NAME content words of a title — topic tokens minus named entities minus the
+// event-class verbs themselves. "Trump signs order on federal hiring freeze" → order/federal/hiring/freeze.
+const VERB_WORD = new RegExp(VERB_CLASSES.map(v => v.re.source).join('|'), 'i');
+export function contentTokens(title) {
+  const ents = entityTokens(title);
+  const out = new Set();
+  for (const t of topicTokens(title)) if (!ents.has(t) && !VERB_WORD.test(t)) out.add(t);
+  return out;
+}
+// Two DIFFERENT subjects: each title carries ≥2 names the other lacks ("Lions place Penei Sewell on
+// IR" vs "Lions place Amon-Ra St. Brown on IR" — same team, same verb, different players).
+// A shared full two-word name ("Drew Mestemaker") means the same subject — never a conflict.
+function namePairs(title) {
+  const words = String(title || '').split(/[\s—–:;,]+/);
+  const out = new Set();
+  for (let i = 0; i + 1 < words.length; i++) {
+    const x = (words[i].match(/^[A-Z][a-zA-Z.'’-]*$/) || [])[0], y = (words[i + 1].match(/^[A-Z][a-zA-Z.'’-]*$/) || [])[0];
+    if (!x || !y) continue;
+    const ex = entityTokens(x), ey = entityTokens(y);
+    if (ex.size && ey.size) out.add([...ex][0] + ' ' + [...ey][0]);
+  }
+  return out;
+}
+export function entityConflict(a, b) {
+  const pa = namePairs(a && a.title), pb = namePairs(b && b.title);
+  for (const p of pa) if (pb.has(p)) return false;
+  const ea = entityTokens(a && a.title), eb = entityTokens(b && b.title);
+  let ua = 0, ub = 0;
+  for (const x of ea) if (!eb.has(x)) ua++;
+  for (const x of eb) if (!ea.has(x)) ub++;
+  return ua >= 2 && ub >= 2;
+}
+// A transcript / interview page is the SAME story as a same-day piece quoting that person.
+const INTERVIEW_RE = /\b(transcript|full interview|interview|on face the nation|on meet the press|on this week|on state of the union|on fox news sunday|on cnbc)\b/i;
+const QUOTE_RE = /\b(says|said|sees|warns|tells|told|thinks|believes|argues|calls)\b/i;
+const TOO_COMMON_NAME = new Set(['trump', 'biden', 'harris', 'vance', 'musk', 'fed', 'us', 'u.s']);
+
+// Are a and b the same event? (AV.2 J1c rewrite — a shared name + verb class is NOT enough.)
+//   1. ≥2 shared names and no subject conflict (Warren + Buffett; Trump + Zelensky + Moscow);
+//   2. one shared name + the same event class + ≥2 shared non-name content words;
+//   3. the same event class + ≥2 shared non-name content words (bills / votes with different sponsors);
+//   4. a transcript/interview page + a quote piece sharing a specific person's name.
+// Word order never matters (sets). Two different events about one person stay apart
+// ("Trump signs order on hiring freeze" ≠ "Trump pardons former congressman").
 export function strongEntityMatch(a, b, { hours = 12, timeChecked = false } = {}) {
   if (!a || !b || !a.title || !b.title) return false;
   if (!timeChecked) { // AV.2 J1b: clusterStories already applied its (tighter) 6h window
@@ -70,12 +114,14 @@ export function strongEntityMatch(a, b, { hours = 12, timeChecked = false } = {}
     if (Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) > hours * 3600e3) return false;
   }
   const ea = entityTokens(a.title), eb = entityTokens(b.title);
-  if (jaccardSet(ea, eb) >= 0.5) return true;
   const sharedEnt = sharedCount(ea, eb);
-  if (sharedEnt >= 2) return true;                               // two named entities in common (Warren+Buffett)
+  if (sharedEnt >= 2 && !entityConflict(a, b)) return true;
   const evA = eventClass(a.title), evB = eventClass(b.title);
-  if (sharedEnt >= 1 && evA && evA === evB) return true;         // one entity + same event verb
-  if (evA && evA === evB && sharedCount(topicTokens(a.title), topicTokens(b.title)) >= 2) return true; // bill/vote topic
+  const sameEv = !!(evA && evA === evB);
+  if (sameEv && sharedCount(contentTokens(a.title), contentTokens(b.title)) >= 2) return true; // rules 2 + 3
+  if (sharedEnt >= 1 && (INTERVIEW_RE.test(a.title) || INTERVIEW_RE.test(b.title)) && (QUOTE_RE.test(a.title) || QUOTE_RE.test(b.title))) {
+    for (const x of ea) if (eb.has(x) && x.length >= 5 && !TOO_COMMON_NAME.has(x)) return true;
+  }
   return false;
 }
 
