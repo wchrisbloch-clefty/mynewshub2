@@ -77,7 +77,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
         </div>
       )}
       <div className="snap-main">
-        {!heroImg && (<>
+        {!heroImg && lead && (<>
         <div className="snap-meta">
           {newSince && <span className="snap-new-dot" aria-hidden="true" title="New since your last visit"/>}
           {local && <span className="snap-local" title="Local story" aria-label="Local"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></span>}
@@ -92,11 +92,21 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
         </div>
         <h3 className="snap-title">{a.title}</h3>
         </>)}
-        {a.desc && !dekIsRedundant(a.title, a.desc) && <p className="snap-snippet">{a.desc}</p>}
+        {/* AV.2 A4a (D7): a STANDARD row is the headline + ONE meta line ("SOURCE · time · N sources",
+            labels, ghost Ask/Save at the right) — no top meta row, no deck, no blank gap. The lead keeps
+            its meta row and 2-line deck. */}
+        {!heroImg && !lead && <h3 className="snap-title">{a.title}</h3>}
+        {lead && a.desc && !dekIsRedundant(a.title, a.desc) && <p className="snap-snippet">{a.desc}</p>}
         {/* F3: ONE meta row — timestamp (+ sources) left, Ask/save right. The hero shows
             its time in the overlay, so the foot omits it there to avoid duplication. */}
         <div className="snap-foot">
           <span className="snap-foot-left">
+            {!lead && newSince && <span className="snap-new-dot" aria-hidden="true" title="New since your last visit"/>}
+            {!lead && local && <span className="snap-local" title="Local story" aria-label="Local">●</span>}
+            {!lead && <span className="snap-source">{outletFamily(a.source, a.title) || a.source}</span>}
+            {!lead && a.isAlert && <span className="snap-live">● LIVE</span>}
+            {!lead && persp && <span className={`snap-persp snap-persp-${persp}`}>{perspLabel}</span>}
+            {!lead && opinionLabel && <span className="snap-opinion">{opinionLabel}</span>}
             {!heroImg && <span className={`snap-time${isNew ? ' snap-time-new' : ''}`}>{formatDate(a.pubDate)}</span>}
             {multi &&
               <button className="snap-sources snap-sources-btn"
@@ -104,8 +114,8 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
                 {/* F8: the "N sources" count reuses the shared .sources-tag pill (State of
                     Play style); the button still opens Perspectives. */}
                 <span className={`sources-tag${hotCoverage ? ' sources-tag-hot' : ''}`}>{a._clusterSize} sources</span>
-                <span className="snap-sources-cta">Perspectives</span>
-                <svg className="snap-cov-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                {lead && <span className="snap-sources-cta">Perspectives</span>}
+                {lead && <svg className="snap-cov-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>}
               </button>}
           </span>
           {/* Y1.2: on the LEAD the actions are GHOST ICONS (no boxed button, 16px glyph, >=44px hit via

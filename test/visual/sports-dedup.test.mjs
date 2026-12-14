@@ -32,6 +32,7 @@ for (const dark of [false, true]) {
       ...col.querySelectorAll('.sports-hero-title'),
       ...col.querySelectorAll('.gn-card-title'),
       ...col.querySelectorAll('.fc-title'),
+      ...col.querySelectorAll('.snap-title'), // AV.2 A4a: Sports list rows are the shared SnapshotCard row
     ].map(txt).filter(Boolean) : [];
     const railTitles = sidebar ? [...sidebar.querySelectorAll('.sop-item-title')].map(txt).filter(Boolean) : [];
     // blank-image audit: every image slot must show a real <img> or a labelled placeholder.

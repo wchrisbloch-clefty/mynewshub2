@@ -54,7 +54,7 @@ const SPORT_KWS = {
 };
 
 export function SportsPage({ ctx }) {
-  const { tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, FeedCard, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, SportsScoreStrip, TEAM_CHIPS, TeamLogo, TrendingPills, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
+  const { tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, SportsScoreStrip, TEAM_CHIPS, TeamLogo, TrendingPills, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
     dbgRender('SportsPage'); // D8: ?debug=1 render counter (no-op when off)
     useEffect(() => dbgMount('SportsPage'), []); // J1: remount counter (no-op when off)
     // I3: SportsPage no longer subscribes to the scores store — the live-score tile strip
@@ -638,13 +638,13 @@ export function SportsPage({ ctx }) {
                         {/* AQ3: never a bare empty box — show sports stories already loaded in other feeds + Retry. */}
                         <div className="sport-borrowed-note">{isLoading ? 'Still loading sports — showing related stories from your other feeds' : 'Sports feeds are slow right now — related stories from your other feeds'} <button className="sport-retry-inline" onClick={()=>loadCat('sports')}>Retry</button></div>
                         {borrowedSports.map((a, i) => (
-                          <FeedCard key={'b'+i} a={a} cat="sports" isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} relatedSources={getRelated(a,'sports')} isRead={isReadFn(a)} userKw={kw} userTeams={teams}/>
+                          <SnapshotCard key={'b'+i} a={a} meta={CATS.sports||{}} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} hideImage/>
                         ))}
                       </>
                     : <EmptyState message={activeTeam ? `No stories for ${activeTeam.team} yet.` : `Sports feeds are slow right now.`} actionLabel="Retry" onAction={()=>loadCat('sports')}/>)
                 : <>
                     {listItems.map((a, i) => (
-                      <FeedCard key={i} a={a} cat="sports" isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} relatedSources={getRelated(a,'sports')} isRead={isReadFn(a)} userKw={kw} userTeams={teams}/>
+                      <SnapshotCard key={a.link||i} a={a} meta={CATS.sports||{}} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} hideImage={i >= 6}/>
                     ))}
                     {sportsMoreN > 0 && <button className="feed-load-more" onClick={() => setSportsLimit(n => n + 20)}>Load more</button>}
                   </>

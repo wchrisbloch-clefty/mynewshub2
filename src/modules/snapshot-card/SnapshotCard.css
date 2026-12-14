@@ -222,3 +222,28 @@
 /* AP9(b): ≥44px tap targets on touch (Ask / Save). */
 /* X9: any-pointer (iPads are wide+touch), + the sources toggle (22px tall in the device report). */
 @media(any-pointer:coarse){ .snap-ask,.snap-save{min-height:44px;min-width:44px;} .snap-sources-btn{min-height:44px;} }
+
+/* ── AV.2 A4a (D7): the STANDARD row — headline + ONE meta line, ≤88px text-only / ≤108px with a
+   thumbnail. Meta "SOURCE · time · N sources" left, ghost Ask/Save right on the SAME line; no blank
+   gap. Touch targets stay ≥44px EFFECTIVE via an invisible ::after (the X3/O5 pattern, credited by the
+   controlsUnder44 scanner and touch-targets-s6) instead of a 44px-tall row. The lead is unchanged. */
+.snap-card.snap-row:not(.snap-lead){min-height:0;contain-intrinsic-size:auto 80px;}
+.snap-row:not(.snap-lead) .snap-main{padding:8px 0;}
+.snap-row:not(.snap-lead) .snap-title{margin:0 0 4px;}
+.snap-row:not(.snap-lead) .snap-foot{min-height:24px;gap:8px;}
+.snap-row:not(.snap-lead) .snap-foot-left{gap:0;flex-wrap:nowrap;overflow:hidden;white-space:nowrap;}
+.snap-row:not(.snap-lead) .snap-foot-left > *{flex-shrink:0;}
+.snap-row:not(.snap-lead) .snap-foot-left > * + *::before{content:'·';margin:0 6px;color:var(--text4);font-weight:400;}
+.snap-row:not(.snap-lead) .snap-foot-left > .snap-new-dot + *::before{content:none;}
+.snap-row:not(.snap-lead) .snap-foot-left > .snap-new-dot{margin-right:6px;}
+.snap-row:not(.snap-lead) .snap-source{min-width:0;flex-shrink:1;overflow:hidden;text-overflow:ellipsis;}
+.snap-row:not(.snap-lead) .sources-tag{background:none;border:none;padding:0;color:var(--text3);font-size:var(--fs-meta);font-weight:400;}
+.snap-row:not(.snap-lead) .snap-sources-btn{position:relative;padding:0;}
+.snap-row:not(.snap-lead) .snap-sources-btn::after{content:'';position:absolute;inset:-11px -4px;}
+.snap-row:not(.snap-lead) .snap-thumb{width:96px;height:64px;aspect-ratio:3/2;margin:10px 0;}
+.snap-row:not(.snap-lead) .snap-ask,.snap-row:not(.snap-lead) .snap-save{min-height:24px;padding:2px 4px;}
+.snap-row:not(.snap-lead) .snap-ask::after,.snap-row:not(.snap-lead) .snap-save::after{inset:-10px -12px;}
+@media(any-pointer:coarse){
+  .snap-row:not(.snap-lead) .snap-ask,.snap-row:not(.snap-lead) .snap-save{min-height:24px;min-width:24px;}
+  .snap-row:not(.snap-lead) .snap-sources-btn{min-height:24px;}
+}
