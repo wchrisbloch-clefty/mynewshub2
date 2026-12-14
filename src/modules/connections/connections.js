@@ -19,6 +19,17 @@ export const CONNECTION_STOPLIST = new Set([
 ]);
 
 import { isSatire } from '../satire/index.js';
+import { CELEB_RE } from '../lanes/index.js';
+
+const OBIT_RE = /\b(dies|died|dead at|obituary|passes away|passed away|death of)\b/i;
+const laneOf = c => (/^(business|finance)$/.test(String(c)) ? 'business' : c);
+// Is entity e written as a proper noun (Capitalised) in this title? (case-sensitive word match)
+const properIn = (e, title) => {
+  const words = String(e || '').split(' ').filter(Boolean);
+  if (!words.length) return false;
+  const re = new RegExp('\\b' + words.map(w => w[0].toUpperCase() + w.slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?').join('\\s+') + '\\b');
+  return re.test(String(title || ''));
+};
 
 const norm = s => (s || '').toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
 
@@ -29,9 +40,12 @@ const norm = s => (s || '').toLowerCase().replace(/[’']/g, "'").replace(/\s+/g
 // multi-word org/place names are left as-is.
 const TITLE_PREFIX = /^(president|vice president|vp|senator|sen|representative|rep|congress(man|woman)|governor|gov|mayor|secretary|sec|attorney general|justice|judge|chief|ceo|cfo|coach|dr|mr|mrs|ms|prof|professor|former|ex|prime minister|pm|king|queen|pope|chairman|chairwoman|chair)\s+/;
 const SURNAME_STOP = new Set(['white house','new york','los angeles','san francisco','united states','wall street','supreme court','world cup','super bowl']);
+// AV.2 B5: a light stem so a plural can't slip past the stoplist ("cups" → "cup", "markets" → "market").
+const stem = w => (w.length > 3 && /s$/.test(w) && !/(ss|us|is)$/.test(w)) ? w.slice(0, -1) : w;
 export function canonEntity(e) {
   let s = norm(e);
   if (SURNAME_STOP.has(s)) return s;
+  if (!s.includes(' ')) s = stem(s);
   const stripped = s.replace(TITLE_PREFIX, '');
   const words = stripped.split(' ').filter(Boolean);
   // "First Last" person name -> surname (shared across "trump" / "president trump" / "donald trump")
@@ -72,6 +86,7 @@ export function findConnections(items, { kw = {}, max = 3, catLabel = (c) => c }
   const flatKw = [...new Set(Object.values(kw).flat().map(norm).filter(Boolean))];
   const kwMulti = flatKw.filter(k => k.includes(' '));
   const kwSingle = flatKw.filter(k => !k.includes(' ') && k.length >= 2);
+  const kwMultiSet = new Set(kwMulti);
 
   // Satire (The Onion, Babylon Bee, …) never bridges — excluded by rule (I0.8).
   const arts = (items || []).filter(a => a && a.link && a.cat && !isSatire(a)).map(a => ({ ...a, _ents: articleEntities(a, { kwMulti, kwSingle }) }));
@@ -91,17 +106,22 @@ export function findConnections(items, { kw = {}, max = 3, catLabel = (c) => c }
   const connections = [];
   const seen = new Set();
   for (const [pair, members] of byPair) {
-    const cats = [...new Set(members.map(m => m.cat))];
+    // AV.2 B5: Business and Markets are ONE nav tab ("Business & Markets") — never a bridge between them.
+    const cats = [...new Set(members.map(m => laneOf(m.cat)))];
     const outlets = [...new Set(members.map(m => m.source).filter(Boolean))];
     if (cats.length < 2) continue;          // (a) must bridge >= 2 categories
     if (outlets.length < 2) continue;       // (c) must have >= 2 distinct outlets
     // (b) >= 2 shared entities is guaranteed by the pair; collect any further common ones.
     const shared = pair.split(' + ');
+    // AV.2 B5: a celebrity obituary / entertainment item never bridges (an actor's death is not a Pop
+    // Culture ↔ Sports "connection"), and ≥1 shared entity must be a PROPER NOUN in a member's title.
+    if (members.some(m => /^(popculture|comedy|entertainment)$/.test(String(m.cat)) && (OBIT_RE.test(m.title || '') || CELEB_RE.test(m.title || '')))) continue;
+    if (!shared.some(e => kwMultiSet.has(e) || members.some(m => properIn(e, m.title)))) continue; // a tracked multi-word topic counts too
     // dedup by member-set signature
     const sig = members.map(m => m.link).sort().join('|');
     if (seen.has(sig)) continue; seen.add(sig);
     const lead = members.slice().sort((x, y) => new Date(y.pubDate) - new Date(x.pubDate))[0];
-    const catsByCount = cats.slice().sort((c1, c2) => members.filter(m => m.cat === c2).length - members.filter(m => m.cat === c1).length);
+    const catsByCount = cats.slice().sort((c1, c2) => members.filter(m => laneOf(m.cat) === c2).length - members.filter(m => laneOf(m.cat) === c1).length);
     connections.push({
       key: pair,
       bridge: `${catLabel(catsByCount[0])} ↔ ${catLabel(catsByCount[1])}`,
@@ -131,11 +151,11 @@ export function findConnections(items, { kw = {}, max = 3, catLabel = (c) => c }
     // pairs" into one) — the higher-ranked bridge for that entity wins.
     if (c.shared.some(e => usedEnts.has(e))) continue;
     const freeMembers = c.members.filter(m => !usedLinks.has(m.link));
-    const cats = [...new Set(freeMembers.map(m => m.cat))];
+    const cats = [...new Set(freeMembers.map(m => laneOf(m.cat)))];
     const outlets = [...new Set(freeMembers.map(m => m.source).filter(Boolean))];
     if (freeMembers.length < 2 || cats.length < 2 || outlets.length < 2) continue;
     const lead = freeMembers.slice().sort((x, y) => new Date(y.pubDate) - new Date(x.pubDate))[0];
-    const catsByCount = cats.slice().sort((c1, c2) => freeMembers.filter(m => m.cat === c2).length - freeMembers.filter(m => m.cat === c1).length);
+    const catsByCount = cats.slice().sort((c1, c2) => freeMembers.filter(m => laneOf(m.cat) === c2).length - freeMembers.filter(m => laneOf(m.cat) === c1).length);
     kept.push({
       ...c,
       bridge: `${catLabel(catsByCount[0])} ↔ ${catLabel(catsByCount[1])}`,
