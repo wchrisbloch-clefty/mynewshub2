@@ -77,6 +77,7 @@ function sameCatFamily(a, b) {
 
 // ── Content classifiers (title + desc).
 const COMMERCE_RE = /\b(editor-approved|best .{0,24}\bto buy\b|deals?|discount|coupon|% off|shop(ping)?|on sale|prime day|black friday|cyber monday|gift guide|these .{0,30}products|horoscope|zodiac|quiz|listicle|top \d+ (gadgets|products|gifts))\b/i;
+const TRANSCRIPT_RE = /\b(transcript|full interview|full video|full remarks|read the full|watch the full)\b/i;
 const OBIT_RE = /\b(dies? at \d+|passed? away|obituary|dead at \d+)\b/i;
 const RECAP_RE = /\b(recap|highlights|what to know|trivia|how to watch)\b/i;
 const CELEB_RE = /\b(actress|actor|celebrity|kardashian|dating|wedding|engaged|red carpet|met gala|rodgers ex|magical weekend)\b/i;
@@ -122,6 +123,23 @@ export function categoryWeight(cluster, ctx = {}) {
 // image NEVER changes the rank; the winning cluster adopts a usable image from ANY of its members
 // (so a text-only lead still shows a sibling's photo), and `hasImage` tells the caller to render a
 // TEXT hero when none is usable. Pure, unit-tested (hero-importance-v2.test.mjs). ctx is importanceScore's.
+// AV.2 J1b: a representative's real members (nested clusters + same-title copies), itself included.
+export function expandMembers(a) {
+  const out = []; const seen = new Set();
+  const walk = (x, d) => { if (!x || d > 3 || seen.has(x)) return; seen.add(x);
+    const kids = (x._clusterMembers && x._clusterMembers.length) ? x._clusterMembers : null;
+    if (kids) { for (const m of kids) if (m !== x) walk(m, d + 1); } else out.push(x); // a rep is a copy of one of its members
+    for (const dd of x._dups || []) walk(dd, d + 1); };
+  walk(a, 0);
+  return out.length ? out : [a];
+}
+// Distinct CORE outlet families among a cluster's members.
+export function coreFamilies(members) {
+  const s = new Set();
+  for (const m of members || []) if (rankOf(m && m.source) === 'core') { const f = outletFamily(m.source, m.title); if (f) s.add(f); }
+  return s.size;
+}
+
 export function pickHero(items, ctx = {}, { storyKey, usableImage, now = Date.now(), withinH = 24, minCandidates = 5 } = {}) {
   if (typeof storyKey !== 'function' || !Array.isArray(items) || !items.length) return null;
   const usable = typeof usableImage === 'function' ? usableImage : (u => !!u);
@@ -130,8 +148,13 @@ export function pickHero(items, ctx = {}, { storyKey, usableImage, now = Date.no
     const k = storyKey(a);
     let c = by.get(k);
     if (!c) { c = { key: k, rep: a, members: [], img: null }; by.set(k, c); }
-    c.members.push({ source: a.source, pubDate: a.pubDate, cat: a.cat, title: a.title });
-    if (!c.img && usable(a.img)) c.img = a.img; // adopt a usable image from any member (image ≠ rank)
+    // AV.2 J1b (D2): the items are cluster REPRESENTATIVES — expand their real members (nested
+    // _clusterMembers + same-title _dups). Before, each candidate carried only itself, so every story
+    // scored breadth for ONE outlet and a 1-outlet story could out-rank a 7-outlet one.
+    for (const m of expandMembers(a)) {
+      c.members.push({ source: m.source, pubDate: m.pubDate, cat: m.cat || a.cat, title: m.title, _opinion: m._opinion });
+      if (!c.img && usable(m.img)) c.img = m.img; // adopt a usable image from any member (image ≠ rank)
+    }
   }
   const clusters = [...by.values()].map(c => {
     const imp = importanceScore({ title: c.rep.title, desc: c.rep.desc, cat: c.rep.cat, pubDate: c.rep.pubDate, _clusterMembers: c.members }, ctx);
@@ -143,6 +166,13 @@ export function pickHero(items, ctx = {}, { storyKey, usableImage, now = Date.no
   pool.sort((a, b) => b.score - a.score || a.ageH - b.ageH);
   let win = pool[0];
   if (!win) return null;
+  // AV.2 J1b (D2 breadth floor): a cluster with ≥5 CORE outlet families and ≤2h old beats any story
+  // carried by a single family, whatever their scores — the hero is never a lone outlet's piece while
+  // a story the whole press corps is on sits elsewhere.
+  if (realOutlets({ _clusterMembers: win.c.members }, { category: win.c.rep && win.c.rep.cat }).size <= 1) {
+    const floor = pool.filter(x => x.ageH <= 2 && coreFamilies(x.c.members) >= 5);
+    if (floor.length) { floor.sort((a, b) => b.score - a.score || a.ageH - b.ageH); win = floor[0]; }
+  }
   // W4e: slot-1 freshness. If the top-scoring cluster is >12h old and a ≥3-real-outlet SERIOUS cluster
   // ≤3h old exists, the fresh one takes slot 1 (a day-old story must not hold the hero over a fresh,
   // widely-covered serious story). "Serious" = categoryWeight ≥ 0.6 (excludes soft/opinion verticals).
@@ -239,6 +269,9 @@ export function importanceScore(cluster, ctx = {}) {
   // W4f: betting / DFS / affiliate content is deprioritised hard (−40) so it stays in the full list but
   // never leads Top Stories, the hero or My Teams.
   if (BETTING_RE.test(t)) { penalty += 40; pen.push('betting-affiliate'); }
+  // AV.2 J1b (D2): a transcript / full-interview page is source material, not the story — it ranks
+  // down unless ≥3 outlet families carry it ("Transcript: Neel Kashkari …" led Top Stories alone).
+  if (TRANSCRIPT_RE.test(t) && outletCount < 3) { penalty += 25; pen.push('transcript'); }
   if (ctx.duplicate) { penalty += 50; pen.push('duplicate'); }
 
   const R = Math.round;

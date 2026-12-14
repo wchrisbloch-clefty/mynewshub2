@@ -49,7 +49,8 @@ export function buildDeviceReport() {
     r.coverage = (typeof window !== 'undefined' && window.__dbg && window.__dbg.coverage) || null;
     // AL3: More-menu interaction timing (pointerdown → 2 rAF, ms) + any long tasks captured.
     r.interaction = (typeof window !== 'undefined' && window.__dbg && window.__dbg.interaction) || null;
-    r.interactionLongTasks = (typeof window !== 'undefined' && window.__dbg && window.__dbg.longtasks) || null;
+    // AV.2 J1b: none observed is an empty list, not null (the array only exists once a long task fires).
+    r.interactionLongTasks = (typeof window !== 'undefined' && window.__dbg && window.__dbg.longtasks) || [];
     // X6: the ACTIVE route every DOM-scoped block below describes (imagesRendered / breakingRendered
     // / trendingRendered). Without it a "no images" reading was ambiguous — now it names its page.
     r.page = (typeof window !== 'undefined' && window.__dbg && window.__dbg.route) || null;
