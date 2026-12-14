@@ -2020,7 +2020,7 @@ function ScoreTile({ g }) {
       </div>
       <div className={`score-tile-status ${live ? 'live' : final ? 'final' : 'pre'}`}>
         {g._leagueLabel && <span className="score-tile-lg">{g._leagueLabel}</span>}
-        {(() => { const when = live ? liveClock(g) : final ? 'Final' : (fmtKickoff(g.date) || g.status || ''); return when ? <span className="score-tile-when">{when}</span> : null; })()}
+        {(() => { const when = live ? liveClock(g) : final ? 'Final' : (fmtKickoff(g.date) || g.status || ''); return (when || live) ? <span className="score-tile-when">{live && <span className="score-live-dot" aria-hidden="true"/>}{live ? `LIVE${when ? ' ' + when : ''}` : when}</span> : null; })()}{/* A5: status chip — LIVE + clock/period, Final, or the start time (read from the store; nothing guessed) */}
       </div>
     </div>
   );
@@ -3623,7 +3623,12 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
       // sibling .ss-right; measure it when present, else reserve a stable default so the fit doesn't
       // oscillate as the chip appears/disappears.
       const moreEl = clip.parentElement && clip.parentElement.querySelector('.ss-tk-more');
-      const reserve = (moreEl ? Math.ceil(moreEl.getBoundingClientRect().width) + 8 : 40);
+      // AV.2 A5 (D8): reserve the chip's width ONLY when it actually sits inside the clip box — it lives
+      // in the sibling .ss-right, past the edge, so the old unconditional reserve left a dead gap (93px
+      // at 820) before "+N" while a whole item could have shown.
+      const clipR = clip.getBoundingClientRect().right;
+      const moreR = moreEl ? moreEl.getBoundingClientRect() : null;
+      const reserve = moreR ? (moreR.left < clipR - 1 ? Math.ceil(moreR.width) + 8 : 0) : 0;
       const right = clip.getBoundingClientRect().right - 6 - reserve;
       let hide = false, clipped = 0;
       for (const it of items) {
@@ -3650,7 +3655,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
     const root = document.documentElement;
     const set = () => {
       const h = sel => { const el = document.querySelector(sel); return el ? Math.round(el.getBoundingClientRect().height) : 0; };
-      root.style.setProperty('--band-scores-h', h('.topbar-scores') + 'px');
+      root.style.setProperty('--band-scores-h', h('.header-scroll .topbar-scores') + 'px'); // A5: the strip is in the page now → 0
       root.style.setProperty('--band-markets-h', h('.status-strip') + 'px');
       root.style.setProperty('--sticky-h', h('.topbar-wrap') + 'px');
     };
@@ -3667,13 +3672,9 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
         the nav below stays pinned. Scores are General-only; markets show on every page.
         The mobile ticker-collapse class rides here now (the strip moved out of the nav). */}
     <div className={`header-scroll ${tickerOpen?'':'ticker-collapsed'}`}>
-      {tab==='general' && (
-        <div className="topbar-scores">
-          {/* AL1: weather is no longer duplicated in the scores band — the always-visible header
-              WeatherChip (+ WeatherSheet) is the single weather surface on every tab. */}
-          <ActiveScoresBar favTeams={favTeams} onGoToSports={onGoToSports}/>
-        </div>
-      )}
+      {/* AV.2 A5 (D8): the Home scores strip left the header — ONE chrome order on every page:
+          ticker → sticky nav → (Home + Sports only) scores strip as the FIRST row of the page, in the
+          same place the Sports page puts its strip. */}
       {/* Unified status strip — collapses the old weather + ticker + breaking bars
           into one slim row: live/breaking signal LEFT, market ticker CENTER,
           compact weather chip RIGHT. Red is a signal here, never a texture. */}
@@ -3789,9 +3790,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
             <button className="nav-icon-btn" onClick={onRefresh} title="Refresh">
               <RefreshCw size={ICON.header} strokeWidth={2}/>
             </button>
-            <button className="nav-icon-btn" onClick={()=>setDark(d=>!d)} title="Toggle theme">
-              {dark ? <Sun size={ICON.header}/> : <Moon size={ICON.header}/>}
-            </button>
+            {/* AV.2 A5 (D8): the theme toggle moved into the Account menu (User icon) — frees a nav slot. */}
             <button className="nav-icon-btn" onClick={onAccount} title={signedIn?'Account — synced':'Sign in to sync'} style={signedIn?{color:'var(--green)'}:undefined}>
               <User size={ICON.header}/>
             </button>
@@ -3829,7 +3828,8 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
             {/* M2: the header search icon is removed on mobile — Search now lives in the
                 bottom tab bar (which opens this same .mobile-search input), so the two
                 would otherwise duplicate. */}
-            <button className="mobile-icon-btn" onClick={onRefresh} title="Refresh" aria-label="Refresh">
+            {/* AV.2 A5 (D8): on the narrowest phones Refresh is in the More menu, so the header never clips. */}
+            <button className="mobile-icon-btn mobile-refresh-btn" onClick={onRefresh} title="Refresh" aria-label="Refresh">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
             </button>
           </div>
@@ -4250,7 +4250,7 @@ function PerspectivesPanel({ article, onClose }) {
 // ─── AUTH MODAL ──────────────────────────────────────────────────────────────
 // v26b: minimal email magic-link sign-in. On success Supabase emails a link;
 // clicking it establishes a session, which onAuthStateChange picks up in App.
-function AuthModal({ onClose, onSend, status, email, setEmail, userId, onSignOut }) {
+function AuthModal({ onClose, onSend, status, email, setEmail, userId, onSignOut, dark, setDark }) {
   const overlay = {position:'fixed',inset:0,background:'rgba(0,0,0,.45)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:9999,padding:16};
   const card = {position:'relative',background:'var(--surface,var(--on-media))',color:'var(--text,var(--black))',width:'min(94vw,380px)',borderRadius:14,padding:'26px 24px',boxShadow:'0 12px 40px rgba(0,0,0,.28)',border:'1px solid var(--border,var(--line-muted))'};
   const input = {width:'100%',padding:'11px 12px',border:'1px solid var(--border,var(--line-muted))',borderRadius:9,fontSize:15,margin:'0 0 12px',boxSizing:'border-box',background:'var(--surface2,var(--on-media))',color:'inherit'};
@@ -4259,6 +4259,13 @@ function AuthModal({ onClose, onSend, status, email, setEmail, userId, onSignOut
     <div style={overlay} onClick={onClose}>
       <div style={card} onClick={e=>e.stopPropagation()}>
         <button onClick={onClose} style={{position:'absolute',top:12,right:14,border:'none',background:'none',fontSize:18,cursor:'pointer',color:'inherit',lineHeight:1}}><XIcon size={13} aria-hidden="true"/></button>
+        {/* AV.2 A5 (D8): Appearance lives in the Account menu now (was a nav icon). */}
+        {setDark && (
+          <button type="button" className="auth-theme-btn" onClick={() => setDark(d => !d)} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}>
+            {dark ? <Sun size={18} aria-hidden="true"/> : <Moon size={18} aria-hidden="true"/>}
+            <span>{dark ? 'Light mode' : 'Dark mode'}</span>
+          </button>
+        )}
         {userId ? (
           <>
             <h3 style={{margin:'0 0 6px',fontSize:18}}>You're signed in</h3>
@@ -4991,8 +4998,12 @@ function FeedPage({ cat, ctx }) {
             <span className="nsp-dot"/> ↑ {pendingNew[cat].length} new {pendingNew[cat].length===1?'story':'stories'}
           </button>
         )}
-        {/* Live Scores moved to the top bar (below weather, above the category nav —
-            Pass G item 3). Rendered by <TopBar>; no longer here in the feed column. */}
+        {/* AV.2 A5 (D8): Home's scores strip is the first row under the nav — same place as Sports. */}
+        {isHome && !activeKw && !activeSrc && !search && (
+          <div className="topbar-scores home-scores-band">
+            <ActiveScoresBar favTeams={[...teams, ...myTeams.map(t=>({match:t.name, league:t.league}))]} onGoToSports={() => navigate('sports')}/>
+          </div>
+        )}
         {/* Following row relocated into the sidebar (Pass K item 3) — see
             `followingModule` passed to <Sidebar/> below. */}
         {/* Welcome/onboarding banner removed (Pass H item 1): it wasn't driving
@@ -7144,7 +7155,7 @@ export default function App() {
       {showAnalyze && <Suspense fallback={null}><AnalyzePanel onClose={() => setShowAnalyze(false)} fetchAISummary={fetchAISummary}/></Suspense>}
       {/* v26b: email magic-link sign-in */}
       {showAuth && <AuthModal onClose={()=>{setShowAuth(false);setAuthStatus('');}} onSend={handleSendMagicLink}
-        status={authStatus} email={authEmail} setEmail={setAuthEmail} userId={userId} onSignOut={handleSignOut}/>}
+        status={authStatus} email={authEmail} setEmail={setAuthEmail} userId={userId} onSignOut={handleSignOut} dark={dark} setDark={setDark}/>}
       </FollowSourceContext.Provider>
     </>
   );

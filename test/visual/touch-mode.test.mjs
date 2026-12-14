@@ -51,7 +51,8 @@ for (const v of VIEWPORTS) {
     return { scores, markets, label, val, wx, overflow };
   });
   const marketsShown = bands.markets && bands.markets.h > 0; // on the phone the markets band is display:none
-  if (bands.scores && marketsShown) log(bands.scores.b <= bands.markets.t + 1, `${tag} a: Scores band bottom (${bands.scores.b.toFixed(1)}) <= Markets band top (${bands.markets.t.toFixed(1)})`);
+  // AV.2 A5 (D8): ONE chrome order — markets ticker → nav → (Home/Sports) scores strip in the page.
+  if (bands.scores && marketsShown) log(bands.markets.b <= bands.scores.t + 1, `${tag} a: Markets band bottom (${bands.markets.b.toFixed(1)}) <= Scores band top (${bands.scores.t.toFixed(1)})`);
   else log(null, `${tag} a: markets band hidden here (phone) — band-stack check N/A`);
   const centers = [bands.label, bands.val, bands.wx].filter(x => x != null);
   if (marketsShown && centers.length >= 2) { const spread = Math.max(...centers) - Math.min(...centers); log(spread <= 2, `${tag} a: MARKETS/ticker/weather share one center within 2px (spread ${spread.toFixed(1)})`); }
