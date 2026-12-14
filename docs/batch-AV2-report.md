@@ -36,11 +36,22 @@ All acceptance numbers are PASS on MOCKED fixtures (Playwright, real render). Sa
 - `SHOW_SPORTS_SOP` dead hoist — **deleted in A2**.
 
 ## What remains
-- **A4** space optimization (header ≤48, Standard row ≤88/≤108, actions on the meta line, 96×64 thumbs, hero ≤300, rail rows ≤64, scores strip fill; ≥6 main + ≥6 rail rows above y=892 on Home/Energy/Sports; re-measure phone sticky chrome ≤80 at 390×844).
-- **A5** chrome consistency (scores strip only Home + Sports, same position; status chips; theme toggle → Account menu; Trending ⋯ at 60%).
-- **A6** Sports cleanup (shared TeamLogo + diagnose unresolved Rockets/UK/Clemson/Braves; remove middle My Teams list with the 5-point guarantee; betting demotion beats team boost; Trending stoplist; Load more past 20 rows — Load more already landed in A3).
-- **B1–B8**, including the full consistency sweep and `docs/sop-dedupe-refactor-plan.md` → done. B8 should also delete `MobileHome` once CB confirms the A3 phone Home.
-- **C1–C4** gated on A + B merged, sweep green, context <60%.
+- **Phase C (C1 Rival Delta, C2 confirmation ladder, C3 since-last-looked, C4 Energy price tiles): NOT STARTED.** B8 is green, but this session already went through one context compaction and the C specs are no longer in working context; under "do not start a unit you cannot finish" the run stops at the Phase B boundary. Start C1 in a fresh session from `main` @ this checkpoint.
+- `MobileHome` (behind `PHONE_SECTIONED_HOME = false`) is still in the tree: delete it once CB confirms the unified phone Home on device.
+- Energy `.sidebar` fixed-overlap ×9 at 1194/1280/1440 is still in the 13-test pre-existing baseline.
+
+## FINAL CLOSE-OUT (Round 2)
+**Merged (one PR each):** J1a #190 · J1b #192 · J1c #194 · J2 #196 · A4a #198 · A4b #200 · A5 #202 · A6 #204 · B3 #206 · B5 #208 · B6 #210 · B7 #212 · B8 #214 (+ a report checkpoint after each).
+**Not started:** C1, C2, C3, C4.
+**Defects:** D1–D13 all **FIXED** (see the table below). Every acceptance number is PASS on MOCKED fixtures in real Chromium; nothing was verified against live feeds or on a device from here.
+**Gates at close:** initial JS 153,627 B gzip-9 (cap 179,617; −18.7% vs pre-AQ 189,070) · `ls api` = 12 · non-browser 85/0 · browser: the same 13 pre-existing failures, none new · check-tokens PASS · no env/secret/SQL/Supabase/Vercel changes.
+
+**NEEDS-CB / NEEDS-DEVICE:**
+1. NEEDS-CB: hard-refresh the iPad → `/?debug=1` → Run interaction test → tap Home, wait 5 s → Copy report → paste to the booth (check `importance[].members` = families, `contentMs`, `rails`, thumbs fields).
+2. NEEDS-DEVICE: screenshot Home, Energy and Sports on phone + iPad, light + dark (the 400-cell sweep is mocked).
+3. NEEDS-DEVICE: real ESPN logos/status for Rockets, UK, Clemson, Braves (ESPN egress-blocked here).
+4. NEEDS-DEVICE: live queueMs/contentMs for the HN slow batch + Firebase fallback.
+5. NEEDS-CB: confirm the unified phone Home → then delete `MobileHome` + the `PHONE_SECTIONED_HOME` flag.
 
 ## Decisions taken under the defaults (flag if wrong)
 - **A3: the phone Home now uses the same FeedPage structure as every other page** (Top Stories → Top Headlines → Latest → For Me → Also Moving → Trending → Connections); the sectioned `MobileHome` is behind `PHONE_SECTIONED_HOME = false` in `src/App.jsx` (one-line rollback). This removes the per-category sections from phone Home. Done for "one structure on every device"; CB to confirm on the phone.
