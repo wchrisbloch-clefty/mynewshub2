@@ -14,9 +14,9 @@ export function ConnectionsStrip({ connections = [], onRead, formatDate, debug =
       <div className="conn-list">
         {connections.slice(0, 3).map((c, i) => (
           <button key={c.key || i} className="conn-row" onClick={() => onRead?.(c.lead)}>
-            <span className="eyebrow conn-bridge">{c.bridge}</span>
             <span className="conn-title">{c.lead.title}</span>
-            <span className="conn-meta">{c.shared.join(', ')} · {c.outlets} outlets</span>
+            {/* AV.2 A4b: one meta line (bridge · shared · outlets) so a rail row stays ≤64px */}
+            <span className="conn-meta"><span className="conn-bridge">{c.bridge}</span> · {c.shared.join(', ')} · {c.outlets} outlets</span>
             {debug && (
               <span className="conn-debug">
                 why: {c.shared.join(' + ')} · {c.members.length} stories · {c.categories.join(' / ')}

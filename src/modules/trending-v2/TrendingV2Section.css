@@ -54,3 +54,6 @@
 
 /* AQ7: tighter strip margin so the Developing/Trending gap stays ≤48px in both layouts. */
 .tv2-strip { margin: var(--s3) 0; }
+/* AV.2 A4b: inside a rail (wide sidebar or the narrow stacked rail) Trending is one flat module — the
+   rail's own 24px gap spaces it; its standalone margins made 40px dead gaps between modules. */
+.sidebar > .tv2, .rail-stack > .tv2 { margin: 0; }

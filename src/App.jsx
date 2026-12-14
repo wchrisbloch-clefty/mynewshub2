@@ -2062,11 +2062,12 @@ function ActiveScoresBar({ onGoToSports, favTeams }) {
       <div className="home-scores-head">
         {/* AA1: always plain "Scores" — the scores are shown, so there is no "live" shout and no dot. */}
         <span className="home-scores-label">Scores</span>
-        <button className="home-scores-see-all" onClick={onGoToSports}>All →</button>
       </div>
       <div className="score-strip-scroll home-scores-scroll" data-no-swipe>
         {games.map((g, i) => <ScoreTile key={`${g._league}-${i}`} g={g}/>)}
       </div>
+      {/* AV.2 A4b: "All →" sits at the RIGHT end of the strip (was under the label). */}
+      <button className="home-scores-see-all" onClick={onGoToSports}>All →</button>
     </div>
   );
 }
@@ -5015,7 +5016,7 @@ function FeedPage({ cat, ctx }) {
               </span>
               <div className="home-util-actions">
                 {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('.snap-card[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}><span className="new-since-dot" aria-hidden="true"/>{newSince.count} new since {newSince.label}</button>}
-                <button className="page-customize-btn" onClick={()=>openCustomize('sources',cat)}><IconGear/> Customize</button>
+                <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
               </div>
             </div>
           );
@@ -5126,7 +5127,7 @@ function FeedPage({ cat, ctx }) {
                   const down = srcRows.filter(s=>s.status==='down').length;
                   return down>0 ? <button className="feed-degraded" title="Some sources failed to load — tap for details" onClick={()=>setSrcSheet(true)}>{down} source{down===1?'':'s'} unavailable</button> : null;
                 })()}
-                <button className="page-customize-btn" onClick={()=>openCustomize('sources',cat)}><IconGear/> Customize</button>
+                <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
               </div>
             </div>}
             {/* AQ2: source-health sheet (lazy) — opened by the "N unavailable" pill. */}
@@ -5203,7 +5204,7 @@ function FeedPage({ cat, ctx }) {
                       </span>
                       <div className="phr-actions">
                       {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('.snap-card[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}><span className="new-since-dot" aria-hidden="true"/>{newSince.count} new</button>}
-                      <button className="page-customize-btn" onClick={()=>openCustomize('sources',cat)}><IconGear/> Customize</button>
+                      <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
                       </div>
                     </div>
                   )}

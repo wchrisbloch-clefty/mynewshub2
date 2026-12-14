@@ -12,10 +12,11 @@ export function ForYouLane({ rows = [], onRead, formatDate }) {
         {rows.slice(0, 5).map(({ item: a, because }, i) => (
           <button key={a.link || i} className="foryou-row" data-card-tier="compact" onClick={() => onRead && onRead(a)}>
             <div className="foryou-title">{a.title}</div>
+            {/* AV.2 A4b: ONE muted meta line keeps the row ≤64px — "SOURCE · time · because you follow X" */}
             <div className="foryou-meta">
               <span className="foryou-src">{a.source}{a.pubDate && formatDate ? ' · ' + formatDate(a.pubDate) : ''}</span>
+              <span className="foryou-because"> · because you follow {because}</span>
             </div>
-            <div className="foryou-because">because you follow {because}</div>
           </button>
         ))}
       </div>

@@ -3581,3 +3581,13 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .rail-stack:empty{display:none;}
 .feed-load-more{display:block;width:100%;min-height:44px;margin:var(--s3) 0;background:none;border:none;border-top:1px solid var(--border2);font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:600;color:var(--accent);cursor:pointer;}
 @media (hover:hover){.feed-load-more:hover{text-decoration:underline;}}
+
+/* AV.2 A4b (D7): the page header's Customize is a GHOST icon (no box) — the header stays ≤48px. A
+   transparent ::after keeps a ≥44px touch target. The scores strip is ONE band: label · tiles (fill the
+   width, scroll when more) · "All →" at the right end. */
+.page-customize-btn{border:none;padding:4px;min-width:32px;justify-content:center;position:relative;}
+.page-customize-btn::after{content:'';position:absolute;inset:-6px;}
+.topbar-scores .home-scores{display:flex;align-items:center;gap:10px;}
+.topbar-scores .home-scores-scroll{flex:1;min-width:0;}
+.topbar-scores .home-scores-scroll > *{flex:1 0 auto;}
+.home-scores-see-all{flex:0 0 auto;margin-left:auto;white-space:nowrap;}

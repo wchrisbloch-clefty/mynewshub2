@@ -19,7 +19,7 @@ export function TopHeadlines({ rows, onRead, compact = false, pendingCount = 0, 
   const [more, setMore] = useState(false);
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(id); }, []);
   if (!rows || !rows.length) return null;
-  const cap = compact && !more ? 5 : 8;
+  const cap = !more ? 5 : 8; // AV.2 A4b: no rail module taller than 5 rows (Show more reveals up to 8)
   const shown = rows.slice(0, cap);
   return (
     <section className="th-mod rail-mod" aria-label="Top headlines" data-rail-mod="topHeadlines" data-rows={shown.length}>
@@ -45,7 +45,7 @@ export function TopHeadlines({ rows, onRead, compact = false, pendingCount = 0, 
           </li>
         ))}
       </ol>
-      {compact && rows.length > 5 && !more && <button type="button" className="th-more" onClick={() => setMore(true)}>Show more</button>}
+      {rows.length > 5 && !more && <button type="button" className="th-more" onClick={() => setMore(true)}>Show more</button>}
     </section>
   );
 }

@@ -42,7 +42,7 @@ async function timed(fn) {
   catch { return { ok: false, count: 0, ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0), data: [] }; }
 }
 
-export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf: keyOfItem, cap = 6, catLabel, laneCat = null }) {
+export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf: keyOfItem, cap = 5, catLabel, laneCat = null }) {
   // AV.2 J2 (D5): the page's used-set is keyed on ARTICLES (storyKey reads a.title), but trends were
   // checked with keyOf(term-string) → '' → the main↔rail dedupe never fired. Wrap the string as an item.
   const keyOf = keyOfItem ? (s => keyOfItem({ title: s })) : null;
