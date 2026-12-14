@@ -197,12 +197,36 @@ export function buildDeviceReport() {
       r.imagesRendered = {
         page: r.page, // X6: which route this DOM snapshot describes
         heroKind,
-        thumbsExpected: thumbRows.length,
+        // AV.2 B7 (D12): `thumbsExpected` used to count EVERY compact row — including rows that are text
+        // by design (no usable image candidate; X4 collapses them), so 7 vs 6 read as a missing image when
+        // one row was simply text. Now: expected = rows that HAD an image candidate; the rest are
+        // `thumbsTextByDesign`; expected-but-not-rendered = `thumbsRejected` (the guard dropped it — see
+        // imageRejects.byReason for why), never confused with a missing image.
+        thumbsExpected: thumbRows.filter((row) => row.getAttribute('data-img-cand') !== '0').length,
         thumbsRendered: thumbRows.filter((row) => imgOrBg(row)).length,
+        thumbsTextByDesign: thumbRows.filter((row) => row.getAttribute('data-img-cand') === '0').length,
+        thumbsRejected: thumbRows.filter((row) => row.getAttribute('data-img-cand') !== '0' && !imgOrBg(row)).length,
         mainImgs: allImgs.length,
         brokenImgs,
         emptySrcImgs: main.querySelectorAll('img[src=""]').length, // must be 0
       };
+      // AV.2 B7 (D12): rails — the active page's rail modules IN ORDER with their row counts, plus the
+      // composer's dedupe drops, so the booth can verify composition without screenshots. Wide = the
+      // .sidebar; narrow = the stacked .rail-stack (+ the stacked sidebar below it).
+      try {
+        const vis = (e) => !!e && e.getBoundingClientRect().height > 0;
+        const KINDS = [['.th-mod', 'topHeadlines', '.th-row'], ['[data-rail-mod="moves"]', 'moves', '.srail-move'], ['.foryou', 'forMe', '.foryou-row'], ['.almv', 'alsoMoving', '.almv-row'], ['.tv2', 'trending', '.tv2-row'], ['.trend-ent', 'trending', '.trend-ent-row'], ['.conn-section', 'connections', '.conn-row'], ['.srail-team', 'myTeams', null]];
+        const roots = [...document.querySelectorAll('.sidebar, .rail-stack')].filter(vis);
+        const seen = new Set(); const mods = [];
+        for (const root of roots) for (const el of root.querySelectorAll(KINDS.map(k => k[0]).join(', '))) {
+          if (!vis(el) || seen.has(el)) continue;
+          const k = KINDS.find(x => el.matches(x[0])); if (!k) continue;
+          if (k[1] === 'myTeams') { const box = el.closest('.srail-mod') || el.parentElement; if (seen.has(box)) continue; seen.add(box); mods.push({ module: 'myTeams', rows: box.querySelectorAll('.srail-team').length }); continue; }
+          seen.add(el); mods.push({ module: k[1], rows: k[2] ? el.querySelectorAll(k[2]).length : 0 });
+        }
+        const lay = (window.__dbg && window.__dbg.layout) || null;
+        r.rails = { page: r.page, modules: mods, dedupeDrops: lay ? lay.dropped : null };
+      } catch (e) { r.rails = { error: String(e) }; }
       // W7: imageRejects — every image the guard rejected, with a reason histogram + a few samples.
       const rej = (window.__dbg && window.__dbg.imageRejects) || [];
       const byReason = {}; for (const x of rej) { const k = (x && x.reason) || 'unknown'; byReason[k] = (byReason[k] || 0) + 1; }
@@ -318,7 +342,7 @@ export default function DebugOverlayInner() {
     else {
       let t0 = performance.now(); moreBtn.click(); await twoFrames();
       result.open = Math.round(performance.now() - t0);
-      result.shellMs = result.open; // X6: time to the menu SHELL (target ≤150ms). Per-pick `ms` below
+      result.shellMs = result.open; // X6: time to the menu SHELL (target ≤150ms). Per-pick `ms` = shell; `contentMs` = content painted (B7). Per-pick `ms` below
       // is the CONTENT time (menu item → navigated view settled); ~370ms on device is the lazy page
       // chunk + first feed paint (sandbox MOCKED; real split is NEEDS-DEVICE).
       const items = findItems();
@@ -329,7 +353,12 @@ export default function DebugOverlayInner() {
         const its = findItems(); const it = its[i]; if (!it) break;
         const label = (it.textContent || '').trim().slice(0, 18);
         t0 = performance.now(); it.click(); await twoFrames();
-        result.picks.push({ label, ms: Math.round(performance.now() - t0), warm: i > 0 });
+        const shell = Math.round(performance.now() - t0);
+        // AV.2 B7 (D12): contentMs — tap → the view's CONTENT painted (no busy skeleton left in the main
+        // column, real text present), capped at 3s. `ms` stays the shell time (navigation + first frame).
+        const contentReady = () => { const m = document.querySelector('.hub-main'); if (!m) return false; if (m.querySelector('[aria-busy="true"]')) return false; return !!m.querySelector('.empty-state') || (m.textContent || '').trim().length > 200; }; // an empty state IS the painted content
+        while (!contentReady() && performance.now() - t0 < 3000) await new Promise((r) => requestAnimationFrame(r));
+        result.picks.push({ label, ms: shell, contentMs: Math.round(performance.now() - t0), warm: i > 0 });
         await new Promise((r) => setTimeout(r, 120)); // let navigation settle before reopening
       }
     }
