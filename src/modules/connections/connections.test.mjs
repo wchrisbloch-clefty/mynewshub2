@@ -60,8 +60,9 @@ const got = findConnections(F, { kw: KW, max: 20, catLabel: c => CATL[c] || c })
 // A found connection "is" bridge Bn if its member links include both Bn a+b.
 const has = (links, a, b) => links.includes('https://ex.com/' + a) && links.includes('https://ex.com/' + b);
 const foundLinks = got.map(c => c.members.map(m => m.link));
-const bridges = [['B1a', 'B1b'], ['B2a', 'B2b'], ['B3a', 'B3b'], ['B4a', 'B4b']];
-const trapIds = ['T1a', 'T1b', 'T2', 'T3a', 'T3b', 'T4a', 'T4b', 'T5a', 'T5b', 'T6a', 'T6b', 'T7a', 'T7b'];
+// AV.2 B5: B3 (Finance ↔ Business) is the SAME nav tab ("Business & Markets") — it is now a TRAP, never a bridge.
+const bridges = [['B1a', 'B1b'], ['B2a', 'B2b'], ['B4a', 'B4b']];
+const trapIds = ['B3a', 'B3b', 'T1a', 'T1b', 'T2', 'T3a', 'T3b', 'T4a', 'T4b', 'T5a', 'T5b', 'T6a', 'T6b', 'T7a', 'T7b'];
 
 let foundBridges = 0;
 for (const [a, b] of bridges) { if (foundLinks.some(ls => has(ls, a, b))) foundBridges++; }
@@ -72,8 +73,8 @@ console.log('Found connections:');
 for (const c of got) console.log(`  ${c.bridge} — shared: ${c.shared.join(', ')} — outlets: ${c.outlets} — [${c.members.map(m => m.id).join(',')}]`);
 const recall = foundBridges / bridges.length;
 const precision = got.length ? (got.length - trapsShown) / got.length : 1;
-console.log(`\nTrue bridges found: ${foundBridges}/4   Traps shown: ${trapsShown}`);
+console.log(`\nTrue bridges found: ${foundBridges}/${bridges.length}   Traps shown: ${trapsShown}`);
 console.log(`Recall: ${(recall * 100).toFixed(0)}%   Precision: ${(precision * 100).toFixed(0)}%`);
-const passAll = foundBridges === 4 && trapsShown === 0;
-console.log(passAll ? '\nPASS: 4/4 bridges found, 0 traps shown' : '\nFAIL');
+const passAll = foundBridges === bridges.length && trapsShown === 0;
+console.log(passAll ? `\nPASS: ${bridges.length}/${bridges.length} bridges found, 0 traps shown` : '\nFAIL');
 process.exit(passAll ? 0 : 1);
