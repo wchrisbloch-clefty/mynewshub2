@@ -6,9 +6,10 @@
 // variant="strip" (Home) or "page" (the full Trending page). Fetches after first paint; no polling.
 import { useEffect, useRef, useState, useCallback } from 'react';
 import './TrendingV2Section.css';
-import { buildTrends } from './index.js';
+import { buildTrends, termKey, hnAllowed } from './index.js';
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
+import { outletFamily } from '../ranking/family.js';
 import { trendingStatus, heatingUp, cacheAgeMin, TRENDING_COPY } from './view.js';
 import { keepLite, keepTrend } from '../../../lib/trend-denylist.js'; // AR4.2: adult/non-English/context hygiene
 
@@ -25,7 +26,9 @@ function clustersFromArticles(articles) {
   for (const a of articles || []) {
     const k = clusterKey ? clusterKey(a.title) : (a.title || '').slice(0, 48).toLowerCase();
     const c = by.get(k) || { key: k, title: a.title || '', outlets: new Set(), cat: a.cat || null };
-    if (a.source) c.outlets.add(a.source);
+    // AV.2 J2: outlets = OUTLET FAMILIES (ESPN NFL + ESPN NBA = ESPN; aggregators count 0), incl. a
+    // cluster rep's members and same-title copies.
+    for (const m of [a, ...(a._clusterMembers || []), ...(a._dups || [])]) { const f = outletFamily(m && m.source, m && m.title); if (f) c.outlets.add(f); }
     if (!c.cat && a.cat) c.cat = a.cat; // V2.4: carry the cluster's category so a trend shows its lane
     by.set(k, c);
   }
@@ -39,7 +42,10 @@ async function timed(fn) {
   catch { return { ok: false, count: 0, ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0), data: [] }; }
 }
 
-export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf, cap = 6, catLabel, laneCat = null }) {
+export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf: keyOfItem, cap = 6, catLabel, laneCat = null }) {
+  // AV.2 J2 (D5): the page's used-set is keyed on ARTICLES (storyKey reads a.title), but trends were
+  // checked with keyOf(term-string) → '' → the main↔rail dedupe never fired. Wrap the string as an item.
+  const keyOf = keyOfItem ? (s => keyOfItem({ title: s })) : null;
   const laneLabelOf = (t) => { const c = t && t.cat; if (!c) return null; return (catLabel ? catLabel(c) : null) || CAT_LANE[c] || null; };
   // W5: on a CATEGORY page (laneCat set), drop trends that belong to a different category lane — an
   // off-lane Hacker-News AI item no longer shows on Energy. On Home (laneCat null) nothing is dropped.
@@ -54,6 +60,8 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
       if (t.seeded && t.cat && t.cat !== laneCat) return false;
     }
     if (t && (t.extCount === 1) && (t.signals || []).includes('wikipedia') && !t.matchedKey) return false;
+    // AV.2 J2 (B4): a Hacker News item shows only on AI & Tech, or when ≥3 outlet families carry it.
+    if (!hnAllowed(t, laneCat)) return false;
     return true;
   };
   const [region, setRegion] = useState(() => ld('tv2_region', 'US'));
@@ -163,7 +171,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // wiki spike) so a widely-covered serious story leads over a thin discovery item.
   const _seen = new Set();
   const outletsOf = (t) => (t && t.detail && typeof t.detail.velocity === 'number' ? t.detail.velocity : 0) + (/(\d+)\s*outlet/.exec(t && t.why || '') ? Number(/(\d+)\s*outlet/.exec(t.why)[1]) : 0);
-  let stripRows = [...inLane, ...beyondLane].filter((t) => { const k = String(t.term || '').toLowerCase(); if (_seen.has(k)) return false; _seen.add(k); return true; });
+  let stripRows = [...inLane, ...beyondLane].filter((t) => { const k = termKey(t.term); /* J2: near-identical terms are one row */ if (_seen.has(k)) return false; _seen.add(k); return true; });
   if (!laneCat) stripRows = stripRows.slice().sort((a, b) => outletsOf(b) - outletsOf(a));
   const stripShown = stripRows.slice(0, cap);
   // X6: publish exactly what the strip RENDERS (term + real category + why), scoped to this lane, so

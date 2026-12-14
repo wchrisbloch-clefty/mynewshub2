@@ -19,12 +19,15 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
   const terms = new Map();
   const add = (term, sig, detailPatch) => {
     if (!term) return;
-    const k = String(term).trim();
-    if (!k) return;
-    const cur = terms.get(k) || { term: k, signals: new Set(), detail: {} };
+    // AV.2 J2 (B4): a term never carries a publisher suffix ("… redo - WTOP News"), and near-identical
+    // terms are ONE trend ("The Game Awards 2026" = "The Game Awards").
+    const k0 = stripSourceSuffix(String(term).trim());
+    if (!k0) return;
+    const nk = termKey(k0);
+    const cur = terms.get(nk) || { term: k0, signals: new Set(), detail: {} };
     cur.signals.add(sig);
     Object.assign(cur.detail, detailPatch || {});
-    terms.set(k, cur);
+    terms.set(nk, cur);
   };
   for (const g of signals.gtrends || []) add(g.term, 'gtrends', { gtrends: g.geo || 'US' });
   // AN2: carry Wikipedia views + spike so a wiki-ONLY term can be corroboration-gated and ranked
@@ -42,7 +45,11 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
     if (isFilingNoise(t.term)) continue; // X5.5g: SEC/EDGAR filing notices are never trends
     // match to a feed cluster (best = most entity overlap, here first match is fine for ranking)
     let matched = null;
-    for (const c of clusters) { if (trendMatchesCluster(t.term, c.title)) { matched = c; break; } }
+    // AV.2 J2 (B4): a Wikipedia entertainment page ("American Pie (song)") is Pop Culture — it may only
+    // match a Pop Culture (or uncategorised) cluster, and it never wears another lane's label.
+    const ent = ENT_KIND_RE.test(t.term);
+    const bare = t.term.replace(/\s*\([^)]*\)\s*$/, '');
+    for (const c of clusters) { if ((!ent || !c.cat || c.cat === 'popculture') && trendMatchesCluster(bare, c.title)) { matched = c; break; } }
     const nowCount = matched ? (typeof matched.outlets === 'number' ? matched.outlets : (matched.outlets ? matched.outlets.size : 0)) : 0;
     const vel = matched ? velocityFor(ring, matched.key, nowCount, now) : 0;
     const sig = new Set(t.signals);
@@ -60,7 +67,8 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
       term: t.term, tier: sc.tier, label: sc.label, rank: sc.rank,
       why: whyLine(t.detail), signals: [...sig],
       matchedKey: matched ? matched.key : null, matchedTitle: matched ? matched.title : '',
-      cat: matched ? (matched.cat || null) : null, // V2.4: the category lane this trend lives in
+      cat: ent ? 'popculture' : (matched ? (matched.cat || null) : null), // V2.4 lane; J2: entertainment → Pop Culture
+      outlets: nowCount, // J2: outlet FAMILIES of the matched cluster (HN / breadth rules)
       velocity: vel, extCount, wikiOnly,
       // AN2 Beyond ranking score: independent-signal count dominates; then log(views)×ratio; then velocity.
       score: extCount * 1000 + (views > 0 ? Math.log10(1 + views) * Math.max(1, spike) : 0) + Math.min(vel, 20),
@@ -124,6 +132,13 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
 // also-moving selector can reuse it without pulling in the trending engine. Re-exported here.
 export { isFilingNoise } from './filing.js';
 import { isFilingNoise } from './filing.js';
+
+// AV.2 J2 (B4) helpers.
+const ENT_KIND_RE = /\((?:\d{4} )?(?:song|single|album|film|movie|tv series|television series|miniseries|season \d+|band|musician|singer|rapper|actor|actress|novel|video game|play|musical|soundtrack)\)\s*$/i;
+export function stripSourceSuffix(term) { return String(term || '').replace(/\s+[-–—|]\s+[A-Z][\w.&' ]{1,40}$/, '').trim(); }
+// A Hacker News-only trend shows only on AI & Tech, or when ≥3 outlet families carry its story.
+export function hnAllowed(t, laneCat) { return !(t && (t.signals || []).includes('hn') && (t.extCount || 0) <= 1 && laneCat !== 'tech' && (t.outlets || 0) < 3); }
+export function termKey(term) { return String(term || '').toLowerCase().replace(/^the\s+/, '').replace(/\s+(?:19|20)\d{2}$/, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 
 // AN2: Wikipedia list / disambiguation / non-article namespace titles are never real trends.
 export function isWikiNoise(term) {
