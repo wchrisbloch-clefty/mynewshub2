@@ -1,6 +1,6 @@
 # Batch AV.2 + AW — report
 
-Status: **Round 2 in progress — A1, A2, A3, J1a merged.** Stopped after J1a at a unit boundary (context safety). **Next session starts at J1b** (D2/B2 hero + breadth ranking), then J1c (D3/B1), J2, A4a, A4b, A5, A6, B3, B5, B6, B7, B8, C.
+Status: **Round 2 in progress — A1, A2, A3, J1a, J1b merged.** **Next unit: J1c** (D3 sports on General + B1 event clustering: Zelenskyy aliases, Jaguars/Sewell, Kashkari merge, and the over-merge J1b found — two different Trump events joined on entity + event class), then J2, A4a, A4b, A5, A6, B3, B5, B6, B7, B8, C.
 
 ## Units
 | unit | PR | squash SHA | bundle gz9 (initial JS) | acceptance | prod |
@@ -8,17 +8,18 @@ Status: **Round 2 in progress — A1, A2, A3, J1a merged.** Stopped after J1a at
 | A1 white dominates | [#185](https://github.com/wchrisbloch-clefty/mynewshub2/pull/185) | `ff86c5b` | 151,552 → 151,556 (+4 B) | surfaces-a1 30/30; contrast 0 fails / 7,424 leaves (main 44) | deploy ✔; visual NEEDS-BOOTH |
 | A2 Top Headlines | [#186](https://github.com/wchrisbloch-clefty/mynewshub2/pull/186) | `b60c03e` | 151,556 → 152,622 (+0.70%) | Dec-12 pure + DOM all PASS; 8 rail rows above y=892 @1366×892 | deploy ✔; visual NEEDS-BOOTH |
 | A3 rail assembly / composer | [#188](https://github.com/wchrisbloch-clefty/mynewshub2/pull/188) | `fad68cc` | 152,622 → 153,010 (+0.25%) | compose-layout-a3 (pure) PASS; rail-assembly-a3: 0 duplicate stories across main + rail on Home/Energy/Business/AI&Tech/Sports × 1366/820/390; rail + stacked order per spec; Jaguars/Sewell once | deploy ✔; visual NEEDS-BOOTH |
-| J1a outlet families (D1) | [#190](https://github.com/wchrisbloch-clefty/mynewshub2/pull/190) | `f0ca503` | 153,010 → 153,602 (+0.39%) | outlet-family-j1a: family map PASS; Man United 7 feeds → 2 families (≤3) in N sources/core/importance/TH; Lee Majors 15 feeds → 13 families (≥8) | deploy pending → NEEDS-BOOTH |
+| J1a outlet families (D1) | [#190](https://github.com/wchrisbloch-clefty/mynewshub2/pull/190) | `f0ca503` | 153,010 → 153,602 (+0.39%) | outlet-family-j1a: family map PASS; Man United 7 feeds → 2 families (≤3) in N sources/core/importance/TH; Lee Majors 15 feeds → 13 families (≥8) | deploy ✔; visual NEEDS-BOOTH |
+| J1b breadth / hero / spread (D2, D4, B2) | [#192](https://github.com/wchrisbloch-clefty/mynewshub2/pull/192) | `d7f1c3e` | 153,602 → 154,558 (+0.62%) | hero-breadth-j1b: hero = Serbia (7 fam), breadth scales with families, floor PASS, 5/6 rows ≥3 fam, transcript out, ≤2 Trump, score order; D4 same hero at 1366/820/390; clustering 5.4 s → 73 ms worst case (equivalent output) | deploy ✔; visual NEEDS-BOOTH |
 | A4 space | — | | | | |
 | A5 chrome | — | | | | |
 | A6 sports cleanup | — | | | | |
 | B1–B8 | — | | | | |
 | C1–C4 | not started (gated on A+B merged, sweep green, context <60%) | | | | |
 
-Cumulative initial JS: **153,602 B** (cap 179,617; pre-AQ 189,070). `ls api | wc -l` = 12.
+Cumulative initial JS: **154,558 B** (cap 179,617; pre-AQ 189,070). `ls api | wc -l` = 12.
 
 ## Browser-suite baseline
-Clean main 12d5002: 14 pre-existing failures (alt-governance, contrast, counts-sweep-w1, empty-box, fixed-overlap, hero-ap4, images-ap3, metric-images-t5, my-teams-list-v1d, p5-sports-index, sop-up-front, top-stories-images-s1, type-scale-aq9, type). After A2: 13 (contrast fixed by A1); after A3 and J1a: the same 13 (41 pass); no new failure.
+Clean main 12d5002: 14 pre-existing failures (alt-governance, contrast, counts-sweep-w1, empty-box, fixed-overlap, hero-ap4, images-ap3, metric-images-t5, my-teams-list-v1d, p5-sports-index, sop-up-front, top-stories-images-s1, type-scale-aq9, type). After A2: 13 (contrast fixed by A1); after A3, J1a and J1b: the same 13 (41 pass); no new failure (J1b fixed a real text-hero contrast bug and a report null it exposed).
 
 ## Claims
 All acceptance numbers are PASS on MOCKED fixtures (Playwright, real render). Sandbox egress blocks ESPN, image hosts and the production domain → live look is NEEDS-DEVICE / NEEDS-BOOTH.
@@ -46,9 +47,9 @@ All acceptance numbers are PASS on MOCKED fixtures (Playwright, real render). Sa
 | defect | status | evidence |
 |---|---|---|
 | D1 outlet families | **FIXED** (J1a #190) | `outlet-family-j1a` PASS (MOCKED); live counts NEEDS-BOOTH. Trending's use of families lands with J2. League tag from the item (vs the outlet name) is B6. |
-| D2 importance breadth / hero | OPEN → J1b | note: J1a makes `parts.outlets` count families; the `breadth:11, outlets:1` report rows still need diagnosis in J1b |
+| D2 importance breadth / hero | **FIXED** (J1b #192) | root cause: members grouped by exact title, not cluster → every row `outlets:1, breadth:11`. `hero-breadth-j1b` PASS (MOCKED); live NEEDS-BOOTH. Kashkari merge → J1c (B1). |
 | D3 sports on General | OPEN → J1c | |
-| D4 phone vs iPad hero | OPEN → J1b (diagnose) | |
+| D4 phone vs iPad hero | **FIXED / diagnosed** (J1b #192) | one composer since A3; same data → same hero at 1366/820/390 (Playwright). Booth split = two loads 6 min apart + D1 inflation (soccer league feeds as 6 outlets). |
 | D5 Energy Top Headlines / Trending used-set | OPEN → J2 | |
 | D6 Trending junk | OPEN → J2 | |
 | D7 space | OPEN → A4a/A4b | |
@@ -59,6 +60,6 @@ All acceptance numbers are PASS on MOCKED fixtures (Playwright, real render). Sa
 | D12 queue speed | OPEN → B7 | |
 | D13 tests (re-tighten text-overlap, new assertions) | OPEN → B8 | |
 
-Units not started: J1b, J1c, J2, A4a, A4b, A5, A6, B3, B5, B6, B7, B8, C1–C4.
+Units not started: J1c, J2, A4a, A4b, A5, A6, B3, B5, B6, B7, B8, C1–C4.
 
 NEEDS-CB / NEEDS-DEVICE: after the J1a deploy, the booth report's `importance[].members` and Top Headlines "N sources" should show families (no "ESPN NFL · 7 sources", no Reuters twice). Keep the unified phone Home (CB decision Dec 13).
