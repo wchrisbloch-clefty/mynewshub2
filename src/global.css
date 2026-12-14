@@ -3230,9 +3230,9 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .toh-card-lead.toh-card-noimg .toh-why-inline{color:var(--accent);}
 /* G7f item 2: no-image lead — typographic (D5 style), NOT a giant watermark. Surface
    card, small-caps source kicker + oversized serif headline in ink. */
-.toh-card-noimg{background:var(--surface);border:1px solid var(--border);}
+.toh-card-noimg{background:var(--surface);border:none;border-bottom:1px solid var(--border2);border-radius:0;} /* AV.2 B6: the white text hero — no border box on the white page (Energy = Home) */
 .toh-card-noimg .toh-img,.toh-card-noimg .toh-img-ph,.toh-card-noimg .toh-grad{display:none;}
-.toh-card-noimg .toh-body{position:relative;justify-content:center;padding:22px 24px;}
+.toh-card-noimg .toh-body{position:relative;justify-content:center;padding:14px 0 18px;}
 /* W6: the photo-less hero headline is capped at 32px on wide screens and height-clamped to ~3 lines, so
    a long text hero no longer runs 5 lines tall. A plain max-height clamp (not -webkit-box) keeps the
    centered body's layout stable. Explicit margin-bottom guarantees separation from the dek. */

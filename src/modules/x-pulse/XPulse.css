@@ -21,9 +21,9 @@
 /* Collapsed trigger — no network call fires until this is tapped (cost control;
    never auto-fires per feed item). Reads as a low-key, opt-in affordance. */
 .xp-trigger{display:inline-flex;align-items:center;gap:8px;margin:14px 0;padding:7px 12px;cursor:pointer;
-  border:1px dashed var(--border);background:var(--surface);border-radius:var(--radius-md);font-family:inherit;
+  border:none;border-top:1px solid var(--border2);background:none;border-radius:0;font-family:inherit; /* AV.2 B6: a plain row, not a dashed box */
   color:var(--text3);transition:border-color 0.12s,color 0.12s;}
-.xp-trigger:hover{border-color:var(--accent);color:var(--text2);}
+.xp-trigger:hover{color:var(--accent);}
 .xp-trigger-label{font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:600;}
 .xp-close{margin-left:6px;background:none;border:none;cursor:pointer;color:var(--text4);font-size:var(--fs-headline);line-height:1;padding:0 2px;}
 .xp-close:hover{color:var(--text2);}

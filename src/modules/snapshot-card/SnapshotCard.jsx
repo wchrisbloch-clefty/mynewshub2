@@ -18,7 +18,8 @@
 import { outletFamily } from '../ranking/family.js'; // AV.2 J1a: the outlet, never a feed's section name
 import { useState } from 'react';
 import { hasUsableImage, imgReferrerPolicy, imageVerdict } from '../source-image';
-import { FollowSourceChip } from '../follow-source';
+import { FollowSourceContext } from '../follow-source';
+import { useContext } from 'react';
 import { TierBadge } from '../provenance';
 import { perspectiveOf, perspectiveLabel } from '../perspective';
 import { dekIsRedundant } from '../../../lib/titles.js'; // AP4: never show a snippet that repeats the headline
@@ -26,6 +27,30 @@ import { freshMs } from '../freshness'; // AQ10.2: items < 15 min old show their
 import './SnapshotCard.css';
 
 const defaultFormatDate = d => { try { return new Date(d).toLocaleString(); } catch { return ''; } };
+
+// AV.2 B6 (D11): ONE ghost "⋯" overflow per card — Follow source / Follow topic live here instead of
+// an inline "+ FOLLOW" chip and a topic tag on every row. ≥44px target via the shared ::after pattern.
+function CardMore({ a, topKw }) {
+  const ctx = useContext(FollowSourceContext);
+  const [open, setOpen] = useState(false);
+  if (!ctx) return null;
+  const src = a && a.source;
+  const srcFollowed = !!(src && ctx.isSourceFollowed && ctx.isSourceFollowed(src));
+  const topicFollowed = !!(topKw && ctx.isTopicFollowed && ctx.isTopicFollowed(topKw));
+  if (!src && !topKw) return null;
+  return (
+    <span className="snap-more-wrap">
+      <button type="button" className="snap-more" aria-label="More options" aria-haspopup="menu" aria-expanded={open}
+        onClick={e => { e.stopPropagation(); setOpen(o => !o); }}>⋯</button>
+      {open && (
+        <span className="snap-more-menu" role="menu" onClick={e => e.stopPropagation()}>
+          {src && <button type="button" role="menuitem" disabled={srcFollowed} onClick={() => { setOpen(false); if (!srcFollowed) ctx.followSource(src, a.sourceUrl); }}>{srcFollowed ? `Following ${src}` : `Follow ${src}`}</button>}
+          {topKw && ctx.toggleTopic && <button type="button" role="menuitem" onClick={() => { setOpen(false); ctx.toggleTopic(topKw); }}>{topicFollowed ? `Unfollow topic: ${topKw}` : `Follow topic: ${topKw}`}</button>}
+        </span>
+      )}
+    </span>
+  );
+}
 
 export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspectives, onAsk, formatDate = defaultFormatDate, hideImage = false, lead = false, opinionLabel = null, newSince = false, local = false }) {
   // V2: category colour no longer painted on the source name / topic tag (meta.color/.bg unused).
@@ -82,13 +107,13 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
           {newSince && <span className="snap-new-dot" aria-hidden="true" title="New since your last visit"/>}
           {local && <span className="snap-local" title="Local story" aria-label="Local"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></span>}
           <span className="snap-source">{outletFamily(a.source, a.title) || a.source}</span>
-          <FollowSourceChip name={a.source} url={a.sourceUrl}/>
-          {a.author && <span className="snap-byline">{a.author}</span>}
+          {/* B6: no inline "+ Follow" (it is in ⋯); a byline only on an opinion piece. */}
+          {a.author && opinionLabel && <span className="snap-byline">{a.author}</span>}
           {a.isAlert && <span className="snap-live">● LIVE</span>}
           <TierBadge item={a}/>
           {persp && <span className={`snap-persp snap-persp-${persp}`}>{perspLabel}</span>}
           {opinionLabel && <span className="snap-opinion">{opinionLabel}</span>}
-          {topKw && <span className="snap-tag">{topKw}</span>}
+          {/* B6: the topic tag moved into ⋯ (Follow topic). */}
         </div>
         <h3 className="snap-title">{a.title}</h3>
         </>)}
@@ -108,13 +133,13 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
             {!lead && a.isAlert && <span className="snap-live">● LIVE</span>}
             {!lead && persp && <span className={`snap-persp snap-persp-${persp}`}>{perspLabel}</span>}
             {!lead && opinionLabel && <span className="snap-opinion">{opinionLabel}</span>}
-            {!heroImg && <span className={`snap-time${isNew ? ' snap-time-new' : ''}`}>{formatDate(a.pubDate)}</span>}
+            {!heroImg && formatDate(a.pubDate) && <span className={`snap-time${isNew ? ' snap-time-new' : ''}`}>{formatDate(a.pubDate)}</span>}{/* B6: a feed with no date (CNN) shows no empty time + dangling '·' */}
             {multi &&
               <button className="snap-sources snap-sources-btn"
                 onClick={e => { e.stopPropagation(); onPerspectives?.(a); }}>
                 {/* F8: the "N sources" count reuses the shared .sources-tag pill (State of
                     Play style); the button still opens Perspectives. */}
-                <span className={`sources-tag${hotCoverage ? ' sources-tag-hot' : ''}`}>{a._clusterSize} sources</span>
+                <span className="snap-sources-n">{a._clusterSize} sources</span>{/* B6: plain meta text — no pill, no blue dot */}
                 {lead && <span className="snap-sources-cta">Perspectives</span>}
                 {lead && <svg className="snap-cov-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>}
               </button>}
@@ -137,6 +162,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
                 onClick={e => { e.stopPropagation(); onSave(a); }} aria-label={isSaved ? 'Saved' : 'Save'} title={isSaved ? 'Saved' : 'Save'}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill={isSaved ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
               </button>
+              <CardMore a={a} topKw={topKw}/>
             </span>
           ) : (
             <span className="snap-foot-actions">
@@ -152,6 +178,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
                 onClick={e => { e.stopPropagation(); onSave(a); }} aria-label={isSaved ? 'Saved' : 'Save'}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill={isSaved ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
               </button>
+              <CardMore a={a} topKw={topKw}/>
             </span>
           )}
         </div>
