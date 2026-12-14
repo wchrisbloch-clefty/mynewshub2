@@ -1,6 +1,6 @@
 # Batch AV.2 + AW — report
 
-Status: **Phase A COMPLETE + J-bundle merged** (A1–A6, J1a–J1c, J2). **Next unit: B3 remainder**, then B5, B6 (D11), B7 (D12), B8 (D13 + full sweep — the final Phase B gate), then Phase C only if context <~60% and B8 is green.
+Status: **Phase A COMPLETE + J-bundle + B3 merged.** **Next unit: B5** (Connections), then B6 (D11), B7 (D12), B8 (D13 + full sweep), then Phase C only if context <~60% and B8 is green.
 
 ## Units
 | unit | PR | squash SHA | bundle gz9 (initial JS) | acceptance | prod |
@@ -16,13 +16,14 @@ Status: **Phase A COMPLETE + J-bundle merged** (A1–A6, J1a–J1c, J2). **Next 
 | A4b rail density / header / strip (D7) | [#200](https://github.com/wchrisbloch-clefty/mynewshub2/pull/200) | `94793a1` | 152,131 → 152,137 (+6 B) | density-a4b: 1366 main rows above fold 9/8/6, rail rows 8/6/6 (Home/Energy/Sports), rail rows ≤61 px, modules ≤5 rows, gaps ≤32, page header 44, ghost Customize; headerHeight 140/194/155 (Home) → A5 | deploy ✔; visual NEEDS-BOOTH |
 | A5 chrome consistency (D8) | [#202](https://github.com/wchrisbloch-clefty/mynewshub2/pull/202) | `e4ed1f0` | 152,137 → 152,290 (+0.10%) | chrome-a5: one order ticker → nav → strip (Home = Sports offset 74/140/91); headerHeight 74/120/79 (was Home 140/194/155) ≤124; status chips, cards 176 px, edge ≥11 px; theme toggle in Account; phone header fits 390/375; ticker gap closed; phone sticky 79 | deploy ✔; visual NEEDS-BOOTH |
 | A6 Sports cleanup (D9, D10) | [#204](https://github.com/wchrisbloch-clefty/mynewshub2/pull/204) | `011ba91` | 152,290 → 152,403 (+0.07%) | sports-a6: middle My Teams list gone + every followed-team story still on page; rail My Teams headlines; betting out of hero/grid/TH but in Latest; text hero on image failure; no grey grid slots; phone score logos 12/12 = iPad; Latest >20; entity stoplist; ONE Energy header on phone; silent Sports SoP claim removed | deploy ✔; visual NEEDS-BOOTH |
+| B3 lane rules remainder | [#206](https://github.com/wchrisbloch-clefty/mynewshub2/pull/206) | `3a62136` | 152,403 → 152,830 (+0.28%) | lanes-b3: celebrity names learned from Pop Culture titles rejected on 5 hard-news lanes (≥5 families still leads); recall framing; Pop Culture allows; J1c covers Boys Soccer / Strictly / Charlie Sheen | deploy ✔; visual NEEDS-BOOTH |
 | A4 space | — | | | | |
 | A5 chrome | — | | | | |
 | A6 sports cleanup | — | | | | |
 | B1–B8 | — | | | | |
 | C1–C4 | not started (gated on A+B merged, sweep green, context <60%) | | | | |
 
-Cumulative initial JS: **152,403 B** (cap 179,617; pre-AQ 189,070). `ls api | wc -l` = 12.
+Cumulative initial JS: **152,830 B** (cap 179,617; pre-AQ 189,070). `ls api | wc -l` = 12.
 
 ## Browser-suite baseline
 Clean main 12d5002: 14 pre-existing failures (alt-governance, contrast, counts-sweep-w1, empty-box, fixed-overlap, hero-ap4, images-ap3, metric-images-t5, my-teams-list-v1d, p5-sports-index, sop-up-front, top-stories-images-s1, type-scale-aq9, type). After A2: 13 (contrast fixed by A1); after every Round-2 unit through A4b: the same 13 (A4b's 2 spec-encoding tests updated and re-run individually → PASS); no new failure (J1b fixed a real text-hero contrast bug and a report null it exposed).
