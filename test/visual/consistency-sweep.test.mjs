@@ -89,7 +89,7 @@ async function cell(pname, route, w, h, mobile, touch, dark) {
     }
     // (7) phone sticky wrap ≤80; non-nav chrome ≤96 at ≥768
     const H = sel => { const el = document.querySelector(sel); return el && getComputedStyle(el).display !== 'none' ? Math.round(el.getBoundingClientRect().height) : 0; };
-    return { fails: out, stickyH: H('.topbar-wrap'), scoresH: H('.topbar-scores'), stripH: H('.status-strip') };
+    return { fails: out, stickyH: H('.topbar-wrap'), scoresH: H('.header-scroll .topbar-scores'), /* A5: the Home strip is page content now */ stripH: H('.status-strip') };
   }, ROW_SEL);
   await ctx.close();
   const fails = [...v.fails];

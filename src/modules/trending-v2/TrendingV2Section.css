@@ -24,7 +24,7 @@
 .tv2-row-ctx { font-size: var(--fs-label); color: var(--text3); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
 /* W2: one trailing ⋯ overflow per row — 44×44 hit, 40% opacity at rest, opening Follow / Not-interested.
    No per-row ☆/✕. */
-.tv2-ovf { flex: 0 0 auto; font-family: inherit; font-size: var(--fs-body); line-height: 1; color: var(--text3); opacity: 0.4; background: none; border: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: -11px -8px -11px 0; }
+.tv2-ovf { flex: 0 0 auto; font-family: inherit; font-size: var(--fs-body); line-height: 1; color: var(--text3); opacity: 0.6; background: none; border: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: -11px -8px -11px 0; }
 .tv2-ovf:hover, .tv2-row-menu-open .tv2-ovf { opacity: 1; color: var(--text); }
 .tv2-ovf-menu { position: absolute; right: 0; top: 100%; z-index: 20; display: flex; flex-direction: column; min-width: 150px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: 0 6px 24px rgba(0,0,0,0.14); overflow: hidden; }
 .tv2-ovf-menu button { font-family: inherit; font-size: var(--fs-meta); color: var(--text); background: none; border: none; text-align: left; padding: 10px 14px; min-height: 44px; cursor: pointer; }
@@ -57,3 +57,7 @@
 /* AV.2 A4b: inside a rail (wide sidebar or the narrow stacked rail) Trending is one flat module — the
    rail's own 24px gap spaces it; its standalone margins made 40px dead gaps between modules. */
 .sidebar > .tv2, .rail-stack > .tv2 { margin: 0; }
+
+/* AV.2 A5 (D8): the row ⋯ is 60% (was nearly invisible at 40%) and always ≥44×44 (a ::after hit area on fine pointers). */
+.tv2-ovf { position: relative; }
+.tv2-ovf::after { content: ''; position: absolute; inset: -12px -10px; }

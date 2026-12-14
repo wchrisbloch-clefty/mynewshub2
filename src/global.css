@@ -3591,3 +3591,26 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .topbar-scores .home-scores-scroll{flex:1;min-width:0;}
 .topbar-scores .home-scores-scroll > *{flex:1 0 auto;}
 .home-scores-see-all{flex:0 0 auto;margin-left:auto;white-space:nowrap;}
+/* AV.2 A5 (D8): Home's scores strip lives in the page (first row under the nav, like Sports). A band
+   with no games collapses — never a blank reserved band. */
+@media(min-width:1101px){ .page:has(> .home-scores-band){padding-top:0;} } /* same offset as the Sports strip on desktop (they already match <1101) */
+.home-scores-band{margin:0 0 var(--s3);}
+.home-scores-band:not(:has(.home-scores)){min-height:0;border-bottom:0;margin:0;}
+/* AV.2 A5 (D8): one nav height on touch widths too (was 54 ≤1280) — iPad-portrait chrome ≤124px. */
+@media(max-width:1280px){ .nav-bar-inner{height:44px;} }
+/* AV.2 A5 (D8): score cards — equal widths ≥176px filling the strip, ≥12px text that never touches the
+   card edge (status wraps instead), and a status CHIP: red dot + "LIVE clock", "Final", or start time. */
+.score-strip-scroll .score-tile{flex:1 0 176px;min-width:176px;max-width:260px;padding:6px 10px;box-sizing:border-box;}
+.score-strip-scroll .score-tile.fav{padding-left:8px;}
+.score-strip-scroll .score-tile-team,.score-strip-scroll .score-tile-score,.score-strip-scroll .score-tile-status{font-size:max(12px,var(--fs-meta));}
+.score-strip-scroll .score-tile-status{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;white-space:normal;min-width:0;}
+.score-live-dot{display:inline-block;width:6px;height:6px;border-radius:var(--radius-full);background:var(--red);margin-right:4px;vertical-align:1px;}
+/* AV.2 A5 (D8): the theme toggle row inside the Account menu. */
+.auth-theme-btn{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;margin:0 0 16px;padding:0 4px;background:none;border:none;border-bottom:1px solid var(--border2);color:var(--text);font-family:var(--font-sans);font-size:var(--fs-body);font-weight:600;cursor:pointer;text-align:left;}
+.auth-theme-btn:hover{color:var(--accent);}
+/* AV.2 A5 (D8): the phone header fits at 390 AND 375 — no clipped icon, no sub-label spilling under
+   the logo. The "Daily briefing" sub-label drops on phones (labels fit or drop); on ≤400px Refresh
+   (also in the More menu) yields its slot. */
+@media(max-width:640px){ .mobile-logo-sub{display:none;} }
+@media(max-width:400px){ .mobile-refresh-btn{display:none;} .mobile-actions{gap:4px;} }
+@media(max-width:380px){ .mobile-actions{gap:2px;} }

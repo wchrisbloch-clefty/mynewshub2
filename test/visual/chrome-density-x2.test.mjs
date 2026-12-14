@@ -22,7 +22,9 @@ for (const { w, h, phone } of WIDTHS) {
     const H = el => el ? Math.round(el.getBoundingClientRect().height) : 0;
     const min = (sel, prop) => { const els = [...document.querySelectorAll(sel)]; return els.length ? Math.min(...els.map(e => parseFloat(getComputedStyle(e)[prop]))) : null; };
     // non-nav chrome = the scroll-away bands (scores + markets strip), measured together.
-    const scores = document.querySelector('.topbar-scores');
+    // AV.2 A5 (D8): the Home scores strip is PAGE CONTENT now (first row under the nav, like Sports), so
+    // the non-nav chrome is only what scrolls away ABOVE the nav (the header-scroll block).
+    const scores = document.querySelector('.header-scroll .topbar-scores');
     const strip = document.querySelector('.status-strip');
     const nonNav = (scores && getComputedStyle(scores).display !== 'none' ? H(scores) : 0) + (strip && getComputedStyle(strip).display !== 'none' ? H(strip) : 0);
     const wrap = document.querySelector('.topbar-wrap');
