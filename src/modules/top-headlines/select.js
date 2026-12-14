@@ -15,44 +15,15 @@ import { importanceScore } from '../importance/index.js';
 import { outletFamily } from '../ranking/family.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 
-const SOFT_CAT = /^(popculture|comedy|entertainment|culture|lifestyle|music|podcasts?)$/i;
-// Entertainment / celebrity lexicon (B3 extends this; Pop Culture pages ALLOW it).
-export const CELEB_RE = /\b(strictly|dancing with the stars|love island|bake off|x factor|american idol|the voice|bachelor(?:ette)?|kardashians?|charlie sheen|denise richards|taylor swift|travis kelce|beyonc[eé]|red carpet|celebrit(?:y|ies)|reality (?:tv|star|show)|soap star|eastenders|coronation street|emmerdale)\b/i;
-// High-school / club game threads (allowed on Sports only).
-export const GAMETHREAD_RE = /\b(?:boys|girls)'?\s+(?:soccer|basketball|football|volleyball|baseball|softball|wrestling|hockey|lacrosse)\b|\bgame cent(?:er|re|ral)\b|\blive updates?\b|\blive blog\b|\blive scores?\b|\bmatch thread\b|\bvs\.?\s.+[-–—]\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},\s*\d{4}/i;
-// Wagering framings — never a headline, even for a followed team (they stay in Latest).
-export const BETTING_RE = /\b(picks?|odds|spreads?|predictions?|parlays?|dfs|promo(?: code)?|best bets?|betting|player props?)\b/i;
-// a general-cat item that is really a game-day sports item (Army-Navy coin toss).
-const SPORTSY_RE = /\b(coin toss|kickoff|halftime|tailgat\w*|army-navy game|game day|starting lineup)\b/i;
-const PODCAST_RE = /\b(podcast|episode \d+|48 hours|case by case)\b/i;
+// AV.2 J1c: the lane lexicons live in ONE shared module (hero / Top Stories / Top Headlines agree).
+import { laneVerdict, isSportsContent, CELEB_RE, GAMETHREAD_RE, BETTING_RE } from '../lanes/index.js';
+export { CELEB_RE, GAMETHREAD_RE, BETTING_RE };
 const CASE_FOLLOWUP_RE = /\b(sentenced|trial|arraigned|plea\w*|lawsuit|verdict|convicted|acquitted|mistrial)\b/i;
 const EVENT_RE = /\b(explosions?|explodes?|blasts?|evacuat\w*|earthquake|shooting|shooter|gunman|airstrikes?|missiles?|hostages?|wildfire|hurricane|tornado|derail\w*|collapse[sd]?|crash(?:es|ed)?|terror\w*|attacks?|outbreak|manhunt|assassinat\w*|coup|killed|dies|died|dead|resigns?|fired|arrested|indicted|ceasefire|invasion|strikes?|sanctions?|talks|summit|deal|election|vote|ruling|ruled|out for|placed on ir|injured reserve|traded|trade|signs?|hired)\b/i;
 
 const H = 3600e3;
 const lc = s => String(s || '').trim().toLowerCase();
 const tsOf = a => { const t = new Date(a && a.pubDate).getTime(); return Number.isFinite(t) ? t : NaN; };
-
-// lane: 'general' (Home) | 'sports' | 'popculture' | 'business' | 'finance' | 'tech' | 'bloom' | 'health' | …
-function laneAdmits(lane, rep, members, ctx) {
-  const cat = lc(rep.cat);
-  const titles = [rep, ...members].map(x => (x && x.title) || '').join('  ·  ');
-  if (BETTING_RE.test(rep.title || '')) return { ok: false, reason: 'betting' };
-  if (PODCAST_RE.test(titles)) return { ok: false, reason: 'podcast' };
-  if (lane === 'sports') return { ok: true };
-  if (lane === 'popculture') return { ok: true };
-  // Every hard-news lane (Home + Business/Tech/Energy/Health): no celebrity, no game threads.
-  if (CELEB_RE.test(titles)) return { ok: false, reason: 'celebrity' };
-  if (GAMETHREAD_RE.test(rep.title || '')) return { ok: false, reason: 'gamethread' };
-  if (cat === 'sports' || SPORTSY_RE.test(rep.title || '')) {
-    // Sports enters a non-Sports page only by exception: (a) a breaking story about a followed team
-    // (shown with ★ My Team), or (b) ≥8 core outlets within 2h.
-    if (ctx.myTeam && ctx.sportsBreaking) return { ok: true, myTeam: true };
-    if (ctx.core >= 8 && ctx.ageMin <= 120) return { ok: true };
-    return { ok: false, reason: 'routine-sports' };
-  }
-  if (SOFT_CAT.test(cat)) return { ok: false, reason: 'soft-cat' };
-  return { ok: true };
-}
 
 export function selectTopHeadlines(items, opts = {}) {
   const {
@@ -95,9 +66,14 @@ export function selectTopHeadlines(items, opts = {}) {
     if (CASE_FOLLOWUP_RE.test(rep.title || '') && core.size < 5) { rej('case-followup'); continue; }
     const strong = members.some(hasStrongTerm) || EVENT_RE.test(titles);
     const breaking = core.size >= 4 && ageMin <= 60 && strong;
-    const myTeam = !!(followedTeam && lc(rep.cat) === 'sports' && members.some(m => followedTeam(m)));
+    const myTeam = !!(followedTeam && isSportsContent(rep) && members.some(m => followedTeam(m))); // J1c: sports by CONTENT, not feed
     const sportsBreaking = hard && strong && ageMin <= 120 && (core.size >= 2 || breaking);
-    const lanePass = laneAdmits(lane, rep, members, { myTeam, sportsBreaking, core: core.size, ageMin });
+    // AV.2 J1c: content-based lane rule (shared). Sports on a non-Sports page needs ★ My Team breaking or
+    // ≥8 distinct outlet FAMILIES within 2h; podcasts/celebrity are judged on every member's title.
+    const memberTitles = [rep, ...members].map(x => (x && x.title) || '').join('  ·  ');
+    const lanePass = /\b(podcast|episode \d+)\b/i.test(memberTitles) ? { ok: false, reason: 'podcast' }
+      : (lane !== 'popculture' && lane !== 'sports' && members.some(m => laneVerdict({ title: m.title, cat: m.cat }, lane, {}).reason === 'celebrity')) ? { ok: false, reason: 'celebrity' }
+      : laneVerdict(rep, lane, { myTeam, sportsBreaking, families: outlets, ageMin });
     if (!lanePass.ok) { rej(lanePass.reason); continue; }
     const newOutlets = [...srcFirst.values()].filter(t => now - t <= 30 * 60e3).length;
     const developing = !breaking && newOutlets >= 2;

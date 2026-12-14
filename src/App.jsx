@@ -50,7 +50,7 @@ import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionG
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
 import { ShareControl, buildBriefingExcerpt } from './modules/share';
 import { findConnections } from './modules/connections/connections.js';
-import { qualifyBreaking, isPromoItem, isJunkTitle } from './modules/breaking';
+import { qualifyBreaking, isPromoItem, isJunkTitle, hasStrongTerm } from './modules/breaking';
 import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
 import { ChipRow } from './modules/chip-row/ChipRow'; // T2: one shared sub-topic chip row
 import { reconcileHeld } from './modules/stable-list/heldList';
@@ -96,6 +96,7 @@ import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf,
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { selectForMe } from './modules/interests/forMe.js'; // AV.2 A3
 import { familySet } from './modules/ranking/family.js'; // AV.2 J1b
+import { laneVerdict, isSportsContent } from './modules/lanes/index.js'; // AV.2 J1c
 import { composePage, composeUsedSet, composeLayout, storyKeysOf } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
@@ -872,7 +873,6 @@ function briefingSourceList() {
   return Array.isArray(s) && s.length ? s : BRIEFING_PRIORITY_SOURCES;
 }
 const BRIEFING_EXCLUDE_CATS = ['comedy']; // satire dilutes professional briefing voice
-const BRIEFING_STALE_MS = 90 * 60 * 1000; // 90 minutes
 
 const DEFAULT_URGENT = [
   'breaking','hurricane','earthquake','tornado','wildfire',
@@ -955,39 +955,8 @@ function extractImage(item, descHTML) {
   for (const u of cand) if (u && !isVideoUrl(u)) return u; // first non-video candidate
   return '';
 }
-function extractImageFromJson(i) {
-  const cand = [];
-  if (i.thumbnail && i.thumbnail.length > 10) cand.push(i.thumbnail);
-  if (i.enclosure?.link && /\.(jpg|jpeg|png|webp|gif)/i.test(i.enclosure.link)) cand.push(i.enclosure.link);
-  const html = i.content || i.description || '';
-  const m = html.match(/<img[^>]+src=["']([^"']+)["']/i); if (m) cand.push(m[1]);
-  for (const u of cand) if (u && !isVideoUrl(u)) return u; // ADD-3.1: skip video URLs
-  return '';
-}
 
 // ─── RSS FETCH ────────────────────────────────────────────────────────────────
-function parseXML(txt) {
-  const p = new DOMParser(), x = p.parseFromString(txt, 'text/xml');
-  // Accept RSS <item> AND Atom <entry>; don't drop items whose link lives in an
-  // href attribute or <guid> (mirrors the server parser in api/feed.js).
-  const items = Array.from(x.querySelectorAll('item, entry')).slice(0, 15);
-  if (!items.length) return [];
-  return items.map(i => {
-    const descRaw = i.querySelector('description')?.textContent || i.querySelector('summary')?.textContent || i.querySelector('content')?.textContent || '';
-    const desc = decodeEntities(descRaw.replace(/<[^>]*>/g,'')).replace(/\s+/g,' ').trim().slice(0,300);
-    const linkEl = i.querySelector('link');
-    const link = (linkEl?.textContent?.trim()) || linkEl?.getAttribute('href') || i.querySelector('guid')?.textContent?.trim() || '';
-    const authorRaw = i.querySelector('creator')?.textContent || i.querySelector('author name')?.textContent || i.querySelector('author')?.textContent || '';
-    const author = decodeEntities((authorRaw.match(/\(([^)]+)\)/)?.[1] || (authorRaw.includes('@') ? '' : authorRaw)).trim()).slice(0,80);
-    return {
-      title:   decodeEntities((i.querySelector('title')?.textContent || '').trim()),
-      link, author,
-      desc, pubDate: i.querySelector('pubDate')?.textContent || i.querySelector('published')?.textContent || i.querySelector('updated')?.textContent || '',
-      img:     extractImage(i, descRaw),
-      duration:i.querySelector('duration')?.textContent || '',
-    };
-  });
-}
 async function fetchWithTimeout(url, ms=8000, opts={}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
@@ -1595,46 +1564,6 @@ function teamScanKeyword(name, league) {
   return q ? `${name} ${q}` : name;
 }
 
-// "You may be missing this" — compact panel, distinct from the main feed. Renders
-// only when a genuine gap exists; each item is tagged "Not in your sources".
-function CoverageGap({ category, keywords, followedSources }) {
-  const [items, setItems] = useState([]);
-  const [expanded, setExpanded] = useState(false);
-  const kwKey = (keywords || []).join('|');
-  const srcKey = (followedSources || []).join('|');
-  useEffect(() => {
-    let alive = true;
-    if (!keywords || !keywords.length) { setItems([]); return () => { alive = false; }; }
-    fetchDiscover(category, keywords, followedSources).then(r => { if (alive) setItems((r && r.items) || []); });
-    return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category, kwKey, srcKey]);
-  if (!items.length) return null;
-  // Denser cluster: one header tag, compact rows (headline + the outlets covering
-  // it), collapsed to the top 2 with a single expand.
-  const shown = expanded ? items : items.slice(0, 2);
-  return (
-    <div className="gap-panel">
-      <div className="gap-head">
-        <span className="gap-title">You may be missing this</span>
-        <span className="gap-tag">Not in your sources</span>
-      </div>
-      <div className="gap-list">
-        {shown.map((it, i) => (
-          <a key={i} className="gap-item" href={it.link} target="_blank" rel="noreferrer">
-            <span className="gap-item-title">{it.title}</span>
-            <span className="gap-item-meta">{(it.outlets && it.outlets.length ? it.outlets : [it.source]).slice(0, 3).join(', ')}{it.outletCount > 3 ? ` +${it.outletCount - 3} more` : ''}</span>
-          </a>
-        ))}
-      </div>
-      {items.length > 2 && (
-        <button className="cluster-more" onClick={() => setExpanded(e => !e)}>
-          {expanded ? 'Show less ▴' : `See ${items.length - 2} more ▾`}
-        </button>
-      )}
-    </div>
-  );
-}
 
 function TakeawaysContent({text}) {
   if (!text) return null;
@@ -3032,7 +2961,7 @@ function GithubSignal() {
 
 // ─── GHOST SIDEBAR ────────────────────────────────────────────────────────────
 function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, setActiveSource, onRead, showScoreboard, recommended, showBriefing, onOpenBriefing, briefingExcludeCats, onTopicOpen, trendingItems, isTopicFollowed, toggleTopic, onTrendingOpen,
-  formatDate, acrossSections, acrossLoading, onAcrossSeeAll, followingModule, feeds, onToggleFeed, favTeams, onAsk, voicesNode, connItems: connItemsProp, railTop}) {
+  formatDate, followingModule, feeds, onToggleFeed, favTeams, onAsk, voicesNode, connItems: connItemsProp, railTop}) {
   const cc = CATS[cat]||CATS.general;
   const catKws = kw[cat]||[];
   const catArts = arts[cat]||[];
@@ -3171,28 +3100,7 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
           empty it renders NOTHING (never a bordered box whose only text is its header — that is what
           the extended empty-box detector now flags). During the brief loading-empty window the slot
           is held by a BORDERLESS reserve so the first section arriving does not shove the rail. */}
-      {Array.isArray(acrossSections) && !activeKw && !activeSource && (
-        acrossSections.length > 0
-          ? <div className={`sidebar-section sb-across${acrossLoading ? ' sb-across-loading' : ''}`}>
-              <div className="sidebar-sec-head"><span className="sidebar-sec-label">Across MyNewsHub</span></div>
-              {acrossSections.slice(0, 4).map(section => (
-                <div key={section.cat} className="sb-across-cat">
-                  <button className="sb-across-clabel" onClick={()=>onAcrossSeeAll(section.cat)}>
-                    {section.cc.label} →
-                  </button>
-                  {section.items.slice(0, 2).map((a, i) => (
-                    <div key={i} data-card-tier="compact" className="sb-across-item" onClick={()=>onRead(a)}>
-                      <div className="sb-across-title">{a.title}</div>
-                      <div className="sb-across-src">{a.source} · {(formatDate||fmtDate)(a.pubDate)}</div>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-          : (acrossLoading
-              ? <div className="sb-across-reserve" aria-hidden="true"/>
-              : null)
-      )}
+      {/* AV.2 J1c: the retired "Across MyNewsHub" sidebar block (W5 — always passed null) is removed. */}
 
       {/* 4b) FOLLOWING — relocated out of the General-page full-width banner into the
             sidebar directly below Across MyNewsHub (Pass K item 3). Reuses the existing
@@ -3463,48 +3371,6 @@ function PtrIndicator({ distance, threshold, refreshing }) {
 // Scrollable on both desktop and mobile. Each card shows rank + category
 // badge + title + source. Tap → read article.
 
-// MINI SCOREBOARD STRIP — v20 — slim horizontal row of live/recent games
-// involving favorite teams. Sits ABOVE the Sports section on Today. Ghost
-// treatment: no card chrome, just typography + inline scores. Falls back to
-// "Recent" when no games are live.
-function MiniScoreboardStrip({ scores, onOpen }) {
-  // Flatten all games across leagues; prioritize favorites + live games
-  const games = useMemo(() => {
-    const all = Object.values(scores || {}).flat().filter(isGameActive);
-    if (!all.length) return [];
-    const isLive = g => g.state === 'in';
-    const isFav  = g => (typeof favoriteIn === 'function' ? !!favoriteIn(g) : false);
-    const sortKey = g => (isFav(g) ? 0 : 1) * 10 + (isLive(g) ? 0 : 1);
-    return [...all].sort((a,b) => sortKey(a) - sortKey(b)).slice(0, 6);
-  }, [scores]);
-
-  if (games.length === 0) return null;
-
-  return (
-    <div className="mini-sb-strip">
-      <span className="mini-sb-label">Scores</span>
-      <div className="mini-sb-items">
-        {games.map(g => {
-          const live = g.state === 'in';
-          const home = g.homeAbbr || g.homeName || 'HOME';
-          const away = g.awayAbbr || g.awayName || 'AWAY';
-          return (
-            <span key={g.id}
-              className={`mini-sb-item ${live?'live':''}`}
-              onClick={()=>g.link && window.open(g.link, '_blank')}>
-              <span className="mini-sb-teams">
-                {away} <span className="mini-sb-score">{g.awayScore}</span>
-                <span className="mini-sb-sep">·</span>
-                <span className="mini-sb-score">{g.homeScore}</span> {home}
-              </span>
-              <span className="mini-sb-status">{live ? liveClock(g) : (g.state==='post' ? 'Final' : g.status)}</span>
-            </span>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
 // SPORTS SCORE STRIP — v23 — Yahoo Sports' signature dark-navy horizontal
 // score tile strip. Sits at the top of SportsPage. Each tile shows a game
@@ -4489,40 +4355,6 @@ function HoustonRow({ items, onRead, formatDate }) {
 // high on the General page (right after State of Play) so it's actually reached
 // (Pass H item 6). Thumbnails use the placeholder-under-<img> pattern so a broken
 // image URL falls back cleanly instead of leaving a grey box.
-function AcrossHub({ sections, onRead, onSeeAll, formatDate }) {
-  if (!sections || !sections.length) return null;
-  return (
-    <div className="other-cat-sections">
-      <div className="other-cat-divider"><span>Across MyNewsHub</span></div>
-      {sections.map(section => (
-        <section key={section.cat} className="other-cat-section">
-          <div className="other-cat-head">
-            <span className="other-cat-label">
-              {section.cc.label}
-            </span>
-            <button className="other-cat-link" onClick={() => onSeeAll(section.cat)}>
-              See all in {section.cc.label} →
-            </button>
-          </div>
-          {section.items.map((a, i) => (
-            <div key={a.link || i} data-card-tier="compact" className="gf-item" onClick={() => onRead(a)}>
-              <div className="gf-thumb-wrap">
-                <div className="gf-thumb-ph"/>
-                <SourceImage src={a.img} variant="thumb" className="gf-thumb-img" alt="" source={a.source} cat={a.cat}/>
-              </div>
-              <div className="gf-body">
-                <div className="gf-title">{a.title}</div>
-                <div className="gf-meta">
-                  <span>{a.source}</span><span>·</span><span>{formatDate(a.pubDate)}</span>
-                </div>
-              </div>
-            </div>
-          ))}
-        </section>
-      ))}
-    </div>
-  );
-}
 
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
 // ChatBot now lives in ./modules/concierge
@@ -4952,7 +4784,7 @@ function FeedPage({ cat, ctx }) {
     // never counts toward coverage). It is kept out of the hero/lead pool here and out of the Top
     // Stories pool below, so it surfaces only in the feed's "Latest" with its "Alternative
     // perspective" chip (SnapshotCard) — where the Show-alternative-perspective switch can hide it.
-    const heroItems=activeFilteredItems.filter(a=>a.img && !isAltSource(a.source));
+    const heroItems=activeFilteredItems.filter(a=>a.img && !isAltSource(a.source) && laneVerdict(a, laneForPage(cat, cat === 'general'), {}).ok);
     // V2.1b: the hero is the highest-IMPORTANCE cluster ≤24h, image-independent (a text hero when the
     // winner has no usable image). An image never changes rank — so a 1-day-old photo story no longer
     // out-ranks a fresh, widely-covered text story. Falls back to the old score-based selectHero, then
@@ -4963,7 +4795,22 @@ function FeedPage({ cat, ctx }) {
     const [mkt, setMkt] = useState(() => marketMode(getMarketQuotes()));
     useEffect(() => { const u = () => setMkt(marketMode(getMarketQuotes())); u(); return subscribeMarketQuotes(u); }, []);
     const _heroNow = Date.now();
-    const _heroPick = pickHero(activeFilteredItems.filter(a => !isAltSource(a.source)),
+    // AV.2 J1c (D3 + B3): who may LEAD this page (hero / Top Stories), by CONTENT — routine sports never
+    // leads Home (only ★ My Team breaking or ≥8 outlet families within 2h), and game threads, ESPN auto
+    // pages, listings, memes, betting and (outside Pop Culture) celebrity never lead anywhere. They
+    // stay in Latest. Same rule as Top Headlines (lanes/index.js).
+    const leadLane = laneForPage(cat, cat === 'general');
+    const teamWords = (teams || []).map(t => String((t && (t.match || t.name)) || '').trim().split(/\s+/).pop().toLowerCase()).filter(w => w.length > 3);
+    const leadVerdict = (a, members) => {
+      const mem = members || expandMembers(a);
+      const fam = familySet(mem).size;
+      const t = new Date(a && a.pubDate).getTime();
+      const ageMin = Number.isFinite(t) ? (_heroNow - t) / 60000 : null;
+      const myTeam = isSportsContent(a) && teamWords.some(w => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(a.title || ''));
+      return laneVerdict(a, leadLane, { families: fam, ageMin, myTeam, sportsBreaking: myTeam && hasStrongTerm(a) && fam >= 2 && ageMin != null && ageMin <= 120 });
+    };
+    const _leadPool = activeFilteredItems.filter(a => !isAltSource(a.source) && leadVerdict(a).ok);
+    const _heroPick = pickHero(_leadPool.length ? _leadPool : activeFilteredItems.filter(a => !isAltSource(a.source)),
       { now: _heroNow, cat, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap },
       { storyKey, usableImage: hasUsableImage, now: _heroNow });
     const catLead = (_heroPick && _heroPick.hero)
@@ -5023,9 +4870,9 @@ function FeedPage({ cat, ctx }) {
           if (used.has(k) || byKey.has(k)) continue;
           const members = mems.map(toMember);
           membersByKey.set(k, members);
-          // X3b: on General, a SPORTS cluster enters Top Stories only with heavy coverage (≥6 core
-          // outlet families) — a routine game/transaction item stays in the feed.
-          if ((a.cat === 'sports') && coreFamilies(members) < 6) continue;
+          // AV.2 J1c (D3/B3): the shared lane rule — routine sports, game threads, auto pages, listings,
+          // memes, betting, celebrity never take a Top Stories slot on Home (they stay in Latest).
+          if (!leadVerdict(a, mems).ok) continue;
           // S1.3: adopt a usable https image from any member (a wire copy often leads image-less).
           const img = hasUsableImage(a.img) ? a.img : (mems.find(m => hasUsableImage(m.img) && /^https:\/\//i.test(m.img)) || {}).img;
           byKey.set(k, img && img !== a.img ? { ...a, img } : a);
@@ -5064,7 +4911,7 @@ function FeedPage({ cat, ctx }) {
       const lead = withImp(catLead);
       const seen = new Set([storyKey(catLead)]);
       const ranked = [];
-      for (const a of feedItems.slice(0, 20)) { const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); ranked.push(withImp(a)); }
+      for (const a of feedItems.slice(0, 20)) { const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); if (!leadVerdict(a).ok) continue; ranked.push(withImp(a)); } // J1c: lane rule
       ranked.sort((x, y) => (y.importance || 0) - (x.importance || 0));
       return [lead, ...ranked.slice(0, 5)];
     }, [isHome, catLead, feedItems, arts, kw, teams, cat, mkt]);
@@ -5381,9 +5228,7 @@ function FeedPage({ cat, ctx }) {
     // W7: "Across MyNewsHub" is still LOADING while any of its source categories is fetching. While
     // loading we reserve a floor so the streaming sections (0->N) do not shove the rail; once this is
     // false the module is KNOWN and sizes to content (and renders nothing if it resolved empty).
-    const acrossLoading = !isHome &&
-      ['general','business','finance','bloom','sports','popculture','tech']
-        .filter(c => c !== cat).some(c => loading[c]);
+    // AV.2 J1c: acrossLoading removed with the retired Across MyNewsHub block.
 
     // K5: Following — sidebar module on General. It now shows FOLLOWED TOPICS only;
     // followed TEAMS live as pinned chips on the Sports page (the my-teams ribbon) and
@@ -5821,10 +5666,7 @@ function FeedPage({ cat, ctx }) {
               </>
             ) : null}
             formatDate={fmtDate}
-            acrossSections={null}
-            acrossLoading={acrossLoading}
             connItems={!activeKw && !activeSrc && !search ? railConnections : null}
-            onAcrossSeeAll={handleTabChange}
             followingModule={followingModule}
             feeds={feeds} onToggleFeed={(c,name)=>setFeeds(prev=>{const next=JSON.parse(JSON.stringify(prev));const f=(next[c]||[]).find(x=>x.name===name);if(f){f.on=!f.on;sv('feeds',next);}return next;})}
             showBriefing={isHome} onOpenBriefing={() => handleTabChange('briefing')} briefingExcludeCats={briefingExclude}/>

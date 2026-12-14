@@ -1,0 +1,61 @@
+// AV.2 J1c (D3 + B3) — CONTENT-based lane rules, shared by the hero, Top Stories and Top Headlines on
+// every page (and Sports' hero/grid). A feed's category is not enough: a general feed carries a soccer
+// relegation story, an ESPN feed carries "(Dec 13, 2026) Live Score" auto pages, a TV feed carries
+// "Daily Listings". Nothing here deletes an item — a rejected item stays in Latest. Pure.
+
+// Entertainment / celebrity (Pop Culture ALLOWS it).
+export const CELEB_RE = /\b(strictly|dancing with the stars|love island|bake off|x factor|american idol|the voice|bachelor(?:ette)?|kardashians?|charlie sheen|denise richards|taylor swift|travis kelce|beyonc[eé]|red carpet|celebrit(?:y|ies)|reality (?:tv|star|show)|soap star|eastenders|coronation street|emmerdale)\b/i;
+// High-school / club game threads (game pages live in Sports' Latest only).
+export const GAMETHREAD_RE = /\b(?:boys|girls)'?\s+(?:soccer|basketball|football|volleyball|baseball|softball|wrestling|hockey|lacrosse)\b|\bgame cent(?:er|re|ral)\b|\blive updates?\b|\blive blog\b|\blive scores?\b|\bmatch thread\b|\bvs\.?\s.+[-–—]\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},\s*\d{4}/i;
+// ESPN-style auto pages: "Team A vs. Team B (Dec 13, 2026) Live Score / Game Analysis / Recap / Highlights / Preview".
+export const AUTOPAGE_RE = /\((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},\s*\d{4}\)|\b(?:live score|game analysis|game recap|game highlights|game preview|box score)\b/i;
+// TV / listings pages and meme / photo-reaction items.
+export const LISTINGS_RE = /\b(daily listings|tv listings|sportswatch|what'?s on tv|tv schedule|channel guide|how to watch)\b/i;
+export const MEME_RE = /\b(photo of (?:the )?crowd|is embarrassing|goes viral|went viral|viral (?:video|photo|clip)|internet reacts|fans react|twitter reacts|social media reacts|memes?)\b/i;
+// Wagering framings — never a headline, even for a followed team (they stay in Latest).
+export const BETTING_RE = /\b(picks?|odds|spreads?|predictions?|parlays?|dfs|promo(?: code)?|best bets?|betting|player props?)\b/i;
+export const PODCAST_RE = /\b(podcast|episode \d+|48 hours|case by case)\b/i;
+// Sports CONTENT, whatever the feed: leagues, the game's own vocabulary, and team nicknames.
+export const SPORTS_RE = new RegExp('\\b(?:' + [
+  'nfl|nba|mlb|nhl|mls|wnba|ncaa|big ten|big 12|premier league|champions league|la liga|serie a|bundesliga|ligue 1|fifa|uefa',
+  'relegation|touchdown|quarterback|qb|wide receiver|linebacker|running back|head coach|coordinator|playoffs?|postseason|super bowl|world series|stanley cup|march madness|bowl game|fake punt|field goal|hat[- ]trick|midfielder|goalkeeper|transfer window|draft pick|injured reserve|halftime|coin toss|tailgat\\w*|army-navy game|game day|starting lineup',
+  'man(?:chester)? united|man(?:chester)? city|tottenham|real madrid|fc barcelona|bayern munich',
+  // team nicknames that are NOT ordinary news words ("rockets", "bills", "heat", "giants", "commanders",
+  // "cardinals"… are left out on purpose — a war story about rockets must never read as sports).
+  'texans|cowboys|patriots|steelers|packers|49ers|niners|ravens|bengals|jaguars|colts|broncos|raiders|chargers|buccaneers|seahawks',
+  'lakers|celtics|knicks|76ers|sixers|cavaliers|pistons|pacers|timberwolves|trail blazers|clippers|mavericks|grizzlies|pelicans|raptors|nuggets',
+  'astros|yankees|red sox|dodgers|mets|phillies|white sox|orioles|blue jays|mariners|padres|brewers|diamondbacks|marlins',
+].join('|') + ')\\b', 'i');
+
+const SOFT_CAT = /^(popculture|comedy|entertainment|culture|lifestyle|music|podcasts?)$/i;
+const lc = s => String(s || '').trim().toLowerCase();
+
+export function isSportsContent(a) {
+  return lc(a && a.cat) === 'sports' || SPORTS_RE.test(String((a && a.title) || ''));
+}
+
+// Why an item may NOT lead (hero / Top Stories / Top Headlines) on `lane`, or null when it may.
+//   lane: 'general' (Home) | 'sports' | 'popculture' | 'business' | 'finance' | 'tech' | 'bloom' | 'health' | …
+//   ctx: { families (distinct outlet families), ageMin, myTeam (about a followed team), sportsBreaking }
+// Returns { ok:true, myTeam? } | { ok:false, reason }.
+export function laneVerdict(a, lane = 'general', ctx = {}) {
+  const t = String((a && a.title) || '');
+  if (BETTING_RE.test(t)) return { ok: false, reason: 'betting' };
+  if (PODCAST_RE.test(t)) return { ok: false, reason: 'podcast' };
+  if (AUTOPAGE_RE.test(t)) return { ok: false, reason: 'auto-page' };
+  if (LISTINGS_RE.test(t)) return { ok: false, reason: 'listings' };
+  if (MEME_RE.test(t)) return { ok: false, reason: 'meme' };
+  if (GAMETHREAD_RE.test(t)) return { ok: false, reason: 'gamethread' };
+  if (lane === 'sports') return { ok: true };
+  if (lane === 'popculture') return { ok: true };
+  if (CELEB_RE.test(t)) return { ok: false, reason: 'celebrity' };
+  if (isSportsContent(a)) {
+    // Sports leads a non-Sports page only by exception: (a) breaking AND about a followed team
+    // (shown with ★ My Team), or (b) ≥8 distinct outlet families within 2h.
+    if (ctx.myTeam && ctx.sportsBreaking) return { ok: true, myTeam: true };
+    if ((ctx.families || 0) >= 8 && (ctx.ageMin == null || ctx.ageMin <= 120)) return { ok: true };
+    return { ok: false, reason: 'routine-sports' };
+  }
+  if (SOFT_CAT.test(lc(a && a.cat))) return { ok: false, reason: 'soft-cat' };
+  return { ok: true };
+}

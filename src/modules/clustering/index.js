@@ -124,6 +124,8 @@ export function clusterStories(articles) {
     // to the most trustworthy headline in the cluster, not whichever arrived first.
     let rep = a, repRank = tierRank(a);
     for (const m of cluster) { const rk = tierRank(m); if (rk > repRank) { rep = m; repRank = rk; } }
+    // AV.2 J1c: a transcript / full-interview page never fronts a cluster when a real headline exists.
+    if (/\btranscript\b|\bfull interview\b/i.test(rep.title || '')) { const alt = cluster.find(m => !/\btranscript\b|\bfull interview\b/i.test(m.title || '')); if (alt) rep = alt; }
     result.push({
       ...rep,
       // AV.2 J1a: "N sources" = distinct OUTLET FAMILIES (ESPN NFL + ESPN NBA = 1; aggregators 0).
