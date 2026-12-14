@@ -78,21 +78,40 @@ export function clusterStories(articles) {
   const clustered = new Set();
   const result = [];
 
+  // AV.2 J1b: bigrams + timestamps computed once per article (were recomputed for every pair), so the
+  // cross-category Top Stories pool can be clustered without long frames.
+  const BG = articles.map(x => bigrams(x && x.title));
+  const KEYS = new Array(articles.length);
+  const TS = articles.map(x => new Date(x && x.pubDate).getTime());
+  // Candidate index: a pair can only match if it shares a title bigram (jaccard ≥0.28 needs ≥1), a
+  // named-entity token or a topic token (every strongEntityMatch rule needs one) — so comparing only
+  // those pairs gives the SAME clusters as the full O(n²) scan, far faster on a cross-category pool.
+  const IDX = new Map();
+  articles.forEach((x, i) => {
+    const t = x && x.title;
+    const keys = new Set();
+    for (const g of BG[i]) keys.add('b' + g);
+    if (t) { for (const e of entityTokens(t)) keys.add('e' + e); for (const e of topicTokens(t)) keys.add('t' + e); }
+    for (const k of keys) { let l = IDX.get(k); if (!l) IDX.set(k, l = []); l.push(i); }
+    KEYS[i] = keys;
+  });
   for (let i = 0; i < articles.length; i++) {
     if (clustered.has(i)) continue;
     const a = articles[i];
-    const bgA = bigrams(a.title);
+    const bgA = BG[i];
     const cluster = [a];
     const clusterSources = new Set([a.source]);
 
-    for (let j = i + 1; j < articles.length; j++) {
+    const cand = new Set();
+    for (const k of KEYS[i]) for (const j of IDX.get(k)) if (j > i) cand.add(j);
+    for (const j of [...cand].sort((x, y) => x - y)) {
       if (clustered.has(j)) continue;
       const b = articles[j];
-      const timeDiff = Math.abs(new Date(a.pubDate) - new Date(b.pubDate));
+      const timeDiff = Math.abs(TS[i] - TS[j]);
       if (timeDiff > sixHoursMs) continue;
       // ADD-7.1: bigram similarity OR a strong entity+event match (collapses differently-worded
       // headlines of the same event that bigram clustering missed).
-      if (jaccard(bgA, bigrams(b.title)) >= 0.28 || strongEntityMatch(a, b)) {
+      if (jaccard(bgA, BG[j]) >= 0.28 || strongEntityMatch(a, b, { timeChecked: true })) {
         clustered.add(j);
         cluster.push(b);
         clusterSources.add(b.source);

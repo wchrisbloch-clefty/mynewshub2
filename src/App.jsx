@@ -90,11 +90,12 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { rankHomeTop } from './modules/top-stories/select';
-import { importanceScore, whyItMatters as impWhy, pickHero } from './modules/importance'; // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
+import { importanceScore, whyItMatters as impWhy, pickHero, expandMembers, coreFamilies } from './modules/importance'; // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { selectForMe } from './modules/interests/forMe.js'; // AV.2 A3
+import { familySet } from './modules/ranking/family.js'; // AV.2 J1b
 import { composePage, composeUsedSet, composeLayout, storyKeysOf } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
@@ -5000,38 +5001,42 @@ function FeedPage({ cat, ctx }) {
         // the market banner are NEEDS-DEVICE until the quote is plumbed through.
         const impCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] };
         const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c })));
-        const outletCount = {};
-        const membersByKey = new Map(); // U1: group a cluster's members (source/pubDate/cat) for importance
-        for (const a of flat) { const k = storyKey(a); outletCount[k] = (outletCount[k] || 0) + 1; if (!membersByKey.has(k)) membersByKey.set(k, []); membersByKey.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat, title: a.title, link: a.link, _opinion: excludeFromBreadth(a) }); }
+        // AV.2 J1b (D2): the pool is CLUSTERED across categories (clusterStories, indexed — cheap), and
+        // every cluster scores importance on its REAL members. Before, members were grouped by exact
+        // title key, so a story carried under 7 different headlines scored as 7 one-outlet stories
+        // (every booth importance row read `breadth:11, outlets:1`).
+        const toMember = a => ({ source: a.source, pubDate: a.pubDate, cat: a.cat, title: a.title, link: a.link, _opinion: excludeFromBreadth(a) });
+        const membersByKey = new Map();
+        for (const k of expandMembers(catLead || {}).map(m => m && m.title ? storyKey(m) : null)) if (k) used.add(k);
         const byKey = new Map();
         const impByKey = new Map(); // U4c: key → {score, parts} so the picks carry importance for the chip + __dbg
         const pool = [];
-        for (const a of flat) {
+        for (const c of clusterStories(flat)) {
+          const mems = expandMembers(c);
+          const memKeys = mems.map(storyKey);
+          // one story, one place: any member the hero already holds drops the whole cluster.
+          if (memKeys.some(k => used.has(k))) continue;
+          // the cluster's lead: the highest-tier NON-alt, non-promo member (AF2.3: alt never leads).
+          const a = [c, ...mems].find(m => m && !isPromoItem(m) && !isAltSource(m.source));
+          if (!a) continue;
           const k = storyKey(a);
-          // AF2.3: alt sources never enter Top Stories (they never count toward coverage); they
-          // flow to the feed's Latest with the "Alternative perspective" chip instead.
-          if (used.has(k) || isPromoItem(a) || isAltSource(a.source)) continue;
+          if (used.has(k) || byKey.has(k)) continue;
+          const members = mems.map(toMember);
+          membersByKey.set(k, members);
           // X3b: on General, a SPORTS cluster enters Top Stories only with heavy coverage (≥6 core
-          // outlets) — a routine game/transaction/draft item (e.g. a QB declaring) stays in the feed,
-          // so it never leads Home over hard news and never double-lists against the Sports page.
-          if ((a.cat === 'sports') && (membersByKey.get(k) || []).filter(m => isCore(m && m.source)).length < 6) continue;
-          if (byKey.has(k)) { const rep = byKey.get(k); if (!hasUsableImage(rep.img) && hasUsableImage(a.img) && /^https:\/\//i.test(a.img)) rep.img = a.img; continue; }
-          // S1.3: the cluster representative keeps the FIRST member (title/source), but ADOPTS a
-          // usable https image from any member — a wire copy often leads the cluster with no image
-          // while a sibling carries the photo, which is why Top Stories rendered blank slots.
-          byKey.set(k, a);
-          // U1: importance (0–100) per cluster, used to rank Top Stories by how IMPORTANT the story is
-          // (breadth × tier, category weight, hub relevance, velocity, recency, minus commerce/single-
-          // outlet penalties) — not just coverage+recency. Market trigger is NEEDS-DEVICE (the live S&P
-          // quote isn't in this scope); breadth+category already lift a widely-covered macro story.
-          const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat, pubDate: a.pubDate, _clusterMembers: membersByKey.get(k) }, impCtx);
+          // outlet families) — a routine game/transaction item stays in the feed.
+          if ((a.cat === 'sports') && coreFamilies(members) < 6) continue;
+          // S1.3: adopt a usable https image from any member (a wire copy often leads image-less).
+          const img = hasUsableImage(a.img) ? a.img : (mems.find(m => hasUsableImage(m.img) && /^https:\/\//i.test(m.img)) || {}).img;
+          byKey.set(k, img && img !== a.img ? { ...a, img } : a);
+          const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat, pubDate: a.pubDate, _clusterMembers: members }, impCtx);
           impByKey.set(k, { score: imp.score, parts: imp.parts });
-          pool.push({ key: k, cat: a.cat, source: a.source, clusterSize: outletCount[k] || 1, pubDate: a.pubDate, breaking: !!(a.isAlert || a._breaking), importance: imp.score, _impParts: imp.parts, _members: membersByKey.get(k) });
+          pool.push({ key: k, cat: a.cat, source: a.source, title: a.title, clusterSize: familySet(members).size || 1, pubDate: a.pubDate, breaking: !!(a.isAlert || a._breaking), importance: imp.score, _impParts: imp.parts, _members: members });
         }
         const leadNonGen = catLead && (catLead.cat || 'general') !== 'general' ? 1 : 0;
         // AA4.5: seed the ≤2/publisher cap with the hero's publisher so lead + rows ≤ 2 per source.
         const seedSources = catLead && catLead.source ? [catLead.source] : [];
-        for (const k of rankHomeTop(pool, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, rankV2 })) {
+        for (const k of rankHomeTop(pool, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, seedTitles: catLead && catLead.title ? [catLead.title] : [], rankV2 })) {
           const it = byKey.get(k);
           if (it && !used.has(k)) { picks.push({ ...it, cat: it.cat || 'general' }); used.add(k); }
         }
@@ -5041,9 +5046,10 @@ function FeedPage({ cat, ctx }) {
         return picks.slice(0, 6).map(p => {
           const k = storyKey(p);
           const known = impByKey.get(k);
-          if (known) return { ...p, importance: known.score, _impParts: known.parts, _members: membersByKey.get(k) };
-          const imp = importanceScore({ title: p.title, desc: p.desc, cat: p.cat, pubDate: p.pubDate, _clusterMembers: membersByKey.get(k) }, impCtx);
-          return { ...p, importance: imp.score, _impParts: imp.parts, _members: membersByKey.get(k) };
+          const pm = membersByKey.get(k) || expandMembers(p).map(toMember); // the hero's real members (J1b)
+          if (known) return { ...p, importance: known.score, _impParts: known.parts, _members: pm };
+          const imp = importanceScore({ title: p.title, desc: p.desc, cat: p.cat, pubDate: p.pubDate, _clusterMembers: pm }, impCtx);
+          return { ...p, importance: imp.score, _impParts: imp.parts, _members: pm };
         });
       }
       if (!catLead) return [];   // category Top Stories = hero + 5 secondaries (6 shown total)
@@ -5051,7 +5057,8 @@ function FeedPage({ cat, ctx }) {
       // order, and carry importance + _impParts so the why-it-matters chip and __dbg work on category
       // pages too. Score a bounded window (the already-ranked top of the feed) to keep it cheap.
       const catMembers = new Map();
-      for (const a of feedItems) { const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); catMembers.get(k).push({ source: a.source, pubDate: a.pubDate, cat: a.cat || cat, title: a.title, link: a.link, _opinion: excludeFromBreadth(a) }); }
+      // AV.2 J1b (D2): a feed item is a cluster REP — score its real members (nested + same-title copies).
+      for (const a of [catLead, ...feedItems]) { if (!a) continue; const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); for (const m of expandMembers(a)) catMembers.get(k).push({ source: m.source, pubDate: m.pubDate, cat: m.cat || a.cat || cat, title: m.title, link: m.link, _opinion: excludeFromBreadth(m) }); }
       const catImpCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
       const withImp = a => { const k = storyKey(a); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
       const lead = withImp(catLead);

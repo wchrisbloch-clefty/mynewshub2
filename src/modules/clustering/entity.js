@@ -12,7 +12,21 @@ const HONORIFICS = new Set(['sir', 'mr', 'mrs', 'ms', 'dr', 'sen', 'rep', 'gov',
 
 // Named-entity tokens: capitalised, length > 1, not a common word or honorific. "BAJA" (all-caps) and
 // short proper nouns are kept.
-export function entityTokens(title) {
+// AV.2 J1b: per-title memo (bounded) — clustering compares every pair, and these regex passes were
+// recomputed for each pair. Pure functions of the title, so caching is safe. Callers must not mutate
+// the returned Sets.
+const _CAP = 6000;
+const _entityTokensCache = new Map(), _topicTokensCache = new Map(), _eventClassCache = new Map();
+function _memo(cache, title, fn) {
+  const k = String(title || '');
+  if (cache.has(k)) return cache.get(k);
+  const v = fn(title);
+  if (cache.size >= _CAP) cache.clear();
+  cache.set(k, v);
+  return v;
+}
+export function entityTokens(title) { return _memo(_entityTokensCache, title, _entityTokensRaw); }
+function _entityTokensRaw(title) {
   const caps = (String(title || '').match(/\b[A-Z][a-zA-Z.'’-]*\b/g) || [])
     .map(w => w.replace(/[.'’-]+$/, '').toLowerCase())
     .filter(w => w.length > 1 && !HONORIFICS.has(w) && !COMMON.has(w));
@@ -23,7 +37,8 @@ export function entityTokens(title) {
 // bills/votes where named entities differ (BAJA vs Trump vs House). length >= 4 + a tiny stop; the
 // required shared event class keeps this from merging unrelated stories.
 const TOPIC_STOP = new Set(['that', 'this', 'with', 'from', 'over', 'after', 'their', 'there', 'would', 'could', 'will', 'have', 'into', 'amid', 'says', 'said', 'more', 'most', 'than', 'what', 'when', 'where']);
-export function topicTokens(title) {
+export function topicTokens(title) { return _memo(_topicTokensCache, title, _topicTokensRaw); }
+function _topicTokensRaw(title) {
   return new Set(String(title || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length >= 4 && !TOPIC_STOP.has(w)));
 }
 
@@ -37,7 +52,8 @@ export const VERB_CLASSES = [
   { tag: 'disaster', re: /\b(earthquake|explosion|evacuat\w+|wildfire|tornado|hurricane|flood\w*)\b/i },
   { tag: 'hospital', re: /\b(hospitalized|hospitalised)\b/i },
 ];
-export function eventClass(title) {
+export function eventClass(title) { return _memo(_eventClassCache, title, _eventClassRaw); }
+function _eventClassRaw(title) {
   for (const v of VERB_CLASSES) { if (v.re.test(title)) return v.tag; }
   return '';
 }
@@ -47,10 +63,12 @@ function sharedCount(a, b) { let n = 0; for (const x of a) if (b.has(x)) n++; re
 
 // Are a and b the same event? Entity overlap (Jaccard >= 0.5) within `hours`, OR a shared named entity
 // plus a shared event class, OR a shared event class plus >= 2 shared topic tokens (bills/votes).
-export function strongEntityMatch(a, b, { hours = 12 } = {}) {
+export function strongEntityMatch(a, b, { hours = 12, timeChecked = false } = {}) {
   if (!a || !b || !a.title || !b.title) return false;
-  const ta = new Date(a.pubDate).getTime(), tb = new Date(b.pubDate).getTime();
-  if (Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) > hours * 3600e3) return false;
+  if (!timeChecked) { // AV.2 J1b: clusterStories already applied its (tighter) 6h window
+    const ta = new Date(a.pubDate).getTime(), tb = new Date(b.pubDate).getTime();
+    if (Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) > hours * 3600e3) return false;
+  }
   const ea = entityTokens(a.title), eb = entityTokens(b.title);
   if (jaccardSet(ea, eb) >= 0.5) return true;
   const sharedEnt = sharedCount(ea, eb);

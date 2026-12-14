@@ -3,6 +3,8 @@ import { capByPublisher, rankClusters, sameStory } from '../clustering/index.js'
 import { isSatire } from '../satire/index.js';
 import { isPromoItem, isJunkTitle, isLocalOnlySource } from '../breaking/index.js';
 import { rankOf } from '../ranking/rank.js';
+import { outletFamily } from '../ranking/family.js';
+import { entityTokens } from '../clustering/entity.js';
 
 // AF3.1: ONE ranking. Top Stories now scores like scoreStory (AE2) — distinct-outlet coverage
 // (clusterSize) PLUS source rank (core > specialist > fan), so a widely-covered wire story leads
@@ -19,7 +21,7 @@ const topScore = a => (a && a.clusterSize || 1) * 2 + rankScore(a);
 //
 // items: [{ key, cat, clusterSize, pubDate, breaking }]  (already image-eligible where required)
 // nonGeneralUsed: how many non-general slots the lead/hero already consumed (0 or 1).
-export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = [], rankV2 = true } = {}) {
+export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = [], seedTitles = [], rankV2 = true } = {}) {
   const seen = new Set();
   const dedup = [];
   for (const a of items || []) { if (!a || seen.has(a.key)) continue; seen.add(a.key); dedup.push(a); }
@@ -41,19 +43,33 @@ export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = 
   // AA4.5: ≤2 rows per publisher, and the LEAD is counted (seedSources) — fixes "three NY Post in
   // the first five" where the hero's publisher slipped the cap. Keyed like capByPublisher.
   const PUB_MAX = 2;
-  const pub = a => ((a && a.source) || '').toLowerCase();
+  // AV.2 J1b: the cap keys on the OUTLET FAMILY (CNBC Top News + CNBC Energy = CNBC).
+  const pub = a => ((a && (outletFamily(a.source, a.title) || a.source)) || '').toLowerCase();
+  // AV.2 J1b (B2 topic spread): ≤2 rows per dominant named entity (Trump counts once per event
+  // cluster — the pool is already one row per cluster — and ≤2 in total). Seeded with the hero.
+  const ENT_MAX = 2;
+  const entCount = new Map();
+  // "Dominant" = a name (≥4 chars) in ≥3 of the top-12 candidates — Title-Case headline words that
+  // happen to be capitalised are not entities worth capping.
+  const freq = new Map();
+  for (const a of dedup.slice(0, 12)) for (const e of entityTokens((a && a.title) || '')) if (e.length >= 4) freq.set(e, (freq.get(e) || 0) + 1);
+  const entsOf = a => [...entityTokens((a && a.title) || '')].filter(e => (freq.get(e) || 0) >= 3);
+  const entOver = a => entsOf(a).some(e => (entCount.get(e) || 0) >= ENT_MAX);
+  const entAdd = a => { for (const e of entsOf(a)) entCount.set(e, (entCount.get(e) || 0) + 1); };
+  for (const t of seedTitles) entAdd({ title: t });
   const pubCount = new Map();
   for (const s of seedSources) { const k = (s || '').toLowerCase(); if (k) pubCount.set(k, (pubCount.get(k) || 0) + 1); }
   for (const a of dedup) {
     if (out.length >= max) break;
     const p = pub(a);
     if (p && (pubCount.get(p) || 0) >= PUB_MAX) { overflow.push(a.key); continue; }
+    if (entOver(a)) { overflow.push(a.key); continue; }
     const isGeneral = (a.cat || 'general') === 'general';
     if (!isGeneral) {
       if (ng >= 1 || !((a.clusterSize || 1) >= 2 || a.breaking)) { overflow.push(a.key); continue; }
       ng++;
     }
-    out.push(a.key);
+    out.push(a.key); entAdd(a);
     if (p) pubCount.set(p, (pubCount.get(p) || 0) + 1);
   }
   // never leave Top Stories short: top up from the rejected pool (keeps 6 filled on thin data) — but
