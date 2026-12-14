@@ -1,6 +1,6 @@
 # Batch AV.2 + AW — report
 
-Status: **Phase A COMPLETE + J-bundle + B3 + B5 merged.** **Next unit: B6** (D11 card grammar: ⋯ overflow for Follow/topic, byline only on opinion, ≤2 chip styles, kill dashed X Pulse / grey outlets chip / blue-dot, 0 'Full Story ↗', CNN meta, Energy hero = Home hero, --fs-meta 12px), then B7 (D12), B8 (D13 + full sweep), then Phase C only if context <~60% and B8 is green.
+Status: **Phase A COMPLETE + J-bundle + B3, B5, B6 merged.** **Next unit: B7** (D12 speed + report truth: HN own batch 1.5 s cap / Firebase fallback, More-menu contentMs, thumbs explanation, rails report field, allocate-by-need), then B8 (D13 + full sweep — final Phase B gate), then Phase C only if context <~60% and B8 is green.
 
 ## Units
 | unit | PR | squash SHA | bundle gz9 (initial JS) | acceptance | prod |
@@ -18,13 +18,14 @@ Status: **Phase A COMPLETE + J-bundle + B3 + B5 merged.** **Next unit: B6** (D11
 | A6 Sports cleanup (D9, D10) | [#204](https://github.com/wchrisbloch-clefty/mynewshub2/pull/204) | `011ba91` | 152,290 → 152,403 (+0.07%) | sports-a6: middle My Teams list gone + every followed-team story still on page; rail My Teams headlines; betting out of hero/grid/TH but in Latest; text hero on image failure; no grey grid slots; phone score logos 12/12 = iPad; Latest >20; entity stoplist; ONE Energy header on phone; silent Sports SoP claim removed | deploy ✔; visual NEEDS-BOOTH |
 | B3 lane rules remainder | [#206](https://github.com/wchrisbloch-clefty/mynewshub2/pull/206) | `3a62136` | 152,403 → 152,830 (+0.28%) | lanes-b3: celebrity names learned from Pop Culture titles rejected on 5 hard-news lanes (≥5 families still leads); recall framing; Pop Culture allows; J1c covers Boys Soccer / Strictly / Charlie Sheen | deploy ✔; visual NEEDS-BOOTH |
 | B5 Connections | [#208](https://github.com/wchrisbloch-clefty/mynewshub2/pull/208) | `4cdc39e` | 152,830 → 153,147 (+0.21%) | connections-b5: no Business↔Markets, cups/streaming rejected, Al Leong obit rejected, real bridge forms; module fixture 3/3 bridges 0 traps | deploy ✔; visual NEEDS-BOOTH |
+| B6 card grammar (D11) | [#210](https://github.com/wchrisbloch-clefty/mynewshub2/pull/210) | `3bf2871` | 153,147 → 153,173 (+26 B) | cards-b6: no inline Follow/topic/non-opinion byline, ⋯ on every row, ≤2 chip styles (none dashed/filled), 0 Full Story ↗, meta ≥12 px, boxless text hero (Home/Energy/Sports × 1366/390) | deploy ✔; visual NEEDS-BOOTH |
 | A4 space | — | | | | |
 | A5 chrome | — | | | | |
 | A6 sports cleanup | — | | | | |
 | B1–B8 | — | | | | |
 | C1–C4 | not started (gated on A+B merged, sweep green, context <60%) | | | | |
 
-Cumulative initial JS: **153,147 B** (cap 179,617; pre-AQ 189,070). `ls api | wc -l` = 12.
+Cumulative initial JS: **153,173 B** (cap 179,617; pre-AQ 189,070). `ls api | wc -l` = 12.
 
 ## Browser-suite baseline
 Clean main 12d5002: 14 pre-existing failures (alt-governance, contrast, counts-sweep-w1, empty-box, fixed-overlap, hero-ap4, images-ap3, metric-images-t5, my-teams-list-v1d, p5-sports-index, sop-up-front, top-stories-images-s1, type-scale-aq9, type). After A2: 13 (contrast fixed by A1); after every Round-2 unit through A4b: the same 13 (A4b's 2 spec-encoding tests updated and re-run individually → PASS); no new failure (J1b fixed a real text-hero contrast bug and a report null it exposed).
@@ -64,7 +65,7 @@ All acceptance numbers are PASS on MOCKED fixtures (Playwright, real render). Sa
 | D8 chrome order, phone header clipping, th-pill 44 | **FIXED** (A5 #202) | `chrome-a5` PASS (MOCKED): one order, same strip offset Home/Sports, status chips, theme in Account, phone 390/375 no clipping, th-pill + ⋯ ≥44; live ESPN status fields NEEDS-DEVICE |
 | D9 Sports cleanup | **FIXED** (J1c #194 + A6 #204) | `sports-a6` PASS (MOCKED); real ESPN logos for Rockets/UK/Clemson/Braves NEEDS-DEVICE |
 | D10 phone logos, Energy double structure, hero clamp | **FIXED** (J2 #196 + A6 #204) | PHONE_NO_LOGO gate removed (phone 12/12 = iPad, injected logos); Energy: ONE header at the top on phone (the in-feed copy read as a second page — code-level cause, screenshot not reproducible here); hero clamp ellipsis |
-| D11 card grammar | PARTIAL (A4a) → B6 | rows: no +FOLLOW / byline / topic tag / "Perspectives ›" / Full Story ↗ (FeedCard deleted); ⋯ overflow, chip styles ≤2, dashed X Pulse, "IN YOUR L…" label, 12 px meta → B6 |
+| D11 card grammar | **FIXED** (A4a #198 + B6 #210) | `cards-b6` PASS (MOCKED): ⋯ overflow, byline only on opinion, ≤2 chip styles, plain X Pulse, no clipped why-chip, 12 px meta, boxless text hero; CNN dateless rows show no dangling separator (date can't be invented — NEEDS-DEVICE) |
 | D12 queue speed | OPEN → B7 | |
 | D13 tests (re-tighten text-overlap, new assertions) | OPEN → B8 | |
 
