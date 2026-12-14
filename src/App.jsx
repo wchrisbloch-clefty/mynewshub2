@@ -986,7 +986,9 @@ async function fetchRSS(url, fallbackUrl, mergeFallbackUrl) {
 // initial bundle); this is a thin wrapper that supplies the proxy GET + batch POST fetchers.
 async function fetchFeedsBatched(feeds, section) {
   if (!await ensureFeedFetch()) return new Map();
-  return _ff.loadFeeds(feeds, { doFetch: _doFetch, batch: _batch, gnews: _ff.gnewsFallback, section });
+  // B7: hnrss runs in its own 1.5s-capped batch; on a miss Hacker News comes from the Firebase API.
+  const fetchJson = u => fetchWithTimeout(u, 1500).then(r => (r && r.ok ? r.json() : null)).catch(() => null);
+  return _ff.loadFeeds(feeds, { doFetch: _doFetch, batch: _batch, gnews: _ff.gnewsFallback, section, hnFallback: () => _ff.hnFirebaseItems(fetchJson) });
 }
 
 // ─── FORMATTERS ───────────────────────────────────────────────────────────────
@@ -4180,7 +4182,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
         {compact.length > 0 && (
           <div className="toh-side">
             {compact.map((a, i) => (
-              <button key={i} data-card-tier="compact" className="toh-compact-row" onClick={() => onRead(a)}>
+              <button key={i} data-card-tier="compact" className="toh-compact-row" data-img-cand={hasUsableImage(a.img) ? '1' : '0'} onClick={() => onRead(a)}>
                 {/* X4: a rejected/absent thumbnail collapses the row to TEXT (no reserved blank) —
                     the "Sanders bad-aspect" blank line in the Top Stories right column. */}
                 {hasUsableImage(a.img) && <SourceImage src={a.img} variant="row" className="toh-compact-thumb" alt=""/>}
@@ -5417,6 +5419,7 @@ function FeedPage({ cat, ctx }) {
 export default function App() {
   dbgRender('App'); // D8: ?debug=1 render counter (no-op when the flag is off)
   const [tab, setTab]           = useState(()=>parseRoute().category);
+  const activeTabRef = useRef(tab); activeTabRef.current = tab; // AV.2 B7: allocate-by-need reads the CURRENT page inside loadCat
   const [subcat, setSubcat]     = useState(()=>parseRoute().subcategory); // URL-driven subcategory
   const [tertiary, setTertiary] = useState(()=>parseRoute().tertiary);    // URL-driven team (Tier 3)
   const [myTeams, setMyTeams]   = useState(()=>normalizeMyTeams(ld('myTeams', [])));  // followed teams {name,league,slug}
@@ -5814,6 +5817,15 @@ export default function App() {
     import('./modules/voices/seeds').then(m => { if (alive) setSeedBase(m.SEED_VOICES || []); }).catch(() => {});
     return () => { alive = false; };
   }, [showPanel, seedBase.length]);
+  // AV.2 B7 (D12): More-menu content time (~430–450ms for Trending / Radar) was the LAZY page CHUNK being
+  // fetched + parsed on the tap, before the view could paint. Prefetch those chunks once the app is idle
+  // after first paint — the tap then only waits for the view's own data. No initial-bundle cost (the
+  // import() calls are the same chunks the lazy() wrappers load; they are cached by the module system).
+  useEffect(() => {
+    const go = () => { import('./modules/trending-v2/TrendingV2Section'); import('./modules/radar/RadarPage'); import('./modules/podcasts/PodcastsPage'); import('./modules/sources/SourcesPage'); import('./modules/briefing/BriefingPage'); };
+    const id = typeof requestIdleCallback === 'function' ? requestIdleCallback(go, { timeout: 4000 }) : setTimeout(go, 2500);
+    return () => { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id); else clearTimeout(id); };
+  }, []);
   // AG4: load trending tokens ONCE, AFTER first paint (idle), via the existing /api/feed proxy. Stored
   // as a bound predicate so the (lazy) trending module stays out of the initial chunk. Fail-soft.
   const [trendingHas, setTrendingHas] = useState(null);
@@ -6060,36 +6072,42 @@ export default function App() {
     // eligible rows into already-cached (enriched for free) and uncached (the only ones that consume
     // the ≤24 global / ≤8 per-category budget). A category whose Top candidates are all imaged/cached
     // therefore spends 0.
-    const eligible = imgless.filter(a => !ogKnownBad(a.link));
-    const cachedRows = eligible.filter(a => ogCached(a.link));
-    const uncachedRows = eligible.filter(a => !ogCached(a.link));
-    const budgeted = ogBudgetTake(uncachedRows.length, cat); // V3.3: per-category ≤8; W7: uncached only
-    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.ogBudget = ogBudgetState(); } catch {} }
-    const toEnrich = [...cachedRows, ...uncachedRows.slice(0, budgeted)];
-    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; const IMG = (window.__dbg.images = window.__dbg.images || {}); IMG[cat] = { attempted: toEnrich.length, enriched: 0, failed: 0, skipped: imgless.length - toEnrich.length, reasonHistogram: {} }; IMG._total = (IMG._total || { attempted: 0, max: OG_BUDGET_MAX }); IMG._total.attempted += toEnrich.length; } catch {} }
-    const enrichPaused = typeof window !== 'undefined' && window.__pauseEnrich > Date.now(); // S3.3
-    if (toEnrich.length && !enrichPaused) {
-      // S2: a small lowest-priority concurrency pool (max 4) so enrichment never delays first paint
-      // or the More menu; each result carries a reason for the histogram.
-      const POOL = 4; let idx = 0; const out = [];
-      const _qStart = (typeof performance !== 'undefined' ? performance.now() : Date.now()); // V4: enrich-queue timing
-      const worker = async () => { while (idx < toEnrich.length) { const a = toEnrich[idx++]; const r = await enrichImage(a.link); out.push({ link: a.link, ...r }); } };
-      Promise.all(Array.from({ length: Math.min(POOL, toEnrich.length) }, worker)).then(() => {
-        const map = {}; let got = 0; const hist = {};
-        for (const r of out) { hist[r.reason] = (hist[r.reason] || 0) + 1; if (r.img) { map[r.link] = r.img; got++; } }
-        if (got) setArts(prev => ({ ...prev, [cat]: (prev[cat] || []).map(x => (map[x.link] && !hasUsableImage(x.img)) ? { ...x, img: map[x.link] } : x) }));
-        if (DEBUG && typeof window !== 'undefined' && window.__dbg && window.__dbg.images && window.__dbg.images[cat]) {
-          const im = window.__dbg.images[cat]; im.enriched = got; im.failed = out.length - got; im.reasonHistogram = hist;
-          // AR4.4: enriched images now exist in the feed — reflect them in the imagesInFeed total.
-          if (window.__dbg.imagesInFeed && window.__dbg.imagesInFeed[cat]) window.__dbg.imagesInFeed[cat].withImage += got;
-          // V4: queueMsByCategory — wall time this category's og-enrichment pool took, with how many
-          // links it drained, so the booth can see which category's enrichment is slow (not just that
-          // images are missing). Guarded by DEBUG; zero cost in production.
-          const qm = (window.__dbg.queueMsByCategory = window.__dbg.queueMsByCategory || {});
-          qm[cat] = { ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - _qStart), drained: out.length };
-        }
-      }).catch(() => {});
-    }
+    // AV.2 B7 (D12): ALLOCATE BY NEED — the page CB is looking at claims the og:image budget first (its
+    // freshest image-less rows, i.e. the ones near the top of the view); a background category waits
+    // 2.5s so it can't spend the shared ≤24 budget before the active page does.
+    const enrichNow = () => {
+      const eligible = imgless.filter(a => !ogKnownBad(a.link));
+      const cachedRows = eligible.filter(a => ogCached(a.link));
+      const uncachedRows = eligible.filter(a => !ogCached(a.link)).sort((x, y) => new Date(y.pubDate || 0) - new Date(x.pubDate || 0)); // B7: freshest (top of the view) first
+      const budgeted = ogBudgetTake(uncachedRows.length, cat); // V3.3: per-category ≤8; W7: uncached only
+      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.ogBudget = ogBudgetState(); } catch {} }
+      const toEnrich = [...cachedRows, ...uncachedRows.slice(0, budgeted)];
+      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; const IMG = (window.__dbg.images = window.__dbg.images || {}); IMG[cat] = { attempted: toEnrich.length, enriched: 0, failed: 0, skipped: imgless.length - toEnrich.length, reasonHistogram: {} }; IMG._total = (IMG._total || { attempted: 0, max: OG_BUDGET_MAX }); IMG._total.attempted += toEnrich.length; } catch {} }
+      const enrichPaused = typeof window !== 'undefined' && window.__pauseEnrich > Date.now(); // S3.3
+      if (toEnrich.length && !enrichPaused) {
+        // S2: a small lowest-priority concurrency pool (max 4) so enrichment never delays first paint
+        // or the More menu; each result carries a reason for the histogram.
+        const POOL = 4; let idx = 0; const out = [];
+        const _qStart = (typeof performance !== 'undefined' ? performance.now() : Date.now()); // V4: enrich-queue timing
+        const worker = async () => { while (idx < toEnrich.length) { const a = toEnrich[idx++]; const r = await enrichImage(a.link); out.push({ link: a.link, ...r }); } };
+        Promise.all(Array.from({ length: Math.min(POOL, toEnrich.length) }, worker)).then(() => {
+          const map = {}; let got = 0; const hist = {};
+          for (const r of out) { hist[r.reason] = (hist[r.reason] || 0) + 1; if (r.img) { map[r.link] = r.img; got++; } }
+          if (got) setArts(prev => ({ ...prev, [cat]: (prev[cat] || []).map(x => (map[x.link] && !hasUsableImage(x.img)) ? { ...x, img: map[x.link] } : x) }));
+          if (DEBUG && typeof window !== 'undefined' && window.__dbg && window.__dbg.images && window.__dbg.images[cat]) {
+            const im = window.__dbg.images[cat]; im.enriched = got; im.failed = out.length - got; im.reasonHistogram = hist;
+            // AR4.4: enriched images now exist in the feed — reflect them in the imagesInFeed total.
+            if (window.__dbg.imagesInFeed && window.__dbg.imagesInFeed[cat]) window.__dbg.imagesInFeed[cat].withImage += got;
+            // V4: queueMsByCategory — wall time this category's og-enrichment pool took, with how many
+            // links it drained, so the booth can see which category's enrichment is slow (not just that
+            // images are missing). Guarded by DEBUG; zero cost in production.
+            const qm = (window.__dbg.queueMsByCategory = window.__dbg.queueMsByCategory || {});
+            qm[cat] = { ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - _qStart), drained: out.length };
+          }
+        }).catch(() => {});
+      }
+    };
+    if (cat === activeTabRef.current) enrichNow(); else setTimeout(enrichNow, 2500);
   },[feeds]);
 
   // v46: Lean read-only fetch used by the background poll — same feed logic as

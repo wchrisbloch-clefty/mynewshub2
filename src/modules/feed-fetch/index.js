@@ -105,10 +105,31 @@ export async function fetchFallbackOnly(url, { fallbackUrl, mergeFallbackUrl, gn
 //            coverage loss, but the request count drops from O(empty feeds) to O(empty feeds / 12).
 // thin-MERGE feeds (just DCF + VentureBeat per category) keep the per-feed merge path.
 // Returns Map(feed → result). `section` is for the debug breakdown only.
-export async function loadFeeds(feeds, { doFetch, batch, gnews, section } = {}) {
+// AV.2 B7 (D12): a known-SLOW host (hnrss.org — it timed out at ~3.1s and, inside the shared POST,
+// held EVERY AI & Tech source to ~5.3s) never rides in the category batch. It gets its OWN POST, raced
+// against a 1.5s cap and run IN PARALLEL with the category's batches; if it misses the cap, Hacker News
+// comes from the Firebase API the app already calls for Trending (`hnFallback`).
+const SLOW_FEED_RE = /hnrss\.org/i;
+export const isSlowFeed = f => SLOW_FEED_RE.test(String((f && f.url) || ''));
+const capped = (p, ms) => Promise.race([p, new Promise(res => setTimeout(() => res(null), ms))]);
+// Hacker News front page from the Firebase API (top stories → items), as feed items. Pure over fetchJson.
+export async function hnFirebaseItems(fetchJson, { limit = 20 } = {}) {
+  const ids = await fetchJson('https://hacker-news.firebaseio.com/v0/topstories.json');
+  const top = (Array.isArray(ids) ? ids : []).slice(0, limit);
+  const items = await Promise.all(top.map(id => fetchJson(`https://hacker-news.firebaseio.com/v0/item/${id}.json`).catch(() => null)));
+  return items.filter(x => x && x.title).map(x => ({
+    title: x.title, link: x.url || `https://news.ycombinator.com/item?id=${x.id}`,
+    pubDate: x.time ? new Date(x.time * 1000).toISOString() : '', desc: '',
+  }));
+}
+
+export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCapMs = 1500, hnFallback = null } = {}) {
   const out = new Map();
   const sec = fcSection(section);
-  const simple = (feeds || []).filter(f => !f.mergeFallbackUrl);
+  const slowFeeds = batch ? (feeds || []).filter(f => !f.mergeFallbackUrl && isSlowFeed(f)) : [];
+  const t0 = Date.now();
+  const slowP = slowFeeds.length ? capped(batch(slowFeeds.map(f => f.url)), slowCapMs) : Promise.resolve(null);
+  const simple = (feeds || []).filter(f => !f.mergeFallbackUrl && !slowFeeds.includes(f));
   const complex = (feeds || []).filter(f => f.mergeFallbackUrl);
   const per = f => fetchWithFallback(f.url, { fallbackUrl: f.fallbackUrl, mergeFallbackUrl: f.mergeFallbackUrl, gnews, doFetch });
   if (!batch) { await Promise.all((feeds || []).map(async f => out.set(f, await per(f)))); return out; }
@@ -149,6 +170,19 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section } = {}) 
   // thin-MERGE feeds keep the per-feed merge path (few per category).
   if (sec) sec.singleGets += complex.length;
   await Promise.all(complex.map(async f => out.set(f, await per(f))));
+  // B7: the slow batch (already resolved — it ran in parallel, capped at slowCapMs).
+  if (slowFeeds.length) {
+    const res = await slowP;
+    for (const f of slowFeeds) {
+      const r = res && res.get(f.url);
+      if (r && r.items && r.items.length) { out.set(f, { items: r.items, status: r.status || 200, usedFallback: false, reason: '', ms: (r && r.ms) || (Date.now() - t0) }); continue; }
+      let items = [];
+      if (hnFallback && /hnrss\.org/i.test(f.url)) { try { items = (await capped(hnFallback(), slowCapMs)) || []; } catch { items = []; } }
+      out.set(f, items.length
+        ? { items, status: 200, usedFallback: true, via: 'Hacker News API', reason: '', ms: Date.now() - t0 }
+        : { items: [], status: (r && r.status) || 0, usedFallback: !!hnFallback, reason: res ? reasonCode((r && r.status) || 0, (r && r.error) || '') : 'slow-cap', ms: Date.now() - t0 });
+    }
+  }
   return out;
 }
 
