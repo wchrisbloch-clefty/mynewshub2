@@ -96,7 +96,7 @@ import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf,
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { selectForMe } from './modules/interests/forMe.js'; // AV.2 A3
 import { familySet } from './modules/ranking/family.js'; // AV.2 J1b
-import { laneVerdict, isSportsContent } from './modules/lanes/index.js'; // AV.2 J1c
+import { laneVerdict, isSportsContent, celebNamesFrom } from './modules/lanes/index.js'; // AV.2 J1c / B3
 import { composePage, composeUsedSet, composeLayout, storyKeysOf } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
@@ -4530,6 +4530,8 @@ function FeedPage({ cat, ctx }) {
     // leads Home (only ★ My Team breaking or ≥8 outlet families within 2h), and game threads, ESPN auto
     // pages, listings, memes, betting and (outside Pop Culture) celebrity never lead anywhere. They
     // stay in Latest. Same rule as Top Headlines (lanes/index.js).
+    // AV.2 B3: celebrity names learned from the Pop Culture feeds' recent titles (≥2 headlines).
+    const celebNames = useMemo(() => celebNamesFrom((arts.popculture || []).slice(0, 200).map(a => a.title)), [arts.popculture]);
     const leadLane = laneForPage(cat, cat === 'general');
     const teamWords = (teams || []).map(t => String((t && (t.match || t.name)) || '').trim().split(/\s+/).pop().toLowerCase()).filter(w => w.length > 3);
     const leadVerdict = (a, members) => {
@@ -4538,7 +4540,7 @@ function FeedPage({ cat, ctx }) {
       const t = new Date(a && a.pubDate).getTime();
       const ageMin = Number.isFinite(t) ? (_heroNow - t) / 60000 : null;
       const myTeam = isSportsContent(a) && teamWords.some(w => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(a.title || ''));
-      return laneVerdict(a, leadLane, { families: fam, ageMin, myTeam, sportsBreaking: myTeam && hasStrongTerm(a) && fam >= 2 && ageMin != null && ageMin <= 120 });
+      return laneVerdict(a, leadLane, { families: fam, ageMin, myTeam, celebNames, sportsBreaking: myTeam && hasStrongTerm(a) && fam >= 2 && ageMin != null && ageMin <= 120 });
     };
     const _leadPool = activeFilteredItems.filter(a => !isAltSource(a.source) && leadVerdict(a).ok);
     const _heroPick = pickHero(_leadPool.length ? _leadPool : activeFilteredItems.filter(a => !isAltSource(a.source)),
@@ -4705,13 +4707,13 @@ function FeedPage({ cat, ctx }) {
     const topStoryClaim = useMemo(() => makeClusterClaim(storyKey, sameStoryStrong).claimAll(topStoryItems), [topStoryItems]);
     const liveTopHeadlines = useMemo(() => {
       const rejected = DEBUG ? [] : null;
-      const opts = { lane: thLane, isCore, keyOf: storyKey, exclude: topStoryKeys, isClaimed: a => topStoryClaim.has(a), followedTeam: thFollowed, max: 8, rejected, fillTo: thLane === 'general' ? 0 : 3 }; // J2: thin category lanes fill to 3
+      const opts = { lane: thLane, isCore, keyOf: storyKey, exclude: topStoryKeys, isClaimed: a => topStoryClaim.has(a), followedTeam: thFollowed, max: 8, rejected, fillTo: thLane === 'general' ? 0 : 3, celebNames }; // J2: thin category lanes fill to 3
       let rows = selectTopHeadlines(activeFilteredItems.filter(a => !isAltSource(a.source)), opts);
       const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
       if (subActive && rows.length < 3) rows = selectTopHeadlines((arts[cat] || []).filter(a => !isAltSource(a.source)), opts);
       if (rejected && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topHeadlinesDropped = rejected.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); }
       return rows;
-    }, [activeFilteredItems, thLane, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts]);
+    }, [activeFilteredItems, thLane, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
     const [thBump, setThBump] = useState(0);
     // AV.2 A3: Latest never ends early — "Load more" adds 20 rows; resets when the page changes.
     const [feedLimit, setFeedLimit] = useState(20);
