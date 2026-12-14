@@ -28,7 +28,7 @@ const tsOf = a => { const t = new Date(a && a.pubDate).getTime(); return Number.
 export function selectTopHeadlines(items, opts = {}) {
   const {
     now = Date.now(), lane = 'general', isCore = () => false, keyOf = a => lc(a && a.title).slice(0, 60),
-    exclude = null, isClaimed = null, followedTeam = null, max = 8, rejected = null,
+    exclude = null, isClaimed = null, followedTeam = null, max = 8, rejected = null, fillTo = 0,
   } = opts;
   const pool = (items || []).filter(a => a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && Number.isFinite(tsOf(a)) && now - tsOf(a) <= 12 * H && tsOf(a) - now <= 10 * 60e3);
   const clusters = clusterStories(pool);
@@ -54,7 +54,10 @@ export function selectTopHeadlines(items, opts = {}) {
     const outlets = srcFirst.size || 1;
     const ageMin = Math.max(0, Math.round((now - freshest) / 60000));
     // A headline is corroborated: ≥2 distinct outlets (a lone post stays in Latest).
-    if (outlets < 2) { rej('single-outlet'); continue; }
+    // AV.2 J2 (D5): on a thin CATEGORY lane (Energy trade press is mostly single-outlet) a lone outlet
+    // may FILL the module up to `fillTo` rows — ranked below every corroborated row, never on Home.
+    const single = outlets < 2;
+    if (single && !(fillTo && lane !== 'general' && ageMin <= 360)) { rej('single-outlet'); continue; }
     if (ageMin > 180 && core.size < 6) { rej('stale>3h'); continue; }
     const rep = c;
     if (excludeFromBreadth(rep) || members.every(m => excludeFromBreadth(m))) { rej('opinion'); continue; }
@@ -82,12 +85,13 @@ export function selectTopHeadlines(items, opts = {}) {
     rows.push({
       key: keyOf(rep), memberKeys: members.map(keyOf), item: rep, title: rep.title, source: outletFamily(rep.source, rep.title) || rep.source,
       outlets, core: core.size, ageMin, pubDate: new Date(freshest).toISOString(), breaking, developing,
-      myTeam: !!lanePass.myTeam, score,
+      myTeam: !!lanePass.myTeam, score, single,
       why: `${outlets}src·${core.size}core·${ageMin}m${breaking ? '·breaking' : ''}${developing ? '·developing' : ''}${lanePass.myTeam ? '·myteam' : ''}`,
     });
   }
-  rows.sort((a, b) => b.score - a.score || a.ageMin - b.ageMin);
-  return rows.slice(0, max);
+  rows.sort((a, b) => (a.single - b.single) || b.score - a.score || a.ageMin - b.ageMin);
+  const multi = rows.filter(r => !r.single);
+  return (multi.length >= (fillTo || 0) ? multi : rows.slice(0, Math.max(multi.length, fillTo))).slice(0, max);
 }
 
 // Page → lane. Home = general hard news; Business & Markets share one lane.

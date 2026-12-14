@@ -9,6 +9,9 @@ const AMBIGUOUS = new Set([
   'houston', 'texas', 'washington', 'york', 'jordan', 'turkey', 'georgia', 'phoenix', 'memphis',
   'apple', 'amazon', 'alphabet', 'meta', 'oracle', 'shell', 'bp', 'orange', 'subway', 'visa',
   'paris', 'london', 'chicago', 'austin', 'dallas', 'boston', 'brooklyn', 'florida', 'ohio',
+  // AV.2 J2 (B4): demonyms / generic adjectives never match on their own ("American Pie (song)" was
+  // matched to "American Energy Snapshot" and labelled Energy).
+  'american', 'america', 'national', 'united', 'states', 'world', 'global', 'international', 'federal', 'first', 'north', 'south', 'east', 'west', 'new', 'great', 'royal', 'british', 'european', 'chinese', 'russian',
 ]);
 const isDistinctive = (tok) => tok.length >= 4 && !AMBIGUOUS.has(tok);
 
