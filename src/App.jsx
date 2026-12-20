@@ -89,7 +89,7 @@ import { VoicesStrip } from './modules/voices/VoicesStrip';
 const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: m.XPulse })));
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
-import { rankHomeTop } from './modules/top-stories/select';
+import { rankHomeTop, freshTopStories, TOP_FRESH_H } from './modules/top-stories/select';
 import { mergeSameEvent, topicKeyOf } from './modules/top-stories/event.js';
 import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
@@ -4020,6 +4020,15 @@ const isGeoStory = a => anyWholeWord((((a && a.title) || '') + ' ' + ((a && a.de
 // Unverified. rankOf already maps the clean names to core (rank.js CORE).
 const GNEWS_LABEL = { 'AP (Google News)': 'AP News', 'Reuters Business (Google News)': 'Reuters' }; // only where the clean name differs from the plain suffix strip
 const sourceLabel = name => GNEWS_LABEL[name] || String(name || '').replace(/\s*\(Google News\)\s*$/i, '').trim() || name;
+// R9: outlet quality tier — the outlets in our feed registry (and every core outlet) are "known"; an
+// outlet that only reaches us through an aggregator (TIKR.com, Brief IA) needs ≥3 families for a
+// Top Headlines slot.
+let _knownOutlets = null;
+function isKnownOutlet(name) {
+  if (!_knownOutlets) { _knownOutlets = new Set(); for (const list of Object.values(DEFAULT_FEEDS)) for (const f of (Array.isArray(list) ? list : [])) { _knownOutlets.add(String(f.name).toLowerCase()); _knownOutlets.add(String(sourceLabel(f.name)).toLowerCase()); } }
+  const n = String(name || '').toLowerCase();
+  return isCore(name) || _knownOutlets.has(n) || _knownOutlets.has(String(outletFamily(name) || '').toLowerCase());
+}
 const feedTier = f => { const t = (f && f.tier) || 'reported'; if (t === 'inferred') { const r = rankOf((f && f.name) || ''); if (r === 'core' || r === 'specialist') return 'reported'; } return t; };
 const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1) >= 2;
 // Cross-module dedup identity: a normalized title key (same convention as dedupe()),
@@ -4600,6 +4609,7 @@ function FeedPage({ cat, ctx }) {
         const pool = [];
         const homeClusters = clusterStories(flat);
         const omittedTop = []; // R2 (a): agreement stories not shown, each with its reason
+        const topDropped = []; // R9: stories over the 24 h freshness floor
         // R1: clusters whose members span lanes (sports / culture / hard news) — must be 0.
         if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).clusterLaneMix = laneMixCount(homeClusters);
         for (const c of homeClusters) {
@@ -4612,6 +4622,9 @@ function FeedPage({ cat, ctx }) {
           if (!a) continue;
           const k = storyKey(a);
           if (used.has(k) || byKey.has(k)) continue;
+          // R9: freshness floor — the story's NEWEST member must be ≤24 h old (no 6-day-old Top Story).
+          const newest = mems.reduce((x, m) => { const t = new Date(m && m.pubDate).getTime(); return Number.isFinite(t) && t > x ? t : x; }, 0);
+          if (!freshTopStories([{ title: a.title, pubDate: newest ? new Date(newest).toISOString() : a.pubDate }], { dropped: topDropped }).length) continue;
           const members = mems.map(toMember);
           membersByKey.set(k, members);
           // AV.2 J1c (D3/B3): the shared lane rule — routine sports, game threads, auto pages, listings,
@@ -4619,7 +4632,7 @@ function FeedPage({ cat, ctx }) {
           const lv = leadVerdict(a, mems);
           if (!lv.ok) { // R2 (a): an agreement story (≥4 families ≤2 h) never vanishes silently
             const fam = familySet(mems).size, t = new Date(a.pubDate).getTime();
-            if (fam >= 4 && Number.isFinite(t) && Date.now() - t <= 2 * 3600e3) omittedTop.push({ key: k, title: (a.title || '').slice(0, 70), families: fam, reason: `lane:${lv.reason || 'rule'}` });
+            if (fam >= 4 && Number.isFinite(t) && Date.now() - t <= TOP_FRESH_H * 3600e3) omittedTop.push({ key: k, title: (a.title || '').slice(0, 70), families: fam, reason: `lane:${lv.reason || 'rule'}` });
             continue;
           }
           // S1.3: adopt a usable https image from any member (a wire copy often leads image-less).
@@ -4650,7 +4663,7 @@ function FeedPage({ cat, ctx }) {
           const it = byKey.get(k);
           if (it && !used.has(k)) { picks.push({ ...it, cat: it.cat || 'general' }); used.add(k); }
         }
-        if (DEBUG && typeof window !== 'undefined') { (window.__dbg = window.__dbg || {}).importanceOmitted = omittedTop; window.__dbg.mergedEvents = mergedEvents; } // R7: mergedEvents[] = every R2c same-event merge
+        if (DEBUG && typeof window !== 'undefined') { (window.__dbg = window.__dbg || {}).importanceOmitted = omittedTop; window.__dbg.mergedEvents = mergedEvents; window.__dbg.topStoriesDropped = topDropped; } // R7: mergedEvents[] = every R2c same-event merge
         // U4c: carry each pick's importance score + parts onto the rendered item (the hero/catLead
         // is excluded from the pool, so compute it here) — the why-it-matters chip and the
         // window.__dbg.importance block read `_impParts` off the Top Story items.
@@ -4677,7 +4690,11 @@ function FeedPage({ cat, ctx }) {
       const ranked = [];
       for (const a of feedItems.slice(0, 20)) { const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); if (!leadVerdict(a).ok) continue; ranked.push(withImp(a)); } // J1c: lane rule
       ranked.sort((x, y) => (y.importance || 0) - (x.importance || 0));
-      return [lead, ...ranked.slice(0, 5)];
+      // R9: freshness floor — every Top Story (lead included) ≤24 h; fewer rows beat a 6-day-old one.
+      const catDropped = [];
+      const fresh = freshTopStories([lead, ...ranked], { dropped: catDropped });
+      if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topStoriesDropped = catDropped; }
+      return fresh.slice(0, 6);
     }, [isHome, catLead, feedItems, arts, kw, teams, cat, mkt]);
     // R2: hold the chosen Top Stories + order once the first full set has rendered, so late
     // feeds don't reorder/replace what's above the fold (they flow to the sections instead, and
@@ -4738,11 +4755,11 @@ function FeedPage({ cat, ctx }) {
     const topStoryClaim = useMemo(() => makeClusterClaim(storyKey, sameStoryStrong).claimAll(topStoryItems), [topStoryItems]);
     const liveTopHeadlines = useMemo(() => {
       const rejected = DEBUG ? [] : null;
-      const opts = { lane: thLane, isCore, keyOf: storyKey, exclude: topStoryKeys, isClaimed: a => topStoryClaim.has(a), followedTeam: thFollowed, max: 8, rejected, fillTo: thLane === 'general' ? 0 : 3, celebNames }; // J2: thin category lanes fill to 3
+      const opts = { lane: thLane, isCore, isKnown: isKnownOutlet, keyOf: storyKey, exclude: topStoryKeys, isClaimed: a => topStoryClaim.has(a), followedTeam: thFollowed, max: 8, rejected, fillTo: thLane === 'general' ? 0 : 3, celebNames }; // J2: thin category lanes fill to 3
       let rows = selectTopHeadlines(activeFilteredItems.filter(a => !isAltSource(a.source)), opts);
       const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
       if (subActive && rows.length < 3) rows = selectTopHeadlines((arts[cat] || []).filter(a => !isAltSource(a.source)), opts);
-      if (rejected && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topHeadlinesDropped = rejected.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); }
+      if (rejected && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topHeadlinesDropped = rejected.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); window.__dbg.headlineRejects = rejected.filter(x => /^quality:|^obscure-outlet$/.test(x.reason)).map(x => ({ title: String(x.title || '').slice(0, 90), reason: x.reason })); } // R9
       return rows;
     }, [activeFilteredItems, thLane, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
     const [thBump, setThBump] = useState(0);

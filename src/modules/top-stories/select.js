@@ -22,6 +22,21 @@ const topScore = a => (a && a.clusterSize || 1) * 2 + rankScore(a);
 //
 // items: [{ key, cat, clusterSize, pubDate, breaking }]  (already image-eligible where required)
 // nonGeneralUsed: how many non-general slots the lead/hero already consumed (0 or 1).
+// R9: FRESHNESS FLOOR — a Top Story is ≤24 h old (live: Energy #2 was 6 days old, API ageMin 8787,
+// while Top Now already dropped 12 stale items). Fewer rows beat an old one. A bad/missing date fails.
+// `dropped` (optional array) receives {title, ageH, reason} for the report's topStoriesDropped[].
+export const TOP_FRESH_H = 24;
+export function freshTopStories(items, { now = Date.now(), maxH = TOP_FRESH_H, dropped = null } = {}) {
+  const out = [];
+  for (const a of items || []) {
+    if (!a) continue;
+    const t = new Date(a.pubDate || 0).getTime();
+    const ok = Number.isFinite(t) && t > 0 && now - t <= maxH * 3600e3 && t - now <= 10 * 60e3;
+    if (ok) out.push(a);
+    else if (dropped) dropped.push({ title: String(a.title || '').slice(0, 90), ageH: Number.isFinite(t) && t > 0 ? Math.round((now - t) / 360e3) / 10 : null, reason: Number.isFinite(t) && t > 0 ? (t > now ? 'future-date' : `older-than-${maxH}h`) : 'no-date' });
+  }
+  return out;
+}
 export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = [], seedTitles = [], rankV2 = true, now = Date.now(), omitted = null } = {}) {
   const seen = new Set();
   const dedup = [];
@@ -96,7 +111,9 @@ export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = 
   // publisher / entity caps and displaces the weakest non-agreement row — unless the topic cap is held
   // by other agreement stories; then it is REPORTED (importanceOmitted) with the reason, never dropped
   // silently. Order stays importance order.
-  const agree = a => a && (a.clusterSize || 1) >= 4 && (now - new Date(a.pubDate || 0).getTime()) <= 2 * 3600e3;
+  // R9 (R2a carry-over): ≥4 families is eligible inside the whole freshness floor — no 2-hour window,
+  // so a story Top Headlines carries with ≥4 families can't be missing from Top Stories for its age.
+  const agree = a => a && (a.clusterSize || 1) >= 4 && (now - new Date(a.pubDate || 0).getTime()) <= TOP_FRESH_H * 3600e3;
   const byKey = new Map(dedup.map(a => [a.key, a]));
   const tkOf = k => topicKeyOf(byKey.get(k).title);
   for (const a of dedup) {
