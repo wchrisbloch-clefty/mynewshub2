@@ -334,7 +334,9 @@ export function SportsPage({ ctx }) {
     const latestPool = (activeTeam ? feedItems : topOrdered.filter(a => !gridKeys.has(storyKey(a)))).filter(a => !thKeys.has(storyKey(a)));
     const plain = !activeTeam && !activeSrc && !search;
     const teamLabel = a => { const hay = `${a.title || ''} ${a.desc || ''}`; const t = (railTeams || []).find(t => { const w = String(t.match || t.name || '').trim().split(/\s+/).pop(); return w && w.length > 3 && new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(hay); }); return t ? (t.name || t.match) : null; };
-    const spForMe = plain ? selectForMe(latestPool, { interests, storyKey, extraMatch: teamLabel }) : [];
+    const spForMeDiag = plain ? {} : { rows: 0, hiddenReason: 'filter-active' };
+    const spForMe = plain ? selectForMe(latestPool, { interests, storyKey, extraMatch: teamLabel, diag: spForMeDiag }) : [];
+    if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.forMe = { page: 'sports', ...spForMeDiag }; } // R6
     const spAlso = plain ? selectAlsoMoving(latestPool, { storyKey, cat: 'sports', followedTeams: (railTeams || []).map(t => t.name || t.match).filter(Boolean) }) : [];
     const spMoves = plain ? movesInjuries(allItems, railTeams, Date.now(), { max: 5 }) : [];
     const spLayout = composeLayout([

@@ -4826,9 +4826,14 @@ function FeedPage({ cat, ctx }) {
     const houstonKeys = useMemo(() => new Set(houstonItems.map(storyKey)), [houstonItems]);
     // AV.2 A3: For Me (renamed from For You) — a RAIL module now, registered with the composer ahead of
     // Also Moving and Latest so a followed-topic story shows once. <=5 rows, fresh within 72 h.
-    const forMeRows = useMemo(() => (activeKw || activeSrc || search) ? []
-      : selectForMe(activeFilteredItems, { interests, excludeKeys: trendExcludeKeys, storyKey }),
-      [activeFilteredItems, interests, trendExcludeKeys, activeKw, activeSrc, search]);
+    const forMeRows = useMemo(() => {
+      // R6: the report says why For Me is hidden (it hides when empty by design, AV.2 A3).
+      const diag = {};
+      const rows = (activeKw || activeSrc || search) ? [] : selectForMe(activeFilteredItems, { interests, excludeKeys: trendExcludeKeys, storyKey, diag });
+      if (activeKw || activeSrc || search) Object.assign(diag, { rows: 0, hiddenReason: 'filter-active' });
+      if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.forMe = { page: cat, ...diag }; }
+      return rows;
+    }, [activeFilteredItems, interests, trendExcludeKeys, activeKw, activeSrc, search]); // eslint-disable-line react-hooks/exhaustive-deps
     const forMeKeys = useMemo(() => new Set(forMeRows.flatMap(r => storyKeysOf(r.item, storyKey))), [forMeRows]);
     // The main feed excludes everything already placed above it (by title key, so
     // the same story from a different source can't slip back in).
