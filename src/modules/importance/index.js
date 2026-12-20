@@ -89,6 +89,20 @@ const COMMERCE_RE = /\b(editor-approved|best .{0,24}\bto buy\b|deals?|discount|c
 const TRANSCRIPT_RE = /\b(transcript|full interview|full video|full remarks|read the full|watch the full)\b/i;
 const OBIT_RE = /\b(dies? at \d+|passed? away|obituary|dead at \d+)\b/i;
 const RECAP_RE = /\b(recap|highlights|what to know|trivia|how to watch)\b/i;
+// R13 (moved from top-headlines/select.js R9 so the hero can use them): listicle / buy-list / advice
+// shapes, plus the income PITCH ("…Paying Up to 11% in Dividends", "a 9% yield") — an investing
+// pitch is advice, not market news. adviceKind(title) → 'listicle' | 'advice' | null.
+const NUMWORD = '(?:\\d+|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty)';
+export const LISTICLE_RE = new RegExp(`^${NUMWORD}\\s+(?:[\\w'’-]+\\s+){0,3}?(?:stocks?|etfs?|ways|things|reasons|tips|picks|moves|lessons|signs|mistakes|charts|takeaways|questions|players|games|stories|books|shows|deals)\\b`, 'i');
+export const BUY_RE = /\b(?:stocks?|etfs?|shares|dividend stocks?|reits?)\s+(?:to|you should|worth)\s+(?:buy|own|hold|watch|sell)\b|\bbuy before\b|\b(?:millionaire|retire) (?:maker|early)\b/i;
+export const ADVICE_RE = /\b(?:should you (?:buy|sell|invest)|here(?:'|’)s how to|how to (?:invest|retire|save|buy|watch)|tips (?:for|to)|ways to (?:save|invest|retire))\b/i;
+const PITCH_RE = /\b(?:paying|pays?)\s+(?:up to\s+|over\s+|nearly\s+)?\d+(?:\.\d+)?%|\b\d+(?:\.\d+)?%[- ]dividend\b|\b\d+(?:\.\d+)?%[- ]yield(?:ing)?\s+(?:stocks?|reits?|etfs?|funds?|dividend)|\bin dividends\b|\bpassive income\b/i;
+export function adviceKind(title) {
+  const t = String(title || '');
+  if (LISTICLE_RE.test(t) || BUY_RE.test(t)) return 'listicle';
+  if (ADVICE_RE.test(t) || PITCH_RE.test(t)) return 'advice';
+  return null;
+}
 const CELEB_RE = /\b(actress|actor|celebrity|kardashian|dating|wedding|engaged|red carpet|met gala|rodgers ex|magical weekend)\b/i;
 // W4b: the macro/market allowlist — real instruments & macro terms only. Bare singular "stock" is
 // gone (it fired on the idiom "stock up"); "stocks"/"stock market" stay. Added Fed/FOMC, Brent/WTI,
@@ -298,6 +312,9 @@ export function importanceScore(cluster, ctx = {}) {
   // down unless ≥3 outlet families carry it ("Transcript: Neel Kashkari …" led Top Stories alone).
   if (TRANSCRIPT_RE.test(t) && outletCount < 3) { penalty += 25; pen.push('transcript'); }
   if (ctx.duplicate) { penalty += 50; pen.push('duplicate'); }
+  // R13: in market RECAP mode (overnight / weekend) the business hero is hard market news, not an
+  // investing pitch — a Motley Fool "…Paying Up to 11% in Dividends" led Business on a weekend.
+  if (ctx.marketRecap && /^(business|finance|bloom)$/.test(category) && adviceKind(cluster && cluster.title)) { penalty += 20; pen.push('advice-in-recap'); }
 
   const R = Math.round;
   const raw = breadth + category15 + hub + market + velocity + recency - penalty;

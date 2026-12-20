@@ -11,7 +11,7 @@
 // cluster has ≥6 core outlets.
 import { clusterStories } from '../clustering/index.js';
 import { isHardNewsTitle, isOpinionOrAnalysis, hasStrongTerm, isPromoItem, isJunkTitle } from '../breaking/index.js';
-import { importanceScore } from '../importance/index.js';
+import { importanceScore, LISTICLE_RE, BUY_RE, ADVICE_RE } from '../importance/index.js';
 import { outletFamily } from '../ranking/family.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 
@@ -25,11 +25,7 @@ const EVENT_RE = /\b(explosions?|explodes?|blasts?|evacuat\w*|earthquake|shootin
 // slot (live: "Bookmarked: News Stories On Our Reading List", "3 Stocks to Buy Before 2027…",
 // "Notre Dame Football Reporter 'Wows' Fans With Tiny Swimsuit Photo", "Russell Wilson Paid Special
 // Tribute To Caleb Williams' Nails"). Returns the reject reason or null.
-const NUMWORD = '(?:\\d+|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty)';
-const LISTICLE_RE = new RegExp(`^${NUMWORD}\\s+(?:[\\w'’-]+\\s+){0,3}?(?:stocks?|etfs?|ways|things|reasons|tips|picks|moves|lessons|signs|mistakes|charts|takeaways|questions|players|games|stories|books|shows|deals)\\b`, 'i');
-const BUY_RE = /\b(?:stocks?|etfs?|shares|dividend stocks?|reits?)\s+(?:to|you should|worth)\s+(?:buy|own|hold|watch|sell)\b|\bbuy before\b|\b(?:millionaire|retire) (?:maker|early)\b/i;
 const NEWSLETTER_RE = /\b(?:bookmarked|reading list|newsletter|morning brief(?:ing)?|evening brief(?:ing)?|weekly (?:round-?up|digest)|round-?up:|what we(?:'|’)re reading|links we like|the download:)\b/i;
-const ADVICE_RE = /\b(?:should you (?:buy|sell|invest)|here(?:'|’)s how to|how to (?:invest|retire|save|buy|watch)|tips (?:for|to)|ways to (?:save|invest|retire))\b/i;
 const FLUFF_RE = /\b(?:swimsuit|bikini|wows? fans|fans react|goes viral|red carpet|outfit)\b|[’']s?\s+nails\b/i;
 export function headlineQuality(title) {
   const t = String(title || '');

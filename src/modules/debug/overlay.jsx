@@ -5,7 +5,7 @@
 // eagerly loaded, because they are called synchronously in render paths.
 import { useEffect, useRef, useState } from 'react';
 import { dbg } from './index';
-import { imagesNoteOf, imageRejectsOf } from './imageReport.js'; // R5
+import { imagesNoteOf, imageRejectsOf, paintedHero, heroKindOf } from './imageReport.js'; // R5, R13
 import { getArticleText, articleTextSessionSummary } from '../extractor';
 
 // AI2.2: 8 fixed sample URLs — one per major source family — for the "Test article text"
@@ -166,9 +166,12 @@ export function buildDeviceReport() {
       // AN5: the lead is the desktop Top-of-Hub hero (.toh-card-lead) OR the phone/iPad snap lead —
       // whichever this breakpoint renders. Both stamp data-img-*. Picking the real hero stops the
       // scanner mislabelling a text-only State-of-Play .snap-card as "lead: empty".
-      const lead = document.querySelector('.toh-card-lead[data-img-src], .snap-lead[data-img-src], .mh-lead .snap-card[data-img-src]');
+      // R13: the lead slot is the hero that is PAINTED on this page (first visible data-card-tier="lead"
+      // — Home, category, Sports and phone heroes all stamp it), never "the first card with an image"
+      // (on Sports that was a The Spun row while a Yahoo photo hero was on screen).
+      const lead = paintedHero(document);
       if (lead) { nodes.push(lead); seen.add(lead); }
-      for (const el of document.querySelectorAll('.toh-card-lead[data-img-src], .snap-card[data-img-src]')) {
+      for (const el of document.querySelectorAll('.toh-card-lead[data-img-src], .snap-card[data-img-src], .sports-hero[data-img-src]')) {
         if (seen.has(el)) continue; seen.add(el); nodes.push(el);
         if (nodes.length >= 7) break;
       }
@@ -211,14 +214,17 @@ export function buildDeviceReport() {
       const imgOrBg = (el) => !!el && (rendered(el.querySelector && el.querySelector('img')) || rendered(el.matches && el.matches('img') ? el : null) || hasBg(el) || hasBg(el.querySelector && el.querySelector('.toh-img')));
       // W7: imagesRendered reflects what the eye sees in the MAIN column, counting every <img>.
       const main = document.querySelector('.hub-main') || document.body;
-      const leadEl = main.querySelector('.toh-card-lead, .toh-card-noimg') || main.querySelector('.toh-strip .toh-lead-col');
-      const heroKind = !leadEl ? 'none' : (leadEl.classList.contains('toh-card-noimg') ? 'generic' : (imgOrBg(leadEl) ? 'photo' : 'generic'));
+      // R13: heroKind from the PAINTED hero (same element as images[0]) — Sports' .sports-hero used to
+      // read "none" while a photo hero was on screen.
+      const leadEl = paintedHero(document) || main.querySelector('.toh-card-lead, .toh-card-noimg') || main.querySelector('.toh-strip .toh-lead-col');
+      const heroKind = heroKindOf(leadEl, imgOrBg);
       const thumbRows = [...main.querySelectorAll('.toh-compact-row, .snap-card .snap-thumb, .snap-thumb')];
       const allImgs = [...main.querySelectorAll('img')];
       const brokenImgs = allImgs.filter((im) => im.getAttribute('src') && im.complete && im.naturalWidth === 0).length;
       r.imagesRendered = {
         page: r.page, // X6: which route this DOM snapshot describes
         heroKind,
+        heroTitle: leadEl ? ((leadEl.querySelector('h1, h2, h3') || leadEl).textContent || '').trim().slice(0, 70) : null,
         // AV.2 B7 (D12): `thumbsExpected` used to count EVERY compact row — including rows that are text
         // by design (no usable image candidate; X4 collapses them), so 7 vs 6 read as a missing image when
         // one row was simply text. Now: expected = rows that HAD an image candidate; the rest are
@@ -238,13 +244,18 @@ export function buildDeviceReport() {
       try {
         const vis = (e) => !!e && e.getBoundingClientRect().height > 0;
         const KINDS = [['.th-mod', 'topHeadlines', '.th-row'], ['[data-rail-mod="moves"]', 'moves', '.srail-move'], ['.foryou', 'forMe', '.foryou-row'], ['.almv', 'alsoMoving', '.almv-row'], ['.tv2', 'trending', '.tv2-row'], ['.trend-ent', 'trending', '.trend-ent-row'], ['.conn-section', 'connections', '.conn-row'], ['.srail-team', 'myTeams', null]];
+        // R13: rail modules can also sit in the main column on narrow widths (Sports < 1101: Top
+        // Headlines + Moves & injuries follow the hero) — those carry data-rail-mod and are reported too,
+        // in document order, with where they sit.
         const roots = [...document.querySelectorAll('.sidebar, .rail-stack')].filter(vis);
         const seen = new Set(); const mods = [];
-        for (const root of roots) for (const el of root.querySelectorAll(KINDS.map(k => k[0]).join(', '))) {
+        const inRoot = (el) => roots.some((r) => r.contains(el));
+        for (const el of document.querySelectorAll(KINDS.map(k => k[0]).join(', '))) {
           if (!vis(el) || seen.has(el)) continue;
+          if (!inRoot(el) && !el.hasAttribute('data-rail-mod')) continue;
           const k = KINDS.find(x => el.matches(x[0])); if (!k) continue;
           if (k[1] === 'myTeams') { const box = el.closest('.srail-mod') || el.parentElement; if (seen.has(box)) continue; seen.add(box); mods.push({ module: 'myTeams', rows: box.querySelectorAll('.srail-team').length }); continue; }
-          seen.add(el); mods.push({ module: k[1], rows: k[2] ? el.querySelectorAll(k[2]).length : 0 });
+          seen.add(el); mods.push({ module: k[1], rows: k[2] ? el.querySelectorAll(k[2]).length : 0, ...(inRoot(el) ? {} : { placement: 'column' }) });
         }
         const lay = (window.__dbg && window.__dbg.layout) || null;
         // R6: For Me hides when empty BY DESIGN (AV.2 A3) — report its rows + why it is hidden.

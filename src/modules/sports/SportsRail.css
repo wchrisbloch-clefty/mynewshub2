@@ -9,8 +9,9 @@
 
 /* My Teams: 24px crest + name + record (X1 — no next-game text). */
 .srail-team { display: flex; align-items: center; gap: var(--s2); min-height: 44px; }
-.srail-logo { width: 24px; height: 24px; object-fit: contain; flex: 0 0 auto; }
-.srail-mono { width: 24px; height: 24px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-full); background: var(--surface2); color: var(--text2); font-size: var(--fs-body); font-weight: 700; }
+.srail-team .team-logo { flex: 0 0 auto; } /* R13: the shared TeamBadge (App) — no rail-only logo/monogram */
+.srail-label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.srail-edit { min-height: 44px; min-width: 44px; padding: 0 var(--s2); background: none; border: none; cursor: pointer; font-family: inherit; font-size: var(--fs-label); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); }
 .srail-team-name { font-family: var(--font-serif); font-size: var(--fs-meta); font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* X4/AA2: the team headline is serif */
 .srail-team-rec { margin-left: auto; font-size: var(--fs-label); color: var(--text3); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
 

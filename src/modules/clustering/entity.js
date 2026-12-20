@@ -7,7 +7,10 @@
 // everything, which would otherwise pollute entity overlap). Kept deliberately small.
 const COMMON = new Set(('the a an of to in on at for and or but with from by as is are was be says said after over amid before '
   + 'could would should will us uk house senate congress wanted remembered teacher legendary billionaire investor ceo '
-  + 'president officials dies dead death passes passed approves approved signs strips stripped testifies testimony').split(/\s+/).filter(Boolean));
+  + 'president officials dies dead death passes passed approves approved signs strips stripped testifies testimony '
+  // R13: "Wall Street" is a market byword, not a subject — as two capitalised tokens (and a shared
+  // two-word name) it merged a Motley Fool dividend pitch with unrelated Bloomberg/CNBC stories.
+  + 'wall street').split(/\s+/).filter(Boolean));
 // AV.2 J1c (B1): spelling variants of one name → one token (transliterations differ by outlet).
 const ALIAS = { zelenskyy: 'zelensky', zelenskiy: 'zelensky', zelenskyi: 'zelensky', zelenskii: 'zelensky', zelenski: 'zelensky' };
 const HONORIFICS = new Set(['sir', 'mr', 'mrs', 'ms', 'dr', 'sen', 'rep', 'gov', 'pres', 'president']);

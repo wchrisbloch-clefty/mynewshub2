@@ -10,13 +10,6 @@ import { myTeamsSnapshot, teamLogoKey } from './rail-select.js';
 import { TrendingEntities } from '../trending-v2/TrendingEntities.jsx';
 import './SportsRail.css';
 
-function Logo({ TeamLogo, name, league, logo }) {
-  if (logo) return <img className="srail-logo" src={logo} alt="" loading="lazy" onError={e => { e.target.style.display = 'none'; }}/>;
-  if (TeamLogo) return <TeamLogo name={name} league={league} size={24}/>;
-  const mono = (name || '?').replace(/[^A-Za-z ]/g, '').split(/\s+/).map(w => w[0]).join('').slice(0, 3).toUpperCase() || '?';
-  return <span className="srail-mono" aria-hidden="true">{mono}</span>;
-}
-
 // X5.5f: compact age label for a moves/injuries row ("3h", "20m").
 // A6: one short status for a followed team — LIVE score, the next game, the last result, else record.
 function teamStatus(s) {
@@ -53,7 +46,7 @@ export function MovesModule({ rows = [], onRead }) {
 
 // AV.2 A3 rail order: Top Headlines → Moves & injuries → For Me → Also Moving → Trending → Connections
 // → My Teams (last). Empty modules render nothing.
-export function SportsRail({ teams = [], feedItems = [], connections = [], TeamLogo, onRead, onOpenEntity, topHeadlines = null, moves = [], forMe = null, alsoMoving = null, teamNews = {} }) {
+export function SportsRail({ teams = [], feedItems = [], connections = [], TeamBadge, onRead, onOpenEntity, onEditTeams, topHeadlines = null, moves = [], forMe = null, alsoMoving = null, teamNews = {} }) {
   const { scores, logos = {} } = useScores();
   const now = Date.now();
   const snapshot = myTeamsSnapshot(teams, scores, now);
@@ -86,7 +79,9 @@ export function SportsRail({ teams = [], feedItems = [], connections = [], TeamL
 
       {hasSnap && (
         <section className="srail-mod">
-          <div className="srail-label">My teams</div>
+          {/* R13: the ONE My Teams surface below the fold (the old emoji card shelf under the feed
+              duplicated it) — so it carries the ONE Edit entry point. */}
+          <div className="srail-label srail-label-row"><span>My teams</span>{onEditTeams && <button type="button" className="srail-edit" onClick={onEditTeams}>Edit</button>}</div>
           {/* AV.2 A6 (D9-4): per team — logo, name, next/last game status, and the latest headline
               (one line, tappable). This box carries what the removed middle My Teams list showed. */}
           {snapshot.map((s, i) => {
@@ -94,7 +89,7 @@ export function SportsRail({ teams = [], feedItems = [], connections = [], TeamL
             const status = teamStatus(s);
             return (
               <button key={i} type="button" className="srail-team" onClick={() => a && onRead && onRead(a)} disabled={!a} title={a ? a.title : s.name}>
-                <Logo TeamLogo={TeamLogo} name={s.name} league={s.league} logo={s.logo || logos[teamLogoKey(s)] || ''}/>
+                {TeamBadge && <TeamBadge name={s.name} league={s.league} size={24} src={s.logo || logos[teamLogoKey(s)] || ''}/>}
                 <span className="srail-team-body">
                   <span className="srail-team-top"><span className="srail-team-name">{s.name}</span>{status && <span className="srail-team-rec">{status}</span>}</span>
                   {a && <span className="srail-team-hl">{a.title}</span>}

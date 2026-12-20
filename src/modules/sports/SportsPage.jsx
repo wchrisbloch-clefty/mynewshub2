@@ -4,7 +4,7 @@
 // components/helpers it uses arrive through ONE ctx object (no circular import back into
 // App). Lazy-loaded + idle/hover-prefetched; a skeleton is the Suspense fallback.
 import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from 'react';
-import { ChevronDown, ExternalLink, Star, Trophy, X as XIcon } from 'lucide-react';
+import { ExternalLink, Star, Trophy, X as XIcon } from 'lucide-react';
 import { SourceImage, hasUsableImage } from '../source-image';
 import { pickHero } from '../importance'; // V2.1b: Sports hero by importance, not image
 import { rankSportsTop } from '../sports-rank/select'; // W4f: Top Stories by importance, ≤24h, ≤2 consecutive/source
@@ -55,7 +55,7 @@ const SPORT_KWS = {
 };
 
 export function SportsPage({ ctx }) {
-  const { tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, SportsScoreStrip, TEAM_CHIPS, TeamLogo, TrendingPills, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
+  const { tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, SportsScoreStrip, TEAM_CHIPS, TeamBadge, TrendingPills, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
     dbgRender('SportsPage'); // D8: ?debug=1 render counter (no-op when off)
     useEffect(() => dbgMount('SportsPage'), []); // J1: remount counter (no-op when off)
     // I3: SportsPage no longer subscribes to the scores store — the live-score tile strip
@@ -72,7 +72,6 @@ export function SportsPage({ ctx }) {
       : null;
     const teamFollowed = !!(teamName && isTeamFollowed(teamName, sportTab));
     // activeTeam/setActiveTeam now live in App state (survives SportsPage remounts).
-    const [teamMenuSym, setTeamMenuSym] = useState(null); // team with open popup menu
     // Collapsible State of Play — shared shell behavior, per-category memory ('sports').
     const [sopCollapsed, setSopCollapsed] = useState(()=>ld('sopCollapsed_sports', false));
     const toggleSop = () => setSopCollapsed(v => { const nx = !v; sv('sopCollapsed_sports', nx); return nx; });
@@ -370,7 +369,7 @@ export function SportsPage({ ctx }) {
 
     // League pills are text-only (Pass J item 7): lucide-react has no per-league
     // glyphs and emoji rendered inconsistently. Team pills below carry real icons
-    // (TeamLogo). "All" gets a lucide Trophy so the leading pill still reads as sports.
+    // (TeamBadge). "All" gets a lucide Trophy so the leading pill still reads as sports.
     // T3: short labels so the league row never truncates ("College Base…") or wraps; the full name
     // stays in aria-label. `minCount` hides a thin league (College Baseball) until it has ≥5 stories.
     const SPORT_TABS = [
@@ -464,7 +463,7 @@ export function SportsPage({ ctx }) {
                   className={`my-teams-item${activeTeam && activeTeam.team===t.team && activeTeam.league===t.league ? ' active' : ''}`}
                   title={t.team}
                   onClick={()=>{ setActiveTeam(activeTeam && activeTeam.team===t.team ? null : t); setTimeout(scrollToFeed,80); }}>
-                  <TeamLogo name={t.team} league={t.league} size={20}/>
+                  <TeamBadge name={t.team} league={t.league} size={20}/>
                   <span className="my-teams-item-name">{t.team}</span>
                 </button>
               ))}
@@ -485,7 +484,7 @@ export function SportsPage({ ctx }) {
               const s = teamSlug(n);
               return (
                 <button key={s} className={`sport-tab ${tertiary===s?'active':''}`} onClick={()=>navigate('sports', sportTab, s)}>
-                  <TeamLogo name={n} league={sportTab} size={16}/>
+                  <TeamBadge name={n} league={sportTab} size={16}/>
                   {n}
                 </button>
               );
@@ -498,7 +497,7 @@ export function SportsPage({ ctx }) {
           <>
             <div className="sport-league-header">
               <div className="sport-league-header-left">
-                <TeamLogo name={teamName} league={sportTab} size={40}/>
+                <TeamBadge name={teamName} league={sportTab} size={40}/>
                 <div>
                   <h2 className="sport-league-title">{teamName}</h2>
                   <div className="sport-league-count">{sportTab.toUpperCase()}</div>
@@ -568,7 +567,7 @@ export function SportsPage({ ctx }) {
           <div className="team-hub">
             <div className="team-hub-header">
               <div>
-                <div className="team-hub-title">{activeTeam.emoji} {activeTeam.team}</div>
+                <div className="team-hub-title"><TeamBadge name={activeTeam.team} league={activeTeam.league} size={24}/> {activeTeam.team}</div>{/* R13: the shared badge, not the emoji */}
                 <div className="team-hub-count">{activeTeam.league?.toUpperCase()}</div>
               </div>
               <div style={{display:'flex',alignItems:'center',gap:'8px'}}>
@@ -587,7 +586,7 @@ export function SportsPage({ ctx }) {
           <div className="feed-col">
             {/* Hero lead article */}
             {lead && (
-              <article data-card-tier="lead" className={`sports-hero${heroHasImg ? '' : ' sports-hero-noimg'}`} onClick={()=>onRead(lead)}>
+              <article data-card-tier="lead" data-img-src={heroHasImg ? lead.img : ''} data-img-state={heroHasImg ? 'usable' : 'empty'} className={`sports-hero${heroHasImg ? '' : ' sports-hero-noimg'}`} onClick={()=>onRead(lead)}>{/* R13: the report reads the PAINTED hero */}
                 {/* V2.1b: a TEXT hero (importance winner with no usable image) drops the image box
                     entirely — no empty dark panel. The badge then rides above the headline. */}
                 {heroHasImg && (
@@ -681,47 +680,8 @@ export function SportsPage({ ctx }) {
                 <LastUpdated timestamp={lastUpdated.sports} onRefresh={() => loadCat('sports')}/>
               </div>
             )}
-            {/* ── MY TEAMS SHELF — sleek card grid at bottom of sports feed ── */}
-            {teams.length > 0 && (
-              <div className="teams-shelf">
-                <div className="teams-shelf-head">
-                  <span className="teams-shelf-label">My Teams</span>
-                  <button className="teams-shelf-edit" onClick={()=>openCustomize('teams','sports')}><IconGear/> Edit</button>
-                </div>
-                <div className="teams-shelf-grid">
-                  {teams.map(t => {
-                    const isFiltered = activeTeam?.team === t.team;
-                    const menuOpen = teamMenuSym === t.team;
-                    return (
-                      <div key={t.team} className={`team-card${isFiltered?' filtered':''}`}>
-                        <button className="team-card-btn"
-                          onClick={()=>setTeamMenuSym(menuOpen ? null : t.team)}>
-                          <span className="team-card-emoji">{t.emoji}</span>
-                          <div className="team-card-info">
-                            <span className="team-card-name">{t.team}</span>
-                            <span className="team-card-league">{t.league?.toUpperCase()}</span>
-                          </div>
-                          <span className="team-card-arrow"><ChevronDown size={11} aria-hidden="true" style={{transform:menuOpen?'rotate(180deg)':'none',transition:"transform .15s"}}/></span>
-                        </button>
-                        {menuOpen && (
-                          <div className="team-card-menu">
-                            <button className="team-menu-item" onClick={()=>{
-                              setActiveTeam(isFiltered ? null : t); setSportTab('all');
-                              setTeamMenuSym(null); setTimeout(scrollToFeed, 80);
-                            }}>
-                              {isFiltered ? <><XIcon size={12} aria-hidden="true"/> Clear filter</> : 'Filter News'}
-                            </button>
-                            {t.espnUrl && <a className="team-menu-item" href={t.espnUrl} target="_blank" rel="noreferrer"><span>ESPN</span> <ExternalLink size={12} aria-hidden="true" style={{verticalAlign:"-1px"}}/></a>}
-                            {t.teamUrl && <a className="team-menu-item" href={t.teamUrl} target="_blank" rel="noreferrer"><span>Team Site</span> <ExternalLink size={12} aria-hidden="true" style={{verticalAlign:"-1px"}}/></a>}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
+            {/* R13: the bottom "My Teams" emoji-card shelf is gone — it duplicated the rail's My Teams
+                module (which now carries the one Edit entry point, and stacks under the feed below 1101px). */}
             <SourceFooter cat="sports" feeds={feeds} arts={arts}/>
           </div>
 
@@ -737,7 +697,7 @@ export function SportsPage({ ctx }) {
               scores strip is the only schedule surface. */}
           <SportsRail teams={railTeams} topHeadlines={isWide ? <TopHeadlines rows={thRows} onRead={onRead}/> : null}
             moves={isWide ? movesRows : []} forMe={forMeNode} alsoMoving={alsoMovingNode} teamNews={teamNews}
-            feedItems={allItems} connections={railConnections.filter(c => !(c.lead && spLayout.used.has(storyKey(c.lead))))} TeamLogo={TeamLogo} onRead={onRead}
+            feedItems={allItems} connections={railConnections.filter(c => !(c.lead && spLayout.used.has(storyKey(c.lead))))} TeamBadge={TeamBadge} onRead={onRead} onEditTeams={()=>openCustomize('teams','sports')}
             onOpenEntity={t=>setSearch(String(t).toLowerCase())}/>
         </div>}
       </div>
