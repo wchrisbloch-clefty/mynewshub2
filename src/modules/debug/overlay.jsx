@@ -233,7 +233,11 @@ export function buildDeviceReport() {
           seen.add(el); mods.push({ module: k[1], rows: k[2] ? el.querySelectorAll(k[2]).length : 0 });
         }
         const lay = (window.__dbg && window.__dbg.layout) || null;
-        r.rails = { page: r.page, modules: mods, dedupeDrops: lay ? lay.dropped : null };
+        // R6: For Me hides when empty BY DESIGN (AV.2 A3) — report its rows + why it is hidden.
+        const fm = (window.__dbg && window.__dbg.forMe) || null;
+        const fmMod = mods.find((m) => m.module === 'forMe');
+        const forMe = { rows: fmMod ? fmMod.rows : 0, hiddenReason: fmMod ? null : ((fm && fm.hiddenReason) || 'not-mounted-on-this-page'), designedToHideWhenEmpty: true, diag: fm };
+        r.rails = { page: r.page, modules: mods, forMe, dedupeDrops: lay ? lay.dropped : null };
       } catch (e) { r.rails = { error: String(e) }; }
       // W7: imageRejects — every image the guard rejected, with a reason histogram + a few samples.
       r.imageRejects = imageRejectsOf((window.__dbg && window.__dbg.imageRejects) || [], r.images || []);
