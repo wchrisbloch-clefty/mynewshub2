@@ -76,6 +76,8 @@ export function buildDeviceReport() {
       r.breakingRaw = W.breakingRaw || null;
       r.clusterLaneMix = W.clusterLaneMix ?? null;
       r.importanceOmitted = W.importanceOmitted || [];
+      r.topStoriesDropped = W.topStoriesDropped || []; // R9: freshness floor (>24 h) drops
+      r.headlineRejects = W.headlineRejects || []; // R9: Top Headlines quality gate + obscure outlets
       r.mergedEvents = W.mergedEvents || []; // R7: every same-event (R2c) merge — entity, topic key, member titles
       r.breakingRendered = W.breakingRendered || null;
       r.imagesRendered = W.imagesRendered || null;

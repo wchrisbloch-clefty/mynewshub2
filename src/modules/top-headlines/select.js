@@ -21,6 +21,25 @@ export { CELEB_RE, GAMETHREAD_RE, BETTING_RE };
 const CASE_FOLLOWUP_RE = /\b(sentenced|trial|arraigned|plea\w*|lawsuit|verdict|convicted|acquitted|mistrial)\b/i;
 const EVENT_RE = /\b(explosions?|explodes?|blasts?|evacuat\w*|earthquake|shooting|shooter|gunman|airstrikes?|missiles?|hostages?|wildfire|hurricane|tornado|derail\w*|collapse[sd]?|crash(?:es|ed)?|terror\w*|attacks?|outbreak|manhunt|assassinat\w*|coup|killed|dies|died|dead|resigns?|fired|arrested|indicted|ceasefire|invasion|strikes?|sanctions?|talks|summit|deal|election|vote|ruling|ruled|out for|placed on ir|injured reserve|traded|trade|signs?|hired)\b/i;
 
+// R9: Top Headlines quality gate — listicles, newsletters/reading lists and advice/fluff never take a
+// slot (live: "Bookmarked: News Stories On Our Reading List", "3 Stocks to Buy Before 2027…",
+// "Notre Dame Football Reporter 'Wows' Fans With Tiny Swimsuit Photo", "Russell Wilson Paid Special
+// Tribute To Caleb Williams' Nails"). Returns the reject reason or null.
+const NUMWORD = '(?:\\d+|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty)';
+const LISTICLE_RE = new RegExp(`^${NUMWORD}\\s+(?:[\\w'’-]+\\s+){0,3}?(?:stocks?|etfs?|ways|things|reasons|tips|picks|moves|lessons|signs|mistakes|charts|takeaways|questions|players|games|stories|books|shows|deals)\\b`, 'i');
+const BUY_RE = /\b(?:stocks?|etfs?|shares|dividend stocks?|reits?)\s+(?:to|you should|worth)\s+(?:buy|own|hold|watch|sell)\b|\bbuy before\b|\b(?:millionaire|retire) (?:maker|early)\b/i;
+const NEWSLETTER_RE = /\b(?:bookmarked|reading list|newsletter|morning brief(?:ing)?|evening brief(?:ing)?|weekly (?:round-?up|digest)|round-?up:|what we(?:'|’)re reading|links we like|the download:)\b/i;
+const ADVICE_RE = /\b(?:should you (?:buy|sell|invest)|here(?:'|’)s how to|how to (?:invest|retire|save|buy|watch)|tips (?:for|to)|ways to (?:save|invest|retire))\b/i;
+const FLUFF_RE = /\b(?:swimsuit|bikini|wows? fans|fans react|goes viral|red carpet|outfit)\b|[’']s?\s+nails\b/i;
+export function headlineQuality(title) {
+  const t = String(title || '');
+  if (NEWSLETTER_RE.test(t)) return 'newsletter';
+  if (LISTICLE_RE.test(t) || BUY_RE.test(t)) return 'listicle';
+  if (ADVICE_RE.test(t)) return 'advice';
+  if (FLUFF_RE.test(t)) return 'fluff';
+  return null;
+}
+
 const H = 3600e3;
 const lc = s => String(s || '').trim().toLowerCase();
 const tsOf = a => { const t = new Date(a && a.pubDate).getTime(); return Number.isFinite(t) ? t : NaN; };
@@ -29,6 +48,7 @@ export function selectTopHeadlines(items, opts = {}) {
   const {
     now = Date.now(), lane = 'general', isCore = () => false, keyOf = a => lc(a && a.title).slice(0, 60),
     exclude = null, isClaimed = null, followedTeam = null, max = 8, rejected = null, fillTo = 0, celebNames = null,
+    isKnown = () => true, // R9: outlet quality tier — an outlet not in our registry needs ≥3 families
   } = opts;
   const pool = (items || []).filter(a => a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && Number.isFinite(tsOf(a)) && now - tsOf(a) <= 12 * H && tsOf(a) - now <= 10 * 60e3);
   const clusters = clusterStories(pool);
@@ -60,6 +80,9 @@ export function selectTopHeadlines(items, opts = {}) {
     if (single && !(fillTo && lane !== 'general' && ageMin <= 360)) { rej('single-outlet'); continue; }
     if (ageMin > 180 && core.size < 6) { rej('stale>3h'); continue; }
     const rep = c;
+    const q = headlineQuality(rep.title); // R9: quality gate (listicle / newsletter / advice / fluff)
+    if (q) { rej('quality:' + q); continue; }
+    if (!isKnown(rep.source) && outlets < 3) { rej('obscure-outlet'); continue; }
     if (excludeFromBreadth(rep) || members.every(m => excludeFromBreadth(m))) { rej('opinion'); continue; }
     // hard news: a named subject (isHardNewsTitle) — or a corroborated, non-opinion, non-question
     // headline whose only proper noun leads the sentence ("Senate passes …" has no mid-title entity).
