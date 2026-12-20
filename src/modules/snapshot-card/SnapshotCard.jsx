@@ -21,6 +21,7 @@ import { hasUsableImage, imgReferrerPolicy, imageVerdict, pickCardImage, logImag
 import { FollowSourceContext } from '../follow-source';
 import { useContext } from 'react';
 import { TierBadge } from '../provenance';
+import { storyBreadth } from '../importance'; // R7: one breadth per story
 import { perspectiveOf, perspectiveLabel } from '../perspective';
 import { dekIsRedundant } from '../../../lib/titles.js'; // AP4: never show a snippet that repeats the headline
 import { freshMs } from '../freshness'; // AQ10.2: items < 15 min old show their age in the accent colour
@@ -56,7 +57,8 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   // V2: category colour no longer painted on the source name / topic tag (meta.color/.bg unused).
   const [imgErr, setImgErr] = useState(false);
   const topKw = a.matchedKw?.[0] || null;
-  const multi = a._clusterSize > 1;
+  const nSrc = storyBreadth(a).n; // R7: same-lane outlet families — the one count every label uses
+  const multi = nSrc > 1;
   // W8: perspective chip — "Alt view" for controversial/alt outlets, "Satire" for satire. Never red,
   // never implying coverage, never hidden/unlabelled. (Was the longer "Alternative perspective".)
   const persp = perspectiveOf(a);
@@ -80,7 +82,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   // already has (no new host wiring). < 15 min → age in accent; >= 5 clustered sources → heat pip.
   const _fms = freshMs(a.pubDate);
   const isNew = Number.isFinite(_fms) && (Date.now() - _fms) < 15 * 60e3;
-  const hotCoverage = a._clusterSize >= 5;
+  const hotCoverage = nSrc >= 5;
   return (
     <article data-card-tier={lead ? 'lead' : 'row'} className={`snap-card ${a.isAlert ? 'snap-breaking' : ''}${lead ? ' snap-lead' : ''}${lead && !hasImg ? ' snap-lead-noimg' : ''}${heroImg ? ' snap-lead-hero' : ''}${!heroImg ? ' snap-row' : ''}`} onClick={() => onRead(a)}
       data-img-src={cardImg || ''} data-img-state={imgState} data-img-replaced={pick.rejected ? pick.rejected.reason : undefined} data-img-orig={pick.replaced ? String(pick.rejected.src).slice(0, 120) : undefined} data-img-pattern={iv.pattern || ''} data-img-unverified={iv.unverified ? '1' : ''} data-newsince={newSince ? '1' : ''}>
@@ -144,7 +146,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
                 onClick={e => { e.stopPropagation(); onPerspectives?.(a); }}>
                 {/* F8: the "N sources" count reuses the shared .sources-tag pill (State of
                     Play style); the button still opens Perspectives. */}
-                <span className="snap-sources-n">{a._clusterSize} sources</span>{/* B6: plain meta text — no pill, no blue dot */}
+                <span className="snap-sources-n">{nSrc} sources</span>{/* B6: plain meta text — no pill, no blue dot */}
                 {lead && <span className="snap-sources-cta">Perspectives</span>}
                 {lead && <svg className="snap-cov-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>}
               </button>}

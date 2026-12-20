@@ -25,15 +25,20 @@ export function mergeSameEvent(rows, { hours = 6 } = {}) {
   const tk = rows.map(r => topicKeyOf(r.title));
   const ts = rows.map(r => new Date(r.pubDate).getTime());
   const parent = rows.map((_, i) => i);
+  const links = []; // R7: every merge edge, for the booth's mergedEvents[] audit
   const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
     if (Number.isFinite(ts[i]) && Number.isFinite(ts[j]) && Math.abs(ts[i] - ts[j]) > hours * 3600e3) continue;
     const shared = [...ent[i]].filter(e => ent[j].has(e));
     if (!shared.length) continue;
-    const other = [...wd[i]].some(w => wd[j].has(w) && !shared.includes(w));
-    if (other || (tk[i] && tk[i] === tk[j])) { const a = find(i), b = find(j); if (a !== b) parent[b] = a; }
+    const otherW = [...wd[i]].find(w => wd[j].has(w) && !shared.includes(w));
+    if (otherW || (tk[i] && tk[i] === tk[j])) { links.push({ i, j, entity: shared[0], via: otherW ? `word:${otherW}` : `topic:${tk[i]}` }); const a = find(i), b = find(j); if (a !== b) parent[b] = a; }
   }
   const groups = new Map();
   rows.forEach((r, i) => { const g = find(i); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); });
-  return [...groups.values()].map(rs => ({ keys: rs.map(r => r.key), rows: rs, members: rs.flatMap(r => r.members || []) }));
+  return [...groups.values()].map(rs => {
+    const idx = new Set(rs.map(r => rows.indexOf(r)));
+    const lk = links.filter(l => idx.has(l.i) && idx.has(l.j)).map(l => ({ a: (rows[l.i].title || '').slice(0, 90), b: (rows[l.j].title || '').slice(0, 90), entity: l.entity, via: l.via }));
+    return { keys: rs.map(r => r.key), rows: rs, members: rs.flatMap(r => r.members || []), links: lk };
+  });
 }

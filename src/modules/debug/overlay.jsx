@@ -76,6 +76,7 @@ export function buildDeviceReport() {
       r.breakingRaw = W.breakingRaw || null;
       r.clusterLaneMix = W.clusterLaneMix ?? null;
       r.importanceOmitted = W.importanceOmitted || [];
+      r.mergedEvents = W.mergedEvents || []; // R7: every same-event (R2c) merge — entity, topic key, member titles
       r.breakingRendered = W.breakingRendered || null;
       r.imagesRendered = W.imagesRendered || null;
       r.queueMsByCategory = W.queueMsByCategory || null;
@@ -141,6 +142,15 @@ export function buildDeviceReport() {
       // ADD-7.4: freshness guard — items dropped from Top now for a bad/stale/future date.
       if (typeof window !== 'undefined' && window.__freshness) r.freshness = window.__freshness;
     } catch { /* extractor not loaded */ }
+    // R7: labelCounts — the coverage NUMBERS each Top Stories card actually shows ("N sources",
+    // "N outlets covering", "N outlets · Full coverage"); `consistent` is false if one card disagrees.
+    try {
+      const cards = [...document.querySelectorAll('.toh-card-lead, .toh-text-row, .toh-compact-row, .snap-lead, .mh-lead .snap-card')].slice(0, 10);
+      r.labelCounts = cards.map((el, i) => {
+        const nums = [...(el.textContent || '').matchAll(/(\d+)\s+(sources|outlets)/gi)].map((m) => Number(m[1]));
+        return { slot: i === 0 ? 'hero' : `row${i}`, title: ((el.querySelector('h3, .toh-text-title, .toh-compact-title') || el).textContent || '').trim().slice(0, 60), numbers: nums, consistent: new Set(nums).size <= 1 };
+      }).filter((x) => x.numbers.length);
+    } catch (e) { r.labelCountsError = String(e); }
     // Y3.1: IMAGE SLOTS — the lead + the first 6 image slots, each with src, host, verdict and the
     // matched generic-card pattern. Verdict: usable / generic-card / blank-or-404 / empty / hidden.
     // Read from the data-img-* the cards stamp (SnapshotCard), so even a DROPPED slot (no <img>

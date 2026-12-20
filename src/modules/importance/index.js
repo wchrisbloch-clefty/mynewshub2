@@ -142,6 +142,22 @@ export function expandMembers(a) {
   walk(a, 0);
   return out.length ? out : [a];
 }
+// R7: ONE breadth per story. The hero card printed "5 sources" (all member families, no lane purity),
+// "4 outlets covering" (importance parts) and "2 outlets · Full coverage" (distinct source strings in
+// the original cluster) on one card. Every label now renders from this value: the SAME-LANE outlet
+// families (realOutlets — the count importance scores on), from the story's merged members when known.
+// Returns { n, families: [names] }. Memoised on the object (`_breadth`) so it is computed once.
+export function storyBreadth(a) {
+  if (!a) return { n: 0, families: [] };
+  if (a._breadth && typeof a._breadth.n === 'number') return a._breadth;
+  const mem = (a._members && a._members.length) ? a._members : ((a._clusterMembers && a._clusterMembers.length) ? a._clusterMembers : [a]);
+  const fams = realOutlets({ title: a.title, _clusterMembers: mem }, { category: a.cat, repTitle: a.title });
+  const own = outletFamily(a.source, a.title);
+  if (!fams.size && own) fams.set(own, 0.3); // a lone story is still one outlet
+  const b = { n: fams.size, families: [...fams.keys()] };
+  try { Object.defineProperty(a, '_breadth', { value: b, enumerable: false, configurable: true, writable: true }); } catch { /* frozen */ }
+  return b;
+}
 // Distinct CORE outlet families among a cluster's members.
 export function coreFamilies(members) {
   const s = new Set();
