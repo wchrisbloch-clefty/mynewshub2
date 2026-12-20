@@ -28,6 +28,7 @@ export const TRENDING_COPY = {
   errorRetry: 'Couldn’t reach trend sources',
   beyondEmpty: 'Nothing outside your interests is trending right now',
   inEmpty: 'Nothing trending in your interests yet',
+  stripEmpty: 'Nothing trending in your lanes right now', // R10: a Trending module never renders a blank body
 };
 
 // Cache age in whole minutes from a stored timestamp (for the ?debug block). null when unknown.

@@ -14,7 +14,7 @@ export function TrendingEntities({ items = [], label = 'Trending', onOpen, max =
         {rows.map((r, i) => (
           <button key={r.key} className="trend-ent-row" onClick={() => onOpen && onOpen(r.key)} title={r.term}>
             <span className="trend-ent-rank" aria-hidden="true">{i + 1}</span>
-            <span className="trend-ent-term">{r.term}</span>
+            <span className="trend-ent-main"><span className="trend-ent-term">{r.term}</span><span className="trend-ent-why">{r.reason}</span></span>
             {/* AV.2 B8: near-identical bars carried no information and a count is noise (no count text) — the ranked order is the signal. */}
           </button>
         ))}

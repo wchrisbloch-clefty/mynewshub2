@@ -1,4 +1,5 @@
 import { laneVerdict } from '../lanes/index.js';
+import { keepLite, keepTrend } from '../../../lib/trend-denylist.js';
 // AJ2: Trending v2 orchestrator. buildTrends() is PURE (combines signal term-lists + feed clusters →
 // ranked, lane-split trends with a why-line each). The hook just fetches signals after first paint and
 // calls it. Thin re-exports; the heavy bits are the lazy engine/signals.
@@ -164,4 +165,21 @@ export function trendVerdict(t, laneCat) {
     if (!v.ok) return { ok: false, reason: v.reason };
   }
   return { ok: true };
+}
+
+// R10: ONE drop reason for every Trending candidate (null = keep). The section logs each reason to
+// trendingRejected[] so a candidate that never renders always says why (hygiene / already-on-page /
+// no-trend-context / no-context-line / off-lane:<cat> / wiki-no-news-tie / R4 verdicts).
+export function trendDropReason(t, { exclude = null, keyOf = null, laneCat = null, strong = false } = {}) {
+  if (!keepLite(t)) return 'hygiene';
+  if (!keepLite(t, { exclude, keyOf })) return 'already-on-page';
+  if (strong && !keepTrend(t)) return 'no-trend-context';
+  if (!(t && t.why)) return 'no-context-line';
+  if (laneCat) {
+    if (!t.seeded && (t.cat == null || t.cat !== laneCat)) return `off-lane:${t.cat || 'none'}`;
+    if (t.seeded && t.cat && t.cat !== laneCat) return `off-lane:${t.cat}`;
+  }
+  if ((t.extCount === 1) && (t.signals || []).includes('wikipedia') && !t.matchedKey) return 'wiki-no-news-tie';
+  const v = trendVerdict(t, laneCat);
+  return v.ok ? null : v.reason;
 }

@@ -6,12 +6,11 @@
 // variant="strip" (Home) or "page" (the full Trending page). Fetches after first paint; no polling.
 import { useEffect, useRef, useState, useCallback } from 'react';
 import './TrendingV2Section.css';
-import { buildTrends, termKey, trendVerdict } from './index.js';
+import { buildTrends, termKey, trendDropReason } from './index.js';
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
 import { outletFamily } from '../ranking/family.js';
 import { trendingStatus, heatingUp, cacheAgeMin, TRENDING_COPY } from './view.js';
-import { keepLite, keepTrend } from '../../../lib/trend-denylist.js'; // AR4.2: adult/non-English/context hygiene
 
 const WORLD_GEOS = ['US', 'GB', 'CA', 'AU', 'IN', 'DE', 'JP', 'BR', 'MX'];
 const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
@@ -51,20 +50,15 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // off-lane Hacker-News AI item no longer shows on Energy. On Home (laneCat null) nothing is dropped.
   // Also drop a Wikipedia-only trend with no matched news cluster: a bare "+368%" spike with no linked
   // headline / outlet count is not a context line.
-  const onLane = (t) => {
-    // X5.5g: on a CATEGORY page (laneCat set) a trend shows ONLY if it belongs to this lane or is a
-    // CB-lane seed. A cat-less EXTERNAL trend ("Time Person of the Year") is Home-only — it no longer
-    // leaks onto Energy. On Home (laneCat null) nothing is dropped here.
-    if (laneCat && t) {
-      if (!t.seeded && (t.cat == null || t.cat !== laneCat)) return false;
-      if (t.seeded && t.cat && t.cat !== laneCat) return false;
-    }
-    if (t && (t.extCount === 1) && (t.signals || []).includes('wikipedia') && !t.matchedKey) return false;
-    // R4: search-query phrases, off-lane sports on General, and HN items with no news tie never show;
-    // every rejection is listed in the ?debug report (trendingRejected) with its reason.
-    const v = trendVerdict(t, laneCat);
-    if (!v.ok) { try { const W = typeof window !== 'undefined' && window.__dbg; if (W) { const r = (W.trendingRejected = W.trendingRejected || []); if (!r.some(x => x.term === t.term && x.page === (laneCat || 'general'))) r.push({ term: String(t.term).slice(0, 70), page: laneCat || 'general', reason: v.reason }); } } catch { /* debug only */ } }
-    return v.ok;
+  // R10: EVERY drop is explained in trendingRejected[] (term, page, reason) — not only R4's verdicts —
+  // so a candidate like "Oil Surges as Iran Intensifies Attacks" that never renders says why.
+  const page = laneCat || 'general';
+  const logRej = (t, reason) => { try { const W = typeof window !== 'undefined' && window.__dbg; if (W && t) { const r = (W.trendingRejected = W.trendingRejected || []); if (!r.some(x => x.term === String(t.term).slice(0, 70) && x.page === page)) r.push({ term: String(t.term).slice(0, 70), page, reason }); } } catch { /* debug only */ } };
+  // R10: one gate for every lane — returns true to keep, else logs the reason.
+  const gate = (t, strong) => {
+    const reason = trendDropReason(t, { exclude, keyOf, laneCat, strong });
+    if (reason) logRej(t, reason);
+    return !reason;
   };
   const [region, setRegion] = useState(() => ld('tv2_region', 'US'));
   const [lanes, setLanes] = useState(null);           // { in, beyond } or null (loading)
@@ -164,10 +158,9 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // AR4.1/AR4.2 + U3: dedupe against higher-priority modules (Top Stories + Developing), drop
   // adult/non-English noise, and — U3 item 3 — DROP any trend with no context line (no `why`), so
   // every rendered row carries a context line. Beyond/Heating keep the stronger corroboration gate.
-  const hasCtx = (t) => !!(t && t.why);
-  const inLane = (lanes ? lanes.in : []).filter((t) => keepLite(t, { exclude, keyOf }) && hasCtx(t) && onLane(t));
-  const beyondLane = (lanes ? lanes.beyond : []).filter((t) => keepTrend(t, { exclude, keyOf }) && hasCtx(t) && onLane(t)).slice(0, 6);
-  const heating = (lanes ? (lanes.heating || []) : []).filter((t) => keepTrend(t, { exclude, keyOf }) && hasCtx(t) && onLane(t));
+  const inLane = (lanes ? lanes.in : []).filter((t) => gate(t, false));
+  const beyondLane = (lanes ? lanes.beyond : []).filter((t) => gate(t, true)).slice(0, 6);
+  const heating = (lanes ? (lanes.heating || []) : []).filter((t) => gate(t, true));
   // U3 item 4: the strip is ONE flat ranked rail (In first, then Beyond), deduped by term, up to
   // `cap` rows. W5: on Home, break ties toward outlet breadth (a ≥3-outlet cluster outranks a bare
   // wiki spike) so a widely-covered serious story leads over a thin discovery item.
@@ -176,6 +169,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   let stripRows = [...inLane, ...beyondLane].filter((t) => { const k = termKey(t.term); /* J2: near-identical terms are one row */ if (_seen.has(k)) return false; _seen.add(k); return true; });
   if (!laneCat) stripRows = stripRows.slice().sort((a, b) => outletsOf(b) - outletsOf(a));
   const stripShown = stripRows.slice(0, cap);
+  if (variant === 'strip') for (const t of stripRows.slice(cap)) logRej(t, 'over-cap');
   // X6: publish exactly what the strip RENDERS (term + real category + why), scoped to this lane, so
   // the report's trendingRendered reconciles against the DOM (vs the raw __tv2debug pool).
   useEffect(() => {
@@ -211,6 +205,8 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
       )}
 
       {status === 'ok' && variant === 'strip' && stripShown.length > 0 && RowList(stripShown, true)}
+      {/* R10: never a header over a blank body — one honest line instead (rails.trending rows 0). */}
+      {status === 'ok' && variant === 'strip' && stripShown.length === 0 && <div className="tv2-empty tv2-empty-strip">{TRENDING_COPY.stripEmpty}</div>}
 
       {status === 'ok' && variant === 'page' && (
         <>

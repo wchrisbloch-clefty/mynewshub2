@@ -38,7 +38,7 @@
 .tv2-sk-row { height: 38px; background: var(--surface2); border-radius: var(--radius-sm); border-bottom: none; margin-bottom: 6px; }
 .tv2-debug { margin-top: var(--s3); padding: 8px 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: var(--fs-label); color: var(--text3); white-space: pre-wrap; overflow-x: auto; }
 /* page variant: roomier. */
-.tv2-page { max-width: 900px; }
+.tv2-page { max-width: none; } /* R10: fills the .page column like every other page (was 900px ≈ two-thirds) */
 .tv2-page .tv2-head { margin-bottom: var(--s4); }
 .tv2-page .tv2-lane { margin-bottom: var(--s5); }
 
