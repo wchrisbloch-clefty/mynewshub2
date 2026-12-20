@@ -16,17 +16,26 @@
 import { useState, useEffect } from 'react';
 // Y3.2: the detection logic lives in ./detect (pure, no JSX) so it can be unit-tested in Node
 // (detect.test.mjs). Re-exported here so every existing importer of '../source-image' is unchanged.
-import { hasUsableImage, imgReferrerPolicy, imageVerdict } from './detect';
+import { hasUsableImage, imgReferrerPolicy, imageVerdict, rejectReasonOf } from './detect';
+export { rejectReasonOf, pickCardImage } from './detect';
 export { GENERIC_CARD_PATTERNS, GENERIC_CARD_UNVERIFIED, isGenericCard, hasUsableImage, isLogoLikeUrl, imageVerdict, imgReferrerPolicy, isVideoUrl, repeatedImageUrls } from './detect';
 
 // V2.1: diagnostic log of images rejected at render time (loaded but unfit for a content slot).
-function logImageReject(src, reason, w, h) {
-  if (typeof window === 'undefined') return;
-  try { window.__dbg = window.__dbg || {}; (window.__dbg.imageRejects = window.__dbg.imageRejects || []).push({ src: String(src || '').slice(0, 120), reason, w, h }); } catch { /* */ }
+// R5: deduped by src+reason (a re-render must not double count) — also used for URL-shape rejects.
+export function logImageReject(src, reason, w, h) {
+  if (typeof window === 'undefined' || !src) return;
+  try {
+    window.__dbg = window.__dbg || {};
+    const list = (window.__dbg.imageRejects = window.__dbg.imageRejects || []);
+    const s = String(src).slice(0, 120);
+    if (list.some((x) => x.src === s && x.reason === reason)) return;
+    if (list.length < 200) list.push({ src: s, reason, w, h });
+  } catch { /* */ }
 }
 
 export function SourceImage({ src, alt = '', variant = 'row', className = '', source = '', cat = '', onFail = null }) {
   const usable = hasUsableImage(src);
+  useEffect(() => { if (src && !usable) logImageReject(src, rejectReasonOf(src)); }, [src, usable]);
   const [failed, setFailed] = useState(!usable);
   // AV.2 A6 (D9-1): tell the caller the image failed, so a hero can switch to its WHITE text layout
   // instead of keeping a 360px dark placeholder field.

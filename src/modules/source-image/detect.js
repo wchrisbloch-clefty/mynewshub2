@@ -82,3 +82,20 @@ export function imageVerdict(src) {
   for (const re of GENERIC_TOKEN_PATTERNS) if (re.test(src)) return { verdict: 'generic-card', pattern: re.source, unverified: false }; // ADD-3.4
   return { verdict: 'usable', pattern: null, unverified: false };
 }
+
+// R5: a URL-shape reject (generic-card / video-url / logo-like) never mounts an <img>, so the load-time
+// guard never saw it and the ?debug=1 report showed a 'generic-card' slot beside imageRejects.count 0.
+// rejectReasonOf(src) names why a NON-empty src is unusable (null when usable/empty) so the caller can
+// count it; pickCardImage(a) adopts a usable https image from the story's cluster members instead.
+export function rejectReasonOf(src) {
+  if (!src || hasUsableImage(src)) return null;
+  const v = imageVerdict(src).verdict;
+  return v === 'usable' ? 'logo-like' : v;
+}
+export function pickCardImage(a) {
+  const own = a && a.img;
+  if (!own || hasUsableImage(own)) return { img: own || '', rejected: null };
+  const mems = (a._clusterMembers && a._clusterMembers.length ? a._clusterMembers : (a._members || a._dups || []));
+  const alt = mems.find((m) => m && m.img && m.img !== own && hasUsableImage(m.img) && /^https:\/\//i.test(m.img));
+  return { img: alt ? alt.img : own, rejected: { src: own, reason: rejectReasonOf(own) }, replaced: !!alt };
+}
