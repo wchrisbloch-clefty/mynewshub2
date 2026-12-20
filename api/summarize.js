@@ -17,7 +17,8 @@
 //   PERPLEXITY_API_KEY  — perplexity.ai
 //   ANTHROPIC_API_KEY   — paid fallback, console.anthropic.com
 
-import { MODELS, CASCADE_ORDER, CASCADE_TIMEOUTS, PROMPT_VERSION } from '../lib/ai-models.js';
+import { MODELS, CASCADE_ORDER, CASCADE_TIMEOUTS, PROMPT_VERSION, BRIEFING_BUDGET } from '../lib/ai-models.js';
+import { runBudgeted } from '../lib/ai-budget.js';
 
 // Input caps, per mode class. The EXTRACT modes are summarized from article body text
 // that api/extract.js returns (up to MAX_CHARS=8000); capping those at 3000 threw away
@@ -198,9 +199,9 @@ function extractText(entry, data) {
   return data?.choices?.[0]?.message?.content?.trim() || '';
 }
 
-async function callProvider(step, payload) {
+async function callProvider(step, payload, timeoutOverride) {
   const entry   = MODELS[step];
-  const timeout = TIMEOUTS[step] || 12000;
+  const timeout = timeoutOverride || TIMEOUTS[step] || 12000;
   const apiKey  = process.env[entry.env];
   const base    = { step, provider: entry.provider, model: entry.id };
 
@@ -234,7 +235,8 @@ async function callProvider(step, payload) {
 
 // What the caller sees in `attempts` — the record minus the summary text.
 function toAttempt(r) {
-  const a = { provider: r.provider, model: r.model, reason: r.reason, ms: r.ms };
+  const entry = MODELS[r.step] || {};
+  const a = { provider: r.provider || entry.provider, model: r.model || entry.id, reason: r.reason, ms: r.ms };
   if (r.status) a.status = r.status;
   if (r.detail) a.detail = r.detail;
   return a;
@@ -282,21 +284,27 @@ export default async function handler(req, res) {
   // Every failed step is kept so a total failure can say what actually happened, and a
   // success can still show what it had to fall through to get there.
   res.setHeader('X-Prompt-Version', PROMPT_VERSION);
-  const attempts = [];
-  for (const step of CASCADE_ORDER) {
-    const r = await callProvider(step, payload);
-    if (r.ok) {
-      res.setHeader('Cache-Control', 's-maxage=86400, stale-while-revalidate=604800');
-      return res.status(200).json({
-        summary: r.text,
-        provider: r.provider,
-        model: r.model,
-        promptVersion: PROMPT_VERSION,   // identifies which prompt produced a cached entry
-        ms: r.ms,
-        ...(attempts.length ? { attempts } : {}),
-      });
-    }
-    attempts.push(toAttempt(r));
+  // R11b: `briefing-gen` walks the cascade under BRIEFING_BUDGET (≤20 s total, ≤6 s/provider, ≤3
+  // providers sent) so the server answers inside the client's 22 s wait; other modes are unchanged.
+  const budget = m === 'briefing-gen' ? BRIEFING_BUDGET : { totalMs: Infinity, perStepMs: Infinity, maxAttempts: Infinity };
+  const run = await runBudgeted(CASCADE_ORDER, {
+    call: (step, ms) => callProvider(step, payload, Number.isFinite(ms) ? ms : undefined),
+    timeouts: TIMEOUTS, envOf: step => MODELS[step] && MODELS[step].env, budget,
+  });
+  const attempts = run.attempts.map(toAttempt);
+  const totalMs = run.totalMs;
+  if (run.winner) {
+    const r = run.winner;
+    res.setHeader('Cache-Control', 's-maxage=86400, stale-while-revalidate=604800');
+    return res.status(200).json({
+      summary: r.text,
+      provider: r.provider,
+      model: r.model,
+      promptVersion: PROMPT_VERSION,   // identifies which prompt produced a cached entry
+      ms: r.ms,
+      totalMs,
+      ...(attempts.length ? { attempts } : {}),
+    });
   }
 
   // Everything failed. Never cache a failure, and never report it as a bare "all failed".
@@ -305,7 +313,7 @@ export default async function handler(req, res) {
   if (attempts.every(a => a.reason === 'no-key')) {
     return res.status(500).json({
       error: 'No AI provider configured. Add GROQ_API_KEY (free) in Vercel → Settings → Environment Variables, then redeploy.',
-      attempts,
+      attempts, totalMs,
       promptVersion: PROMPT_VERSION,
     });
   }
@@ -313,7 +321,7 @@ export default async function handler(req, res) {
   const tried = attempts.map(a => `${a.provider} (${a.model}): ${a.reason}${a.status ? ' ' + a.status : ''}`).join('; ');
   return res.status(502).json({
     error: `All providers failed — ${tried}. Try again in a moment.`,
-    attempts,
+    attempts, totalMs,
     promptVersion: PROMPT_VERSION,
     hint: attempts.some(a => a.reason === 'http-error' && [400, 404].includes(a.status))
       ? 'A 400/404 from a provider usually means a retired or renamed model — check lib/ai-models.js before rotating keys.'
