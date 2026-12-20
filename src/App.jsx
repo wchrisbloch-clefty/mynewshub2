@@ -39,7 +39,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (escapes .nav-tabs overflow:hidden clip)
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
-import { clusterStories, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
+import { clusterStories, laneMixCount, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinion';
 import { ogBudgetTake, ogBudgetState, ogNoteCached, OG_BUDGET_MAX as OG_BUDGET_MAX_ } from './modules/og-budget';
 import { sourceStatus } from './modules/source-health/status';
@@ -4595,7 +4595,10 @@ function FeedPage({ cat, ctx }) {
         const byKey = new Map();
         const impByKey = new Map(); // U4c: key → {score, parts} so the picks carry importance for the chip + __dbg
         const pool = [];
-        for (const c of clusterStories(flat)) {
+        const homeClusters = clusterStories(flat);
+        // R1: clusters whose members span lanes (sports / culture / hard news) — must be 0.
+        if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).clusterLaneMix = laneMixCount(homeClusters);
+        for (const c of homeClusters) {
           const mems = expandMembers(c);
           const memKeys = mems.map(storyKey);
           // one story, one place: any member the hero already holds drops the whole cluster.

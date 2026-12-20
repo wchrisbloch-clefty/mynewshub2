@@ -61,6 +61,9 @@ function _eventClassRaw(title) {
   return '';
 }
 
+const CIVIC = /^(senate|senators?|house|congress|congressional|lawmakers?|bills?|votes?|vote[ds]|law|laws|acts?|measures?|legislation|committee|panel|hearing|federal|government|administration|officials?|white|state|states|court|unanimously|late|night)$/;
+const LEGIS = /^(bills?|acts?|measures?)$/;
+function distinct(set) { const o = new Set(); for (const x of set) if (!CIVIC.test(x)) o.add(x); return o; }
 function sharedCount(a, b) { let n = 0; for (const x of a) if (b.has(x)) n++; return n; }
 
 // AV.2 J1c (B1): NON-NAME content words of a title — topic tokens minus named entities minus the
@@ -118,7 +121,14 @@ export function strongEntityMatch(a, b, { hours = 12, timeChecked = false } = {}
   if (sharedEnt >= 2 && !entityConflict(a, b)) return true;
   const evA = eventClass(a.title), evB = eventClass(b.title);
   const sameEv = !!(evA && evA === evB);
-  if (sameEv && sharedCount(contentTokens(a.title), contentTokens(b.title)) >= 2) return true; // rules 2 + 3
+  // R1: institutional words ("Senate", "bill", "vote") are shared by every story from one chamber on
+  // one day — they are not evidence of the SAME event, so they don't count toward the 2 shared tokens.
+  if (sameEv) { // rules 2 + 3
+    const ca = contentTokens(a.title), cb = contentTokens(b.title);
+    const d = sharedCount(distinct(ca), distinct(cb));
+    // a shared legislative noun ("bill"/"act") counts only beside a distinctive shared token ("energy bill")
+    if (d >= 2 || (d >= 1 && [...ca].some(x => LEGIS.test(x) && cb.has(x)))) return true;
+  }
   if (sharedEnt >= 1 && (INTERVIEW_RE.test(a.title) || INTERVIEW_RE.test(b.title)) && (QUOTE_RE.test(a.title) || QUOTE_RE.test(b.title))) {
     for (const x of ea) if (eb.has(x) && x.length >= 5 && !TOO_COMMON_NAME.has(x)) return true;
   }

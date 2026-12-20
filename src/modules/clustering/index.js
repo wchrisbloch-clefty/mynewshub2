@@ -83,6 +83,7 @@ export function clusterStories(articles) {
   const BG = articles.map(x => bigrams(x && x.title));
   const KEYS = new Array(articles.length);
   const TS = articles.map(x => new Date(x && x.pubDate).getTime());
+  const LANE = articles.map(x => laneGroup(x && x.cat));
   // Candidate index: a pair can only match if it shares a title bigram (jaccard ≥0.28 needs ≥1), a
   // named-entity token or a topic token (every strongEntityMatch rule needs one) — so comparing only
   // those pairs gives the SAME clusters as the full O(n²) scan, far faster on a cross-category pool.
@@ -111,7 +112,10 @@ export function clusterStories(articles) {
       if (timeDiff > sixHoursMs) continue;
       // ADD-7.1: bigram similarity OR a strong entity+event match (collapses differently-worded
       // headlines of the same event that bigram clustering missed).
-      if (jaccard(bgA, BG[j]) >= 0.28 || strongEntityMatch(a, b, { timeChecked: true })) {
+      // R1: across lane groups (sports / soft culture / hard news) only a strong TITLE match merges — the
+      // entity/event rule let "Senate passes college sports bill" join a Senate defense-bill story.
+      const sameLane = LANE[i] === LANE[j];
+      if (jaccard(bgA, BG[j]) >= 0.28 || (sameLane && strongEntityMatch(a, b, { timeChecked: true }))) {
         clustered.add(j);
         cluster.push(b);
         clusterSources.add(b.source);
@@ -345,4 +349,15 @@ export function hotClusterTopics(items, n = 5) {
     .sort((a, b) => b.weight - a.weight)
     .slice(0, n)
     .map(s => s.label);
+}
+
+// R1: lane group of a category — sports and soft culture never share a story with hard news on a
+// weak title match. 'general'/'world' etc. are hard news.
+const SOFT_LANE_CAT = /^(popculture|comedy|entertainment|lifestyle|music|culture)$/;
+export function laneGroup(cat) { const c = String(cat || '').toLowerCase(); return c === 'sports' ? 'sports' : SOFT_LANE_CAT.test(c) ? 'soft' : 'hard'; }
+// R1 report: clusters whose members span more than one lane group (must be 0).
+export function laneMixCount(clusters) {
+  let n = 0;
+  for (const c of clusters || []) { const g = new Set(); for (const m of (c && c._clusterMembers) || [c]) if (m && m.cat) g.add(laneGroup(m.cat)); if (g.size > 1) n++; }
+  return n;
 }
