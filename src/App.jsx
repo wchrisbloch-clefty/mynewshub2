@@ -1401,6 +1401,9 @@ const PREVIEW_MIN = 120; // RSS preview must be at least this long to be worth s
 // share one cache entry the moment this endpoint were ever GET/edge-cached. (See the
 // 1d note in /api/summarize.js — POST is what masks the collision today.)
 const hashKey = s => { let h = 5381; const str = String(s||''); for (let i=0;i<str.length;i++) h = ((h*33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36); };
+// R11b: the server's briefing budget is 20 s (lib/ai-models.js BRIEFING_BUDGET) — wait budget + 2 s so
+// the server's answer (winner OR the full attempts[] of a failure) always arrives.
+const BRIEFING_CLIENT_WAIT_MS = 22000;
 async function fetchAISummary({type, title, content, mode='summary', url, signal, detail}) {
   // Extract-first, three honest tiers:
   //   (a) real extracted body        → normal summary
@@ -1450,7 +1453,7 @@ async function fetchAISummary({type, title, content, mode='summary', url, signal
     // else the title, so the same story+mode is stable across reloads.
     const ck = hashKey(`${url || title || ''}|${mode}|${mode==='summary'?(detail||'detailed'):''}`);
     // Combine the per-mode timeout with the reader's Cancel signal so Cancel aborts the summarize too.
-    const toSig = AbortSignal.timeout(mode==='briefing-gen'?25000:mode==='takeaways'?18000:22000);
+    const toSig = AbortSignal.timeout(mode==='briefing-gen'?BRIEFING_CLIENT_WAIT_MS:mode==='takeaways'?18000:22000);
     const reqSig = signal && AbortSignal.any ? AbortSignal.any([toSig, signal]) : (signal || toSig);
     const r = await fetch(`/api/summarize?pv=${encodeURIComponent(PROMPT_VERSION)}&k=${ck}`, {
       method:'POST', headers:{'Content-Type':'application/json'},
@@ -1465,10 +1468,10 @@ async function fetchAISummary({type, title, content, mode='summary', url, signal
       if (Array.isArray(e.attempts)) console.warn('[summarize] cascade failed', e.attempts);
       if (r.status===500&&/API_KEY/i.test(detail)) return {summary:'',error:'No AI provider configured.'};
       if (r.status===504) return {summary:'',error:'Timed out — try again.'};
-      return {summary:'',error:`Unavailable (${detail.slice(0,100)})`, attempts:e.attempts};
+      return {summary:'',error:`Unavailable (${detail.slice(0,100)})`, attempts:e.attempts, totalMs:e.totalMs};
     }
     const data=await r.json();
-    return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview, excerptReason, excerptCopy};
+    return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview, excerptReason, excerptCopy, attempts:data.attempts, totalMs:data.totalMs};
   } catch(err) {
     if (signal && signal.aborted) return {summary:'',error:'',canceled:true};  // user Cancel — neutral
     return {summary:'',error:err.name==='TimeoutError'?'Timed out':'Network error'};
@@ -2214,7 +2217,8 @@ OUTPUT FORMAT:
    - Reference Tier 1 priority briefings where relevant
 Output ONLY the paragraph followed by the bullets. No headers, no labels, no closing remarks.`;
 
-    const {summary, error:err, attempts} = await fetchAISummary({
+    const _t0 = Date.now();
+    const {summary, error:err, attempts, totalMs: serverMs, provider: winProvider, model: winModel} = await fetchAISummary({
       type:'article',
       title:`News Briefing — ${dateStr}`,
       content: prompt,
@@ -2234,7 +2238,7 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
     }
     // R11: the report says WHY the AI briefing is unavailable — per-provider reason/status/model from
     // /api/summarize's cascade (no keys: the server never echoes them). 'no-key' everywhere = env var.
-    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null })) }; } catch {} }
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })) }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
     setLoading(false);
   }, [arts, dateStr]);
 
