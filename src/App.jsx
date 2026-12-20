@@ -4596,6 +4596,7 @@ function FeedPage({ cat, ctx }) {
         const impByKey = new Map(); // U4c: key → {score, parts} so the picks carry importance for the chip + __dbg
         const pool = [];
         const homeClusters = clusterStories(flat);
+        const omittedTop = []; // R2 (a): agreement stories not shown, each with its reason
         // R1: clusters whose members span lanes (sports / culture / hard news) — must be 0.
         if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).clusterLaneMix = laneMixCount(homeClusters);
         for (const c of homeClusters) {
@@ -4612,7 +4613,12 @@ function FeedPage({ cat, ctx }) {
           membersByKey.set(k, members);
           // AV.2 J1c (D3/B3): the shared lane rule — routine sports, game threads, auto pages, listings,
           // memes, betting, celebrity never take a Top Stories slot on Home (they stay in Latest).
-          if (!leadVerdict(a, mems).ok) continue;
+          const lv = leadVerdict(a, mems);
+          if (!lv.ok) { // R2 (a): an agreement story (≥4 families ≤2 h) never vanishes silently
+            const fam = familySet(mems).size, t = new Date(a.pubDate).getTime();
+            if (fam >= 4 && Number.isFinite(t) && Date.now() - t <= 2 * 3600e3) omittedTop.push({ key: k, title: (a.title || '').slice(0, 70), families: fam, reason: `lane:${lv.reason || 'rule'}` });
+            continue;
+          }
           // S1.3: adopt a usable https image from any member (a wire copy often leads image-less).
           const img = hasUsableImage(a.img) ? a.img : (mems.find(m => hasUsableImage(m.img) && /^https:\/\//i.test(m.img)) || {}).img;
           byKey.set(k, img && img !== a.img ? { ...a, img } : a);
@@ -4623,10 +4629,11 @@ function FeedPage({ cat, ctx }) {
         const leadNonGen = catLead && (catLead.cat || 'general') !== 'general' ? 1 : 0;
         // AA4.5: seed the ≤2/publisher cap with the hero's publisher so lead + rows ≤ 2 per source.
         const seedSources = catLead && catLead.source ? [catLead.source] : [];
-        for (const k of rankHomeTop(pool, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, seedTitles: catLead && catLead.title ? [catLead.title] : [], rankV2 })) {
+        for (const k of rankHomeTop(pool, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, seedTitles: catLead && catLead.title ? [catLead.title] : [], rankV2, omitted: omittedTop })) {
           const it = byKey.get(k);
           if (it && !used.has(k)) { picks.push({ ...it, cat: it.cat || 'general' }); used.add(k); }
         }
+        if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).importanceOmitted = omittedTop;
         // U4c: carry each pick's importance score + parts onto the rendered item (the hero/catLead
         // is excluded from the pool, so compute it here) — the why-it-matters chip and the
         // window.__dbg.importance block read `_impParts` off the Top Story items.
