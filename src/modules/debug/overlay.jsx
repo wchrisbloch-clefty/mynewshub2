@@ -76,6 +76,7 @@ export function buildDeviceReport() {
       r.breakingRaw = W.breakingRaw || null;
       r.clusterLaneMix = W.clusterLaneMix ?? null;
       r.importanceOmitted = W.importanceOmitted || [];
+      r.titleScriptRejects = W.titleScriptRejects || []; // R12: non-English / mixed-script titles dropped
       r.briefingAi = W.briefingAi || null; // R11: why the AI briefing failed (provider/model/reason/status)
       r.topStoriesDropped = W.topStoriesDropped || []; // R9: freshness floor (>24 h) drops
       r.headlineRejects = W.headlineRejects || []; // R9: Top Headlines quality gate + obscure outlets
