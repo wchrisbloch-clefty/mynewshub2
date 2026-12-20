@@ -16,8 +16,8 @@
 // Styling: co-located SnapshotCard.css + design tokens (src/styles/tokens.css).
 
 import { outletFamily } from '../ranking/family.js'; // AV.2 J1a: the outlet, never a feed's section name
-import { useState } from 'react';
-import { hasUsableImage, imgReferrerPolicy, imageVerdict } from '../source-image';
+import { useState, useEffect } from 'react';
+import { hasUsableImage, imgReferrerPolicy, imageVerdict, pickCardImage, logImageReject } from '../source-image';
 import { FollowSourceContext } from '../follow-source';
 import { useContext } from 'react';
 import { TierBadge } from '../provenance';
@@ -64,12 +64,17 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   // F2: a lead WITH an image renders as a hero — 16:9 cover image, a bottom-up dark
   // gradient, and the source + headline overlaid in white (meta in one fixed position).
   // The no-image lead keeps the D5 typographic treatment. Regular cards are unchanged.
-  const hasImg = hasUsableImage(a.img) && !imgErr && !hideImage; // X1: generic fallback-card URLs are "no image"
+  // R5: a generic-card / video / logo URL is REJECTED (counted in imageRejects) and the card adopts a
+  // usable image from its cluster members, else it falls back to a text row. `cardImg` is what paints.
+  const pick = pickCardImage(a);
+  const cardImg = pick.img;
+  useEffect(() => { if (pick.rejected && !hideImage) logImageReject(pick.rejected.src, pick.rejected.reason); }, [pick.rejected && pick.rejected.src, hideImage]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hasImg = hasUsableImage(cardImg) && !imgErr && !hideImage; // X1: generic fallback-card URLs are "no image"
   const heroImg = lead && hasImg;
   // Y3.1: stamp this card's image decision so the ?debug=1 image report can show src/host/verdict
   // for EVERY slot — including ones that render no <img> (dropped as generic-card / 404 / blank /
   // empty). `imgErr` is the runtime 404/blank signal; `iv` is the static (URL-shape) verdict.
-  const iv = imageVerdict(a.img);
+  const iv = imageVerdict(cardImg);
   const imgState = imgErr ? 'blank-or-404' : (hideImage ? 'hidden' : iv.verdict);
   // AQ10.2/AQ10.4: freshness + coverage-breadth signals, both derived from data the card
   // already has (no new host wiring). < 15 min → age in accent; >= 5 clustered sources → heat pip.
@@ -78,15 +83,15 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   const hotCoverage = a._clusterSize >= 5;
   return (
     <article data-card-tier={lead ? 'lead' : 'row'} className={`snap-card ${a.isAlert ? 'snap-breaking' : ''}${lead ? ' snap-lead' : ''}${lead && !hasImg ? ' snap-lead-noimg' : ''}${heroImg ? ' snap-lead-hero' : ''}${!heroImg ? ' snap-row' : ''}`} onClick={() => onRead(a)}
-      data-img-src={a.img || ''} data-img-state={imgState} data-img-pattern={iv.pattern || ''} data-img-unverified={iv.unverified ? '1' : ''} data-newsince={newSince ? '1' : ''}>
+      data-img-src={cardImg || ''} data-img-state={imgState} data-img-replaced={pick.rejected ? pick.rejected.reason : undefined} data-img-orig={pick.replaced ? String(pick.rejected.src).slice(0, 120) : undefined} data-img-pattern={iv.pattern || ''} data-img-unverified={iv.unverified ? '1' : ''} data-newsince={newSince ? '1' : ''}>
       {/* K6: STANDARD row — the image is on the LEFT at a fixed 4:3 (112x84 / 88x66),
           its space reserved via aspect-ratio so nothing shifts; a text-only row keeps
           the same min-height so the list rhythm holds (no placeholder tile). The accent
           left bar + card box chrome are removed in CSS. */}
-      {!heroImg && hasImg && <img className="snap-thumb" src={a.img} loading="lazy" decoding="async" alt="" referrerPolicy={imgReferrerPolicy(a.img)} onError={() => setImgErr(true)} onLoad={e => { if (!e.currentTarget.naturalWidth) setImgErr(true); }} />}
+      {!heroImg && hasImg && <img className="snap-thumb" src={cardImg} loading="lazy" decoding="async" alt="" referrerPolicy={imgReferrerPolicy(cardImg)} onError={() => setImgErr(true)} onLoad={e => { if (!e.currentTarget.naturalWidth) setImgErr(true); }} />}
       {heroImg && (
         <div className="snap-hero-media">
-          <img className="snap-hero-img" src={a.img} loading="lazy" alt="" referrerPolicy={imgReferrerPolicy(a.img)} onError={() => setImgErr(true)} onLoad={e => { if (!e.currentTarget.naturalWidth) setImgErr(true); }} />
+          <img className="snap-hero-img" src={cardImg} loading="lazy" alt="" referrerPolicy={imgReferrerPolicy(cardImg)} onError={() => setImgErr(true)} onLoad={e => { if (!e.currentTarget.naturalWidth) setImgErr(true); }} />
           <div className="snap-hero-overlay">
             <div className="snap-meta snap-hero-meta">
               <span className="snap-hero-source">{outletFamily(a.source, a.title) || a.source}</span>

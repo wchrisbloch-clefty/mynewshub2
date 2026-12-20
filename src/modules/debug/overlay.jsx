@@ -5,6 +5,7 @@
 // eagerly loaded, because they are called synchronously in render paths.
 import { useEffect, useRef, useState } from 'react';
 import { dbg } from './index';
+import { imagesNoteOf, imageRejectsOf } from './imageReport.js'; // R5
 import { getArticleText, articleTextSessionSummary } from '../extractor';
 
 // AI2.2: 8 fixed sample URLs — one per major source family — for the "Test article text"
@@ -169,13 +170,15 @@ export function buildDeviceReport() {
         if (img && verdict === 'usable' && img.complete && img.naturalWidth === 0) verdict = 'blank-or-404';
         const unver = el.getAttribute('data-img-unverified') === '1';
         if (unver) unverifiedSeen = true;
-        return { slot: i === 0 ? 'lead' : `row${i}`, verdict, host: host(src),
+        const replaced = el.getAttribute('data-img-replaced') || undefined;
+        return { slot: i === 0 ? 'lead' : `row${i}`, verdict, host: host(src), replaced,
+          orig: el.getAttribute('data-img-orig') || undefined,
           pattern: el.getAttribute('data-img-pattern') || null, unverified: unver || undefined,
           src: src.length > 120 ? src.slice(0, 120) + '…' : src };
       });
-      r.imagesNote = unverifiedSeen
-        ? 'UNVERIFIED: generic-card matches are inferred from URL shape; not confirmed against a live publisher response in-sandbox (no feed egress).'
-        : 'no generic-card match among these slots';
+      // R5: the note and counts are DERIVED from the slot verdicts (they used to key off the
+      // "unverified" flag only, so a token-pattern generic-card slot printed "no generic-card match").
+      r.imagesNote = imagesNoteOf(r.images, unverifiedSeen);
     } catch (e) { r.imagesError = String(e); }
     // AP3: Top Stories image accounting — feed items that CARRY a usable image (per category, from
     // loadCat) vs the slots that actually RENDERED one. A gap here means images are being dropped
@@ -233,9 +236,10 @@ export function buildDeviceReport() {
         r.rails = { page: r.page, modules: mods, dedupeDrops: lay ? lay.dropped : null };
       } catch (e) { r.rails = { error: String(e) }; }
       // W7: imageRejects — every image the guard rejected, with a reason histogram + a few samples.
-      const rej = (window.__dbg && window.__dbg.imageRejects) || [];
-      const byReason = {}; for (const x of rej) { const k = (x && x.reason) || 'unknown'; byReason[k] = (byReason[k] || 0) + 1; }
-      r.imageRejects = { count: rej.length, byReason, samples: rej.slice(0, 5) };
+      r.imageRejects = imageRejectsOf((window.__dbg && window.__dbg.imageRejects) || [], r.images || []);
+      // R5: 'empty' slot verdict = the feed item carried NO image URL (nothing rendered); emptySrcImgs
+      // counts <img src=""> elements. Different facts — both can be non-zero/zero independently.
+      r.imagesRendered.emptySlots = (r.images || []).filter((x) => x.verdict === 'empty').length;
     } catch (e) { r.imagesRenderedError = String(e); }
   } catch (e) { r.error = String(e); }
   return r;
