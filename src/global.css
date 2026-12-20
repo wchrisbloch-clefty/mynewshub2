@@ -3502,6 +3502,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
   transform:translateX(-50%);
   background:var(--accent);color:var(--on-accent);border:none;
   border-radius:var(--radius-lg);padding:8px 18px;font-size:var(--fs-meta);font-weight:700;
+  min-height:44px; /* R3 follow-up: staged slow-lane items now show this pill on Tech — a real 44px tap target */
   font-family:inherit;cursor:pointer;letter-spacing:0.02em;
   box-shadow:0 4px 16px rgba(0,0,0,0.22);
   animation:nsp-drop 0.28s cubic-bezier(0.2,0.9,0.3,1.2);
