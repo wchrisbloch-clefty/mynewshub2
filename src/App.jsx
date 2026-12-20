@@ -123,6 +123,7 @@ import { parseRoute, buildPath } from './modules/routing';
 import { migrateFeedsZ2, migrateFeedsAE, FEEDS_MIG_V } from './modules/feeds-migrate';
 import { PROMPT_VERSION } from '../lib/ai-models.js';
 import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
+import { createLastGood } from './modules/source-health/lastGood.js'; // R8
 import { isRetiredFeed, hostBackoffMs } from '../lib/feed-hosts.js'; // AR3: retired-feed hiding + 429 backoff
 import { selectTopHeadlines, laneForPage } from './modules/top-headlines/select.js'; // AV.2 A2
 import { TIER_LABEL, tagProvenance, TierBadge } from './modules/provenance';
@@ -931,12 +932,11 @@ function ld(k, d) {
 }
 function sv(k, v) { try { localStorage.setItem(SK + k, JSON.stringify(v)); } catch {} }
 
-// AQ2: per-source LAST-GOOD cache (30 min, localStorage) — a transient failure reuses the last good
-// items instead of blanking the source. Capped to the essentials per source (quota-safe, try/catch).
-const LGC_TTL = 30 * 60e3, LGC_MAX = 8;
-const lgcKey = (name) => SK + 'lgc_' + name;
-function lgcGet(name) { try { const r = JSON.parse(localStorage.getItem(lgcKey(name)) || 'null'); return (r && Date.now() - r.at < LGC_TTL && Array.isArray(r.v) && r.v.length) ? r : null; } catch { return null; } }
-function lgcSet(name, items) { try { const v = (items || []).slice(0, LGC_MAX).map(i => ({ title: i.title, link: i.link, pubDate: i.pubDate, img: i.img || '', desc: (i.desc || '').slice(0, 300), source: i.source })); if (v.length) localStorage.setItem(lgcKey(name), JSON.stringify({ at: Date.now(), v })); } catch {} }
+// AQ2 / R8: per-source LAST-GOOD cache (6 h, localStorage — source-health/lastGood.js). A transient
+// failure or a 429 reuses the last good items (still counted in breadth, marked _stale).
+const _lgc = createLastGood({ storage: typeof localStorage !== 'undefined' ? localStorage : null, prefix: SK });
+const lgcGet = (name) => _lgc.get(name);
+const lgcSet = (name, items) => _lgc.set(name, items);
 // AQ2: NEGATIVE cache with backoff — a source that keeps failing is skipped (not re-requested) for a
 // bounded window, so dead sources stop costing requests; its last-good cache still shows. In-memory.
 const _negCache = {};
@@ -4592,7 +4592,7 @@ function FeedPage({ cat, ctx }) {
         // every cluster scores importance on its REAL members. Before, members were grouped by exact
         // title key, so a story carried under 7 different headlines scored as 7 one-outlet stories
         // (every booth importance row read `breadth:11, outlets:1`).
-        const toMember = a => ({ source: a.source, pubDate: a.pubDate, cat: a.cat, title: a.title, link: a.link, _opinion: excludeFromBreadth(a) });
+        const toMember = a => ({ source: a.source, pubDate: a.pubDate, cat: a.cat, title: a.title, link: a.link, _opinion: excludeFromBreadth(a), _stale: a._stale || undefined });
         const membersByKey = new Map();
         for (const k of expandMembers(catLead || {}).map(m => m && m.title ? storyKey(m) : null)) if (k) used.add(k);
         const byKey = new Map();
@@ -4700,7 +4700,7 @@ function FeedPage({ cat, ctx }) {
         score: a.importance,
         why: impWhy(a._impParts, a),
         components: a._impParts || null,
-        members: (a._members || []).map(m => ({ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat, opinion: !!m._opinion })),
+        members: (a._members || []).map(m => ({ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat, opinion: !!m._opinion, stale: m._stale ? true : undefined })), // R8: last-good items from a failing source still count
       }));
       window.__dbg.marketMode = { active: !!mkt.active, moving: !!mkt.moving, session: mkt.session || null, recap: !!mkt.recap, spx: mkt.spx ?? null, dow: mkt.dow ?? null, nasdaq: mkt.nasdaq ?? null, oil: mkt.oil ?? null, gas: mkt.gas ?? null };
       // V4: imagesRendered — what the eye actually sees up top. heroKind is 'image' only when slot 1
@@ -6043,7 +6043,9 @@ export default function App() {
     // AN6: batch the category's feeds (≤12 primary URLs per /api/feed POST) instead of one GET each.
     // AQ2: skip sources in negative-cache backoff (keep their last-good cache); fetch the rest.
     const onAll=(feeds[cat]||[]).filter(f=>f.on);
-    const on=onAll.filter(f=>!negSkip(f.name));
+    // R8: a news.google.com feed fetched <5 min ago is served from its last-good copy (paced, not stale).
+    const paced=new Map(); for (const f of onAll) { const c=_lgc.paced(f.name, f.url); if (c) paced.set(f, c); }
+    const on=onAll.filter(f=>!negSkip(f.name)&&!paced.has(f));
     const t0=Date.now();
     // R3: slow-lane feeds (hnrss + hosts observed >2 s) merge in AFTER first paint as staged "↑ N new"
     // items (no reorder). If they land before this load commits, they wait for the commit.
@@ -6061,6 +6063,8 @@ export default function App() {
     const ms=Date.now()-t0;
     onAll.forEach(f=>{
       const name=sourceLabel(f.name);
+      const pc=paced.get(f);
+      if (pc) { srcDbg.push({ id:f.url, name, category:cat, status:'ok', reason:`paced(${Math.round((Date.now()-pc.at)/60000)}m)`, httpStatus:0, queueMs:0, fetchMs:0, fallbackUsed:false }); hUpdates[f.name]='green'; fhUpdates[f.name]={code:0, ok:true, reason:'paced', usedFallback:false, stale:false}; pc.v.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f)});}); return; }
       const skipped=!on.includes(f);
       const {items=[],status,reason,usedFallback,pending,ms:fetchMs=0}=skipped?{}:(byFeed.get(f)||{});
       const okFresh=items.length>0;
