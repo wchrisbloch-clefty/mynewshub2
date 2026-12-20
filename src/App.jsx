@@ -90,6 +90,7 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { rankHomeTop, freshTopStories, TOP_FRESH_H } from './modules/top-stories/select';
+import { fiveThings, briefingSections } from './modules/briefing/fiveThings.js'; // R11
 import { mergeSameEvent, topicKeyOf } from './modules/top-stories/event.js';
 import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
@@ -2137,15 +2138,9 @@ function MorningBriefingInline({arts, excludeCats}) {
   // from the feeds already loaded) so Briefing never sits on "Generating…".
   const [slowBrief, setSlowBrief] = useState(false);
   useEffect(() => { if (!loading) { setSlowBrief(false); return undefined; } const id = setTimeout(() => setSlowBrief(true), 8000); return () => clearTimeout(id); }, [loading]);
-  const quickDigest = useMemo(() => {
-    const ex = excludeCats || BRIEFING_EXCLUDE_CATS; const out = [];
-    Object.entries(arts || {}).forEach(([cat, list]) => {
-      if (ex.includes(cat)) return;
-      const top = (list || []).filter(a => a && a.title && a.link && !isPromoItem(a)).sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate)).slice(0, 3);
-      if (top.length) out.push({ cat, label: (CATS[cat] && CATS[cat].label) || cat, items: top });
-    });
-    return out;
-  }, [arts, excludeCats]);
+  // R11: the deterministic "5 things" — ONE cluster pass across categories (a story appears once),
+  // ranked by importance (not first-per-category recency). Renders with no AI at all.
+  const quickDigest = useMemo(() => fiveThings(arts, { exclude: excludeCats || BRIEFING_EXCLUDE_CATS }), [arts, excludeCats]);
 
   // Parse AI output: first non-bullet paragraph = body, bullets = takeaways
   const parseBriefing = (text) => {
@@ -2183,20 +2178,10 @@ function MorningBriefingInline({arts, excludeCats}) {
       });
     });
 
-    // ── TIER 2: Per-category top headlines (dedup against Tier 1) ──
+    // ── TIER 2: per-category headlines (R11: one cluster pass, importance-ranked, deduped vs Tier 1) ──
     const tier2 = {};
-    Object.entries(arts).forEach(([cat, list]) => {
-      if (effectiveExclude.includes(cat)) return;
-      const headlines = (list || [])
-        .filter(a => {
-          const key = a.title.slice(0,60).toLowerCase().replace(/\s+/g,'');
-          return !tier1Keys.has(key);
-        })
-        .sort((a,b) => new Date(b.pubDate) - new Date(a.pubDate))
-        .slice(0, 5)
-        .map(a => a.title);
-      if (headlines.length > 0) tier2[cat] = headlines;
-    });
+    const taken = new Set(tier1.map(a => a.link));
+    for (const [cat, items] of Object.entries(briefingSections(arts, { exclude: effectiveExclude, taken }))) tier2[cat] = items.map(a => a.title);
 
     // Build the structured AI prompt
     const tier1Block = tier1.length > 0
@@ -2223,7 +2208,7 @@ OUTPUT FORMAT:
    - Reference Tier 1 priority briefings where relevant
 Output ONLY the paragraph followed by the bullets. No headers, no labels, no closing remarks.`;
 
-    const {summary, error:err} = await fetchAISummary({
+    const {summary, error:err, attempts} = await fetchAISummary({
       type:'article',
       title:`News Briefing — ${dateStr}`,
       content: prompt,
@@ -2241,6 +2226,9 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
     } else {
       setError(err||'Could not generate briefing');
     }
+    // R11: the report says WHY the AI briefing is unavailable — per-provider reason/status/model from
+    // /api/summarize's cascade (no keys: the server never echoes them). 'no-key' everywhere = env var.
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || null), attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null })) }; } catch {} }
     setLoading(false);
   }, [arts, dateStr]);
 
@@ -2295,22 +2283,19 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
       </div>
       {body
         ? <p className="briefing-inline-body" dangerouslySetInnerHTML={{__html: body.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')}}/>
-        : (error || slowBrief) && quickDigest.length
+        : quickDigest.length
           ? (
-            // AQ3: deterministic Quick digest — never a blank "Generating…" box.
+            // R11: the deterministic "5 things" ALWAYS renders when there is no AI paragraph — it needs
+            // no AI. The label is honest: "generating" while the request runs, "unavailable" only after
+            // it actually failed (it used to say "unavailable" at 8 s while still generating).
             <div className="briefing-quick">
-              <div className="briefing-quick-head">Quick digest — AI summary unavailable
-                <button className="sport-retry-inline" onClick={generate} disabled={loading}>Retry</button></div>
-              {quickDigest.map(g => (
-                <div key={g.cat} className="briefing-quick-cat">
-                  <span className="briefing-quick-label">{g.label}</span>
-                  <ul className="briefing-quick-list">
-                    {g.items.map((a, i) => (
-                      <li key={i}><a href={a.link} target="_blank" rel="noopener noreferrer">{a.title}</a> <span className="briefing-quick-src">{a.source}</span></li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
+              <div className="briefing-quick-head">5 things{loading ? (slowBrief ? ' — AI summary still generating…' : '') : error ? ' — AI summary unavailable' : ''}
+                {error && !loading && <button className="sport-retry-inline" onClick={generate}>Retry</button>}</div>
+              <ol className="briefing-quick-list briefing-five">
+                {quickDigest.map((r, i) => (
+                  <li key={i}><a href={r.item.link} target="_blank" rel="noopener noreferrer">{r.item.title}</a> <span className="briefing-quick-src">{r.item.source}</span></li>
+                ))}
+              </ol>
             </div>
           )
           : error
