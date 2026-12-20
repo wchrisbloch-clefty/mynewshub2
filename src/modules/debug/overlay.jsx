@@ -74,6 +74,7 @@ export function buildDeviceReport() {
       r.marketMode = W.marketMode || null;
       r.breakingRaw = W.breakingRaw || null;
       r.clusterLaneMix = W.clusterLaneMix ?? null;
+      r.importanceOmitted = W.importanceOmitted || [];
       r.breakingRendered = W.breakingRendered || null;
       r.imagesRendered = W.imagesRendered || null;
       r.queueMsByCategory = W.queueMsByCategory || null;

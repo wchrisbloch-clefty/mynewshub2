@@ -1,3 +1,4 @@
+import { topicKeyOf } from './event.js';
 // Z1: selectTopStories (below) composes these with the shared clustering + filter helpers.
 import { capByPublisher, rankClusters, sameStory } from '../clustering/index.js';
 import { isSatire } from '../satire/index.js';
@@ -21,7 +22,7 @@ const topScore = a => (a && a.clusterSize || 1) * 2 + rankScore(a);
 //
 // items: [{ key, cat, clusterSize, pubDate, breaking }]  (already image-eligible where required)
 // nonGeneralUsed: how many non-general slots the lead/hero already consumed (0 or 1).
-export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = [], seedTitles = [], rankV2 = true } = {}) {
+export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = [], seedTitles = [], rankV2 = true, now = Date.now(), omitted = null } = {}) {
   const seen = new Set();
   const dedup = [];
   for (const a of items || []) { if (!a || seen.has(a.key)) continue; seen.add(a.key); dedup.push(a); }
@@ -57,19 +58,25 @@ export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = 
   const entOver = a => entsOf(a).some(e => (entCount.get(e) || 0) >= ENT_MAX);
   const entAdd = a => { for (const e of entsOf(a)) entCount.set(e, (entCount.get(e) || 0) + 1); };
   for (const t of seedTitles) entAdd({ title: t });
+  // R2 (b) topic spread: ≤2 rows per topic key (live: all six were Capitol Hill). Seeded with the hero.
+  const TOPIC_MAX = 2;
+  const topicCount = new Map();
+  const topicOver = a => { const k = topicKeyOf(a && a.title); return !!k && (topicCount.get(k) || 0) >= TOPIC_MAX; };
+  const topicAdd = a => { const k = topicKeyOf(a && a.title); if (k) topicCount.set(k, (topicCount.get(k) || 0) + 1); };
+  for (const t of seedTitles) topicAdd({ title: t });
   const pubCount = new Map();
   for (const s of seedSources) { const k = (s || '').toLowerCase(); if (k) pubCount.set(k, (pubCount.get(k) || 0) + 1); }
   for (const a of dedup) {
     if (out.length >= max) break;
     const p = pub(a);
     if (p && (pubCount.get(p) || 0) >= PUB_MAX) { overflow.push(a.key); continue; }
-    if (entOver(a)) { overflow.push(a.key); continue; }
+    if (entOver(a) || topicOver(a)) { overflow.push(a.key); continue; }
     const isGeneral = (a.cat || 'general') === 'general';
     if (!isGeneral) {
       if (ng >= 1 || !((a.clusterSize || 1) >= 2 || a.breaking)) { overflow.push(a.key); continue; }
       ng++;
     }
-    out.push(a.key); entAdd(a);
+    out.push(a.key); entAdd(a); topicAdd(a);
     if (p) pubCount.set(p, (pubCount.get(p) || 0) + 1);
   }
   // never leave Top Stories short: top up from the rejected pool (keeps 6 filled on thin data) — but
@@ -80,10 +87,29 @@ export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = 
     if (out.length >= max) break;
     const a = dedup.find(x => x.key === k); const p = pub(a);
     if (p && (pubCount.get(p) || 0) >= PUB_MAX) continue;
+    if (topicOver(a)) continue;
     const isGeneral = (a && (a.cat || 'general') === 'general');
     if (!isGeneral) { if (ng >= 1 || !((a.clusterSize || 1) >= 2 || a.breaking)) continue; ng++; }
-    out.push(k); if (p) pubCount.set(p, (pubCount.get(p) || 0) + 1);
+    out.push(k); topicAdd(a); if (p) pubCount.set(p, (pubCount.get(p) || 0) + 1);
   }
+  // R2 (a) agreement: a story ≥4 outlet families inside 2 h is in Top Stories — it bypasses the
+  // publisher / entity caps and displaces the weakest non-agreement row — unless the topic cap is held
+  // by other agreement stories; then it is REPORTED (importanceOmitted) with the reason, never dropped
+  // silently. Order stays importance order.
+  const agree = a => a && (a.clusterSize || 1) >= 4 && (now - new Date(a.pubDate || 0).getTime()) <= 2 * 3600e3;
+  const byKey = new Map(dedup.map(a => [a.key, a]));
+  const tkOf = k => topicKeyOf(byKey.get(k).title);
+  for (const a of dedup) {
+    if (!agree(a) || out.includes(a.key)) continue;
+    const tk = topicKeyOf(a.title);
+    const capped = tk && out.filter(k => tkOf(k) === tk).length >= TOPIC_MAX;
+    if (!capped && out.length < max) { out.push(a.key); continue; }
+    const drop = [...out].reverse().find(k => !agree(byKey.get(k)) && (!capped || tkOf(k) === tk));
+    if (drop) out.splice(out.indexOf(drop), 1, a.key);
+    else if (omitted) omitted.push({ key: a.key, title: a.title, families: a.clusterSize, reason: capped ? 'topic-cap:' + tk : 'slots-held-by-agreement-stories' });
+  }
+  const pos = new Map(dedup.map((a, i) => [a.key, i]));
+  out.sort((x, y) => pos.get(x) - pos.get(y));
   return out;
 }
 
