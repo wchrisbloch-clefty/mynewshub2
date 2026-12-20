@@ -84,3 +84,12 @@ NEEDS-CB / NEEDS-DEVICE: after the J1a deploy, the booth report's `importance[].
 
 ## SoP refactor
 The last silent State-of-Play claim (Sports main view) was removed in A6 (#204); `docs/sop-dedupe-refactor-plan.md` is marked fully DONE in B8 (the Sports hoist debt was deleted in A2, the silent claim in A6).
+
+## Round 3 — live-data fixes (R1–R6), Phase C, clean-up (K1–K3)
+Base `main` @ `00f2b93` (booth: B8 live, 0 runtime errors / 6 h). Booth live report Dec 20 19:27Z showed six places where mocks passed and live data did not; each is reproduced as a failing fixture first, then fixed. The report checkpoint now rides inside each unit's PR; the squash SHA is filled in by the next unit.
+
+| unit | PR | squash SHA | bundle gz9 | acceptance |
+|---|---|---|---|---|
+| R1 cross-lane false merge | [#217](https://github.com/wchrisbloch-clefty/mynewshub2/pull/217) | (next unit) | 153,627 → 154,102 (+0.31%) | cluster-lanes-r1: Senate spy/defense cluster = CBS News + Breitbart only (was 7 sources incl. The Athletic, On3, 247Sports, ESPN CFB/CBB, Techmeme); `clusterLaneMix` 0 (was 1); college-sports-bill cluster still forms (4 families); importance outlets 2 (was 6); identical cross-lane headline still merges |
+
+**R1 root cause.** Clustering rule 2+3 merges two titles with the same event verb (`pass`) and ≥2 shared content tokens. "Senate" + "bill" satisfied it for every Senate bill story that day, and there was no lane guard: the college-sports-bill cluster from sports outlets fused with CBS's defense-bill story. Importance's purity check treats `general` as a wildcard, so all of them counted as breadth. Fix: (1) institutional words (Senate, House, bill, vote, committee, …) don't count as distinctive; a shared "bill"/"act" counts only beside a distinctive shared token ("energy … bill"); (2) across lane groups (sports / culture / hard news) only a strong title match (bigram ≥0.28) merges; (3) importance breadth skips other-lane members without a strong title match. New report field `clusterLaneMix`. Member titles in the fixture are reconstructed (the report carries only the rep title + sources). MOCKED PASS; live NEEDS-BOOTH.

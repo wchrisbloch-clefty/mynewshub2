@@ -22,6 +22,11 @@ function sigTokens(title) {
   for (const w of String(title || '').toLowerCase().match(/[a-z0-9]{4,}/g) || []) if (!TOKEN_STOP.has(w)) out.add(w);
   return out;
 }
+const laneOf = c => { c = String(c || 'general').toLowerCase(); return c === 'sports' ? 'sports' : CULTURE.test(c) ? 'soft' : 'hard'; };
+function bigramSim(x, y) {
+  const bg = s => { const w = String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(t => t.length > 2); const o = new Set(); for (let i = 0; i < w.length - 1; i++) o.add(w[i] + '_' + w[i + 1]); return o; };
+  const a = bg(x), b = bg(y); if (!a.size || !b.size) return 0; let n = 0; for (const k of a) if (b.has(k)) n++; return n / (a.size + b.size - n);
+}
 function sharedCount(a, b) { let n = 0; for (const t of a) if (b.has(t)) n++; return n; }
 
 // ── Source → breadth tier weight. A distinct REAL publisher counts; aggregators never do.
@@ -49,6 +54,10 @@ export function realOutlets(cluster, { category, repTitle } = {}) {
     // cluster purity: if the member carries a category and it conflicts with the story's, skip it.
     const mc = (m && (m.cat || m._cat)) || '';
     if (category && mc && !sameCatFamily(mc, category)) continue;
+    // R1: a member from another LANE (sports vs hard news vs culture) counts only on a strong title match
+    // — 'general' is a purity wildcard above, which let five college-sports outlets count as breadth on a
+    // Senate defense-bill story.
+    if (mc && laneOf(mc) !== laneOf(category) && !(m.title && bigramSim(repTitle != null ? repTitle : cluster && cluster.title, m.title) >= 0.28)) continue;
     // V2.3: opinion never counts as breadth (positively-identified only; a member with no URL/title
     // is left alone). A member with a title that shares <2 significant tokens with the rep is a loose
     // cluster join and is dropped from the coverage count (it still renders in the coverage list).
