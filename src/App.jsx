@@ -90,6 +90,7 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { rankHomeTop } from './modules/top-stories/select';
+import { mergeSameEvent } from './modules/top-stories/event.js';
 import { importanceScore, whyItMatters as impWhy, pickHero, expandMembers, coreFamilies } from './modules/importance'; // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
@@ -4625,6 +4626,18 @@ function FeedPage({ cat, ctx }) {
           const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat, pubDate: a.pubDate, _clusterMembers: members }, impCtx);
           impByKey.set(k, { score: imp.score, parts: imp.parts });
           pool.push({ key: k, cat: a.cat, source: a.source, title: a.title, clusterSize: familySet(members).size || 1, pubDate: a.pubDate, breaking: !!(a.isAlert || a._breaking), importance: imp.score, _impParts: imp.parts, _members: members });
+        }
+        // R2 (c): angles of ONE event (the Lutnick Senate Banking hearing showed up as three rows) merge
+        // into the highest-importance angle with the COMBINED breadth; the other angles leave Top Stories.
+        for (const g of mergeSameEvent(pool.map(p => ({ key: p.key, title: p.title, pubDate: p.pubDate, members: p._members })))) {
+          if (g.keys.length < 2) continue;
+          const rows = pool.filter(p => g.keys.includes(p.key)).sort((x, y) => y.importance - x.importance);
+          const lead = rows[0]; const seenM = new Set(); const mems = [];
+          for (const m of g.members) { const id = `${m.source}|${m.title}`; if (!seenM.has(id)) { seenM.add(id); mems.push(m); } }
+          const imp = importanceScore({ title: lead.title, cat: lead.cat, pubDate: lead.pubDate, _clusterMembers: mems }, impCtx);
+          Object.assign(lead, { importance: imp.score, _impParts: imp.parts, _members: mems, clusterSize: familySet(mems).size || 1, _angles: rows.slice(1).map(r => r.title) });
+          impByKey.set(lead.key, { score: imp.score, parts: imp.parts }); membersByKey.set(lead.key, mems);
+          for (const r of rows.slice(1)) pool.splice(pool.indexOf(r), 1);
         }
         const leadNonGen = catLead && (catLead.cat || 'general') !== 'general' ? 1 : 0;
         // AA4.5: seed the ≤2/publisher cap with the hero's publisher so lead + rows ≤ 2 per source.
