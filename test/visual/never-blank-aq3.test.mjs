@@ -34,7 +34,10 @@ const b = await chromium.launch();
   await p.evaluate(() => window.__nav('general')).catch(() => {}); await p.waitForTimeout(2000);
   await p.evaluate(() => window.__nav('briefing')).catch(() => {}); await p.waitForTimeout(3000);
   const r = await p.evaluate(() => ({ quick: !!document.querySelector('.briefing-quick'), cats: document.querySelectorAll('.briefing-quick-cat').length, items: document.querySelectorAll('.briefing-quick-list li').length, retry: !!document.querySelector('.briefing-quick .sport-retry-inline') }));
-  ok(r.quick && r.cats >= 3, `Briefing: Quick digest shows (${r.cats} categories, ${r.items} items)`);
+  // R11 (#230) replaced the per-category Quick digest with the deterministic "5 things" (one cluster
+  // pass across categories, no per-category headings) — so the never-blank guarantee is 5 rows, not ≥3
+  // category headings. (This line failed on main since #230; fixed in R13.)
+  ok(r.quick && r.items >= 5, `Briefing: deterministic 5 things show (${r.items} items, ${r.cats} category headings)`);
   ok(r.retry, 'Briefing: Quick digest carries a Retry');
   await ctx.close();
 }

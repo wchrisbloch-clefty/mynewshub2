@@ -23,3 +23,24 @@ export function imageRejectsOf(logged, slots) {
   const byReason = {}; for (const x of list) byReason[x.reason] = (byReason[x.reason] || 0) + 1;
   return { count: list.length, byReason, samples: list.slice(0, 5) };
 }
+
+// R13: the hero the reader SEES — the first visible element stamped data-card-tier="lead" (Home TOH
+// hero, category hero, Sports .sports-hero, phone snap lead). Falls back to the legacy selectors.
+// `doc` is any object with querySelectorAll (a DOM document in the overlay, a stub in tests).
+export function paintedHero(doc) {
+  const vis = (e) => { try { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; } catch { return true; } };
+  const leads = [...doc.querySelectorAll('[data-card-tier="lead"]')].filter(vis);
+  if (leads.length) {
+    const el = leads[0];
+    // a wrapper (MobileHome's .mh-lead) stamps the tier; its SnapshotCard carries the data-img-*
+    if (!el.hasAttribute('data-img-src') && el.querySelector) { const inner = el.querySelector('[data-img-src]'); if (inner) return inner; }
+    return el;
+  }
+  return doc.querySelector('.toh-card-lead[data-img-src], .snap-lead[data-img-src], .mh-lead .snap-card[data-img-src]') || null;
+}
+// 'none' (no hero) | 'photo' (an image is painted) | 'generic' (a text hero / no painted image).
+export function heroKindOf(el, painted) {
+  if (!el) return 'none';
+  if (el.classList && (el.classList.contains('toh-card-noimg') || el.classList.contains('sports-hero-noimg'))) return 'generic';
+  return painted(el) ? 'photo' : 'generic';
+}

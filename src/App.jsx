@@ -776,11 +776,15 @@ function teamInitials(name = '') {
   if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
   return words.slice(0, 3).map(w => w[0]).join('').toUpperCase();
 }
-// AV.2 A6 (D9-4/D10): ONE TeamLogo for chips, the My Teams box, scores and badges. It reads the SAME
+// AV.2 A6 (D9-4/D10): ONE TeamBadge for chips, the My Teams box, scores and badges. It reads the SAME
 // logo store the rail uses (team-logos.js → ESPN teams endpoint, matched by id/abbr, cached 24h) FIRST;
 // the old by-name list fetch is only a fallback. Before, chips fetched ESPN by name on their own and
 // showed monograms (TEX/ROC/AST/BRA/UB/UF/CF) while the rail showed real logos. Monogram ≥24px / ≥12px.
-function TeamLogo({ name, league, size = 28 }) {
+// R13: renamed TeamBadge — the ONE team mark on every Sports surface (My Teams strip, league chips,
+// team page header, follow search, rail My Teams). `src` = a logo the caller already holds (the
+// game object's crest); then the shared logo store (incl. a school's crest shared across sports);
+// then the by-name list; monogram last.
+function TeamBadge({ name, league, size = 28, src: given = '' }) {
   const { logos = {} } = useScores();
   // same key as rail-select.teamLogoKey (league KEY : lowercased name) — inlined so the Sports-rail
   // module stays out of the initial chunk.
@@ -798,7 +802,7 @@ function TeamLogo({ name, league, size = 28 }) {
     });
     return () => { live = false; };
   }, [name, league]);
-  const src = stored || url;
+  const src = given || stored || url;
   if (src && !err) return <img className="team-logo" style={{ width: size, height: size }} src={src} alt="" onError={() => setErr(true)} loading="lazy"/>;
   const ph = Math.max(24, size);
   return <span className="team-logo team-logo-ph" style={{ width: ph, height: ph, fontSize: Math.max(12, Math.round(ph * 0.4)) }} aria-hidden="true">{teamInitials(name)}</span>;
@@ -850,7 +854,7 @@ function FollowAdd({ isFollowingTeam, isTopicFollowed, onAddTeam, onAddTopic, on
         <div className="follow-add-results">
           {teamResults.map((t, i) => (
             <button key={`t-${i}`} className="follow-add-item" onClick={() => onAddTeam(t)}>
-              <TeamLogo name={t.name} league={t.league} size={20}/>
+              <TeamBadge name={t.name} league={t.league} size={20}/>
               <span className="follow-add-name">{t.name}</span>
               <span className="follow-add-league">{t.league.toUpperCase()}</span>
               <span className="follow-add-star"><Star size={12} aria-hidden="true" fill={isFollowingTeam(t)?'currentColor':'none'}/></span>
@@ -7074,7 +7078,7 @@ export default function App() {
                 followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll,
                 openCustomize, getRelated, voicesStripFor,
                 CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar,
-                SourceFooter, SourcesDisagree, SportsScoreStrip, TEAM_CHIPS, TeamLogo, TrendingPills,
+                SourceFooter, SourcesDisagree, SportsScoreStrip, TEAM_CHIPS, TeamBadge, TrendingPills,
                 storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch,
                 ld, sv, opinionLabel,
               }}/></Suspense>}

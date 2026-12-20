@@ -2888,26 +2888,6 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .briefing-sb-body:hover{color:var(--text2);}
 
 /* ═══ v38: TEAMS SHELF ═══ */
-.teams-shelf{margin-top:32px;padding-top:20px;border-top:2px solid var(--border);}
-.teams-shelf-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
-.teams-shelf-label{font-size:var(--fs-meta);font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:0.06em;}
-.teams-shelf-edit{background:none;border:1px solid var(--border);border-radius:var(--radius-md);padding:4px 10px;font-size:var(--fs-meta);color:var(--text3);cursor:pointer;font-family:var(--font-sans);}
-.teams-shelf-edit:hover{border-color:var(--accent);color:var(--accent);}
-.teams-shelf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;}
-.team-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);overflow:hidden;position:relative;transition:box-shadow 0.15s;}
-.team-card:hover{box-shadow:var(--shadow-sm);}
-.team-card.filtered{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-bg);}
-.team-card-btn{width:100%;display:flex;align-items:center;gap:10px;padding:11px 13px;background:none;border:none;cursor:pointer;text-align:left;font-family:var(--font-sans);}
-.team-card-btn:hover{background:var(--surface2);}
-.team-card-emoji{font-size:var(--fs-lead);flex-shrink:0;}
-.team-card-info{flex:1;min-width:0;}
-.team-card-name{display:block;font-size:var(--fs-body);font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.team-card-league{display:block;font-size:var(--fs-label);font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.06em;margin-top:1px;}
-.team-card-arrow{font-size:var(--fs-label);color:var(--text3);flex-shrink:0;}
-.team-card-menu{border-top:1px solid var(--border);display:flex;flex-direction:column;}
-.team-menu-item{display:block;padding:9px 14px;font-size:var(--fs-meta);font-weight:600;color:var(--text2);background:none;border:none;cursor:pointer;font-family:var(--font-sans);text-align:left;text-decoration:none;transition:background 0.1s;}
-.team-menu-item:hover{background:var(--surface2);color:var(--accent);}
-@media(max-width:640px){.teams-shelf-grid{grid-template-columns:repeat(2,1fr);}}
 /* chat analyze styles moved to src/modules/concierge/Concierge.css */
 
 /* ═══ v38: MOBILE IMPROVEMENTS ═══ */
@@ -3460,7 +3440,6 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
      reach them). Desktop mouse (hover:hover) is unaffected. The market ticker (.ss-tk) is exempt —
      it lives in the 30px status strip and can't grow without a header redesign (deferred). */
   .nav-icon-btn{width:44px;height:44px;}
-  .teams-shelf-edit{min-height:44px;display:inline-flex;align-items:center;}
   .home-scores-see-all{min-height:44px;display:inline-flex;align-items:center;}
   .src-footer-link{min-height:44px;display:inline-flex;align-items:center;}
   .social-handle{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;}

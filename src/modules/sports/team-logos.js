@@ -46,6 +46,30 @@ export function pickTeamLogo(teamsResp, team) {
   return hit ? logoOf(hit) : '';
 }
 
+// R13: college teams of ONE school share one crest. ESPN's college ids are per SCHOOL (UK Basketball
+// and UK Football both carry /id/96/ in their espnUrl), so a logo resolved for one sport is the logo
+// for every followed team of that school. Live, the CBB teams list did not return Kentucky while the
+// CFB list did — UK Basketball fell back to a "UB" monogram. Nothing is invented: the shared key is
+// the id already in each team's espnUrl. PURE — returns { [teamLogoKey]: href } for the teams that
+// have no logo yet and share a school id with one that does.
+const COLLEGE = new Set(['cfb', 'cbb']);
+export function shareSchoolLogos(teams, byKey) {
+  const bySchool = new Map();
+  for (const t of teams || []) {
+    const id = COLLEGE.has(leagueKey(t && t.league)) ? teamIdFromUrl(t.espnUrl) : '';
+    const href = byKey && byKey[teamLogoKey(t)];
+    if (id && href && !bySchool.has(id)) bySchool.set(id, href);
+  }
+  const out = {};
+  for (const t of teams || []) {
+    const key = teamLogoKey(t);
+    if (byKey && byKey[key]) continue;
+    const id = COLLEGE.has(leagueKey(t && t.league)) ? teamIdFromUrl(t.espnUrl) : '';
+    if (id && bySchool.has(id)) out[key] = bySchool.get(id);
+  }
+  return out;
+}
+
 const DAY = 24 * 3600e3;
 const LS_KEY = 'teamLogos'; // { [teamLogoKey]: { href, at } }
 
@@ -67,7 +91,11 @@ export async function fetchTeamLogos(teams, { fetchImpl, now = Date.now() } = {}
     else stale.push(t);
   }
   if (Object.keys(resolved).length) setTeamLogos(resolved);
-  if (!stale.length || !doFetch) return resolved;
+  if (!stale.length || !doFetch) {
+    const shared = shareSchoolLogos(teams, resolved);
+    if (Object.keys(shared).length) setTeamLogos(shared);
+    return { ...resolved, ...shared };
+  }
 
   // Group stale teams by league so each endpoint is hit at most once.
   const byLeague = new Map();
@@ -86,6 +114,9 @@ export async function fetchTeamLogos(teams, { fetchImpl, now = Date.now() } = {}
       }
     } catch {}
   }));
+  // R13: a school's crest covers its other sports (UK Football's logo → UK Basketball).
+  const shared = shareSchoolLogos(teams, { ...resolved, ...freshly });
+  for (const [key, href] of Object.entries(shared)) { freshly[key] = href; next[key] = { href, at: now }; }
   if (Object.keys(freshly).length) { writeCache(next); setTeamLogos(freshly); }
   return { ...resolved, ...freshly };
 }
