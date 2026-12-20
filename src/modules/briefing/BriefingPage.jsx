@@ -7,6 +7,8 @@ import { useState, useMemo } from 'react';
 import { Sparkles } from 'lucide-react';
 import { ShareControl, buildBriefingExcerpt } from '../share';
 import { SourceImage } from '../source-image';
+import { briefingSections } from './fiveThings.js'; // R11
+import { sameStory } from '../clustering/index.js';
 
 export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourceList, loadCat, handleTabChange,
   openCustomize, onRead, fetchAISummary, fmtDate, CoverImg, MorningBriefingInline,
@@ -90,29 +92,17 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
           .sort((a,b) => new Date(b.pubDate) - new Date(a.pubDate))
           .slice(0, 2);
         matches.forEach(a => {
+          if (out.some(o => sameStory(o, a))) return; // R11: one story once, even across priority sources
           out.push({...a, _priority: srcName});
-          seen.add(a.title.slice(0,60).toLowerCase().replace(/\s+/g,''));
+          seen.add(a.link);
         });
       });
       return { items: out, seen };
     }, [arts]);
 
-    // Tier 2: per-category top 5, excluding Comedy + dedup against Tier 1
-    const tier2 = useMemo(() => {
-      const out = {};
-      Object.entries(arts).forEach(([cat, list]) => {
-        if (BRIEFING_EXCLUDE_CATS.includes(cat)) return;
-        const headlines = (list || [])
-          .filter(a => {
-            const key = a.title.slice(0,60).toLowerCase().replace(/\s+/g,'');
-            return !tier1.seen.has(key);
-          })
-          .sort((a,b) => new Date(b.pubDate) - new Date(a.pubDate))
-          .slice(0, 5);
-        if (headlines.length > 0) out[cat] = headlines;
-      });
-      return out;
-    }, [arts, tier1.seen]);
+    // Tier 2 (R11): ONE cluster pass across categories, importance-ranked, each story in exactly one
+    // section and never repeating a Tier 1 item (was first-5-by-recency per category).
+    const tier2 = useMemo(() => briefingSections(arts, { exclude: BRIEFING_EXCLUDE_CATS, taken: new Set(tier1.seen) }), [arts, tier1.seen]);
 
     return (
       <div className="page">
