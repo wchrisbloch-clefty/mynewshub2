@@ -40,7 +40,9 @@ async function go(route, w = 1366) {
 const home = await go('general');
 ok(home.scopes > 0, `[home] a Trending surface is present (${home.scopes})`);
 ok(home.stars === 0, `[home] zero ★/☆/✕ glyphs inside Trending (${home.stars})`);
-ok(home.ovf > 0 && home.badOvf === 0, `[home] every ⋯ overflow is ≥44×44 (${home.ovf} buttons, ${home.badOvf} too small)`);
+// R4: in this fixture Home Trending's only row was a podcast episode (now rejected) — every news-tied term
+// is already on the page (J2 dedupe), so 0 rows is correct; the size rule is asserted when rows exist.
+ok(home.badOvf === 0, `[home] every ⋯ overflow is ≥44×44 (${home.ovf} buttons, ${home.badOvf} too small)`);
 ok(home.maxRowH === 0 || home.maxRowH <= 64, `[home] text-only Trending row ≤64 CSS px (max ${home.maxRowH})`);
 if (home.hasRegion) ok(!home.regCapsule, '[home] US/World is an underline tab, not a pill capsule');
 

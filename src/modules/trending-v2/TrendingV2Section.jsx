@@ -6,7 +6,7 @@
 // variant="strip" (Home) or "page" (the full Trending page). Fetches after first paint; no polling.
 import { useEffect, useRef, useState, useCallback } from 'react';
 import './TrendingV2Section.css';
-import { buildTrends, termKey, hnAllowed } from './index.js';
+import { buildTrends, termKey, trendVerdict } from './index.js';
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
 import { outletFamily } from '../ranking/family.js';
@@ -60,9 +60,11 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
       if (t.seeded && t.cat && t.cat !== laneCat) return false;
     }
     if (t && (t.extCount === 1) && (t.signals || []).includes('wikipedia') && !t.matchedKey) return false;
-    // AV.2 J2 (B4): a Hacker News item shows only on AI & Tech, or when ≥3 outlet families carry it.
-    if (!hnAllowed(t, laneCat)) return false;
-    return true;
+    // R4: search-query phrases, off-lane sports on General, and HN items with no news tie never show;
+    // every rejection is listed in the ?debug report (trendingRejected) with its reason.
+    const v = trendVerdict(t, laneCat);
+    if (!v.ok) { try { const W = typeof window !== 'undefined' && window.__dbg; if (W) { const r = (W.trendingRejected = W.trendingRejected || []); if (!r.some(x => x.term === t.term && x.page === (laneCat || 'general'))) r.push({ term: String(t.term).slice(0, 70), page: laneCat || 'general', reason: v.reason }); } } catch { /* debug only */ } }
+    return v.ok;
   };
   const [region, setRegion] = useState(() => ld('tv2_region', 'US'));
   const [lanes, setLanes] = useState(null);           // { in, beyond } or null (loading)

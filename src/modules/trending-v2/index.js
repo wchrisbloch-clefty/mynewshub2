@@ -1,3 +1,4 @@
+import { laneVerdict } from '../lanes/index.js';
 // AJ2: Trending v2 orchestrator. buildTrends() is PURE (combines signal term-lists + feed clusters →
 // ranked, lane-split trends with a why-line each). The hook just fetches signals after first paint and
 // calls it. Thin re-exports; the heavy bits are the lazy engine/signals.
@@ -148,4 +149,19 @@ export function isWikiNoise(term) {
   if (/\(disambiguation\)\s*$/i.test(t)) return true;
   if (/^(Portal|Category|Template|Help|Draft|File|Wikipedia|Special|Module|Talk):/i.test(t)) return true;
   return false;
+}
+// R4 (booth live report Dec 20): one verdict for every Trending row. (1) A raw search query ("jaguars vs
+// texans match player stats") is not a trend; (2) on General/Home the shared lane rules apply to the
+// term + its matched headline, so sports passes only via the sports exceptions (≥8 families / ★ team);
+// (3) a Hacker News item needs a real news tie — a matched cluster carried by ≥2 outlet families.
+const SEARCH_RE = /\b(vs\.?|versus|match player stats|player stats|live score|live stream|odds|predictions?|lineups?|box score|how to watch|where to watch|what channel|tickets|schedule)\b/i;
+export function trendVerdict(t, laneCat) {
+  if (!t) return { ok: false, reason: 'empty' };
+  if (SEARCH_RE.test(String(t.term || ''))) return { ok: false, reason: 'search-query' };
+  if ((t.signals || []).includes('hn') && (t.extCount || 0) <= 1 && !(t.matchedKey && (t.outlets || 0) >= 2)) return { ok: false, reason: 'hn-no-news-tie' };
+  if (!laneCat || laneCat === 'general') {
+    const v = laneVerdict({ title: `${t.term} ${t.matchedTitle || ''}`, cat: t.cat }, 'general', { families: t.outlets || 0 });
+    if (!v.ok) return { ok: false, reason: v.reason };
+  }
+  return { ok: true };
 }
