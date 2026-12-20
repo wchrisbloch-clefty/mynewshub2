@@ -91,6 +91,8 @@ function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props}
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { rankHomeTop, freshTopStories, TOP_FRESH_H } from './modules/top-stories/select';
 import { fiveThings, briefingSections } from './modules/briefing/fiveThings.js'; // R11
+import { dropBadScript } from './modules/title-script/index.js'; // R12
+const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { mergeSameEvent, topicKeyOf } from './modules/top-stories/event.js';
 import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
@@ -6056,7 +6058,7 @@ export default function App() {
       const lateItems=[], slowRep=[];
       for (const [f,r] of m) { const name=sourceLabel(f.name); slowRep.push({ name, cat, fetchMs: r.ms||0, ok: !!(r.items&&r.items.length), via: r.via||'' });
         if (r.items&&r.items.length) { lgcSet(f.name, r.items.map(i=>({...i,source:name}))); for (const i of r.items) if (i.title&&i.link) lateItems.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f)}); } }
-      const fresh=lateItems.filter(a=>!isPromoItem(a)&&!isJunkTitle(a));
+      const fresh=dropBadScript(lateItems.filter(a=>!isPromoItem(a)&&!isJunkTitle(a)), scriptLog()); // R12
       const add=fresh.filter(x=>!have.has(x.link)); for (const x of add) have.add(x.link);
       if (add.length) setPendingNew(p=>({...p,[cat]:[...(p[cat]||[]),...add]}));
       if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.slowFeeds = [...(window.__dbg.slowFeeds||[]).filter(x=>x.cat!==cat), ...slowRep]; } catch {} }
@@ -6098,7 +6100,7 @@ export default function App() {
     results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
     // K3: strip promo/sponsored at the SOURCE so no surface (Top Stories, feed, Houston,
     // State of Play, Across, Briefing, Connections) can ever show them. ?debug=1 tallies.
-    const clean = results.filter(a=>!isPromoItem(a) && !isJunkTitle(a));
+    const clean = dropBadScript(results.filter(a=>!isPromoItem(a) && !isJunkTitle(a)), scriptLog()); // R12: mixed-script titles
     if (DEBUG && typeof window !== 'undefined' && window.__dbg) window.__dbg.promo = (window.__dbg.promo||0) + (results.length - clean.length);
     // ADD-3.3: an image reused across >=3 items is a shared stock/placeholder → treat as missing.
     const rep = repeatedImageUrls(clean); if (rep.size) clean.forEach(a=>{ if(a.img && rep.has(a.img)) a.img=''; });
@@ -6172,7 +6174,7 @@ export default function App() {
       items.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,sourceLabel(f.name)),source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
     }));
     results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
-    const clean = results.filter(a=>!isPromoItem(a)); // K3: background poll is promo-clean too
+    const clean = dropBadScript(results.filter(a=>!isPromoItem(a)), scriptLog()); // K3: background poll is promo-clean too; R12 script
     const rep = repeatedImageUrls(clean); if (rep.size) clean.forEach(a=>{ if(a.img && rep.has(a.img)) a.img=''; }); // ADD-3.3
     return clean;
   },[feeds]);
