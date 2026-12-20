@@ -7,8 +7,8 @@ import './coverage-stack.css';
 import { otherOutlets } from './select.js';
 export { otherOutlets };
 
-export function CoverageStack({ item, relTime, onFull, isAlt, tierLabel }) {
-  const { others, distinct } = otherOutlets(item, { isAlt });
+export function CoverageStack({ item, breadth, relTime, onFull, isAlt, tierLabel }) {
+  const { others, distinct } = otherOutlets(item, { isAlt, breadth });
   if (!others.length) return null;
   return (
     <div className="cov-stack" data-no-swipe>

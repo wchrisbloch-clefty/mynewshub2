@@ -90,8 +90,10 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { rankHomeTop } from './modules/top-stories/select';
-import { mergeSameEvent } from './modules/top-stories/event.js';
-import { importanceScore, whyItMatters as impWhy, pickHero, expandMembers, coreFamilies } from './modules/importance'; // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
+import { mergeSameEvent, topicKeyOf } from './modules/top-stories/event.js';
+import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth } from './modules/importance';
+// R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
+const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, outlets: storyBreadth(a).n } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
@@ -4095,7 +4097,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
   // from the other key is still redundant.
   const sameGroup = (x, y) => x === y || ((x === 'business' || x === 'finance') && (y === 'business' || y === 'finance'));
   // AV.2 B6: "N sources" = outlet families (the J1a count), from the story's real members when known.
-  const srcN = (a) => (a && a._members && a._members.length ? familySet(a._members).size : (a && a._clusterSize) || 0);
+  const srcN = (a) => storyBreadth(a).n; // R7: one breadth per story (same-lane outlet families)
   const showLabel = (a) => {
     if (!a || !a.cat) return false;
     if (pageCat && sameGroup(a.cat, pageCat)) return false;
@@ -4162,10 +4164,10 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
                 {srcN(hero) >= 2 ? ` · ${srcN(hero)} sources` : ''}{/* AV.2 B6: plain "N sources" text — the dot/pip chip style is gone (≤2 chip styles) */}
-                {(() => { const w = impWhy(hero._impParts); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
+                {(() => { const w = impWhy(hero._impParts, hero); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
               </div>
               {/* AI4.1: coverage stack — 2–3 other outlets covering the SAME cluster + Full coverage. */}
-              <CoverageStack item={hero} relTime={fmtDate} isAlt={isAltSource} tierLabel={(t)=>TIER_LABEL[t]||t}
+              <CoverageStack item={hero} breadth={storyBreadth(hero)} relTime={fmtDate} isAlt={isAltSource} tierLabel={(t)=>TIER_LABEL[t]||t}
                 onFull={onFull ? (e)=>{ e && e.stopPropagation && e.stopPropagation(); onFull(hero); } : null}/>
             </div>
           </article>
@@ -4629,6 +4631,7 @@ function FeedPage({ cat, ctx }) {
         }
         // R2 (c): angles of ONE event (the Lutnick Senate Banking hearing showed up as three rows) merge
         // into the highest-importance angle with the COMBINED breadth; the other angles leave Top Stories.
+        const mergedEvents = [];
         for (const g of mergeSameEvent(pool.map(p => ({ key: p.key, title: p.title, pubDate: p.pubDate, members: p._members })))) {
           if (g.keys.length < 2) continue;
           const rows = pool.filter(p => g.keys.includes(p.key)).sort((x, y) => y.importance - x.importance);
@@ -4637,6 +4640,7 @@ function FeedPage({ cat, ctx }) {
           const imp = importanceScore({ title: lead.title, cat: lead.cat, pubDate: lead.pubDate, _clusterMembers: mems }, impCtx);
           Object.assign(lead, { importance: imp.score, _impParts: imp.parts, _members: mems, clusterSize: familySet(mems).size || 1, _angles: rows.slice(1).map(r => r.title) });
           impByKey.set(lead.key, { score: imp.score, parts: imp.parts }); membersByKey.set(lead.key, mems);
+          mergedEvents.push({ lead: lead.title, entity: (g.links[0] || {}).entity || null, topicKey: topicKeyOf(lead.title) || null, links: g.links, memberTitles: rows.map(r => r.title), members: mems.length, families: familySet(mems).size }); // R7
           for (const r of rows.slice(1)) pool.splice(pool.indexOf(r), 1);
         }
         const leadNonGen = catLead && (catLead.cat || 'general') !== 'general' ? 1 : 0;
@@ -4646,7 +4650,7 @@ function FeedPage({ cat, ctx }) {
           const it = byKey.get(k);
           if (it && !used.has(k)) { picks.push({ ...it, cat: it.cat || 'general' }); used.add(k); }
         }
-        if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).importanceOmitted = omittedTop;
+        if (DEBUG && typeof window !== 'undefined') { (window.__dbg = window.__dbg || {}).importanceOmitted = omittedTop; window.__dbg.mergedEvents = mergedEvents; } // R7: mergedEvents[] = every R2c same-event merge
         // U4c: carry each pick's importance score + parts onto the rendered item (the hero/catLead
         // is excluded from the pool, so compute it here) — the why-it-matters chip and the
         // window.__dbg.importance block read `_impParts` off the Top Story items.
@@ -4694,7 +4698,7 @@ function FeedPage({ cat, ctx }) {
         key: storyKey(a),
         title: (a.title || '').slice(0, 70),
         score: a.importance,
-        why: impWhy(a._impParts),
+        why: impWhy(a._impParts, a),
         components: a._impParts || null,
         members: (a._members || []).map(m => ({ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat, opinion: !!m._opinion })),
       }));
