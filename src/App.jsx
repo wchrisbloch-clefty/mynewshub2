@@ -7123,12 +7123,14 @@ export default function App() {
               }}/>}
               {tab==='finance'&&<FinancePage/>}
               {tab==='trending'&&(
+                <div className="page trending-page">{/* R10: same page padding + max-width as every other page */}
                 <Suspense fallback={<TrendRadarSkeleton/>}>
                   <TrendingV2Section variant="page" articles={Object.values(arts).flat()} interests={interests}
                     onFollow={(t)=>{ if(t&&t.term) toggleTopic(t.term); }}
                     onMute={(term)=>setInterestFlag(interestId('topic', term), { muted: true })}
                     onSetInterests={()=>openCustomize('interests')}/>
                 </Suspense>
+                </div>
               )}
               {tab==='radar'&&(
                 <Suspense fallback={<TrendRadarSkeleton/>}>

@@ -38,13 +38,25 @@ function entitiesOf(title) {
   return out;
 }
 
+// R10: every Sports Trending row needs a one-line REASON (live: bare "Miami", "Iowa", "Texas Tech",
+// "Texas"). The reason is the newest headline carrying the entity, clipped at a word boundary; a row
+// with no usable reason is dropped.
+export function reasonLine(title, max = 64) {
+  let t = String(title || '').replace(/\s+[-–|]\s+[^-–|]{2,40}$/, '').replace(/\s+/g, ' ').trim(); // drop a " - Publisher" tail
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max); const sp = cut.lastIndexOf(' ');
+  return (sp > 24 ? cut.slice(0, sp) : cut).replace(/[,:;\s-]+$/, '') + '…';
+}
 export function rankTrendingEntities(items, { max = 6 } = {}) {
   const freq = new Map();
+  const newest = new Map(); // entity → { t, title }
   for (const a of items || []) {
     const seen = new Set(); // one story contributes an entity at most once
+    const ts = new Date(a && a.pubDate).getTime() || 0;
     for (const e of entitiesOf((a && a.title) || '')) {
       if (seen.has(e)) continue; seen.add(e);
       freq.set(e, (freq.get(e) || 0) + 1);
+      const cur = newest.get(e); if (!cur || ts > cur.t) newest.set(e, { t: ts, title: a.title });
     }
   }
   const ranked = [...freq.entries()]
@@ -54,5 +66,6 @@ export function rankTrendingEntities(items, { max = 6 } = {}) {
   const top = ranked.length ? ranked[0][1] : 1;
   // Title-case the display label from the normalized key.
   const tc = s => s.replace(/\b\w/g, c => c.toUpperCase());
-  return ranked.map(([e, n]) => ({ term: tc(e), key: e, count: n, weight: Math.max(0.12, n / top) }));
+  return ranked.map(([e, n]) => ({ term: tc(e), key: e, count: n, weight: Math.max(0.12, n / top), reason: reasonLine((newest.get(e) || {}).title) }))
+    .filter((r) => r.reason && r.reason.toLowerCase() !== r.key); // R10: a bare word with no reason is dropped
 }
