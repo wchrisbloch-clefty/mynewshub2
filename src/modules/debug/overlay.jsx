@@ -80,6 +80,7 @@ export function buildDeviceReport() {
       r.queueMsByCategory = W.queueMsByCategory || null;
       r.categoryFirstPaintMs = W.categoryFirstPaintMs || null;
       r.slowFeeds = W.slowFeeds || [];
+      r.trendingRejected = W.trendingRejected || [];
     } catch (e) { r.reportTruthError = String(e); }
     // AQ1: the last 20 REAL events on the More toggle/menu (+ an open-geom snapshot) — copyable even
     // when the menu never shows, so an iPad failure is diagnosable from the report alone.
