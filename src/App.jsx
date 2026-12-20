@@ -985,11 +985,11 @@ async function fetchRSS(url, fallbackUrl, mergeFallbackUrl) {
 }
 // AN6: batched category load — orchestration lives in the lazy feed-fetch chunk (out of the
 // initial bundle); this is a thin wrapper that supplies the proxy GET + batch POST fetchers.
-async function fetchFeedsBatched(feeds, section) {
+async function fetchFeedsBatched(feeds, section, onLate = null) {
   if (!await ensureFeedFetch()) return new Map();
   // B7: hnrss runs in its own 1.5s-capped batch; on a miss Hacker News comes from the Firebase API.
   const fetchJson = u => fetchWithTimeout(u, 1500).then(r => (r && r.ok ? r.json() : null)).catch(() => null);
-  return _ff.loadFeeds(feeds, { doFetch: _doFetch, batch: _batch, gnews: _ff.gnewsFallback, section, hnFallback: () => _ff.hnFirebaseItems(fetchJson) });
+  return _ff.loadFeeds(feeds, { doFetch: _doFetch, batch: _batch, gnews: _ff.gnewsFallback, section, onLate, hnFallback: () => _ff.hnFirebaseItems(fetchJson) });
 }
 
 // ─── FORMATTERS ───────────────────────────────────────────────────────────────
@@ -6036,17 +6036,29 @@ export default function App() {
     const onAll=(feeds[cat]||[]).filter(f=>f.on);
     const on=onAll.filter(f=>!negSkip(f.name));
     const t0=Date.now();
-    const byFeed=await fetchFeedsBatched(on, cat);
+    // R3: slow-lane feeds (hnrss + hosts observed >2 s) merge in AFTER first paint as staged "↑ N new"
+    // items (no reorder). If they land before this load commits, they wait for the commit.
+    let committed=false, lateBuf=null, have=new Set();
+    const applyLate=(m)=>{
+      const lateItems=[], slowRep=[];
+      for (const [f,r] of m) { const name=sourceLabel(f.name); slowRep.push({ name, cat, fetchMs: r.ms||0, ok: !!(r.items&&r.items.length), via: r.via||'' });
+        if (r.items&&r.items.length) { lgcSet(f.name, r.items.map(i=>({...i,source:name}))); for (const i of r.items) if (i.title&&i.link) lateItems.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f)}); } }
+      const fresh=lateItems.filter(a=>!isPromoItem(a)&&!isJunkTitle(a));
+      const add=fresh.filter(x=>!have.has(x.link)); for (const x of add) have.add(x.link);
+      if (add.length) setPendingNew(p=>({...p,[cat]:[...(p[cat]||[]),...add]}));
+      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.slowFeeds = [...(window.__dbg.slowFeeds||[]).filter(x=>x.cat!==cat), ...slowRep]; } catch {} }
+    };
+    const byFeed=await fetchFeedsBatched(on, cat, (m)=>{ if (committed) applyLate(m); else lateBuf=m; });
     const ms=Date.now()-t0;
     onAll.forEach(f=>{
       const name=sourceLabel(f.name);
       const skipped=!on.includes(f);
-      const {items=[],status,reason,usedFallback,ms:fetchMs=0}=skipped?{}:(byFeed.get(f)||{});
+      const {items=[],status,reason,usedFallback,pending,ms:fetchMs=0}=skipped?{}:(byFeed.get(f)||{});
       const okFresh=items.length>0;
       // AQ2: a transient empty reuses the last-good cache so the source is not blanked.
       let used=items, stale=false, lgcAge=null;
       if (okFresh) { lgcSet(f.name, items.map(i=>({...i,source:name}))); negClear(f.name); note429(f.name, false); }
-      else { const c=lgcGet(f.name); if (c) { used=c.v; stale=true; lgcAge=Math.round((Date.now()-c.at)/60000); } if (!skipped) { const is429 = status===429 || reason==='http-429'; note429(f.name, is429); negBump(f.name, is429 ? (hostBackoffMs(f.url)||15*60e3) : 0); } }
+      else { const c=lgcGet(f.name); if (c) { used=c.v; stale=true; lgcAge=Math.round((Date.now()-c.at)/60000); } if (!skipped && !pending) { const is429 = status===429 || reason==='http-429'; note429(f.name, is429); negBump(f.name, is429 ? (hostBackoffMs(f.url)||15*60e3) : 0); } }
       const ok=used.length>0;
       hUpdates[f.name]=okFresh?(ms<4000?'green':'yellow'):(stale?'yellow':'red');
       const rc=skipped?'skipped':(reason||(okFresh?'':'empty'));
@@ -6082,6 +6094,9 @@ export default function App() {
     setArts(a=>({...a,[cat]:clean}));
     setPendingNew(p=>({...p,[cat]:[]}));   // fresh load supersedes any staged items
     setLastUpdated(prev => ({...prev, [cat]: Date.now()}));
+    have=new Set(clean.map(x=>x.link)); committed=true; if (lateBuf) applyLate(lateBuf);
+    // R3: first paint of this category = when its fast feeds landed (slow lane excluded).
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; (window.__dbg.categoryFirstPaintMs = window.__dbg.categoryFirstPaintMs || {})[cat] = Date.now()-t0; } catch {} }
     setLoading(l=>({...l,[cat]:false}));
     // AQ4: AFTER paint, enrich up to 10 image-less items with og:image (skip gnews redirect links).
     // Split the image-less items into "gnews-fallback" vs "feed had no image" for the ?debug report.

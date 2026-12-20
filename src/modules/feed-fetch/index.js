@@ -110,7 +110,23 @@ export async function fetchFallbackOnly(url, { fallbackUrl, mergeFallbackUrl, gn
 // against a 1.5s cap and run IN PARALLEL with the category's batches; if it misses the cap, Hacker News
 // comes from the Firebase API the app already calls for Trending (`hnFallback`).
 const SLOW_FEED_RE = /hnrss\.org/i;
-export const isSlowFeed = f => SLOW_FEED_RE.test(String((f && f.url) || ''));
+// R3: hosts OBSERVED slow (a fetch >2 s) join the slow lane on later loads — learned, never a URL list.
+// Session memory + localStorage (7 days), both optional.
+const SLOW_KEY = 'mnh_slow_hosts_v1';
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+let learned = null;
+function slowHosts() {
+  if (learned) return learned;
+  learned = new Map();
+  try { const o = JSON.parse(localStorage.getItem(SLOW_KEY) || '{}'); for (const [h, at] of Object.entries(o)) if (Date.now() - at < 7 * 864e5) learned.set(h, at); } catch { /* no storage */ }
+  return learned;
+}
+export function learnSlowHost(url, ms) {
+  const h = hostOf(url); if (!h || !(ms > 2000)) return;
+  slowHosts().set(h, Date.now());
+  try { localStorage.setItem(SLOW_KEY, JSON.stringify(Object.fromEntries(slowHosts()))); } catch { /* no storage */ }
+}
+export const isSlowFeed = f => { const u = String((f && f.url) || ''); return SLOW_FEED_RE.test(u) || slowHosts().has(hostOf(u)); };
 const capped = (p, ms) => Promise.race([p, new Promise(res => setTimeout(() => res(null), ms))]);
 // Hacker News front page from the Firebase API (top stories → items), as feed items. Pure over fetchJson.
 export async function hnFirebaseItems(fetchJson, { limit = 20 } = {}) {
@@ -123,29 +139,37 @@ export async function hnFirebaseItems(fetchJson, { limit = 20 } = {}) {
   }));
 }
 
-export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCapMs = 1500, hnFallback = null } = {}) {
+export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCapMs = 1500, hnFallback = null, onLate = null } = {}) {
   const out = new Map();
   const sec = fcSection(section);
   const slowFeeds = batch ? (feeds || []).filter(f => !f.mergeFallbackUrl && isSlowFeed(f)) : [];
   const t0 = Date.now();
-  const slowP = slowFeeds.length ? capped(batch(slowFeeds.map(f => f.url)), slowCapMs) : Promise.resolve(null);
+  // R3: with onLate the slow lane is NOT capped and NOT awaited — the category paints from its fast
+  // feeds and the slow ones merge in later (the "↑ N new" pill). Without onLate: B7 behaviour.
+  const slowRaw = slowFeeds.length ? batch(slowFeeds.map(f => f.url)) : Promise.resolve(null);
+  const slowP = onLate ? slowRaw : capped(slowRaw, slowCapMs);
   const simple = (feeds || []).filter(f => !f.mergeFallbackUrl && !slowFeeds.includes(f));
   const complex = (feeds || []).filter(f => f.mergeFallbackUrl);
   const per = f => fetchWithFallback(f.url, { fallbackUrl: f.fallbackUrl, mergeFallbackUrl: f.mergeFallbackUrl, gnews, doFetch });
   if (!batch) { await Promise.all((feeds || []).map(async f => out.set(f, await per(f)))); return out; }
+  // R3: thin-MERGE feeds run IN PARALLEL with the batches (they used to start only after both passes,
+  // so VentureBeat's queueMs was the whole batch time).
+  if (sec) sec.singleGets += complex.length;
+  const complexP = Promise.all(complex.map(async f => out.set(f, await per(f))));
 
-  // PASS 1 — primaries, batched.
+  // PASS 1 — primaries, batched (chunks in parallel).
   const empties = []; // feeds whose primary returned nothing → candidates for a fallback
-  for (let i = 0; i < simple.length; i += 12) {
-    const chunk = simple.slice(i, i + 12);
+  const chunks1 = []; for (let i = 0; i < simple.length; i += 12) chunks1.push(simple.slice(i, i + 12));
+  await Promise.all(chunks1.map(async chunk => {
     if (sec) sec.batchPosts++;
     const res = await batch(chunk.map(f => f.url));
     chunk.forEach(f => {
       const r = res && res.get(f.url);
+      if (r && r.ms) learnSlowHost(f.url, r.ms);
       if (r && r.items && r.items.length) out.set(f, { items: r.items, status: r.status || 200, usedFallback: false, reason: '', ms: (r && r.ms) || 0 });
       else empties.push({ f, primaryStatus: (r && r.status) || 0, primaryErr: (r && r.error) || '', primaryMs: (r && r.ms) || 0 });
     });
-  }
+  }));
 
   // PASS 2 — AP2: batch the fallbacks for the empties (never re-fetch a primary).
   const withFb = [], withoutFb = [];
@@ -155,8 +179,8 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCap
   }
   withoutFb.forEach(e => out.set(e.f, { items: [], status: e.primaryStatus, usedFallback: false, reason: reasonCode(e.primaryStatus, e.primaryErr), ms: e.primaryMs }));
   const gstat = fcStats();
-  for (let i = 0; i < withFb.length; i += 12) {
-    const chunk = withFb.slice(i, i + 12);
+  const chunks2 = []; for (let i = 0; i < withFb.length; i += 12) chunks2.push(withFb.slice(i, i + 12));
+  await Promise.all(chunks2.map(async chunk => {
     if (sec) { sec.batchPosts++; sec.fallbacks += chunk.length; }
     if (gstat) gstat.fallbacks += chunk.length; // global fallback-feed count (POSTs are counted in makeBatchFetch)
     const res = await batch(chunk.map(e => e.fb));
@@ -165,24 +189,27 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCap
       if (r && r.items && r.items.length) out.set(e.f, { items: r.items, status: 200, usedFallback: true, via: 'Google News', reason: '', ms: (e.primaryMs || 0) + ((r && r.ms) || 0) });
       else out.set(e.f, { items: [], status: e.primaryStatus, usedFallback: true, reason: reasonCode(e.primaryStatus, e.primaryErr), ms: (e.primaryMs || 0) + ((r && r.ms) || 0) });
     });
-  }
+  }));
+  await complexP;
 
-  // thin-MERGE feeds keep the per-feed merge path (few per category).
-  if (sec) sec.singleGets += complex.length;
-  await Promise.all(complex.map(async f => out.set(f, await per(f))));
-  // B7: the slow batch (already resolved — it ran in parallel, capped at slowCapMs).
-  if (slowFeeds.length) {
+  const settleSlow = async (target) => {
     const res = await slowP;
     for (const f of slowFeeds) {
       const r = res && res.get(f.url);
-      if (r && r.items && r.items.length) { out.set(f, { items: r.items, status: r.status || 200, usedFallback: false, reason: '', ms: (r && r.ms) || (Date.now() - t0) }); continue; }
+      if (r && r.ms) learnSlowHost(f.url, r.ms);
+      if (r && r.items && r.items.length) { target.set(f, { items: r.items, status: r.status || 200, usedFallback: false, reason: '', ms: (r && r.ms) || (Date.now() - t0) }); continue; }
       let items = [];
       if (hnFallback && /hnrss\.org/i.test(f.url)) { try { items = (await capped(hnFallback(), slowCapMs)) || []; } catch { items = []; } }
-      out.set(f, items.length
+      target.set(f, items.length
         ? { items, status: 200, usedFallback: true, via: 'Hacker News API', reason: '', ms: Date.now() - t0 }
         : { items: [], status: (r && r.status) || 0, usedFallback: !!hnFallback, reason: res ? reasonCode((r && r.status) || 0, (r && r.error) || '') : 'slow-cap', ms: Date.now() - t0 });
     }
-  }
+    return target;
+  };
+  if (slowFeeds.length && onLate) {
+    for (const f of slowFeeds) out.set(f, { items: [], status: 0, pending: true, usedFallback: false, reason: 'pending-late', ms: 0 });
+    settleSlow(new Map()).then(m => { try { onLate(m); } catch { /* caller */ } }, () => {});
+  } else if (slowFeeds.length) await settleSlow(out);
   return out;
 }
 
