@@ -3607,3 +3607,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
   input.sources-search{min-height:44px;}
 }
 @media(any-pointer:coarse){ .trending-follow{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;} } /* B8: same as the phone rule — every touch iPad width */
+/* C2: confirmation ladder — an accent TEXT label (no chip: no fill, border or pill). Confirmed carries the
+   accent; Developing / Single source read at meta weight in the surrounding meta colour. */
+.ladder{font-weight:600;}
+.ladder-confirmed{color:var(--accent);}
