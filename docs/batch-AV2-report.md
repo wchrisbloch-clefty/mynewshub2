@@ -208,3 +208,5 @@ Base `main` @ `00f2b93` (booth: B8 live, 0 runtime errors / 6 h). Booth live rep
 - **R34 #278 DONE (MOCKED, report only).** `rivalDelta.missing[].why` ∈ not-ingested / older-than-window / dropped:<rule> / merged-into:<title> / other-lane / ranked-below-slot; `refEmpty` when the reference feed is empty. JS 164,064 (+87 B). Sweep 400/400. **Next: full browser suite checkpoint, then C2.**
 
 **R34 CHECKPOINT — full browser suite on main `1a290e4`: 50/13 = exactly the known 13.** Non-browser 122/0, JS 164,055 B gz9 (cap 179,617), `ls api` 12. Next: C2 (wip/c2).
+
+- **C2 #281 DONE (MOCKED).** Ladder Single source → Developing → Confirmed (≥3 core families incl. ≥1 wire; rank.js + provenance WIRE_SOURCES) replaces the count on the hero, Top Stories rows, Top Headlines rows and multi-outlet cards; count kept in `data-outlets` (labelCounts reads it). Official OFF (`OFFICIAL_ENABLED=false`, never inferred). Accent text label, no chip. JS 164,390 (+335 B). 46 browser tests → known-13 only (diffed); sweep 400/400. **Next: C3.**
