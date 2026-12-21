@@ -36,7 +36,7 @@
 //  • Storage v25a_ → v25b_, migration from v25a/v24/v23/v22
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment, lazy, Suspense } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment, lazy, Suspense, startTransition } from 'react';
 import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (escapes .nav-tabs overflow:hidden clip)
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
 import { clusterStories, laneMixDetail, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
@@ -1703,6 +1703,13 @@ const OG_HOSTNEG_KEY = SK + 'og_hostneg';
 function _ogHostNeg() { try { return JSON.parse(localStorage.getItem(OG_HOSTNEG_KEY) || '{}') || {}; } catch { return {}; } }
 function ogHostNegBad(host) { if (!host) return false; const m = _ogHostNeg()[host]; return !!(m && m.n >= 3 && Date.now() - m.at < 24 * 3600e3); }
 function ogHostNegMark(host) { if (!host) return; try { const m = _ogHostNeg(); const cur = m[host] && Date.now() - m[host].at < 24 * 3600e3 ? m[host] : { n: 0 }; m[host] = { n: cur.n + 1, at: Date.now() }; localStorage.setItem(OG_HOSTNEG_KEY, JSON.stringify(m)); } catch {} }
+// R39: the first More tap on Home competed with the og-enrichment pool (fetch + JSON + setArts re-render
+// of the whole feed). While the menu is opening, the pool YIELDS (workers wait between links) and its
+// result commit is a non-urgent transition, so the menu's own update paints first. No new dependency.
+const MENU_YIELD_MS = 1200;
+function pauseEnrichForMenu() { try { window.__menuYieldUntil = Date.now() + MENU_YIELD_MS; // separate from S3.3's skip flag: a menu tap DEFERS enrichment, never cancels it
+   window.__dbg && ((window.__dbg.menuYield = window.__dbg.menuYield || { count: 0 }).count++); } catch {} }
+async function waitEnrichUnpaused() { try { while (typeof window !== 'undefined' && (window.__menuYieldUntil > Date.now() || window.__pauseEnrich > Date.now())) await new Promise(r => setTimeout(r, 100)); } catch {} }
 async function enrichImage(link) {
   if (!link || !/^https:\/\//i.test(link)) return { img: '', reason: 'insecure' };
   if (OG_BAD_HOST.test(_ogHost(link))) { ogNoteCached(); return { img: '', reason: 'gnews-skip' }; }
@@ -3440,7 +3447,8 @@ function PriorityNav({ tab, onPick, labels, classes }) {
         <button ref={moreBtnRef} className={`nav-tab nav-more-btn ${activeInMore?'active':''}`}
           aria-haspopup="menu" aria-expanded={menuOpen} aria-controls="nav-more-menu"
           onPointerEnter={()=>moreItems.forEach(prefetchPage)} onFocus={()=>moreItems.forEach(prefetchPage)}
-          onClick={()=>{ markInteraction('more.open'); setMenuOpen(o=>{
+          onPointerDown={pauseEnrichForMenu}
+          onClick={()=>{ pauseEnrichForMenu(); markInteraction('more.open'); setMenuOpen(o=>{
             const next = !o;
             if (next) { const b = moreBtnRef.current; if (b) { const r = b.getBoundingClientRect(); setMenuPos({ top: Math.round(r.bottom + 2), right: Math.round(Math.max(8, window.innerWidth - r.right)) }); }
               // V3.2: on OPEN, idle-prefetch the destination chunks (Trending/Radar included). Hover already
@@ -6224,11 +6232,11 @@ export default function App() {
         // or the More menu; each result carries a reason for the histogram.
         const POOL = 4; let idx = 0; const out = [];
         const _qStart = (typeof performance !== 'undefined' ? performance.now() : Date.now()); // V4: enrich-queue timing
-        const worker = async () => { while (idx < toEnrich.length) { const a = toEnrich[idx++]; const r = await enrichImage(a.link); out.push({ link: a.link, ...r }); } };
-        Promise.all(Array.from({ length: Math.min(POOL, toEnrich.length) }, worker)).then(() => {
+        const worker = async () => { while (idx < toEnrich.length) { await waitEnrichUnpaused(); const a = toEnrich[idx++]; const r = await enrichImage(a.link); out.push({ link: a.link, ...r }); } }; // R39: yield to an opening menu
+        Promise.all(Array.from({ length: Math.min(POOL, toEnrich.length) }, worker)).then(waitEnrichUnpaused).then(() => {
           const map = {}; let got = 0; const hist = {};
           for (const r of out) { hist[r.reason] = (hist[r.reason] || 0) + 1; if (r.img) { map[r.link] = r.img; got++; } }
-          if (got) setArts(prev => ({ ...prev, [cat]: (prev[cat] || []).map(x => (map[x.link] && !hasUsableImage(x.img)) ? { ...x, img: map[x.link] } : x) }));
+          if (got) startTransition(() => setArts(prev => ({ ...prev, [cat]: (prev[cat] || []).map(x => (map[x.link] && !hasUsableImage(x.img)) ? { ...x, img: map[x.link] } : x) }))); // R39: non-urgent
           if (DEBUG && typeof window !== 'undefined' && window.__dbg && window.__dbg.images && window.__dbg.images[cat]) {
             const im = window.__dbg.images[cat]; im.enriched = got; im.failed = out.length - got; im.reasonHistogram = hist;
             // AR4.4: enriched images now exist in the feed — reflect them in the imagesInFeed total.
