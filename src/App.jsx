@@ -4804,6 +4804,11 @@ function FeedPage({ cat, ctx }) {
     // V4: breakingRendered = exactly the rows this page shows in the Breaking strip (vs breakingRaw,
     // the global qualified pool). `macro` flags market stories so the booth can confirm a dominant day
     // actually surfaced one; marketActive echoes the dominance trigger that drove the V2.2 injection.
+    // C1: rivalDelta — the reference feed's top 10 (by feed order) vs our Top Stories + Top Headlines,
+    // matched by cluster. DEBUG-only, lazy chunk, no new fetches.
+    useEffect(() => { if (!DEBUG || typeof window === 'undefined') return; let live = true;
+      import('./modules/rival-delta/index.js').then(m => { if (!live) return; try { (window.__dbg = window.__dbg || {}).rivalDelta = m.rivalDelta({ cat: isHome ? 'general' : cat, items: arts[isHome ? 'general' : cat] || [], ours: [...topStoryItems, ...topHeadlines.map(r => ({ ...(r.item || {}), title: r.title }))] }); } catch {} }).catch(() => {});
+      return () => { live = false; }; }, [cat, isHome, arts, topStoryItems, topHeadlines]);
     useEffect(() => { if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {};
       const MR = /\b(s&p|nasdaq|dow|fed|federal reserve|rate (?:hike|cut)|interest rate|inflation|cpi|tariff|oil price|gas price|recession|yields?|stocks?|wall street|jerome powell)\b/i;
       window.__dbg.breakingRendered = { cat, marketActive: !!mkt.active, rows: topHeadlines.filter(r => r.breaking).map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, why: r.why, macro: MR.test(r.title || '') })) };
@@ -6124,7 +6129,7 @@ export default function App() {
       const st = sourceStatus({ okFresh, stale, skipped, reason, status });
       srcDbg.push({ id:f.url, name, category:cat, status: st, reason: stale?`stale(${lgcAge}m)`:rc, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
       if (DEBUG && typeof window !== 'undefined' && (st === 'quiet' || st === 'down')) { try { window.__dbg = window.__dbg || {}; const q = (window.__dbg.quietSources = window.__dbg.quietSources || {}); const e = q[name] || { quiet: 0, down: 0, cat }; e[st]++; q[name] = e; } catch {} }
-      used.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined});});
+      used.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined,_feedName:f.name,_feedPos:ix});}); // C1: feed ORDER (rivalDelta's reference top-10)
     });
     // AQ5: a trailing " - X" / " | X" that repeats on ≥3 items in this set is a publisher/section tag
     // the per-item rule missed (host blocked, GNews <source> differs) — strip it across the board.
