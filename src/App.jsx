@@ -42,7 +42,7 @@ import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (
 import { clusterStories, laneMixDetail, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinion';
 import { ogBudgetTake, ogBudgetState, ogNoteCached, OG_BUDGET_MAX as OG_BUDGET_MAX_ } from './modules/og-budget';
-import { sourceStatus } from './modules/source-health/status';
+import { sourceStatus, unavailableCount } from './modules/source-health/status';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 // AV.2 B6: CoveragePips retired (plain "N sources" text — ≤2 chip styles)
 import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/wx.js'; // AL1/AN1: one weather fetch + header-band glyph
@@ -89,7 +89,7 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { rankHomeTop, freshTopStories, TOP_FRESH_H } from './modules/top-stories/select';
-import { fiveThings, briefingSections } from './modules/briefing/fiveThings.js'; // R11
+import { fiveThings, briefingSections, briefingAutoPlan } from './modules/briefing/fiveThings.js'; // R11, R21
 import { dropBadScript } from './modules/title-script/index.js'; // R12
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
@@ -2165,8 +2165,12 @@ function MorningBriefingInline({arts, excludeCats}) {
     return { body: paragraphs.join(' '), bullets: bulletLines.slice(0, 5) };
   };
 
-  const generate = useCallback(async () => {
+  const generate = useCallback(async (trigger = 'manual') => {
     setLoading(true); setError('');
+    // R21 (c): an attempt row exists the moment generation STARTS (updated when it ends) — a browser that
+    // gives up mid-request still leaves a record; briefingAi was null on a stale open.
+    const _startedAt = Date.now();
+    if (DEBUG && typeof window !== 'undefined') { try { (window.__dbg = window.__dbg || {}).briefingAi = { ok: null, status: 'running', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), attempts: [], skipped: null }; } catch {} }
 
     // ── TIER 1: Priority briefing sources (Axios, Morning Brew, Morning Wire, Bloomberg) ──
     // Pull the latest 1-2 articles from each priority source. These are
@@ -2249,7 +2253,7 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
     }
     // R11: the report says WHY the AI briefing is unavailable — per-provider reason/status/model from
     // /api/summarize's cascade (no keys: the server never echoes them). 'no-key' everywhere = env var.
-    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })), droppedSentences }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })), droppedSentences, status: 'done', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), skipped: null }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
     setLoading(false);
   }, [arts, dateStr]);
 
@@ -2261,11 +2265,13 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
     try {
       const today = new Date().toDateString();
       const c = ld('briefingCache', null);
-      if (c && c.date === today) { setBody(c.body || ''); setBullets(c.bullets || []); setTs(c.ts || null); return; }
-      if (ld('briefingAutoTried', '') !== today) {
-        sv('briefingAutoTried', today);                 // mark BEFORE the request → at most once/day
-        generate();                                      // single request, respects the existing cost guard
-      }
+      // R21 (c): the page promises "regenerates when stale (90+ min) each time you open it" — keep it.
+      // An auto attempt is rate-limited to one per 90 min (a failing provider can't re-spend on every
+      // open); whenever no attempt starts, briefingAi.skipped says why.
+      const plan = briefingAutoPlan({ cache: c, today, now: Date.now(), lastAutoAt: Number(ld('briefingAutoAt', 0)) || 0 });
+      if (c && c.date === today) { setBody(c.body || ''); setBullets(c.bullets || []); setTs(c.ts || null); }
+      if (plan.run) { sv('briefingAutoAt', Date.now()); generate('auto'); }
+      else if (DEBUG && typeof window !== 'undefined') { try { (window.__dbg = window.__dbg || {}).briefingAi = { ok: null, status: 'skipped', skipped: { reason: plan.reason }, attempts: [] }; } catch {} }
     } catch {}
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2288,7 +2294,7 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
           {tsLabel && (
             <span className="briefing-inline-ts">
               <span className={`briefing-inline-ts-dot ${tsLabel.stale?'stale':''}`}/>
-              Updated {tsLabel.text}
+              Briefing generated {tsLabel.text === 'Just now' ? 'just now' : tsLabel.text}
             </span>
           )}
         </div>
@@ -3293,7 +3299,7 @@ function TrendRadarSkeleton() {
 // page header (never floating). Tapping calls onRefresh for that page only and the
 // stamp updates. Renders whenever onRefresh is given — even before the first stamp
 // (shows "Refresh") — so every page carries the control. Green dot ≤10m, amber after.
-function LastUpdated({ timestamp, onRefresh }) {
+function LastUpdated({ timestamp, onRefresh, what = null }) {
   if (!timestamp && !onRefresh) return null;
   const ageMin = timestamp ? (Date.now() - timestamp) / 60000 : null;
   const stale = ageMin != null && ageMin > 10;
@@ -3302,6 +3308,7 @@ function LastUpdated({ timestamp, onRefresh }) {
     if (ageMin < 1) label = 'Updated just now';
     else if (ageMin < 60) label = `Updated ${Math.floor(ageMin)}m ago`;
     else label = `Updated ${Math.floor(ageMin/60)}h ago`;
+    if (what) label = `${what} ${label.charAt(0).toLowerCase()}${label.slice(1)}`; // R21 (c): say WHAT it times
   }
   return (
     <button type="button" className="last-updated" onClick={onRefresh} disabled={!onRefresh}
@@ -4350,7 +4357,7 @@ function FeedPage({ cat, ctx }) {
     // AR3: a retired (chronic-dead) feed that is failing shows as 'retired', not 'down', so the
     // "N unavailable" count (which counts only 'down') excludes it; a retired feed that is actually
     // returning items still shows 'ok'. CB clears a host from RETIRED once its feed is fixed.
-    const srcRows = useMemo(() => (feeds[cat]||[]).filter(f=>f.on).map(f=>{ const h=feedHealth[f.name]||{}; const retired=isRetiredFeed(f.url)||is429Retired(f.name); const status=h.ok?(h.stale?'stale':'ok'):(retired?'retired':'down'); return { name: sourceLabel(f.name), feedName: f.name, reason: status==='retired'?(is429Retired(f.name)?'rate-limited':'retired'):(h.reason||'empty'), status }; }).filter(s=>s.status!=='ok'), [feeds, cat, feedHealth]);
+    const srcRows = useMemo(() => (feeds[cat]||[]).filter(f=>f.on).map(f=>{ const h=feedHealth[f.name]||{}; const retired=isRetiredFeed(f.url)||is429Retired(f.name); const status=h.ok?(h.stale?'stale':'ok'):(retired?'retired':sourceStatus({ reason: h.reason, status: h.status })); /* R21 (b): quiet (reachable, nothing new) ≠ down */ return { name: sourceLabel(f.name), feedName: f.name, reason: status==='retired'?(is429Retired(f.name)?'rate-limited':'retired'):(h.reason||'empty'), status }; }).filter(s=>s.status!=='ok'), [feeds, cat, feedHealth]);
     const retryAll = () => { (feeds[cat]||[]).forEach(f=>negClear(f.name)); loadCat(cat); };
     const retrySource = (s) => { if (s && s.feedName) negClear(s.feedName); loadCat(cat); };
     // Business + Energy merged into one category with All / Business / Energy filter pills.
@@ -5215,7 +5222,8 @@ function FeedPage({ cat, ctx }) {
               <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
                 {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('.snap-card[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}><span className="new-since-dot" aria-hidden="true"/>{newSince.count} new since {newSince.label}</button>}
                 {(() => {
-                  const down = srcRows.filter(s=>s.status==='down').length;
+                  // R21 (b): "unavailable" counts DOWN + STALE only — a quiet source (Watcher Guru) is not down.
+                  const down = unavailableCount(srcRows);
                   return down>0 ? <button className="feed-degraded" title="Some sources failed to load — tap for details" onClick={()=>setSrcSheet(true)}>{down} source{down===1?'':'s'} unavailable</button> : null;
                 })()}
                 <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
