@@ -11,7 +11,7 @@
 // cluster has ≥6 core outlets.
 import { clusterStories } from '../clustering/index.js';
 import { isHardNewsTitle, isOpinionOrAnalysis, hasStrongTerm, isPromoItem, isJunkTitle } from '../breaking/index.js';
-import { importanceScore, LISTICLE_RE, BUY_RE, ADVICE_RE } from '../importance/index.js';
+import { importanceScore, clusterBreadth, LISTICLE_RE, BUY_RE, ADVICE_RE } from '../importance/index.js';
 import { outletFamily } from '../ranking/family.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 
@@ -67,7 +67,7 @@ export function selectTopHeadlines(items, opts = {}) {
       if (isCore(m.source)) core.add(s);
       if (t > freshest) freshest = t;
     }
-    const outlets = srcFirst.size || 1;
+    const outlets = clusterBreadth(members, { category: c.cat, repTitle: c.title }).n || 1; // R15: the ONE breadth function
     const ageMin = Math.max(0, Math.round((now - freshest) / 60000));
     // A headline is corroborated: ≥2 distinct outlets (a lone post stays in Latest).
     // AV.2 J2 (D5): on a thin CATEGORY lane (Energy trade press is mostly single-outlet) a lone outlet

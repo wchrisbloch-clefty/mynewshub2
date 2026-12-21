@@ -1,0 +1,17 @@
+// R15: one breadth number, audited. Every place a story's outlet count surfaces in the report —
+// importance[].components.outlets, breaking[].detail.outlets, and the numbers painted on the card
+// (labelCounts rows) — is matched by title and compared. `disagreements` must be 0. Pure.
+const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+export function labelAgreement({ importance = [], breaking = [], rendered = [] } = {}) {
+  const by = new Map();
+  const add = (title, where, n) => {
+    if (!Number.isFinite(n)) return; const k = norm(title); if (!k) return;
+    const e = by.get(k) || { title: String(title).slice(0, 60), counts: {} }; e.counts[where] = n; by.set(k, e);
+  };
+  for (const r of importance || []) add(r && r.title, 'importance', r && r.components && r.components.outlets);
+  for (const b of breaking || []) add(b && b.title, 'breaking', b && b.detail && b.detail.outlets);
+  // a card label with "N sources/outlets": every number on it is the card's claim (R7 keeps them equal)
+  for (const c of rendered || []) for (const n of (c && c.numbers) || []) add(c.title, 'label', n);
+  const detail = [...by.values()].filter(e => Object.keys(e.counts).length > 1 && new Set(Object.values(e.counts)).size > 1);
+  return { disagreements: detail.length, detail };
+}

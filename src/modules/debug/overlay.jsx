@@ -4,6 +4,7 @@
 // that every normal pageview downloads. The light counters (DEBUG, dbg, dbgRender…) stay in ./index,
 // eagerly loaded, because they are called synchronously in render paths.
 import { useEffect, useRef, useState } from 'react';
+import { labelAgreement } from './label-agree.js'; // R15
 import { dbg } from './index';
 import { imagesNoteOf, imageRejectsOf, paintedHero, heroKindOf } from './imageReport.js'; // R5, R13
 import { getArticleText, articleTextSessionSummary } from '../extractor';
@@ -155,6 +156,11 @@ export function buildDeviceReport() {
         const nums = [...(el.textContent || '').matchAll(/(\d+)\s+(sources|outlets)/gi)].map((m) => Number(m[1]));
         return { slot: i === 0 ? 'hero' : `row${i}`, title: ((el.querySelector('h3, .toh-text-title, .toh-compact-title') || el).textContent || '').trim().slice(0, 60), numbers: nums, consistent: new Set(nums).size <= 1 };
       }).filter((x) => x.numbers.length);
+      // R15: labelCounts = { rows, disagreements, detail } — importance[] vs breaking[] vs the painted
+      // label for the same story; disagreements must be 0 (one breadth function feeds all three).
+      const rows = r.labelCounts; const W = (typeof window !== 'undefined' && window.__dbg) || {};
+      const agree = labelAgreement({ importance: W.importance || [], breaking: W.breaking || [], rendered: rows });
+      r.labelCounts = { rows, disagreements: agree.disagreements, detail: agree.detail };
     } catch (e) { r.labelCountsError = String(e); }
     // Y3.1: IMAGE SLOTS — the lead + the first 6 image slots, each with src, host, verdict and the
     // matched generic-card pattern. Verdict: usable / generic-card / blank-or-404 / empty / hidden.

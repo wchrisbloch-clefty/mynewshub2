@@ -21,6 +21,7 @@ const byFamily = srcs => { const seen = new Set(), out = []; for (const x of src
 import { tierRankOf } from '../../../lib/provenance.js';
 import { strongEntityMatch, entityTokens, topicTokens, isSourceMaterial } from './entity.js';
 import { contentClass } from '../opinion/index.js'; // R14 (b) // ADD-7.1: entity+event clustering (Buffett ×5 → ×1)
+import { clusterBreadth } from '../importance/index.js'; // R15: one breadth function
 
 // X5.5b — event-noun lexicon + casualty extraction for the hard-news SECOND-PASS merge. Concrete
 // disaster/violence nouns only (no "fire"/"strike" — too polysemous), and the pass is gated to
@@ -137,7 +138,7 @@ export function clusterStories(articles) {
     result.push({
       ...rep,
       // AV.2 J1a: "N sources" = distinct OUTLET FAMILIES (ESPN NFL + ESPN NBA = 1; aggregators 0).
-      _clusterSize: Math.max(1, familySet(cluster).size),
+      _clusterSize: Math.max(1, clusterBreadth(cluster, { category: rep.cat, repTitle: rep.title }).n),
       _clusterSources: byFamily(clusterSources).slice(0, 5),
       _clusterMembers: cluster, // every article in the cluster — powers Full Coverage
     });
@@ -187,7 +188,7 @@ function mergeEventClusters(reps) {
       for (const s of (r._clusterSources || [r.source])) sources.add(s);
       const rk = tierRank(r); if (rk > repRank) { rep = r; repRank = rk; }
     }
-    out.push({ ...rep, _clusterSize: Math.max(1, familySet(members).size), _clusterSources: byFamily(sources).slice(0, 5), _clusterMembers: members });
+    out.push({ ...rep, _clusterSize: Math.max(1, clusterBreadth(members, { category: rep.cat, repTitle: rep.title }).n), _clusterSources: byFamily(sources).slice(0, 5), _clusterMembers: members });
   }
   return out;
 }

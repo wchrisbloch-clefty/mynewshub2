@@ -18,6 +18,7 @@
 import { outletFamily } from '../ranking/family.js';
 import { clusterStories, clusterKey } from '../clustering/index.js';
 import { rankOf } from '../ranking/rank.js';
+import { clusterBreadth } from '../importance/index.js'; // R15: one breadth function
 import { breakingKey, entityTokens } from '../clustering/entity.js';
 
 // ADD-7.3: Breaking must be a hard-news item — never a question headline (advice columns), a
@@ -157,7 +158,6 @@ export function hasStrongTerm(item) {
 const AGGREGATOR_RX = /^(google news|news\.google|techmeme|reddit|hacker ?news|y ?combinator|flipboard|smartnews|apple news|microsoft start|msn|yahoo news|bing news|feedly|ground news|memeorandum)\b/i;
 export function isAggregatorSource(name) { return AGGREGATOR_RX.test(String(name || '').trim()); }
 // AV.2 J1a: distinct OUTLET FAMILIES (ESPN NFL + ESPN NBA = ESPN; an aggregator never counts).
-const realOutletCount = srcs => new Set([...(srcs || [])].map(s => outletFamily(s)).filter(Boolean)).size;
 // S4: obituaries, game recaps/trivia and entertainment/lifestyle are NOT breaking unless genuinely
 // multi-outlet (≥2 real publishers).
 const EXCLUDE_RX = /\b(dies at|died at|dead at|obituary|obituaries|passes away|passed away|recap|final score|box score|trivia|highlights|takeaways|power rankings?|mock draft|red carpet|premiere|box office|trailer|first look|episode \d+|recipe|horoscope|what to watch|where to watch)\b/i;
@@ -219,7 +219,11 @@ export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = nul
   const out = [];
   for (const c of merged) {
     const members = c._mem || [c];
-    const outletCount = realOutletCount(c._src) || 1;      // S4: distinct REAL publishers only (aggregators excluded)
+    // R15: the ONE breadth function (importance/clusterBreadth) over ALL members — plus any source the
+    // cluster lists without a member row — so breaking[].detail.outlets can't disagree with importance[].
+    const listed = new Set(members.map(m => m && m.source));
+    const extra = [...(c._src || [])].filter(s => s && !listed.has(s)).map(s => ({ source: s, cat: c.cat }));
+    const outletCount = clusterBreadth([...members, ...extra], { category: c.cat, repTitle: c.title }).n || 1;
     const hasCore = members.some(m => rankOf(m && m.source) === 'core');
     // W4d: distinct CORE publishers — the strong-term cue now needs ≥2 of these (a lone core outlet
     // with an urgent word is not Breaking). And a podcast/serial title (or a 2+-pipe byline/show
