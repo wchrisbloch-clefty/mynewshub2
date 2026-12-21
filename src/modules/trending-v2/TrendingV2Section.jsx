@@ -6,7 +6,7 @@
 // variant="strip" (Home) or "page" (the full Trending page). Fetches after first paint; no polling.
 import { useEffect, useRef, useState, useCallback } from 'react';
 import './TrendingV2Section.css';
-import { buildTrends, termKey, trendDropReason, laneTopicRows } from './index.js';
+import { buildTrends, termKey, trendDropReason, laneTopicRows, finalStripRows } from './index.js';
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
 import { outletFamily } from '../ranking/family.js';
@@ -56,9 +56,10 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   const logRej = (t, reason) => { try { const W = typeof window !== 'undefined' && window.__dbg; if (W && t) { const r = (W.trendingRejected = W.trendingRejected || []); if (!r.some(x => x.term === String(t.term).slice(0, 70) && x.page === page)) r.push({ term: String(t.term).slice(0, 70), page, reason }); } } catch { /* debug only */ } };
   // R10: one gate for every lane — returns true to keep, else logs the reason.
   const onPage = []; // R19 (b): in-lane rows dropped only because their story is already on the page
+  const rejectedKeys = new Set(); // R38: every term rejected on this page — it never renders
   const gate = (t, strong) => {
     const reason = trendDropReason(t, { exclude, keyOf, laneCat, strong });
-    if (reason) logRej(t, reason);
+    if (reason) { logRej(t, reason); rejectedKeys.add(termKey(t.term)); }
     if (reason === 'already-on-page' && !strong) onPage.push(t);
     return !reason;
   };
@@ -172,6 +173,9 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   if (!laneCat) stripRows = stripRows.slice().sort((a, b) => outletsOf(b) - outletsOf(a));
   // R19 (b): a category page whose lane stories are all on the page shows their TOPICS, not "Nothing".
   if (laneCat && !stripRows.length && onPage.length) stripRows = laneTopicRows(onPage, { laneCat, cap });
+  // R38: lane topic rows are a deliberate re-admission; everything else that was rejected stays out
+  stripRows = stripRows.map(t => (t && t.topic ? { ...t, readmittedBy: 'lane-topic' } : t));
+  stripRows = finalStripRows(stripRows, { rejectedKeys });
   const stripShown = stripRows.slice(0, cap);
   if (variant === 'strip') for (const t of stripRows.slice(cap)) logRej(t, 'over-cap');
   // X6: publish exactly what the strip RENDERS (term + real category + why), scoped to this lane, so
@@ -181,6 +185,8 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
     try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).trendingRendered = (laneCat || 'general'); window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, seeded: !!t.seeded })) }; } catch { /* */ }
   });
 
+  // R38: minimum rows = 0 — prefer no row to an off-topic one; an empty strip is hidden (no blank module)
+  if (variant === 'strip' && status === 'ok' && stripShown.length === 0) return null;
   return (
     <section className={`tv2 tv2-${variant}`} data-no-swipe>
       <div className="tv2-head">
