@@ -151,7 +151,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
                 onClick={e => { e.stopPropagation(); onPerspectives?.(a); }}>
                 {/* F8: the "N sources" count reuses the shared .sources-tag pill (State of
                     Play style); the button still opens Perspectives. */}
-                <span className="snap-sources-n"><span className={`ladder ladder-${rung.rung}`} data-outlets={nSrc}>{rung.label}</span></span>{/* C2 */}{/* B6: plain meta text — no pill, no blue dot */}
+                <span className="snap-sources-n"><span className={`ladder ladder-${rung.rung}`} data-outlets={nSrc} data-wire={rung.wire ? '1' : '0'}>{rung.label}</span></span>{/* C2 */}{/* B6: plain meta text — no pill, no blue dot */}
                 {lead && <span className="snap-sources-cta">Perspectives</span>}
                 {lead && <svg className="snap-cov-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>}
               </button>}

@@ -4200,7 +4200,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {(() => { const d = dekFor(hero.title, hero.desc, hero.source); return d ? <p className="toh-dek">{d}</p> : null; })()}
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{outletFamily(hero.source, hero.title) || hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
-                {(() => { const L = rungOf(hero); return <> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} title={`${L.n} outlet${L.n === 1 ? '' : 's'}`}>{L.label}</span></>; })()}{/* C2: the confirmation ladder replaces "N sources" (data-outlets keeps the count for the report) */}
+                {(() => { const L = rungOf(hero); return <> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'} title={`${L.n} outlet${L.n === 1 ? '' : 's'}`}>{L.label}</span></>; })()}{/* C2: the confirmation ladder replaces "N sources" (data-outlets keeps the count for the report) */}
                 {(() => { const w = impWhy(hero._impParts, hero); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
               </div>
               {/* R18 (a): ONE meta line on the hero (outlet · age · count) — the coverage stack's two extra
@@ -4212,7 +4212,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {textHeads.map((a, i) => (
                 <button key={i} data-card-tier="compact" className="toh-text-row" onClick={() => onRead(a)}>
                   <span className="toh-text-title">{a.title}</span>
-                  <span className="toh-text-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{(() => { const L = rungOf(a); return <span className="meta-count"> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n}>{L.label}</span></span>; })()}</span>
+                  <span className="toh-text-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{(() => { const L = rungOf(a); return <span className="meta-count"> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'}>{L.label}</span></span>; })()}</span>
                 </button>
               ))}
             </div>
@@ -4227,7 +4227,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                 {hasUsableImage(a.img) && <SourceImage src={a.img} variant="row" className="toh-compact-thumb" alt=""/>}
                 <span className="toh-compact-body">
                   <span className="toh-compact-title">{a.title}</span>
-                  <span className="toh-compact-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{(() => { const L = rungOf(a); return <span className="meta-count"> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n}>{L.label}</span></span>; })()}</span>{/* B6: SOURCE · time · N sources — the clipped "IN YOUR L…" why-chip left the compact rows */}
+                  <span className="toh-compact-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{(() => { const L = rungOf(a); return <span className="meta-count"> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'}>{L.label}</span></span>; })()}</span>{/* B6: SOURCE · time · N sources — the clipped "IN YOUR L…" why-chip left the compact rows */}
                 </span>
               </button>
             ))}

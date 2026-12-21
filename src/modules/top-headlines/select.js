@@ -131,7 +131,7 @@ export function selectTopHeadlines(items, opts = {}) {
     rows.push({
       key: keyOf(rep), memberKeys: members.map(keyOf), item: rep, title: rep.title, source: outletFamily(rep.source, rep.title) || rep.source,
       outlets, core: core.size, ageMin, pubDate: new Date(freshest).toISOString(), breaking, developing,
-      myTeam: !!lanePass.myTeam, score, single, notAllowed, ...(() => { const L = confirmationRung(outlets, members); return { rung: L.rung, rungLabel: L.label }; })(), // C2
+      myTeam: !!lanePass.myTeam, score, single, notAllowed, ...(() => { const L = confirmationRung(outlets, members); return { rung: L.rung, rungLabel: L.label, rungWire: L.wire }; })(), // C2 (+R44 wire)
       why: `${outlets}src·${core.size}core·${ageMin}m${breaking ? '·breaking' : ''}${developing ? '·developing' : ''}${lanePass.myTeam ? '·myteam' : ''}`,
     });
   }

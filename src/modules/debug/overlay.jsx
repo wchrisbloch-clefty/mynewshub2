@@ -161,7 +161,8 @@ export function buildDeviceReport() {
       const cards = [...document.querySelectorAll('.toh-card-lead, .toh-text-row, .toh-compact-row, .snap-lead, .mh-lead .snap-card')].slice(0, 10);
       r.labelCounts = cards.map((el, i) => {
         const nums = [...[...el.querySelectorAll('[data-outlets]')].map(x => Number(x.getAttribute('data-outlets'))), ...[...(el.textContent || '').matchAll(/(\d+)\s+(sources|outlets|src)\b/gi)].map((m) => Number(m[1]))]; // C2: the ladder carries the count in data-outlets
-        return { slot: i === 0 ? 'hero' : `row${i}`, title: ((el.querySelector('h3, .toh-text-title, .toh-compact-title') || el).textContent || '').trim().slice(0, 60), numbers: nums, consistent: new Set(nums).size <= 1 };
+        const _lad = el.querySelector('.ladder'); // R44: the C2 rung on this card, and whether a wire satisfied it
+        return { slot: i === 0 ? 'hero' : `row${i}`, title: ((el.querySelector('h3, .toh-text-title, .toh-compact-title') || el).textContent || '').trim().slice(0, 60), numbers: nums, consistent: new Set(nums).size <= 1, ladder: _lad ? { rung: (_lad.textContent || '').trim(), wire: _lad.getAttribute('data-wire') === '1' } : null };
       }).filter((x) => x.numbers.length);
       // R15: labelCounts = { rows, disagreements, detail } — importance[] vs breaking[] vs the painted
       // label for the same story; disagreements must be 0 (one breadth function feeds all three).
@@ -258,7 +259,7 @@ export function buildDeviceReport() {
       // .sidebar; narrow = the stacked .rail-stack (+ the stacked sidebar below it).
       try {
         const vis = (e) => !!e && e.getBoundingClientRect().height > 0;
-        const KINDS = [['.th-mod', 'topHeadlines', '.th-row'], ['[data-rail-mod="moves"]', 'moves', '.srail-move'], ['.foryou', 'forMe', '.foryou-row'], ['.almv', 'alsoMoving', '.almv-row'], ['.tv2', 'trending', '.tv2-row'], ['.trend-ent', 'trending', '.trend-ent-row'], ['.conn-section', 'connections', '.conn-row'], ['.srail-team', 'myTeams', null]];
+        const KINDS = [['.th-mod', 'topHeadlines', '.th-row'], ['.ep-mod', 'prices', '.ep-tile'], ['[data-rail-mod="moves"]', 'moves', '.srail-move'], ['.foryou', 'forMe', '.foryou-row'], ['.almv', 'alsoMoving', '.almv-row'], ['.tv2', 'trending', '.tv2-row'], ['.trend-ent', 'trending', '.trend-ent-row'], ['.conn-section', 'connections', '.conn-row'], ['.srail-team', 'myTeams', null]];
         // R13: rail modules can also sit in the main column on narrow widths (Sports < 1101: Top
         // Headlines + Moves & injuries follow the hero) — those carry data-rail-mod and are reported too,
         // in document order, with where they sit.
@@ -269,8 +270,10 @@ export function buildDeviceReport() {
           if (!vis(el) || seen.has(el)) continue;
           if (!inRoot(el) && !el.hasAttribute('data-rail-mod')) continue;
           const k = KINDS.find(x => el.matches(x[0])); if (!k) continue;
-          if (k[1] === 'myTeams') { const box = el.closest('.srail-mod') || el.parentElement; if (seen.has(box)) continue; seen.add(box); mods.push({ module: 'myTeams', rows: box.querySelectorAll('.srail-team').length }); continue; }
-          seen.add(el); mods.push({ module: k[1], rows: k[2] ? el.querySelectorAll(k[2]).length : 0, ...(inRoot(el) ? {} : { placement: 'column' }) });
+          if (k[1] === 'myTeams') { const box = el.closest('.srail-mod') || el.parentElement; if (seen.has(box)) continue; seen.add(box); mods.push({ module: 'myTeams', rows: box.querySelectorAll('.srail-team').length, titles: [...box.querySelectorAll('.srail-team')].slice(0, 8).map(x => (x.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60)) }); continue; } // R44 titles
+          // R44: the first 8 row titles per module, so the booth can read WHAT each rail shows
+          const _rowEls = k[2] ? [...el.querySelectorAll(k[2])] : []; const _tt = r => ((r.querySelector('.th-title, .foryou-title, .almv-title, .tv2-row-term, .trend-ent-term, .srail-move-title, .ep-name, h3') || r).textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+          seen.add(el); mods.push({ module: k[1], rows: _rowEls.length, titles: _rowEls.slice(0, 8).map(_tt), ...(inRoot(el) ? {} : { placement: 'column' }) });
         }
         const lay = (window.__dbg && window.__dbg.layout) || null;
         // R6: For Me hides when empty BY DESIGN (AV.2 A3) — report its rows + why it is hidden.
@@ -298,6 +301,12 @@ export function buildDeviceReport() {
     const cfp = Wd.categoryFirstPaintMs || {};
     r.contentMs = page && cfp[page] != null ? cfp[page] : null; // this page's time to first content (ms)
     r.k3Hooks = Object.fromEntries(['rails', 'rivalDelta', 'contentMs', 'imageRejects', 'headerHeight', 'heroFamilies'].map(k => [k, r[k] !== undefined && r[k] !== null]));
+    if (r.rivalDelta == null && !['general', 'business', 'finance', 'sports'].includes(page)) r.k3Hooks.notes = { rivalDelta: 'false by design — this page has no reference feed' }; // R44
+    // R44: C3 — what the "since you last looked" layer shows right now
+    try { const chip = document.querySelector('.new-since-chip'); const txt = chip ? (chip.textContent || '').trim() : ''; let storageOk = true; try { localStorage.setItem('__mnh_probe', '1'); localStorage.removeItem('__mnh_probe'); } catch { storageOk = false; }
+      r.sinceLastLooked = { pillShown: !!chip, count: chip ? Number((txt.match(/\d+/) || [0])[0]) : 0, sinceLabel: (txt.match(/since\s+(.+)$/) || [null, null])[1], dotsRendered: document.querySelectorAll('[data-newsince="1"]').length, storageOk }; } catch (e) { r.sinceLastLooked = { error: String(e) }; }
+    // R44: C4 — the Energy price tiles (published by the module itself; null off Energy)
+    r.energyPrices = page === 'bloom' ? (Wd.energyPrices || { rendered: false, hiddenReason: 'module-not-mounted', tiles: [] }) : null;
   } catch (e) { r.reportPageError = String(e); }
   // R26: never echo the Fox partner key (or any partnerKey) into the report
   try { return JSON.parse(JSON.stringify(r).replace(/(partnerKey(?:=|%3D))[^&"\s%\\]+/gi, '$1***')); } catch { return r; }
