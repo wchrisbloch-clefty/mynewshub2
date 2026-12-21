@@ -178,7 +178,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // the report's trendingRendered reconciles against the DOM (vs the raw __tv2debug pool).
   useEffect(() => {
     if (typeof window === 'undefined' || !window.__dbg) return;
-    try { window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, seeded: !!t.seeded })) }; } catch { /* */ }
+    try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).trendingRendered = (laneCat || 'general'); window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, seeded: !!t.seeded })) }; } catch { /* */ }
   });
 
   return (

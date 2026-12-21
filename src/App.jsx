@@ -4681,7 +4681,7 @@ function FeedPage({ cat, ctx }) {
           const it = byKey.get(k);
           if (it && !used.has(k)) { picks.push({ ...it, cat: it.cat || 'general' }); used.add(k); }
         }
-        if (DEBUG && typeof window !== 'undefined') { (window.__dbg = window.__dbg || {}).importanceOmitted = omittedTop; window.__dbg.mergedEvents = mergedEvents; window.__dbg.topStoriesDropped = topDropped; } // R7: mergedEvents[] = every R2c same-event merge
+        if (DEBUG && typeof window !== 'undefined') { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).importanceOmitted = cat; (window.__dbg = window.__dbg || {}).importanceOmitted = omittedTop; ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).mergedEvents = cat; window.__dbg.mergedEvents = mergedEvents; window.__dbg.topStoriesDropped = topDropped; } // R7: mergedEvents[] = every R2c same-event merge
         // U4c: carry each pick's importance score + parts onto the rendered item (the hero/catLead
         // is excluded from the pool, so compute it here) — the why-it-matters chip and the
         // window.__dbg.importance block read `_impParts` off the Top Story items.
@@ -4731,6 +4731,7 @@ function FeedPage({ cat, ctx }) {
       // component breakdown, the cluster members that earned the breadth, and rendered=true (this IS the
       // rendered Top Stories list). marketMode records the market-dominance state that fed the scores.
       const _now = Date.now();
+      ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).importance = cat; { const h = topStoryItems[0]; window.__dbg.__pageOf.heroInfo = cat; window.__dbg.heroInfo = h ? { title: (h.title || '').slice(0, 90), source: outletFamily(h.source, h.title) || h.source, outlets: storyBreadth(h).n, myTeamsLabel: false, myTeamsTeam: null } : null; } // R31
       window.__dbg.importance = topStoryItems.map((a, i) => ({
         rank: i + 1,
         rendered: true,
@@ -4745,7 +4746,7 @@ function FeedPage({ cat, ctx }) {
       // V4: imagesRendered — what the eye actually sees up top. heroKind is 'image' only when slot 1
       // rendered a real photo (pickHero/hasUsableImage), else 'text'; thumbs counts the Top Stories
       // that rendered with a usable image. Lets the booth reconcile "blank slot" reports against truth.
-      window.__dbg.imagesRendered = { heroKind: hasUsableImage((topStoryItems[0] || {}).img) ? 'image' : 'text', thumbs: topStoryItems.filter(a => hasUsableImage(a.img)).length, topStories: topStoryItems.length }; } }, [topStoriesHeld, topStoriesCommitted, liveTopStoryItems, topStoryItems, mkt]);
+      ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).imagesRendered = cat; window.__dbg.imagesRendered = { heroKind: hasUsableImage((topStoryItems[0] || {}).img) ? 'image' : 'text', thumbs: topStoryItems.filter(a => hasUsableImage(a.img)).length, topStories: topStoryItems.length }; } }, [topStoriesHeld, topStoriesCommitted, liveTopStoryItems, topStoryItems, mkt]);
     // T1: the unfiltered Home view uses a dedicated, explicitly-ordered main column (homeMain);
     // the shared feed-column pieces below are gated off for it. Filtered Home (keyword/source/
     // search) and every category page keep the shared render untouched.
@@ -4782,7 +4783,7 @@ function FeedPage({ cat, ctx }) {
       const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
       if (subActive && rows.length < 3) rows = selectTopHeadlines((arts[cat] || []).filter(a => !isAltSource(a.source)), opts);
       { const _c = collapseRendered(rows, { membersOf: r => expandMembers(r.item || r) }); if (_c.collapsed.length) { rows = _c.kept; if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).collapsedHeadlines = _c.collapsed; } } // R14 (c)
-      if (rejected && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topHeadlinesDropped = rejected.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); window.__dbg.headlineRejects = rejected.filter(x => /^quality:|^obscure-outlet$/.test(x.reason)).map(x => ({ title: String(x.title || '').slice(0, 90), reason: x.reason })); } // R9
+      if (rejected && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topHeadlinesDropped = rejected.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).headlineRejects = cat; window.__dbg.headlineRejects = rejected.filter(x => /^quality:|^obscure-outlet$/.test(x.reason)).map(x => ({ title: String(x.title || '').slice(0, 90), reason: x.reason })); } // R9
       return rows;
     }, [activeFilteredItems, thLane, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
     const [thBump, setThBump] = useState(0);
@@ -4810,12 +4811,12 @@ function FeedPage({ cat, ctx }) {
     // C1: rivalDelta — the reference feed's top 10 (by feed order) vs our Top Stories + Top Headlines,
     // matched by cluster. DEBUG-only, lazy chunk, no new fetches.
     useEffect(() => { if (!DEBUG || typeof window === 'undefined') return; let live = true;
-      import('./modules/rival-delta/index.js').then(m => { if (!live) return; try { (window.__dbg = window.__dbg || {}).rivalDelta = m.rivalDelta({ cat: isHome ? 'general' : cat, items: arts[isHome ? 'general' : cat] || [], ours: [...topStoryItems, ...topHeadlines.map(r => ({ ...(r.item || {}), title: r.title }))] }); } catch {} }).catch(() => {});
+      import('./modules/rival-delta/index.js').then(m => { if (!live) return; try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).rivalDelta = cat; (window.__dbg = window.__dbg || {}).rivalDelta = m.rivalDelta({ cat: isHome ? 'general' : cat, items: arts[isHome ? 'general' : cat] || [], ours: [...topStoryItems, ...topHeadlines.map(r => ({ ...(r.item || {}), title: r.title }))] }); } catch {} }).catch(() => {});
       return () => { live = false; }; }, [cat, isHome, arts, topStoryItems, topHeadlines]);
     useEffect(() => { if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {};
       const MR = /\b(s&p|nasdaq|dow|fed|federal reserve|rate (?:hike|cut)|interest rate|inflation|cpi|tariff|oil price|gas price|recession|yields?|stocks?|wall street|jerome powell)\b/i;
-      window.__dbg.breakingRendered = { cat, marketActive: !!mkt.active, rows: topHeadlines.filter(r => r.breaking).map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, why: r.why, macro: MR.test(r.title || '') })) };
-      window.__dbg.topHeadlines = { cat, lane: thLane, pending: thPending, rows: topHeadlines.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, outlets: r.outlets, core: r.core, ageMin: r.ageMin, breaking: r.breaking, developing: r.developing, myTeam: r.myTeam, why: r.why })) }; } catch {} } }, [topHeadlines, thPending, thLane, cat, mkt]);
+      ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).breakingRendered = cat; window.__dbg.breakingRendered = { cat, marketActive: !!mkt.active, rows: topHeadlines.filter(r => r.breaking).map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, why: r.why, macro: MR.test(r.title || '') })) };
+      ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).topHeadlines = cat; window.__dbg.topHeadlines = { cat, lane: thLane, pending: thPending, rows: topHeadlines.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, outlets: r.outlets, core: r.core, ageMin: r.ageMin, breaking: r.breaking, developing: r.developing, myTeam: r.myTeam, why: r.why })) }; } catch {} } }, [topHeadlines, thPending, thLane, cat, mkt]);
     // T1: near-duplicate keys. The modules below dedupe by title-key (storyKey = first 60 chars);
     // a reworded headline of an already-placed story (Breaking / Top Stories) has a DIFFERENT key
     // and slips through, so the same event showed up to four times on Home (the Luigi Mangione
@@ -4986,7 +4987,7 @@ function FeedPage({ cat, ctx }) {
       const voiceFlag = (voiceFlagFn && voiceTiles && voiceTiles.length) ? (a => voiceFlagFn(a, voiceTiles)) : null;
       const amRej = []; // R19 (a): off-lane keyword items that did not qualify
       const rows = selectAlsoMoving(pool, { storyKey, kwMatch, cat, followedTeams, trendingHas, voiceFlag, rejected: amRej });
-      if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).alsoMovingRejected = amRej.slice(0, 20);
+      if (DEBUG && typeof window !== 'undefined') ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).alsoMovingRejected = cat; (window.__dbg = window.__dbg || {}).alsoMovingRejected = amRej.slice(0, 20);
       return rows;
     }, [dedupedFeed, topNowSet, cat, activeKw, activeSrc, search, rankV2, followedTeams, kwMatch, trendingHas, voiceFlagFn, voiceTiles]);
     const alsoMovingKeys = useMemo(() => new Set(alsoMovingRows.map(r => storyKey(r.item))), [alsoMovingRows]);
@@ -5500,6 +5501,7 @@ function FeedPage({ cat, ctx }) {
 export default function App() {
   dbgRender('App'); // D8: ?debug=1 render counter (no-op when the flag is off)
   const [tab, setTab]           = useState(()=>parseRoute().category);
+  useEffect(() => { if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).activePage = tab; }, [tab]); // R31: the report's page
   const activeTabRef = useRef(tab); activeTabRef.current = tab; // AV.2 B7: allocate-by-need reads the CURRENT page inside loadCat
   const [subcat, setSubcat]     = useState(()=>parseRoute().subcategory); // URL-driven subcategory
   const [tertiary, setTertiary] = useState(()=>parseRoute().tertiary);    // URL-driven team (Tier 3)
