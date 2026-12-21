@@ -345,3 +345,19 @@ export function importanceScore(cluster, ctx = {}) {
     parts: { breadth: R(breadth), category: R(category15), hub, market, velocity: R(velocity), recency: R(recency), penalties: penalty, pen, outlets: outletCount },
   };
 }
+
+// R35: COUNT AUTHORITY. Every surface that shows or reports a story's outlet count — importance[],
+// Breaking, mergedEvents[], the card/row ladder — reads countOutlets(). The Top Stories pass registers
+// each story's FINAL (merged) count against every member link; a surface holding any of those links
+// reads the registered number instead of re-counting its own (different) member set. Unregistered
+// stories fall back to the one breadth function (storyBreadth / clusterBreadth).
+const COUNT_REG = new Map();
+export function registerCount(members, n) { if (!Number.isFinite(n)) return; for (const m of members || []) if (m && m.link) COUNT_REG.set(m.link, n); }
+export function registeredCount(itemOrLinks) {
+  const links = Array.isArray(itemOrLinks) ? itemOrLinks : [itemOrLinks && itemOrLinks.link, ...((itemOrLinks && (itemOrLinks._members || itemOrLinks._clusterMembers)) || []).map(m => m && m.link)];
+  for (const l of links) if (l && COUNT_REG.has(l)) return COUNT_REG.get(l);
+  return null;
+}
+export function countOutlets(a) { const r = registeredCount(a); return r != null ? r : storyBreadth(a).n; }
+export function __resetCounts() { COUNT_REG.clear(); }
+

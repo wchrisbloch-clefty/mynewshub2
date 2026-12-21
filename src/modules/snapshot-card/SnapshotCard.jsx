@@ -22,7 +22,7 @@ import { hasUsableImage, imgReferrerPolicy, imageVerdict, pickCardImage, logImag
 import { FollowSourceContext } from '../follow-source';
 import { useContext } from 'react';
 import { TierBadge } from '../provenance';
-import { storyBreadth } from '../importance';
+import { storyBreadth, countOutlets } from '../importance';
 import { confirmationRung } from '../ladder/index.js'; // C2 // R7: one breadth per story
 import { perspectiveOf, perspectiveLabel } from '../perspective';
 import { dekIsRedundant } from '../../../lib/titles.js'; // AP4: never show a snippet that repeats the headline
@@ -59,7 +59,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   // V2: category colour no longer painted on the source name / topic tag (meta.color/.bg unused).
   const [imgErr, setImgErr] = useState(false);
   const topKw = a.matchedKw?.[0] || null;
-  const nSrc = storyBreadth(a).n; // R7: same-lane outlet families — the one count every label uses
+  const nSrc = countOutlets(a); // R7 → R35: the ONE registered count every label uses
   const [newRef, newSeen] = useSeenAfterView(!!newSince, a && a.link); // C3
   const showNew = !!newSince && !newSeen;
   const rung = confirmationRung(nSrc, (a._members && a._members.length ? a._members : (a._clusterMembers || [a]))); // C2

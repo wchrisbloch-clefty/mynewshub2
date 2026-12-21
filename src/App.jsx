@@ -95,7 +95,7 @@ const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return nu
 import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { setSessionLastVisit, pillLabel } from './modules/since/index.js'; // C3
-import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth } from './modules/importance';
+import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, outlets: storyBreadth(a).n } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
@@ -4125,7 +4125,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
   // from the other key is still redundant.
   const sameGroup = (x, y) => x === y || ((x === 'business' || x === 'finance') && (y === 'business' || y === 'finance'));
   // AV.2 B6: "N sources" = outlet families (the J1a count), from the story's real members when known.
-  const srcN = (a) => storyBreadth(a).n; // R7: one breadth per story (same-lane outlet families)
+  const srcN = (a) => countOutlets(a); // R7 → R35: the ONE registered count (falls back to storyBreadth)
   const rungOf = (a) => confirmationRung(srcN(a), expandMembers(a).concat(a._members || [])); // C2
   const showLabel = (a) => {
     if (!a || !a.cat) return false;
@@ -4756,6 +4756,8 @@ function FeedPage({ cat, ctx }) {
     // the shared feed-column pieces below are gated off for it. Filtered Home (keyword/source/
     // search) and every category page keep the shared render untouched.
     const homeMain = isHome && !activeKw && !activeSrc && !search;
+    // R35: register each Top Story's FINAL count so every surface (Breaking, cards, rows) shows the same number
+    useMemo(() => { for (const a of topStoryItems) registerCount(a._members || [a], a._impParts && Number.isFinite(a._impParts.outlets) ? a._impParts.outlets : storyBreadth(a).n); }, [topStoryItems]);
     const topStoryKeys = useMemo(() => new Set(topStoryItems.map(storyKey)), [topStoryItems]);
     // AR4.1 / T1: cross-module dedupe. developingKeys / trendExcludeKeys moved below the breaking
     // block so they can also fold in catBreaking + the near-duplicate keys (homeDupKeys), so one
@@ -6034,7 +6036,7 @@ export default function App() {
       const q = qualifyBreaking(rest, { now: Date.now(), rejected: _rej });
       // AP6/S4 debug: the WHY behind every Breaking label, plus breaking.rejected (why each candidate
       // was NOT breaking) so the ?debug report can show the list is ≤5 and single-outlet-clean.
-      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.breaking = q.map(b => ({ title: b.title, source: b.source, why: b._breakingWhy, detail: b._breakingWhyDetail || null, sources: b._clusterSources || [] })); window.__dbg.breakingRejected = _rej.slice(0, 40);
+      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.breaking = q.map(b => ({ title: b.title, source: b.source, why: b._breakingWhy, detail: b._breakingWhyDetail ? { ...b._breakingWhyDetail, outlets: countOutlets({ ...b, _members: b._clusterMembers }) } : null, /* R35: the ONE registered count */ sources: b._clusterSources || [] })); window.__dbg.breakingRejected = _rej.slice(0, 40);
         // V4: breakingRaw = the full qualified global pool before per-page relevance/dedupe filtering,
         // so the booth can see what was available vs. what each page actually rendered (breakingRendered).
         window.__dbg.breakingRaw = q.map(b => ({ title: (b.title || '').slice(0, 70), source: b.source, why: b._breakingWhy, outlets: (b._clusterSources || []).length })); } catch {} }
