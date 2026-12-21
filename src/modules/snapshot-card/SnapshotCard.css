@@ -98,7 +98,7 @@
 /* Full Coverage — "N sources" is a tappable disclosure that lists every article in
    the cluster (publisher · byline · relative time), max 2 per publisher then Show all. */
 .snap-sources-btn{background:none;border:none;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:6px;padding:2px 0;}
-.snap-sources-cta{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);}
+.snap-sources-cta{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .snap-sources-btn:hover .snap-sources-cta{color:var(--accent);}
 .snap-cov-caret{transition:transform 0.15s;}
 .snap-cov-caret.open{transform:rotate(180deg);}
@@ -259,5 +259,6 @@
 .snap-more-menu button{background:none;border:none;text-align:left;padding:10px 14px;min-height:44px;font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text);cursor:pointer;}
 .snap-more-menu button:disabled{color:var(--text3);cursor:default;}
 @media(hover:hover){ .snap-more-menu button:not(:disabled):hover{background:var(--surface2);color:var(--accent);} }
-.snap-sources-n{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);}
+.snap-sources-n{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);flex-shrink:0;} /* R18: the count never clips */
+.snap-sources-btn{max-width:100%;}
 .snap-live{color:var(--red);background:none;padding:0;border-radius:0;font-size:var(--fs-meta);} /* AV.2 B6: LIVE is a red ACCENT LABEL (no filled pill) — ≤2 chip styles */

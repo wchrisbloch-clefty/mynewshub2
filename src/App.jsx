@@ -45,7 +45,6 @@ import { ogBudgetTake, ogBudgetState, ogNoteCached, OG_BUDGET_MAX as OG_BUDGET_M
 import { sourceStatus } from './modules/source-health/status';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 // AV.2 B6: CoveragePips retired (plain "N sources" text — ≤2 chip styles)
-import { CoverageStack } from './modules/coverage-stack'; // AI4.1: hero coverage stack (other outlets)
 import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/wx.js'; // AL1/AN1: one weather fetch + header-band glyph
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
 import { ShareControl, buildBriefingExcerpt } from './modules/share';
@@ -4150,8 +4149,11 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
   // AN5: stamp the REAL desktop hero's image decision so the ?debug image scanner reads THIS slot
   // as the lead (it used to find a text-only SoP .snap-card and mislabel it "lead: empty").
   const tohImgVerdict = imageVerdict(hero && hero.img);
-  const textHeads = stories.slice(1, 3);   // L2 left: 2 text-only headlines under the hero
-  const compact = stories.slice(3, 6);     // L2 right: 3 compact rows (image left or text)
+  // R18 (c): a right column with <2 cards left a big empty column under one card (Energy) — then
+  // rebalance to FULL WIDTH: hero + the rest as text rows, no side column.
+  const thinSide = stories.slice(3, 6).length < 2;
+  const textHeads = stories.slice(1, thinSide ? 4 : 3);   // L2 left: 2 text-only headlines under the hero
+  const compact = thinSide ? [] : stories.slice(3, 6);     // L2 right: 3 compact rows (image left or text)
   return (
     <div className="toh-strip">
       <div className="toh-strip-head">
@@ -4159,7 +4161,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
       </div>
       {/* L2: balanced — LEFT a 16:9 hero + text headlines, RIGHT compact rows (K6 style).
           No boxed grid; exactly one hero-weight element (.toh-card-lead). */}
-      <div className="toh-grid">
+      <div className={`toh-grid${compact.length ? "" : " toh-grid--full"}`}>
         <div className="toh-lead-col">
           <article data-card-tier="lead" className={`toh-card toh-card-lead${!hero.img ? ' toh-card-noimg' : ''}`} onClick={() => onRead(hero)}
             data-img-src={hero.img || ''} data-img-state={tohImgVerdict.verdict} data-img-pattern={tohImgVerdict.pattern || ''} data-img-unverified={tohImgVerdict.unverified ? '1' : ''}>
@@ -4177,14 +4179,13 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                   headline (equals / starts-with / ≥0.8 overlap / title+publisher). The card now grows
                   to show the WHOLE headline, so the dek no longer needs a title-length guard. */}
               {(() => { const d = dekFor(hero.title, hero.desc, hero.source); return d ? <p className="toh-dek">{d}</p> : null; })()}
-              <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{hero.source} · {fmtDate(hero.pubDate)}
+              <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{outletFamily(hero.source, hero.title) || hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
                 {srcN(hero) >= 2 ? ` · ${srcN(hero)} sources` : ''}{/* AV.2 B6: plain "N sources" text — the dot/pip chip style is gone (≤2 chip styles) */}
                 {(() => { const w = impWhy(hero._impParts, hero); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
               </div>
-              {/* AI4.1: coverage stack — 2–3 other outlets covering the SAME cluster + Full coverage. */}
-              <CoverageStack item={hero} breadth={storyBreadth(hero)} relTime={fmtDate} isAlt={isAltSource} tierLabel={(t)=>TIER_LABEL[t]||t}
-                onFull={onFull ? (e)=>{ e && e.stopPropagation && e.stopPropagation(); onFull(hero); } : null}/>
+              {/* R18 (a): ONE meta line on the hero (outlet · age · count) — the coverage stack's two extra
+                  lines ("NY Post · 58m ago", "2 outlets · Full coverage") are gone; Full coverage stays in the reader. */}
             </div>
           </article>
           {textHeads.length > 0 && (
@@ -4192,7 +4193,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {textHeads.map((a, i) => (
                 <button key={i} data-card-tier="compact" className="toh-text-row" onClick={() => onRead(a)}>
                   <span className="toh-text-title">{a.title}</span>
-                  <span className="toh-text-meta">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}{srcN(a) >= 2 ? ` · ${srcN(a)} sources` : ''}</span>
+                  <span className="toh-text-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{srcN(a) >= 2 ? <span className="meta-count"> · {srcN(a)} src</span> : null}</span>
                 </button>
               ))}
             </div>
@@ -4207,7 +4208,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                 {hasUsableImage(a.img) && <SourceImage src={a.img} variant="row" className="toh-compact-thumb" alt=""/>}
                 <span className="toh-compact-body">
                   <span className="toh-compact-title">{a.title}</span>
-                  <span className="toh-compact-meta">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}{srcN(a) >= 2 ? ` · ${srcN(a)} sources` : ''}</span>{/* B6: SOURCE · time · N sources — the clipped "IN YOUR L…" why-chip left the compact rows */}
+                  <span className="toh-compact-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{srcN(a) >= 2 ? <span className="meta-count"> · {srcN(a)} src</span> : null}</span>{/* B6: SOURCE · time · N sources — the clipped "IN YOUR L…" why-chip left the compact rows */}
                 </span>
               </button>
             ))}

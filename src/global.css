@@ -3143,6 +3143,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
    (not 53/47 picture boxes) so their heights stay within ~40px of each other, and
    exactly ONE hero-weight element (.toh-card-lead). One column on mobile. */
 .toh-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:24px;align-items:start;}
+.toh-grid--full{grid-template-columns:minmax(0,1fr);} /* R18 (c): no side column when it would hold <2 cards */
 .toh-lead-col{display:flex;flex-direction:column;min-width:0;}
 /* The hero opted out of GRID stretch (I0.4) with align-self:start; now it lives in a
    FLEX column, where that same value would shrink its width to content and collapse the
@@ -3259,6 +3260,10 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
   line-height:1.24;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
 }
 .toh-compact-meta{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;} /* X4a: one line, no "ago" orphan */
+/* R18 (b): the count is never clipped — the outlet/age part truncates first, " · N src" always shows */
+.meta-split{display:flex;align-items:baseline;min-width:0;}
+.meta-split .meta-lead{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.meta-split .meta-count{flex-shrink:0;white-space:pre;}
 
 /* Below 900 (iPad portrait / phones): hero + text headlines on top (full width), compact
    rows beneath. The two columns (1024/1180/1280/1440) stay side-by-side above this. */
