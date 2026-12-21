@@ -95,6 +95,7 @@ const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return nu
 import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { setSessionLastVisit, pillLabel } from './modules/since/index.js'; // C3
+import { isEvergreen, subjectName } from './modules/evergreen/index.js'; // R41
 import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, outlets: storyBreadth(a).n } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
@@ -4635,6 +4636,17 @@ function FeedPage({ cat, ctx }) {
         const topDropped = []; // R9: stories over the 24 h freshness floor
         // R1: clusters whose members span lanes (sports / culture / hard news) — must be 0.
         if (DEBUG && typeof window !== 'undefined') { const _lm = laneMixDetail(homeClusters); const W = (window.__dbg = window.__dbg || {}); W.clusterLaneMix = _lm.length; W.clusterLaneMixDetail = _lm.slice(0, 10); } // R16
+        // R41: stories about ONE person split across clusters (news + archive + look-back) share ONE lane
+        // verdict — the news cluster's, judged on all their members together — so the archive piece can't
+        // pass while the news is dropped (Valli). Only applies when an evergreen cluster shares the subject.
+        const subjVerdict = new Map();
+        { const bySubj = new Map();
+          for (const c of homeClusters) { const sn = subjectName(c.title); if (sn) { if (!bySubj.has(sn)) bySubj.set(sn, []); bySubj.get(sn).push(c); } }
+          for (const [sn, cs] of bySubj) {
+            if (cs.length < 2 || !cs.some(c => isEvergreen(c.title))) continue;
+            const news = cs.find(c => !isEvergreen(c.title)); if (!news) continue;
+            subjVerdict.set(sn, leadVerdict(news, cs.flatMap(c => expandMembers(c))));
+          } }
         for (const c of homeClusters) {
           const mems = expandMembers(c);
           const memKeys = mems.map(storyKey);
@@ -4652,7 +4664,7 @@ function FeedPage({ cat, ctx }) {
           membersByKey.set(k, members);
           // AV.2 J1c (D3/B3): the shared lane rule — routine sports, game threads, auto pages, listings,
           // memes, betting, celebrity never take a Top Stories slot on Home (they stay in Latest).
-          const lv = leadVerdict(a, mems);
+          const _sn = subjectName(a.title); const lv = (_sn && subjVerdict.has(_sn)) ? subjVerdict.get(_sn) : leadVerdict(a, mems); // R41
           if (!lv.ok) { // R2 (a): an agreement story (≥4 families ≤2 h) never vanishes silently
             const fam = familySet(mems).size, t = new Date(a.pubDate).getTime();
             if (fam >= 4 && Number.isFinite(t) && Date.now() - t <= TOP_FRESH_H * 3600e3) omittedTop.push({ key: k, title: (a.title || '').slice(0, 70), families: fam, reason: `lane:${lv.reason || 'rule'}` });

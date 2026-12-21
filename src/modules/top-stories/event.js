@@ -52,6 +52,7 @@ for (const [cls, ws] of Object.entries({
 })) for (const w of ws.split(' ')) EVENT_CLASS[w] = cls;
 const eventClasses = t => new Set((String(t || '').toLowerCase().match(/[a-z]+/g) || []).map(w => EVENT_CLASS[w] || EVENT_CLASS[stem(w)]).filter(Boolean));
 import { isSourceMaterial } from '../clustering/entity.js';
+import { isEvergreen } from '../evergreen/index.js'; // R41
 const OPINION_TITLE = /\b(needs to go|must go|op-ed|opinion|column|editorial|letters?:)\b|[|｜]\s*[A-Z][\p{L}.'’-]+(?:\s+[A-Z][\p{L}.'’-]+){1,3}\s*$/u;
 const sideOf = t => isSourceMaterial(t) || OPINION_TITLE.test(String(t || ''));
 // R22: generic words never make a pair (live false merges rested on face+action, police+shot, student+
@@ -90,7 +91,7 @@ export function properName(ent, a, b, frequent) {
 const KNOWN_NAMES = new Set('nvidia openai anthropic lutnick dunesday kerch newsom valli spacex alphabet google microsoft apple amazon meta tesla'.split(' '));
 // R29 (Valli): a 'Watch:' / look-back / video item about a person links to that person's news event when
 // the SAME full name (≥2 capitalised words) is in both titles (24 h window via mergeSameEvent's hours).
-const LOOKBACK_RE = /^\s*(watch|video|photos|in photos|look back)\b|\ba look back\b|\bin photos\b/i;
+const LOOKBACK_RE = /^\s*(watch|video|photos|in photos|look back|from the archives|from our archives|listen|throwback)\b|\ba look back\b|\blook(?:ing)? back at\b|\bin photos\b|\bthrowback\b/i; // R41: archives / listen / throwback too
 function sharedFullName(a, b) {
   const ra = capRuns(a).filter(r => r.split(/\s+/).length >= 2); const rb = capRuns(b).join(' | ');
   for (const r of ra) { const ws = r.split(/\s+/); for (let i = 0; i + 1 < ws.length; i++) { const pair = ws[i] + ' ' + ws[i + 1]; if (!GENERIC_WORDS.has(stem(ws[i])) && !GENERIC_WORDS.has(stem(ws[i + 1])) && !/^(a|the|watch|look)$/.test(ws[i]) && rb.includes(pair)) return pair; } }
@@ -170,7 +171,9 @@ export function linkVia(a, b, { frequent = null } = {}) {
   { const w2 = sharedW.find(w => w !== stem(ent || '') && w !== ent); if (ent && w2) return { entity: ent, via: `entity:${ent}+word:${w2}` }; } // R29: the word can't be the entity again (brands+brand)
   return null;
 }
-export function mergeSameEvent(rows, { hours = 6, frequent: freqIn = null } = {}) {
+export function mergeSameEvent(rowsIn, { hours = 6, frequent: freqIn = null } = {}) {
+  // R41: news rows first (stable), so a group's LEAD is never an archive / look-back piece
+  const rows = [...(rowsIn || [])].filter(r => !isEvergreen(r && r.title)).concat((rowsIn || []).filter(r => isEvergreen(r && r.title)));
   const n = rows.length;
   const ts = rows.map(r => new Date(r.pubDate).getTime());
   const parent = rows.map((_, i) => i);

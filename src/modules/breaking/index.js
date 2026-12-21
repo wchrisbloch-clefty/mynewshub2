@@ -19,6 +19,7 @@ import { outletFamily } from '../ranking/family.js';
 import { clusterStories, clusterKey } from '../clustering/index.js';
 import { rankOf } from '../ranking/rank.js';
 import { clusterBreadth } from '../importance/index.js'; // R15: one breadth function
+import { isEvergreen } from '../evergreen/index.js'; // R41
 import { breakingKey, entityTokens } from '../clustering/entity.js';
 
 // ADD-7.3: Breaking must be a hard-news item — never a question headline (advice columns), a
@@ -231,6 +232,8 @@ export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = nul
     const coreCount = new Set(members.filter(m => rankOf(m && m.source) === 'core').map(m => String((m && m.source) || '').toLowerCase()).filter(Boolean)).size;
     const titleOf = x => (x && x.title) || '';
     const isPodcastish = (x) => { const t = titleOf(x); return /\b(podcast|48 hours|case by case|episode)\b/i.test(t) || (t.match(/\|/g) || []).length >= 2; };
+    // R41: a cluster made only of archive / look-back / evergreen pieces is never Breaking
+    if ([c, ...members].every(x => isEvergreen(x && x.title))) { if (rejected) rejected.push({ title: c.title, outlets: outletCount, reason: 'retrospective-only' }); continue; }
     if (isPodcastish(c) || members.some(isPodcastish)) { if (rejected) rejected.push({ title: c.title, outlets: outletCount, reason: 'podcast/serial-never-breaking' }); continue; }
     const newestT = Math.max(...members.map(m => new Date(m.pubDate).getTime()).filter(Number.isFinite), new Date(c.pubDate).getTime());
     const within2h = newestT > twoHoursAgo;

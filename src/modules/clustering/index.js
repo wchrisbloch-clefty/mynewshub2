@@ -22,6 +22,7 @@ import { tierRankOf } from '../../../lib/provenance.js';
 import { strongEntityMatch, entityTokens, topicTokens, isSourceMaterial } from './entity.js';
 import { contentClass } from '../opinion/index.js'; // R14 (b) // ADD-7.1: entity+event clustering (Buffett ×5 → ×1)
 import { clusterBreadth } from '../importance/index.js'; // R15: one breadth function
+import { isEvergreen } from '../evergreen/index.js'; // R41
 
 // X5.5b — event-noun lexicon + casualty extraction for the hard-news SECOND-PASS merge. Concrete
 // disaster/violence nouns only (no "fire"/"strike" — too polysemous), and the pass is gated to
@@ -139,6 +140,8 @@ export function clusterStories(articles) {
     for (const m of cluster) { const rk = tierRank(m); if (rk > repRank) { rep = m; repRank = rk; } }
     // AV.2 J1c: a transcript / full-interview page never fronts a cluster when a real headline exists.
     if (/\btranscript\b|\bfull interview\b/i.test(rep.title || '')) { const alt = cluster.find(m => !/\btranscript\b|\bfull interview\b/i.test(m.title || '')); if (alt) rep = alt; }
+    // R41: a retrospective / archive / look-back piece never fronts a cluster that has a news member
+    if (isEvergreen(rep.title)) { const alt = cluster.find(m => !isEvergreen(m.title)); if (alt) rep = alt; }
     result.push({
       ...rep,
       // AV.2 J1a: "N sources" = distinct OUTLET FAMILIES (ESPN NFL + ESPN NBA = 1; aggregators 0).
