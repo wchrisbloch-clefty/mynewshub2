@@ -16,7 +16,26 @@ const membersOf = a => [a, ...((a && a._members) || []), ...((a && a._clusterMem
 
 // items: every item of the page's category (carrying `_feedName` + `_feedPos`); ours: the rendered Top
 // Stories + Top Headlines items (each with its members). → null when the page has no reference feed.
-export function rivalDelta({ cat, items = [], ours = [], top = 10 } = {}) {
+// R34: WHY a reference story is missing from our page (report only — no behaviour change). First match wins:
+//   not-ingested       — no item of ours (any feed on this page) is the same story;
+//   older-than-window  — the reference item is older than the Top Stories window;
+//   dropped:<rule>     — a page rule dropped it (topStoriesDropped / headlineRejects / importanceOmitted);
+//   merged-into:<t>    — it was merged into another story (mergedEvents);
+//   other-lane         — it belongs to another lane (laneOk says no);
+//   ranked-below-slot  — eligible, just ranked below the visible slots.
+export function whyMissing(a, { now = Date.now(), windowH = 24, pageItems = [], dropped = [], merged = [], laneOk = null } = {}) {
+  const t = new Date(a && a.pubDate).getTime();
+  const others = (pageItems || []).filter(x => x && x !== a && x._feedName !== a._feedName);
+  if (!others.some(x => sameStoryStrong(a, x))) return 'not-ingested';
+  if (Number.isFinite(t) && now - t > windowH * 3600e3) return 'older-than-window';
+  const d = (dropped || []).find(x => x && x.title && sameStoryStrong(a, { title: x.title, pubDate: a.pubDate }));
+  if (d) return `dropped:${d.reason || 'rule'}`;
+  const m = (merged || []).find(g => (g.memberTitles || []).some(mt => sameStoryStrong(a, { title: mt, pubDate: a.pubDate })) && !sameStoryStrong(a, { title: g.lead, pubDate: a.pubDate }));
+  if (m) return `merged-into:${String(m.lead || '').slice(0, 70)}`;
+  if (laneOk && !laneOk(a)) return 'other-lane';
+  return 'ranked-below-slot';
+}
+export function rivalDelta({ cat, items = [], ours = [], top = 10, now = Date.now(), dropped = [], merged = [], laneOk = null } = {}) {
   const refs = RIVAL_REF[cat]; if (!refs) return null;
   const ref = (items || []).filter(a => a && refs.includes(a._feedName) && Number.isFinite(a._feedPos))
     .sort((a, b) => a._feedPos - b._feedPos || String(a._feedName).localeCompare(String(b._feedName)));
@@ -27,5 +46,6 @@ export function rivalDelta({ cat, items = [], ours = [], top = 10 } = {}) {
     const hit = ourMembers.find(({ mem }) => mem.some(m => sameStoryStrong(a, m)));
     return { pos: i + 1, feed: a._feedName, title: String(a.title || '').slice(0, 90), onPage: !!hit, ourTitle: hit ? String(hit.o.title || '').slice(0, 70) : null };
   });
-  return { cat, ref: refs, top: rows, missing: rows.filter(r => !r.onPage).map(r => ({ pos: r.pos, title: r.title })), coverage: rows.length ? `${rows.filter(r => r.onPage).length}/${rows.length}` : '0/0' };
+  const missing = rows.filter(r => !r.onPage).map(r => { const a = topRef[r.pos - 1]; return { pos: r.pos, title: r.title, why: whyMissing(a, { now, pageItems: items, dropped, merged, laneOk }) }; });
+  return { cat, ref: refs, refEmpty: topRef.length === 0, top: rows, missing, coverage: rows.length ? `${rows.filter(r => r.onPage).length}/${rows.length}` : '0/0' };
 }
