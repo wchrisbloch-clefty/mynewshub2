@@ -204,3 +204,5 @@ Base `main` @ `00f2b93` (booth: B8 live, 0 runtime errors / 6 h). Booth live rep
 - **R32 #274 FIXED (MOCKED).** Non-Home Trending rows must be lane CONTENT (`laneContent`: sports lexicon / lane-term lists; business≡finance), else `off-lane-content:<lane>` — seeded rows carried the page's cat via wide discovery. Sports Congress/openai wedding/Going postal + Business Avengers rejected; Energy Oil kept; Home unchanged. JS 163,819. Sweep 400/400.
 
 - **R33 #276 FIXED (MOCKED).** Bare "deals" is no longer commerce (only retail roundups / deals-on-products / coupons); the penalty never applies with ≥3 core families or to a Breaking item (`_breaking` passed into the score). SCOOP → 62, top 3; deal roundups still penalised. JS 163,977 (+158 B). Sweep 400/400.
+
+- **R34 #278 DONE (MOCKED, report only).** `rivalDelta.missing[].why` ∈ not-ingested / older-than-window / dropped:<rule> / merged-into:<title> / other-lane / ranked-below-slot; `refEmpty` when the reference feed is empty. JS 164,064 (+87 B). Sweep 400/400. **Next: full browser suite checkpoint, then C2.**
