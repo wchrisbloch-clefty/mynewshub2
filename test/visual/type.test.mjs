@@ -92,9 +92,6 @@ async function scan(band, route, dark) {
     const near = c => REDs.some(R => Math.abs(c[0]-R[0])<=24 && Math.abs(c[1]-R[1])<=24 && Math.abs(c[2]-R[2])<=24);
     for (const el of document.querySelectorAll('.score-tile,.score-tile *,.sb-box *,.home-scores *,.sports-score-strip *,.mini-sb-strip *')) {
       if (!vis(el)) continue; const s = getComputedStyle(el);
-      // K1: the A5 LIVE status dot (.score-live-dot) is a status signal, not a score value — rule (d) is
-      // about scores/teams never reading red. Flagged to CB in the report; excluded here.
-      if (el.classList && el.classList.contains('score-live-dot')) continue;
       for (const prop of ['color','backgroundColor','borderTopColor']) { const c = parseC(s[prop]); if (c && c[3] > 0.1 && near(c)) fails.push(`(d) red on score el: .${cls(el).split(' ')[0]} ${prop}`); }
     }
     // (e) text-wrap on a headline role
