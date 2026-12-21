@@ -325,6 +325,8 @@ export function SportsPage({ ctx }) {
     let thRows = (activeSrc || search) ? [] : selectTopHeadlines(sportItems, thOpts);
     if (!activeSrc && !search && sportTab !== 'all' && thRows.length < 3) thRows = selectTopHeadlines(allItems, thOpts);
     const thKeys = new Set(thRows.flatMap(r => r.memberKeys || [r.key]));
+    // C1: Sports rivalDelta — ESPN / Yahoo Sports top 10 (feed order) vs the Sports hero + Top Headlines.
+    if (DEBUG) import('../rival-delta/index.js').then(m => { try { (window.__dbg = window.__dbg || {}).rivalDelta = m.rivalDelta({ cat: 'sports', items: allItems, ours: [...(lead ? [lead] : []), ...thRows.map(r => ({ ...(r.item || {}), title: r.title }))] }); } catch { /* */ } }).catch(() => {});
     if (DEBUG) { window.__dbg = window.__dbg || {}; const rj = []; selectTopHeadlines(sportItems, { ...thOpts, rejected: rj }); window.__dbg.topHeadlines = { cat: 'sports', lane: 'sports', rows: thRows.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, outlets: r.outlets, core: r.core, ageMin: r.ageMin, breaking: r.breaking, myTeam: r.myTeam })) }; window.__dbg.topHeadlinesDropped = rj.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); }
     // AV.2 A3: the Sports page is composed in ONE precedence pass, like every other page:
     //   hero → grid → Top Headlines → For Me → Also Moving → Moves & injuries → Latest (remainder).
