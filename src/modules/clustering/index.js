@@ -86,6 +86,7 @@ export function clusterStories(articles) {
   const KEYS = new Array(articles.length);
   const TS = articles.map(x => new Date(x && x.pubDate).getTime());
   const LANE = articles.map(x => laneGroup(x && x.cat));
+  const CROSS = articles.map(x => isCrossLaneSource(x && x.source, x && x.title) ? 1 : 0); // R16
   // R14 (b): transcripts / Sunday-show pages / opinion are a separate kind — never in a news cluster.
   const SIDE = articles.map(x => (x && (isSourceMaterial(x.title) || contentClass(x) === 'opinion')) ? 1 : 0);
   // Candidate index: a pair can only match if it shares a title bigram (jaccard ≥0.28 needs ≥1), a
@@ -120,6 +121,9 @@ export function clusterStories(articles) {
       // R1: across lane groups (sports / soft culture / hard news) only a strong TITLE match merges — the
       // entity/event rule let "Senate passes college sports bill" join a Senate defense-bill story.
       const sameLane = LANE[i] === LANE[j];
+      // R16: across lanes there is NO join at all unless one side is a wire/hub source flagged cross-lane
+      // (AP / Reuters / an aggregator) — five Home clusters still mixed lanes on a ≥0.28 bigram match.
+      if (!sameLane && !CROSS[i] && !CROSS[j]) continue;
       if (jaccard(bgA, BG[j]) >= 0.28 || (sameLane && strongEntityMatch(a, b, { timeChecked: true }))) {
         clustered.add(j);
         cluster.push(b);
@@ -361,8 +365,22 @@ export function hotClusterTopics(items, n = 5) {
 const SOFT_LANE_CAT = /^(popculture|comedy|entertainment|lifestyle|music|culture)$/;
 export function laneGroup(cat) { const c = String(cat || '').toLowerCase(); return c === 'sports' ? 'sports' : SOFT_LANE_CAT.test(c) ? 'soft' : 'hard'; }
 // R1 report: clusters whose members span more than one lane group (must be 0).
-export function laneMixCount(clusters) {
-  let n = 0;
-  for (const c of clusters || []) { const g = new Set(); for (const m of (c && c._clusterMembers) || [c]) if (m && m.cat) g.add(laneGroup(m.cat)); if (g.size > 1) n++; }
-  return n;
+// R16: a wire/hub source FLAGGED cross-lane — it carries every lane, so it may sit in a cluster of
+// another lane. AP / Reuters (by outlet family) and aggregators only; nothing inferred from names.
+const CROSS_LANE_FAMILIES = new Set(['AP', 'Reuters']);
+export function isCrossLaneSource(source, title) {
+  const s = String(source || '').trim(); if (!s) return false;
+  if (/^(google news|news\.google)\b/i.test(s)) return true;
+  return CROSS_LANE_FAMILIES.has(outletFamily(s, title));
 }
+// R16: lane mix ignores flagged cross-lane members; `detail` lists each mixed cluster for the report.
+export function laneMixDetail(clusters) {
+  const out = [];
+  for (const c of clusters || []) {
+    const mem = (c && c._clusterMembers) || [c]; const g = new Set();
+    for (const m of mem) if (m && m.cat && !isCrossLaneSource(m.source, m.title)) g.add(laneGroup(m.cat));
+    if (g.size > 1) out.push({ title: String((c && c.title) || '').slice(0, 80), members: mem.map(m => String((m && m.title) || '').slice(0, 80)), cats: mem.map(m => (m && m.cat) || null), sources: mem.map(m => (m && m.source) || null) });
+  }
+  return out;
+}
+export function laneMixCount(clusters) { return laneMixDetail(clusters).length; }
