@@ -219,3 +219,5 @@ Base `main` @ `00f2b93` (booth: B8 live, 0 runtime errors / 6 h). Booth live rep
 
 - **K3 #289 DONE (MOCKED).** Top-level `heroFamilies` (hero outlet families), `contentMs` (this page's first-content ms) and `k3Hooks` presence map; rails / rivalDelta / imageRejects / headerHeight already present. hooks-k3 PASS on Home / Energy / Sports. JS 164,788.
 **SESSION 5 CLOSE-OUT.** Merged: R22–R34, C2, C3, C4, K1, K3 (+R28). K2 KEEP. Full suite after K1: 58/4 (remaining KNOWN: alt-governance, images-ap3, metric-images-t5, top-stories-images-s1). JS 164,788 B (cap 179,617), `ls api` 12, non-browser 123/0. F1–F4 queued until CB says "go". NEEDS-CB: red A5 live dot; Brent/ERCOT sources; Official feeds; provider order (paste live briefingAi.attempts[]).
+
+- **Live dot #291 (CB decision).** `.score-live-dot` is accent blue; K1's type-gate exception removed (rule (d) covers it and passes). JS 164,795. Sweep 400/400.
