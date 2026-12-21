@@ -14,7 +14,10 @@ const AMBIG_PLACE = new Set(['kentucky', 'houston', 'texas', 'memphis', 'washing
 const LEAGUE_LEX = /\b(basketball|football|baseball|hockey|soccer|wildcats?|volunteers?|tigers?|coach|head coach|bracketolog\w*|recruit\w*|transfer portal|quarterback|wide receiver|lineup|roster|playoffs?|tournament|ncaa|nfl|nba|mlb|nhl|cfb|cbb|sec|big ten|acc|matchup|standings|defense|offense|touchdown|rebounds?|home runs?|buyout|signee|commits?|depth chart|freshman|sophomore|junior|senior|guard|forward|center|pitcher|striker|routs?|beats?|defeat\w*|upsets?|tops|edges|downs|advances?|wins?|loss|lost|win|upset|rally|comeback|overtime|halftime|vs\.?|versus|game|star)\b|\b\d{1,3}[-–]\d{1,3}\b/i;
 const EXCL_DOMAIN = /\b(derby|racing|thoroughbred|horse|horses|stud|crestwood|stallion|breeders|sportsbook|betting|promo code|bonus bet|odds boost|legislature|governor|senate|house bill|lawmakers?|ballot|zoo)\b/i;
 
+// R37: the subject must be VERIFIED (whole phrase, not another school) — see team-match.js
+import { teamMatchEvidence } from './team-match.js';
 function teamMatches(text, t) {
+  if (!teamMatchEvidence(text, t)) return false;
   const m = (t.match || '').toLowerCase();
   if (!m || !wordHit(text, m)) return false;
   if (AMBIG_PLACE.has(m)) return LEAGUE_LEX.test(text) && !EXCL_DOMAIN.test(text);
@@ -76,6 +79,7 @@ export function favTeamName(item, teams, { nicheKws = [] } = {}) {
 // The team NICKNAME (the record's `team`, else the last word of `match`) as a whole word counts too —
 // unless it is an ambiguous place word (those keep the league-term guard via teamMatches).
 function nickHit(text, t) {
+  if (!teamMatchEvidence(text, t)) return false; // R37
   const nick = lc(t.team || String(t.match || '').trim().split(/\s+/).pop());
   if (!nick || nick.length < 4 || AMBIG_PLACE.has(nick)) return false;
   return wordHit(text, nick);

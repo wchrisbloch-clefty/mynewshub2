@@ -8,6 +8,7 @@
 //
 // Each part is returned under `parts` for the ?debug=1 `importance` block.
 import { outletFamily } from '../ranking/family.js';
+import { teamMatchEvidence } from '../sports/team-match.js'; // R37
 import { rankOf } from '../ranking/rank.js';
 import { isAggregatorSource } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
@@ -282,7 +283,8 @@ export function importanceScore(cluster, ctx = {}) {
   // Hub relevance (20): lanes / keywords / followed teams / Houston-Texas.
   const kw = [...(ctx.keywords || []), ...(ctx.lanes || [])].map(s => String(s).toLowerCase()).filter(Boolean);
   const kwHit = kw.some(k => k.length > 2 && t.includes(k));
-  const teamHit = (ctx.followedTeams || []).some(tm => { const m = String((tm && tm.match) || tm || '').toLowerCase(); return m.length > 2 && t.includes(m); });
+  // R37: the MY TEAMS bonus needs a VERIFIED subject match in the TITLE (not "Kentucky Christian")
+  const teamHit = (ctx.followedTeams || []).some(tm => tm && typeof tm === 'object' ? !!teamMatchEvidence(cluster && cluster.title, tm) : (String(tm || '').length > 2 && t.includes(String(tm).toLowerCase())));
   const houstonHit = !!ctx.houstonHit || /\b(houston|texas|harris county|galveston)\b/i.test(t);
   // V2.6: on the Energy vertical (and the business/finance families that carry energy), an oil/gas/
   // power/data-center story is in-lane by domain, so it earns hub weight even without a keyword follow.
@@ -345,3 +347,19 @@ export function importanceScore(cluster, ctx = {}) {
     parts: { breadth: R(breadth), category: R(category15), hub, market, velocity: R(velocity), recency: R(recency), penalties: penalty, pen, outlets: outletCount },
   };
 }
+
+// R35: COUNT AUTHORITY. Every surface that shows or reports a story's outlet count — importance[],
+// Breaking, mergedEvents[], the card/row ladder — reads countOutlets(). The Top Stories pass registers
+// each story's FINAL (merged) count against every member link; a surface holding any of those links
+// reads the registered number instead of re-counting its own (different) member set. Unregistered
+// stories fall back to the one breadth function (storyBreadth / clusterBreadth).
+const COUNT_REG = new Map();
+export function registerCount(members, n) { if (!Number.isFinite(n)) return; for (const m of members || []) if (m && m.link) COUNT_REG.set(m.link, n); }
+export function registeredCount(itemOrLinks) {
+  const links = Array.isArray(itemOrLinks) ? itemOrLinks : [itemOrLinks && itemOrLinks.link, ...((itemOrLinks && (itemOrLinks._members || itemOrLinks._clusterMembers)) || []).map(m => m && m.link)];
+  for (const l of links) if (l && COUNT_REG.has(l)) return COUNT_REG.get(l);
+  return null;
+}
+export function countOutlets(a) { const r = registeredCount(a); return r != null ? r : storyBreadth(a).n; }
+export function __resetCounts() { COUNT_REG.clear(); }
+

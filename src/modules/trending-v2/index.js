@@ -1,4 +1,5 @@
 import { laneVerdict, isSportsContent } from '../lanes/index.js';
+import { isAiModelTitle } from '../lanes/ai-model.js'; // R42
 import { keepLite, keepTrend } from '../../../lib/trend-denylist.js';
 // AJ2: Trending v2 orchestrator. buildTrends() is PURE (combines signal term-lists + feed clusters →
 // ranked, lane-split trends with a why-line each). The hook just fetches signals after first paint and
@@ -184,6 +185,7 @@ const sameLane = (a, b) => a === b || (/^(business|finance)$/.test(a) && /^(busi
 export function laneContent(laneCat, text) {
   if (!laneCat || laneCat === 'general') return true;
   if (laneCat === 'sports') return isSportsContent({ title: String(text || '') });
+  if (laneCat === 'bloom' && isAiModelTitle(text)) return false; // R42
   const re = LANE_CONTENT[laneCat]; return re ? re.test(String(text || '')) : true;
 }
 export function trendDropReason(t, { exclude = null, keyOf = null, laneCat = null, strong = false } = {}) {
@@ -224,3 +226,29 @@ export function laneTopicRows(rows, { laneCat = null, cap = 5 } = {}) {
     why: `${e.n} ${e.n === 1 ? 'story' : 'stories'} on this page · your lanes`, signals: ['velocity'], outlets: e.outlets,
   }));
 }
+
+// R38: the strip's FINAL pass (pure). (a) a term the engine rejected on this page never renders unless a
+// rule re-admitted it (`readmittedBy`); (b) a seeded GENERIC one-word term (energy, oil, gas, markets …)
+// never renders; (c) one franchise / one subject = one row (prefix before ':' or the leading proper
+// name — "Avengers: Secret Wars" + "Avengers: Doomsday"), the first (strongest) kept. Minimum rows = 0.
+export const GENERIC_ONE_WORD = new Set(['energy', 'oil', 'gas', 'markets', 'market', 'business', 'sports', 'tech', 'technology', 'news', 'health', 'power', 'pipeline', 'grid', 'stocks', 'economy', 'ai', 'politics', 'weather', 'world']);
+export function franchiseKey(term) {
+  const t = String(term || '').trim();
+  const pre = t.includes(':') ? t.split(':')[0] : t;
+  const words = (pre.match(/[A-Za-z][\w'’-]*/g) || []);
+  const caps = []; for (const w of words) { if (/^[A-Z]/.test(w)) caps.push(w.toLowerCase()); else break; }
+  return (t.includes(':') ? pre.toLowerCase().trim() : (caps.length ? caps.slice(0, 2).join(' ') : pre.toLowerCase())).replace(/[^a-z0-9 ]/g, '');
+}
+export function finalStripRows(rows, { rejectedKeys = new Set(), keyOf = termKey } = {}) {
+  const out = []; const seenFr = new Set();
+  for (const t of rows || []) {
+    if (!t || !t.term) continue;
+    if (rejectedKeys.has(keyOf(t.term)) && !t.readmittedBy) continue;
+    const one = String(t.term).trim().toLowerCase();
+    if (!/\s/.test(one) && GENERIC_ONE_WORD.has(one)) continue;
+    const fk = franchiseKey(t.term); if (fk && seenFr.has(fk)) continue; if (fk) seenFr.add(fk);
+    out.push(t);
+  }
+  return out;
+}
+

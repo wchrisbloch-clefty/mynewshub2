@@ -4,6 +4,7 @@
 // a lone fan blog or a single alt post can't surface). Max 2 per publisher.
 import { rankOf } from '../ranking/rank.js';
 import { headlineQuality } from '../top-headlines/select.js'; // R17
+import { isAiModelTitle } from '../lanes/ai-model.js'; // R42
 import { isFilingNoise } from '../trending-v2/filing.js'; // X5.5g: SEC/EDGAR filing notices never "also move"
 
 const LOW = new Set(['fan', 'alt', 'local']);
@@ -26,6 +27,7 @@ function offLaneClass(source, pageCat) { const c = sourceClassOf(source); return
 function offLane(itemCat, pageCat) { return !!(itemCat && pageCat && !/^(general|world)$/.test(itemCat) && famOf(itemCat) !== famOf(pageCat)); }
 function laneTermsInTitle(title, pageCat, kwHits) {
   const t = String(title || ''); const found = new Set();
+  if (pageCat === 'bloom' && isAiModelTitle(t)) return 0; // R42: Gemini 4 Hydrogen is not energy
   const re = LANE_TERMS[pageCat]; if (re) for (const m of t.matchAll(re)) found.add(m[1].toLowerCase());
   for (const k of kwHits || []) if (new RegExp(`\\b${String(k).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(t)) found.add(String(k).toLowerCase());
   return found.size;
@@ -44,6 +46,7 @@ export function selectAlsoMoving(pool, opts = {}) {
     if (!a || !a.title || !a.link || excludeKeys.has(key(a))) continue;
     if (isFilingNoise(a.title)) continue;
     if (headlineQuality(a.title)) continue; // R17: clickbait / listicle / advice never "also moves"
+    if (cat === 'bloom' && isAiModelTitle(a.title)) { if (rejected) rejected.push({ title: String(a.title).slice(0, 80), cat: a.cat, reason: 'ai-model-not-energy', outlet: a.source || null, sourceClass: sourceClassOf(a.source) }); continue; } // R42
     // R24: a science/medical journal needs ≥2 lane terms in the title on a topic page, whatever the reason
     // R30: a journal / medical / gadget source away from its home lane needs ≥2 lane terms in the title
     { const cls = cat && cat !== 'general' ? offLaneClass(a.source, cat) : null;

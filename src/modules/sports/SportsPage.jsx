@@ -31,7 +31,8 @@ import { ForYouLane } from '../interests/ForYouLane.jsx';
 import { AlsoMoving } from '../also-moving/AlsoMoving.jsx';
 import { movesInjuries } from './rail-select.js';
 import { composeLayout, storyKeysOf } from '../compose/composePage.js';
-import { favScore, favTeamName } from './fav'; // T3/V1c: whole-word niche-aware MY TEAMS scoring + named badge
+import { favScore, favTeamName } from './fav';
+import { teamMatchEvidence } from './team-match.js'; // R37 // T3/V1c: whole-word niche-aware MY TEAMS scoring + named badge
 import { clusterStories } from '../clustering'; // T3: was used on Tier-3 team pages but never imported (ReferenceError)
 import { ChipRow } from '../chip-row/ChipRow'; // V1b: the shared executive tab bar (league row)
 
@@ -328,7 +329,7 @@ export function SportsPage({ ctx }) {
     // C1: Sports rivalDelta — ESPN / Yahoo Sports top 10 (feed order) vs the Sports hero + Top Headlines.
     if (DEBUG) import('../rival-delta/index.js').then(m => { try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).rivalDelta = 'sports'; (window.__dbg = window.__dbg || {}).rivalDelta = m.rivalDelta({ cat: 'sports', items: allItems, ours: [...(lead ? [lead] : []), ...thRows.map(r => ({ ...(r.item || {}), title: r.title }))] }); } catch { /* */ } }).catch(() => {});
     // R31: the Sports hero block — MY TEAMS label straight from what the hero renders
-    if (DEBUG && typeof window !== 'undefined') { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).heroInfo = 'sports'; window.__dbg.heroInfo = lead ? { title: (lead.title || '').slice(0, 90), source: lead.source, outlets: (lead._clusterSize || 1), myTeamsLabel: !!lead._favTeam, myTeamsTeam: lead._favTeam || null } : null; }
+    if (DEBUG && typeof window !== 'undefined') { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).heroInfo = 'sports'; window.__dbg.heroInfo = lead ? { title: (lead.title || '').slice(0, 90), source: lead.source, outlets: (lead._clusterSize || 1), myTeamsLabel: !!lead._favTeam, myTeamsTeam: lead._favTeam || null, matchEvidence: (() => { for (const tm of (teams || [])) { const e = teamMatchEvidence(lead.title, tm); if (e) return e; } return null; })() /* R37 */ } : null; }
     if (DEBUG) { window.__dbg = window.__dbg || {}; const rj = []; selectTopHeadlines(sportItems, { ...thOpts, rejected: rj }); ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).topHeadlines = 'sports'; window.__dbg.topHeadlines = { cat: 'sports', lane: 'sports', rows: thRows.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, outlets: r.outlets, core: r.core, ageMin: r.ageMin, breaking: r.breaking, myTeam: r.myTeam })) }; window.__dbg.topHeadlinesDropped = rj.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); }
     // AV.2 A3: the Sports page is composed in ONE precedence pass, like every other page:
     //   hero → grid → Top Headlines → For Me → Also Moving → Moves & injuries → Latest (remainder).

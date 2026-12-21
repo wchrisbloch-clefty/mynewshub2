@@ -36,7 +36,7 @@
 //  • Storage v25a_ → v25b_, migration from v25a/v24/v23/v22
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment, lazy, Suspense } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment, lazy, Suspense, startTransition } from 'react';
 import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (escapes .nav-tabs overflow:hidden clip)
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
 import { clusterStories, laneMixDetail, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
@@ -47,7 +47,8 @@ import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdic
 // AV.2 B6: CoveragePips retired (plain "N sources" text — ≤2 chip styles)
 import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/wx.js'; // AL1/AN1: one weather fetch + header-band glyph
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
-import { ShareControl, buildBriefingExcerpt } from './modules/share';
+// R4 bundle: ShareControl is only handed to the (lazy) Podcasts page — load it lazily too
+const ShareControl = lazy(() => import('./modules/share').then(m => ({ default: m.ShareControl })));
 import { findConnections } from './modules/connections/connections.js';
 import { qualifyBreaking, isPromoItem, isJunkTitle, hasStrongTerm } from './modules/breaking';
 import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
@@ -95,7 +96,8 @@ const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return nu
 import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { setSessionLastVisit, pillLabel } from './modules/since/index.js'; // C3
-import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth } from './modules/importance';
+import { isEvergreen, subjectName } from './modules/evergreen/index.js'; // R41
+import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, outlets: storyBreadth(a).n } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
@@ -1701,6 +1703,13 @@ const OG_HOSTNEG_KEY = SK + 'og_hostneg';
 function _ogHostNeg() { try { return JSON.parse(localStorage.getItem(OG_HOSTNEG_KEY) || '{}') || {}; } catch { return {}; } }
 function ogHostNegBad(host) { if (!host) return false; const m = _ogHostNeg()[host]; return !!(m && m.n >= 3 && Date.now() - m.at < 24 * 3600e3); }
 function ogHostNegMark(host) { if (!host) return; try { const m = _ogHostNeg(); const cur = m[host] && Date.now() - m[host].at < 24 * 3600e3 ? m[host] : { n: 0 }; m[host] = { n: cur.n + 1, at: Date.now() }; localStorage.setItem(OG_HOSTNEG_KEY, JSON.stringify(m)); } catch {} }
+// R39: the first More tap on Home competed with the og-enrichment pool (fetch + JSON + setArts re-render
+// of the whole feed). While the menu is opening, the pool YIELDS (workers wait between links) and its
+// result commit is a non-urgent transition, so the menu's own update paints first. No new dependency.
+const MENU_YIELD_MS = 1200;
+function pauseEnrichForMenu() { try { window.__menuYieldUntil = Date.now() + MENU_YIELD_MS; // separate from S3.3's skip flag: a menu tap DEFERS enrichment, never cancels it
+   window.__dbg && ((window.__dbg.menuYield = window.__dbg.menuYield || { count: 0 }).count++); } catch {} }
+async function waitEnrichUnpaused() { try { while (typeof window !== 'undefined' && (window.__menuYieldUntil > Date.now() || window.__pauseEnrich > Date.now())) await new Promise(r => setTimeout(r, 100)); } catch {} }
 async function enrichImage(link) {
   if (!link || !/^https:\/\//i.test(link)) return { img: '', reason: 'insecure' };
   if (OG_BAD_HOST.test(_ogHost(link))) { ogNoteCached(); return { img: '', reason: 'gnews-skip' }; }
@@ -2176,7 +2185,7 @@ function MorningBriefingInline({arts, excludeCats}) {
     // R21 (c): an attempt row exists the moment generation STARTS (updated when it ends) — a browser that
     // gives up mid-request still leaves a record; briefingAi was null on a stale open.
     const _startedAt = Date.now();
-    if (DEBUG && typeof window !== 'undefined') { try { (window.__dbg = window.__dbg || {}).briefingAi = { ok: null, status: 'running', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), attempts: [], skipped: null }; } catch {} }
+    if (DEBUG && typeof window !== 'undefined') { try { (window.__dbg = window.__dbg || {}).briefingAi = { ok: null, status: 'running', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), attempts: [], skipped: null, lastRun: null }; import('./modules/briefing/last-run.js').then(m => { try { if (window.__dbg.briefingAi && window.__dbg.briefingAi.status === 'running') window.__dbg.briefingAi.lastRun = m.getLastRun(); } catch {} }).catch(() => {}); } catch {} }
 
     // ── TIER 1: Priority briefing sources (Axios, Morning Brew, Morning Wire, Bloomberg) ──
     // Pull the latest 1-2 articles from each priority source. These are
@@ -2259,7 +2268,9 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
     }
     // R11: the report says WHY the AI briefing is unavailable — per-provider reason/status/model from
     // /api/summarize's cascade (no keys: the server never echoes them). 'no-key' everywhere = env var.
-    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })), droppedSentences, status: 'done', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), skipped: null }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
+    // R40: the run is KEPT (memory + sessionStorage) — lazy module, so the initial chunk doesn't carry it
+    const _lr = await import('./modules/briefing/last-run.js'); const _lastRun = _lr.saveLastRun(_lr.makeLastRun({ at: _startedAt, trigger: typeof trigger === 'string' ? trigger : 'manual', ok: !!summary, totalMs: Date.now() - _startedAt, attempts: attempts || [] }));
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })), droppedSentences, lastRun: _lastRun, status: 'done', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), skipped: null }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
     setLoading(false);
   }, [arts, dateStr]);
 
@@ -2277,7 +2288,7 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
       const plan = briefingAutoPlan({ cache: c, today, now: Date.now(), lastAutoAt: Number(ld('briefingAutoAt', 0)) || 0 });
       if (c && c.date === today) { setBody(c.body || ''); setBullets(c.bullets || []); setTs(c.ts || null); }
       if (plan.run) { sv('briefingAutoAt', Date.now()); generate('auto'); }
-      else if (DEBUG && typeof window !== 'undefined') { try { (window.__dbg = window.__dbg || {}).briefingAi = { ok: null, status: 'skipped', skipped: { reason: plan.reason }, attempts: [] }; } catch {} }
+      else if (DEBUG && typeof window !== 'undefined') { try { (window.__dbg = window.__dbg || {}).briefingAi = { ok: null, status: 'skipped', skipped: { reason: plan.reason }, attempts: [], lastRun: null }; import('./modules/briefing/last-run.js').then(m => { try { window.__dbg.briefingAi.lastRun = m.getLastRun(); } catch {} }).catch(() => {}); /* R40: the previous run stays visible (lazy) */ } catch {} }
     } catch {}
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -3436,7 +3447,8 @@ function PriorityNav({ tab, onPick, labels, classes }) {
         <button ref={moreBtnRef} className={`nav-tab nav-more-btn ${activeInMore?'active':''}`}
           aria-haspopup="menu" aria-expanded={menuOpen} aria-controls="nav-more-menu"
           onPointerEnter={()=>moreItems.forEach(prefetchPage)} onFocus={()=>moreItems.forEach(prefetchPage)}
-          onClick={()=>{ markInteraction('more.open'); setMenuOpen(o=>{
+          onPointerDown={pauseEnrichForMenu}
+          onClick={()=>{ pauseEnrichForMenu(); markInteraction('more.open'); setMenuOpen(o=>{
             const next = !o;
             if (next) { const b = moreBtnRef.current; if (b) { const r = b.getBoundingClientRect(); setMenuPos({ top: Math.round(r.bottom + 2), right: Math.round(Math.max(8, window.innerWidth - r.right)) }); }
               // V3.2: on OPEN, idle-prefetch the destination chunks (Trending/Radar included). Hover already
@@ -4046,7 +4058,8 @@ let _knownOutlets = null;
 function isKnownOutlet(name) {
   if (!_knownOutlets) { _knownOutlets = new Set(); for (const list of Object.values(DEFAULT_FEEDS)) for (const f of (Array.isArray(list) ? list : [])) { _knownOutlets.add(String(f.name).toLowerCase()); _knownOutlets.add(String(sourceLabel(f.name)).toLowerCase()); } }
   const n = String(name || '').toLowerCase();
-  return isCore(name) || _knownOutlets.has(n) || _knownOutlets.has(String(outletFamily(name) || '').toLowerCase());
+  // R42: an outlet in our OWN configured source list (incl. its display label) is never 'obscure-outlet'
+  return isCore(name) || _knownOutlets.has(n) || _knownOutlets.has(String(outletFamily(name) || '').toLowerCase()) || _knownOutlets.has(String(sourceLabel(name) || '').toLowerCase());
 }
 const feedTier = f => { const t = (f && f.tier) || 'reported'; if (t === 'inferred') { const r = rankOf((f && f.name) || ''); if (r === 'core' || r === 'specialist') return 'reported'; } return t; };
 const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1) >= 2;
@@ -4125,7 +4138,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
   // from the other key is still redundant.
   const sameGroup = (x, y) => x === y || ((x === 'business' || x === 'finance') && (y === 'business' || y === 'finance'));
   // AV.2 B6: "N sources" = outlet families (the J1a count), from the story's real members when known.
-  const srcN = (a) => storyBreadth(a).n; // R7: one breadth per story (same-lane outlet families)
+  const srcN = (a) => countOutlets(a); // R7 → R35: the ONE registered count (falls back to storyBreadth)
   const rungOf = (a) => confirmationRung(srcN(a), expandMembers(a).concat(a._members || [])); // C2
   const showLabel = (a) => {
     if (!a || !a.cat) return false;
@@ -4195,7 +4208,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {(() => { const d = dekFor(hero.title, hero.desc, hero.source); return d ? <p className="toh-dek">{d}</p> : null; })()}
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{outletFamily(hero.source, hero.title) || hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
-                {(() => { const L = rungOf(hero); return <> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} title={`${L.n} outlet${L.n === 1 ? '' : 's'}`}>{L.label}</span></>; })()}{/* C2: the confirmation ladder replaces "N sources" (data-outlets keeps the count for the report) */}
+                {(() => { const L = rungOf(hero); return <> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'} title={`${L.n} outlet${L.n === 1 ? '' : 's'}`}>{L.label}</span></>; })()}{/* C2: the confirmation ladder replaces "N sources" (data-outlets keeps the count for the report) */}
                 {(() => { const w = impWhy(hero._impParts, hero); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
               </div>
               {/* R18 (a): ONE meta line on the hero (outlet · age · count) — the coverage stack's two extra
@@ -4207,7 +4220,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {textHeads.map((a, i) => (
                 <button key={i} data-card-tier="compact" className="toh-text-row" onClick={() => onRead(a)}>
                   <span className="toh-text-title">{a.title}</span>
-                  <span className="toh-text-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{(() => { const L = rungOf(a); return <span className="meta-count"> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n}>{L.label}</span></span>; })()}</span>
+                  <span className="toh-text-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{(() => { const L = rungOf(a); return <span className="meta-count"> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'}>{L.label}</span></span>; })()}</span>
                 </button>
               ))}
             </div>
@@ -4222,7 +4235,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                 {hasUsableImage(a.img) && <SourceImage src={a.img} variant="row" className="toh-compact-thumb" alt=""/>}
                 <span className="toh-compact-body">
                   <span className="toh-compact-title">{a.title}</span>
-                  <span className="toh-compact-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{(() => { const L = rungOf(a); return <span className="meta-count"> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n}>{L.label}</span></span>; })()}</span>{/* B6: SOURCE · time · N sources — the clipped "IN YOUR L…" why-chip left the compact rows */}
+                  <span className="toh-compact-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{(() => { const L = rungOf(a); return <span className="meta-count"> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'}>{L.label}</span></span>; })()}</span>{/* B6: SOURCE · time · N sources — the clipped "IN YOUR L…" why-chip left the compact rows */}
                 </span>
               </button>
             ))}
@@ -4635,6 +4648,17 @@ function FeedPage({ cat, ctx }) {
         const topDropped = []; // R9: stories over the 24 h freshness floor
         // R1: clusters whose members span lanes (sports / culture / hard news) — must be 0.
         if (DEBUG && typeof window !== 'undefined') { const _lm = laneMixDetail(homeClusters); const W = (window.__dbg = window.__dbg || {}); W.clusterLaneMix = _lm.length; W.clusterLaneMixDetail = _lm.slice(0, 10); } // R16
+        // R41: stories about ONE person split across clusters (news + archive + look-back) share ONE lane
+        // verdict — the news cluster's, judged on all their members together — so the archive piece can't
+        // pass while the news is dropped (Valli). Only applies when an evergreen cluster shares the subject.
+        const subjVerdict = new Map();
+        { const bySubj = new Map();
+          for (const c of homeClusters) { const sn = subjectName(c.title); if (sn) { if (!bySubj.has(sn)) bySubj.set(sn, []); bySubj.get(sn).push(c); } }
+          for (const [sn, cs] of bySubj) {
+            if (cs.length < 2 || !cs.some(c => isEvergreen(c.title))) continue;
+            const news = cs.find(c => !isEvergreen(c.title)); if (!news) continue;
+            subjVerdict.set(sn, leadVerdict(news, cs.flatMap(c => expandMembers(c))));
+          } }
         for (const c of homeClusters) {
           const mems = expandMembers(c);
           const memKeys = mems.map(storyKey);
@@ -4652,7 +4676,7 @@ function FeedPage({ cat, ctx }) {
           membersByKey.set(k, members);
           // AV.2 J1c (D3/B3): the shared lane rule — routine sports, game threads, auto pages, listings,
           // memes, betting, celebrity never take a Top Stories slot on Home (they stay in Latest).
-          const lv = leadVerdict(a, mems);
+          const _sn = subjectName(a.title); const lv = (_sn && subjVerdict.has(_sn)) ? subjVerdict.get(_sn) : leadVerdict(a, mems); // R41
           if (!lv.ok) { // R2 (a): an agreement story (≥4 families ≤2 h) never vanishes silently
             const fam = familySet(mems).size, t = new Date(a.pubDate).getTime();
             if (fam >= 4 && Number.isFinite(t) && Date.now() - t <= TOP_FRESH_H * 3600e3) omittedTop.push({ key: k, title: (a.title || '').slice(0, 70), families: fam, reason: `lane:${lv.reason || 'rule'}` });
@@ -4756,6 +4780,8 @@ function FeedPage({ cat, ctx }) {
     // the shared feed-column pieces below are gated off for it. Filtered Home (keyword/source/
     // search) and every category page keep the shared render untouched.
     const homeMain = isHome && !activeKw && !activeSrc && !search;
+    // R35: register each Top Story's FINAL count so every surface (Breaking, cards, rows) shows the same number
+    useMemo(() => { for (const a of topStoryItems) registerCount(a._members || [a], a._impParts && Number.isFinite(a._impParts.outlets) ? a._impParts.outlets : storyBreadth(a).n); }, [topStoryItems]);
     const topStoryKeys = useMemo(() => new Set(topStoryItems.map(storyKey)), [topStoryItems]);
     // AR4.1 / T1: cross-module dedupe. developingKeys / trendExcludeKeys moved below the breaking
     // block so they can also fold in catBreaking + the near-duplicate keys (homeDupKeys), so one
@@ -4788,7 +4814,7 @@ function FeedPage({ cat, ctx }) {
       const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
       if (subActive && rows.length < 3) rows = selectTopHeadlines((arts[cat] || []).filter(a => !isAltSource(a.source)), opts);
       { const _c = collapseRendered(rows, { membersOf: r => expandMembers(r.item || r) }); if (_c.collapsed.length) { rows = _c.kept; if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).collapsedHeadlines = _c.collapsed; } } // R14 (c)
-      if (rejected && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topHeadlinesDropped = rejected.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).headlineRejects = cat; window.__dbg.headlineRejects = rejected.filter(x => /^quality:|^obscure-outlet$/.test(x.reason)).map(x => ({ title: String(x.title || '').slice(0, 90), reason: x.reason })); } // R9
+      if (rejected && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topHeadlinesDropped = rejected.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).headlineRejects = cat; window.__dbg.headlineRejects = rejected.filter(x => /^quality:|^obscure-outlet$|^ai-model-not-energy$/.test(x.reason)).map(x => ({ title: String(x.title || '').slice(0, 90), reason: x.reason, rule: x.rule || x.reason, outlet: x.outlet || null })); /* R42: outlet + rule on every entry */ } // R9
       return rows;
     }, [activeFilteredItems, thLane, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
     const [thBump, setThBump] = useState(0);
@@ -6034,7 +6060,7 @@ export default function App() {
       const q = qualifyBreaking(rest, { now: Date.now(), rejected: _rej });
       // AP6/S4 debug: the WHY behind every Breaking label, plus breaking.rejected (why each candidate
       // was NOT breaking) so the ?debug report can show the list is ≤5 and single-outlet-clean.
-      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.breaking = q.map(b => ({ title: b.title, source: b.source, why: b._breakingWhy, detail: b._breakingWhyDetail || null, sources: b._clusterSources || [] })); window.__dbg.breakingRejected = _rej.slice(0, 40);
+      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.breaking = q.map(b => ({ title: b.title, source: b.source, why: b._breakingWhy, detail: b._breakingWhyDetail ? { ...b._breakingWhyDetail, outlets: countOutlets({ ...b, _members: b._clusterMembers }) } : null, /* R35: the ONE registered count */ sources: b._clusterSources || [] })); window.__dbg.breakingRejected = _rej.slice(0, 40);
         // V4: breakingRaw = the full qualified global pool before per-page relevance/dedupe filtering,
         // so the booth can see what was available vs. what each page actually rendered (breakingRendered).
         window.__dbg.breakingRaw = q.map(b => ({ title: (b.title || '').slice(0, 70), source: b.source, why: b._breakingWhy, outlets: (b._clusterSources || []).length })); } catch {} }
@@ -6130,7 +6156,7 @@ export default function App() {
     onAll.forEach(f=>{
       const name=sourceLabel(f.name);
       const pc=paced.get(f);
-      if (pc) { srcDbg.push({ id:f.url, name, category:cat, status:'ok', reason:`paced(${Math.round((Date.now()-pc.at)/60000)}m)`, httpStatus:0, queueMs:0, fetchMs:0, fallbackUsed:false }); hUpdates[f.name]='green'; fhUpdates[f.name]={code:0, ok:true, reason:'paced', usedFallback:false, stale:false}; pc.v.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f)});}); return; }
+      if (pc) { srcDbg.push({ id:f.url, name, category:cat, status:'ok', reason:`paced(${Math.round((Date.now()-pc.at)/60000)}m)`, httpStatus:0, queueMs:0, fetchMs:0, fallbackUsed:false }); hUpdates[f.name]='green'; fhUpdates[f.name]={code:0, ok:true, reason:'paced', usedFallback:false, stale:false}; pc.v.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_feedName:f.name,_feedPos:ix,_lastGoodAt:pc.at});}); return; } // R36: a paced feed's last-good copy keeps its feed ORDER (rivalDelta's reference was blind on Home)
       const skipped=!on.includes(f);
       const {items=[],status,reason,usedFallback,pending,ms:fetchMs=0}=skipped?{}:(byFeed.get(f)||{});
       const okFresh=items.length>0;
@@ -6147,9 +6173,9 @@ export default function App() {
       // stretches; conflating that with "down" made the health table cry wolf. Session quiet-tracking
       // accumulates the names so the report shows which sources were persistently quiet this session.
       const st = sourceStatus({ okFresh, stale, skipped, reason, status });
-      srcDbg.push({ id:f.url, name, note:f.note||undefined, primarySkipped: (byFeed.get(f)||{}).primarySkipped||undefined, blockedReason: (byFeed.get(f)||{}).blockedReason||undefined, category:cat, status: st, reason: (byFeed.get(f)||{}).primarySkipped ? `blocked-by-publisher: ${(byFeed.get(f)||{}).blockedReason}${okFresh?'':' (fallback failed)'}` : (stale?`stale(${lgcAge}m)`:rc), httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
+      srcDbg.push({ id:f.url, name, note:f.note||undefined, primarySkipped: (byFeed.get(f)||{}).primarySkipped||undefined, blockedReason: (byFeed.get(f)||{}).blockedReason||undefined, category:cat, status: st, reason: typeof (byFeed.get(f)||{}).primarySkipped === 'string' ? (byFeed.get(f)||{}).primarySkipped : (byFeed.get(f)||{}).primarySkipped ? `blocked-by-publisher: ${(byFeed.get(f)||{}).blockedReason}${okFresh?'':' (fallback failed)'}` : (stale?`stale(${lgcAge}m)`:rc), primaryError: (byFeed.get(f)||{}).primaryError || (usedFallback ? (status ? `http-${status}` : (reason || 'empty')) : undefined) /* R43 (c) */, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
       if (DEBUG && typeof window !== 'undefined' && (st === 'quiet' || st === 'down')) { try { window.__dbg = window.__dbg || {}; const q = (window.__dbg.quietSources = window.__dbg.quietSources || {}); const e = q[name] || { quiet: 0, down: 0, cat }; e[st]++; q[name] = e; } catch {} }
-      used.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined,_feedName:f.name,_feedPos:ix});}); // C1: feed ORDER (rivalDelta's reference top-10)
+      used.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined,_feedName:f.name,_feedPos:ix,_lastGoodAt:stale&&lgcAge!=null?Date.now()-lgcAge*60000:undefined});}); // C1: feed ORDER (rivalDelta's reference top-10)
     });
     // AQ5: a trailing " - X" / " | X" that repeats on ≥3 items in this set is a publisher/section tag
     // the per-item rule missed (host blocked, GNews <source> differs) — strip it across the board.
@@ -6206,11 +6232,11 @@ export default function App() {
         // or the More menu; each result carries a reason for the histogram.
         const POOL = 4; let idx = 0; const out = [];
         const _qStart = (typeof performance !== 'undefined' ? performance.now() : Date.now()); // V4: enrich-queue timing
-        const worker = async () => { while (idx < toEnrich.length) { const a = toEnrich[idx++]; const r = await enrichImage(a.link); out.push({ link: a.link, ...r }); } };
-        Promise.all(Array.from({ length: Math.min(POOL, toEnrich.length) }, worker)).then(() => {
+        const worker = async () => { while (idx < toEnrich.length) { await waitEnrichUnpaused(); const a = toEnrich[idx++]; const r = await enrichImage(a.link); out.push({ link: a.link, ...r }); } }; // R39: yield to an opening menu
+        Promise.all(Array.from({ length: Math.min(POOL, toEnrich.length) }, worker)).then(waitEnrichUnpaused).then(() => {
           const map = {}; let got = 0; const hist = {};
           for (const r of out) { hist[r.reason] = (hist[r.reason] || 0) + 1; if (r.img) { map[r.link] = r.img; got++; } }
-          if (got) setArts(prev => ({ ...prev, [cat]: (prev[cat] || []).map(x => (map[x.link] && !hasUsableImage(x.img)) ? { ...x, img: map[x.link] } : x) }));
+          if (got) startTransition(() => setArts(prev => ({ ...prev, [cat]: (prev[cat] || []).map(x => (map[x.link] && !hasUsableImage(x.img)) ? { ...x, img: map[x.link] } : x) }))); // R39: non-urgent
           if (DEBUG && typeof window !== 'undefined' && window.__dbg && window.__dbg.images && window.__dbg.images[cat]) {
             const im = window.__dbg.images[cat]; im.enriched = got; im.failed = out.length - got; im.reasonHistogram = hist;
             // AR4.4: enriched images now exist in the feed — reflect them in the imagesInFeed total.

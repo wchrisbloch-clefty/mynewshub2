@@ -52,6 +52,7 @@ for (const [cls, ws] of Object.entries({
 })) for (const w of ws.split(' ')) EVENT_CLASS[w] = cls;
 const eventClasses = t => new Set((String(t || '').toLowerCase().match(/[a-z]+/g) || []).map(w => EVENT_CLASS[w] || EVENT_CLASS[stem(w)]).filter(Boolean));
 import { isSourceMaterial } from '../clustering/entity.js';
+import { isEvergreen } from '../evergreen/index.js'; // R41
 const OPINION_TITLE = /\b(needs to go|must go|op-ed|opinion|column|editorial|letters?:)\b|[|｜]\s*[A-Z][\p{L}.'’-]+(?:\s+[A-Z][\p{L}.'’-]+){1,3}\s*$/u;
 const sideOf = t => isSourceMaterial(t) || OPINION_TITLE.test(String(t || ''));
 // R22: generic words never make a pair (live false merges rested on face+action, police+shot, student+
@@ -67,7 +68,8 @@ export const GENERIC_WORDS = new Set(('face action month police shot killed kill
   + 'drop drops hit hits cut cuts push pushes face faces raise raises win wins lose loses lead leads open opens close '
   + 'group company companies brand brands asset assets future futures earning earnings unit units share shares price prices '
   + 'deal record life live video watch look biggest best top most still again first second third world global national local '
-  + 'government industry official officials agency head leader leaders member members').split(' ').map(stem));
+  + 'government industry official officials agency head leader leaders member members '
+  + 'against within without across toward towards upon over under about around between among during amid despite').split(' ').map(stem));
 // R29: capitalised COMMON nouns are never an "entity" (live: democrats, brands, assets, futures,
 // companies, earnings, stock, units, former …). A token is a proper NAME only if it isn't generic/
 // frequent AND it is never written lower-case in either title AND it is capitalised MID-sentence in a
@@ -89,7 +91,7 @@ export function properName(ent, a, b, frequent) {
 const KNOWN_NAMES = new Set('nvidia openai anthropic lutnick dunesday kerch newsom valli spacex alphabet google microsoft apple amazon meta tesla'.split(' '));
 // R29 (Valli): a 'Watch:' / look-back / video item about a person links to that person's news event when
 // the SAME full name (≥2 capitalised words) is in both titles (24 h window via mergeSameEvent's hours).
-const LOOKBACK_RE = /^\s*(watch|video|photos|in photos|look back)\b|\ba look back\b|\bin photos\b/i;
+const LOOKBACK_RE = /^\s*(watch|video|photos|in photos|look back|from the archives|from our archives|listen|throwback)\b|\ba look back\b|\blook(?:ing)? back at\b|\bin photos\b|\bthrowback\b/i; // R41: archives / listen / throwback too
 function sharedFullName(a, b) {
   const ra = capRuns(a).filter(r => r.split(/\s+/).length >= 2); const rb = capRuns(b).join(' | ');
   for (const r of ra) { const ws = r.split(/\s+/); for (let i = 0; i + 1 < ws.length; i++) { const pair = ws[i] + ' ' + ws[i + 1]; if (!GENERIC_WORDS.has(stem(ws[i])) && !GENERIC_WORDS.has(stem(ws[i + 1])) && !/^(a|the|watch|look)$/.test(ws[i]) && rb.includes(pair)) return pair; } }
@@ -106,6 +108,32 @@ const SOFT_LANE = c => /^(popculture|comedy|entertainment|lifestyle|music|cultur
 const BIZ_LANE = c => /^(business|finance|bloom|tech)$/i.test(String(c || ''));
 const laneOfCat = c => SPORTS_LANE(c) ? 'sports' : SOFT_LANE(c) ? 'soft' : BIZ_LANE(c) ? 'business' : 'news';
 const HUB_RE = /^(ap|ap news|associated press|reuters|google news)\b/i;
+// R35: demonyms and capitalised common nouns are never link evidence (americans+season, ukrainian+strike,
+// entity:power, entity:americans). Subject names = capitalised tokens that are neither (sentence case: any
+// position; Title Case can't tell names apart, so none) — plus tokens with internal caps/& (AT&T, OpenAI).
+const DEMONYM_RE = /^(american|americans|ukrainian|ukrainians|russian|russians|chinese|israeli|israelis|palestinian|palestinians|british|briton|britons|european|europeans|iranian|iranians|indian|indians|mexican|mexicans|canadian|canadians|german|germans|french|japanese|korean|koreans|saudi|saudis|syrian|syrians|venezuelan|venezuelans|cuban|cubans|turkish|african|africans|asian|asians|latino|latinos|arab|arabs|kurdish|afghan|afghans|polish|italian|italians|spanish|greek|swiss|dutch|irish|scottish|welsh|australian|australians)$/;
+const COMMON_ENTITY = new Set('power project energy grid service customer firm access high clean data market trade tariff season holiday strike city state plan deal report rule rules sector industry company group people world nation country region'.split(' ').map(stem));
+function subjectNames(title) {
+  const t = String(title || '');
+  const toks = t.match(/[A-Za-z][\w&'’.-]*/g) || [];
+  const words = toks.filter(w => /[A-Za-z]{3,}/.test(w));
+  const caps = words.filter(w => /^[A-Z]/.test(w)).length;
+  const titleCase = words.length && caps / words.length >= 0.6;
+  const out = new Set();
+  toks.forEach((w, i) => {
+    const bare = w.replace(/[’']s$/, '').replace(/[.,:;!?]+$/, '');
+    const lw = bare.toLowerCase();
+    const special = /[a-z][A-Z]|&/.test(bare) || /^[A-Z]{2,}[a-z]*$/.test(bare) && bare.length >= 3; // OpenAI, AT&T, HFD, NYC
+    if (!/^[A-Z]/.test(bare)) return;
+    if (titleCase && !special) return;
+    if (lw.length < 3 || /^(u\.?s|uk|u\.k|eu|ai|us)\.?$/.test(lw)) return;
+    if (DEMONYM_RE.test(lw) || COMMON.has(lw) || NAME_WORDS.has(lw) || COMMON_NOUN_ENT.has(lw) || GENERIC_WORDS.has(stem(lw)) || COMMON_ENTITY.has(stem(lw))) return;
+    if (/^(watch|listen|exclusive|scoop|breaking|update|live|opinion|analysis|says|the|a|an|how|why|what|when|who|is|are|it|in|on|at|up|to|for|and|but|this|that|these|those|top|new|more|after|before|table|from|making|severe)$/.test(lw)) return;
+    if (i === 0 && !special && /^(he|she|they|we|you|i)$/.test(lw)) return;
+    out.add(lw);
+  });
+  return out;
+}
 export function linkVia(a, b, { frequent = null } = {}) {
   const ua = new Set((a.members || []).map(m => m && m.link).filter(Boolean));
   if ((b.members || []).some(m => m && m.link && ua.has(m.link))) return { entity: null, via: 'url:same+member' };
@@ -121,14 +149,31 @@ export function linkVia(a, b, { frequent = null } = {}) {
   const sharedW = [...wa].filter(w => wb.has(w) && rare(w));
   const ea = [...entityTokens(a.title || '')].filter(e => e.length >= 4 && !COMMON.has(e) && !NAME_WORDS.has(e));
   const eb = new Set([...entityTokens(b.title || '')].filter(e => e.length >= 4 && !COMMON.has(e) && !NAME_WORDS.has(e)));
-  const ent = ea.find(e => eb.has(e) && properName(e, a.title, b.title, frequent)) || null; // R29: a real proper name only
-  if (sharedW.length >= 2) return { entity: ent, via: `words:${sharedW[0]}+${sharedW[1]}` };
+  const ent0 = ea.find(e => eb.has(e) && properName(e, a.title, b.title, frequent)) || null; // R29: a real proper name only
+  const ent = ent0 && !DEMONYM_RE.test(ent0) && !COMMON_ENTITY.has(stem(ent0)) ? ent0 : null; // R35: demonyms / common nouns are never the entity
+  // R35 (a): DIFFERENT SUBJECTS — both titles name someone/something specific and share none of it
+  // (Coinbase vs AT&T breaches; NYC hospital vs HFD apartment fire; Spain's DGT vs Duke/CMU) → not one event.
+  const na = subjectNames(a.title), nb = subjectNames(b.title);
+  if (!ent && na.size && nb.size && ![...na].some(x => nb.has(x))) return null;
+  const allA = contentWords(a.title), allB = contentWords(b.title);
+  const sharedAll = [...allA].filter(w => allB.has(w) && !DEMONYM_RE.test(w));
+  const ng = w => rare(w) && !DEMONYM_RE.test(w) && !COMMON_ENTITY.has(w);
+  const sharedNG = sharedAll.filter(ng);
+  const nA = [...allA].filter(ng).length, nB = [...allB].filter(ng).length;
+  const ratio = sharedNG.length / Math.max(1, Math.min(nA, nB));
+  // R35 (b): words alone link on REAL shared evidence — ≥3 shared content stems incl. ≥2 distinctive, or
+  // 2 distinctive stems that make up ≥half of the shorter title's distinctive words. Two common words
+  // shared by two different stories (firms+access, vows+against, crude+high, clean+energy) are not enough.
+  if (sharedNG.length >= 2 && sharedAll.length >= 3) return { entity: ent, via: `words:${sharedAll.slice(0, 3).join('+')}` };
+  if (sharedNG.length >= 2 && ratio >= 0.5) return { entity: ent, via: `words:${sharedNG[0]}+${sharedNG[1]}` };
   if (ent) { const ca = eventClasses(a.title), cb = eventClasses(b.title); const cls = [...ca].find(c => cb.has(c)); if (cls) return { entity: ent, via: `entity:${ent}+event:${cls}` }; }
   // R22 (d): a shared named entity counts as one of the two
   { const w2 = sharedW.find(w => w !== stem(ent || '') && w !== ent); if (ent && w2) return { entity: ent, via: `entity:${ent}+word:${w2}` }; } // R29: the word can't be the entity again (brands+brand)
   return null;
 }
-export function mergeSameEvent(rows, { hours = 6, frequent: freqIn = null } = {}) {
+export function mergeSameEvent(rowsIn, { hours = 6, frequent: freqIn = null } = {}) {
+  // R41: news rows first (stable), so a group's LEAD is never an archive / look-back piece
+  const rows = [...(rowsIn || [])].filter(r => !isEvergreen(r && r.title)).concat((rowsIn || []).filter(r => isEvergreen(r && r.title)));
   const n = rows.length;
   const ts = rows.map(r => new Date(r.pubDate).getTime());
   const parent = rows.map((_, i) => i);

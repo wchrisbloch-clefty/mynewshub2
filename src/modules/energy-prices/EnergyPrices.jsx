@@ -9,6 +9,8 @@ export function EnergyPrices() {
   const [q, setQ] = useState(() => getMarketQuotes());
   useEffect(() => subscribeMarketQuotes(setQ), []);
   const tiles = priceTiles(q);
+  // R44: publish exactly what renders (or why nothing does) for the booth's energyPrices report field
+  useEffect(() => { if (typeof window === 'undefined' || !window.__dbg) return; window.__dbg.energyPrices = { rendered: tiles.length > 0, hiddenReason: tiles.length ? null : 'no-quote-data', tiles: tiles.map(t => ({ label: t.label, price: t.price, change: t.pct, stale: null })) }; });
   if (!tiles.length) return null;
   return (
     <section className="ep-mod rail-mod" aria-label="Energy prices" data-rail-mod="prices">

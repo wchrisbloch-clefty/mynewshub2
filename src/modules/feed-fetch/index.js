@@ -166,6 +166,30 @@ export async function loadBlocked(feeds, { doFetch, gnews } = {}) {
   return out;
 }
 
+// R43: feed resilience. (a) a primary that answered 403/429/503 COOLS DOWN for 30 min (15 for Google News)
+// — not requested again, its fallback / last-good copy serves meanwhile, the report says
+// primarySkipped:"cooldown(<m>m)". (b) a host that timed out ≥2 times in 24 h gets ONE second-chance fetch
+// (6 s cap) AFTER first paint, merged in late — never blocking. (c) every fallback-served source carries
+// `primaryError` (status class or timeout). Session memory + localStorage, both optional.
+const CD_KEY = 'mnh_feed_cooldown_v1', TO_KEY = 'mnh_feed_timeouts_v1';
+const _mem = {};
+function _load(k) { if (_mem[k]) return _mem[k]; let v = {}; try { v = JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch { v = {}; } return (_mem[k] = v); }
+function _save(k) { try { localStorage.setItem(k, JSON.stringify(_mem[k] || {})); } catch { /* storage blocked */ } }
+export const COOLDOWN_STATUSES = new Set([403, 429, 503]);
+export function cooldownMinutes(url) { return /news\.google\.com\//i.test(String(url || '')) ? 15 : 30; }
+export function startCooldown(url, status, now = Date.now()) {
+  if (!COOLDOWN_STATUSES.has(Number(status))) return null;
+  const m = cooldownMinutes(url); const cd = _load(CD_KEY); cd[url] = { until: now + m * 60e3, status: Number(status) }; _save(CD_KEY); return cd[url];
+}
+export function cooldownLeft(url, now = Date.now()) { const e = _load(CD_KEY)[url]; if (!e) return 0; const left = e.until - now; if (left <= 0) { delete _load(CD_KEY)[url]; _save(CD_KEY); return 0; } return Math.ceil(left / 60e3); }
+export function noteTimeout(url, now = Date.now()) {
+  const h = hostOf(url); if (!h) return 0; const to = _load(TO_KEY); const list = (to[h] || []).filter(t => now - t < 24 * 3600e3); list.push(now); to[h] = list; _save(TO_KEY); return list.length;
+}
+export function timeoutsIn24h(url, now = Date.now()) { const h = hostOf(url); return ((_load(TO_KEY)[h]) || []).filter(t => now - t < 24 * 3600e3).length; }
+export function __resetResilience() { _mem[CD_KEY] = {}; _mem[TO_KEY] = {}; _save(CD_KEY); _save(TO_KEY); }
+export const SECOND_CHANCE_MS = 6000;
+export function primaryErrorOf(status, err) { const st = Number(status) || 0; if (st >= 400) return `http-${st}`; if (/timeout|abort/i.test(String(err || ''))) return 'timeout'; return err ? String(err).slice(0, 24) : (st ? `http-${st}` : 'empty'); }
+
 export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCapMs = 1500, hnFallback = null, onLate = null } = {}) {
   // R28: publisher-blocked sources skip their primary entirely
   const blocked = (feeds || []).filter(f => blockedReason(f));
@@ -173,6 +197,20 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCap
     const rest = (feeds || []).filter(f => !blocked.includes(f));
     const [b, r] = await Promise.all([loadBlocked(blocked, { doFetch, gnews }), rest.length ? loadFeeds(rest, { doFetch, batch, gnews, section, slowCapMs, hnFallback, onLate }) : new Map()]);
     return new Map([...r, ...b]);
+  }
+  // R43 (a): primaries in cooldown are not requested — fallback / last-good serves
+  const cooled = (feeds || []).filter(f => cooldownLeft(f.url) > 0);
+  if (cooled.length) {
+    const rest = (feeds || []).filter(f => !cooled.includes(f));
+    const cdRes = new Map(); await Promise.all(cooled.map(async f => {
+      const m = cooldownLeft(f.url); const fb = f.fallbackUrl || f.mergeFallbackUrl || (gnews ? gnews(f.url) : '');
+      const base = { primarySkipped: `cooldown(${m}m)`, primaryError: `cooldown-after-http-${(_load(CD_KEY)[f.url] || {}).status || ''}`, ms: 0 };
+      if (!fb || fb === f.url) { cdRes.set(f, { ...base, items: [], status: 0, usedFallback: false, reason: `cooldown(${m}m)` }); return; }
+      let items = []; try { const r = await doFetch(fb); items = (r && r.items) || []; } catch { items = []; }
+      cdRes.set(f, { ...base, items, status: items.length ? 200 : 0, usedFallback: true, via: 'Google News', reason: items.length ? '' : `cooldown(${m}m)` });
+    }));
+    const r = rest.length ? await loadFeeds(rest, { doFetch, batch, gnews, section, slowCapMs, hnFallback, onLate }) : new Map();
+    return new Map([...r, ...cdRes]);
   }
   const out = new Map();
   const sec = fcSection(section);
@@ -193,6 +231,7 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCap
 
   // PASS 1 — primaries, batched (chunks in parallel).
   const empties = []; // feeds whose primary returned nothing → candidates for a fallback
+  const secondChance = []; // R43 (b): hosts that timed out ≥2× in 24 h
   const chunks1 = []; for (let i = 0; i < simple.length; i += 12) chunks1.push(simple.slice(i, i + 12));
   await Promise.all(chunks1.map(async chunk => {
     if (sec) sec.batchPosts++;
@@ -201,7 +240,11 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCap
       const r = res && res.get(f.url);
       if (r && r.ms) learnSlowHost(f.url, r.ms);
       if (r && r.items && r.items.length) out.set(f, { items: r.items, status: r.status || 200, usedFallback: false, reason: '', ms: (r && r.ms) || 0 });
-      else empties.push({ f, primaryStatus: (r && r.status) || 0, primaryErr: (r && r.error) || '', primaryMs: (r && r.ms) || 0 });
+      else {
+        empties.push({ f, primaryStatus: (r && r.status) || 0, primaryErr: (r && r.error) || '', primaryMs: (r && r.ms) || 0 });
+        startCooldown(f.url, r && r.status); // R43 (a)
+        if (/timeout|abort/i.test(String((r && r.error) || '')) && noteTimeout(f.url) >= 2) secondChance.push(f); // R43 (b)
+      }
     });
   }));
 
@@ -220,11 +263,17 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCap
     const res = await batch(chunk.map(e => e.fb));
     chunk.forEach(e => {
       const r = res && res.get(e.fb);
-      if (r && r.items && r.items.length) out.set(e.f, { items: r.items, status: 200, usedFallback: true, via: 'Google News', reason: '', ms: (e.primaryMs || 0) + ((r && r.ms) || 0) });
-      else out.set(e.f, { items: [], status: e.primaryStatus, usedFallback: true, reason: reasonCode(e.primaryStatus, e.primaryErr), ms: (e.primaryMs || 0) + ((r && r.ms) || 0) });
+      if (r && r.items && r.items.length) out.set(e.f, { items: r.items, status: 200, usedFallback: true, via: 'Google News', reason: '', primaryError: primaryErrorOf(e.primaryStatus, e.primaryErr), ms: (e.primaryMs || 0) + ((r && r.ms) || 0) });
+      else out.set(e.f, { items: [], status: e.primaryStatus, usedFallback: true, reason: reasonCode(e.primaryStatus, e.primaryErr), primaryError: primaryErrorOf(e.primaryStatus, e.primaryErr), ms: (e.primaryMs || 0) + ((r && r.ms) || 0) });
     });
   }));
   await complexP;
+  // R43 (b): one second-chance fetch per chronic-timeout host, AFTER first paint (never awaited here)
+  if (secondChance.length && onLate) {
+    Promise.all(secondChance.map(async f => { let r = null; try { r = await capped(doFetch(f.url), SECOND_CHANCE_MS); } catch { r = null; } return [f, r]; }))
+      .then(pairs => { const m = new Map(); for (const [f, r] of pairs) if (r && r.items && r.items.length) m.set(f, { items: r.items, status: 200, usedFallback: false, reason: '', secondChance: true, ms: SECOND_CHANCE_MS }); if (m.size) onLate(m); })
+      .catch(() => {});
+  }
 
   const settleSlow = async (target) => {
     const res = await slowP;

@@ -221,3 +221,28 @@ Base `main` @ `00f2b93` (booth: B8 live, 0 runtime errors / 6 h). Booth live rep
 **SESSION 5 CLOSE-OUT.** Merged: R22–R34, C2, C3, C4, K1, K3 (+R28). K2 KEEP. Full suite after K1: 58/4 (remaining KNOWN: alt-governance, images-ap3, metric-images-t5, top-stories-images-s1). JS 164,788 B (cap 179,617), `ls api` 12, non-browser 123/0. F1–F4 queued until CB says "go". NEEDS-CB: red A5 live dot; Brent/ERCOT sources; Official feeds; provider order (paste live briefingAi.attempts[]).
 
 - **Live dot #291 (CB decision).** `.score-live-dot` is accent blue; K1's type-gate exception removed (rule (d) covers it and passes). JS 164,795. Sweep 400/400.
+
+## Round 4 — one autonomous batch (R35–R44)
+Base `main` @ `0ac44ac` (#292). Built locally on `wip/r4-batch`, one commit per unit, shipped as ONE PR / ONE production deploy. Baseline initial JS **164,795 B** gz9 (allowance +1.2% → ≤166,772).
+
+**Reconcile.** The booth sees `fa300eb` (#290) as newest production; `origin/main` is `0ac44ac` (#292, the #291 live-dot checkpoint). Both later merges are real commits on `main`; they evidently produced no production deploy the booth could see — most likely the account's Vercel deploy quota (~94/100 used that day). Not verified from here (no extra push was spent to check). This batch's single merge deploys everything at once.
+
+| unit | label | proof |
+|---|---|---|
+| R35 false merges v3 + count authority | MOCKED | false-merges-r35: 13/13 NOT-link, 11/11 MUST-link; one registered outlet count per story (Top Stories → hero/snapshot/Top Headlines/breaking read it); `labelAgreement` scoped to this page → disagreements 0 on general/business/bloom/sports/briefing. Old merge tests (proper-names-r29, generic-merge-r22, same-event-r14/r2c, one-count-r7, one-breadth-r15) still pass. |
+| R37 Sports team match + hero | MOCKED | team-match-r37: 13 must-NOT-badge (Kentucky Christian/State/Wesleyan, Eastern Kentucky, Houston Christian/Baptist/CC, …) → 0 badges; 10 must-badge → 10; hero = the AP Top 25 story; `heroInfo.matchEvidence {alias,span,verified}` in the report. |
+| R36 Rival Delta blind on Home | MOCKED | rival-ref-r36: root cause = paced last-good copies lacked `_feedName/_lastGoodAt`. Cold → secondary reference (BBC/NPR/NYT top 5) denominator ≥5, `refSource:'secondary'`; warm → `lastGood` (≤90 min). |
+| R38 Trending rejected rows | MOCKED | trending-final-r38: a term in `trendingRejected` never renders (final pass after lane-topic readmission), seeded generic one-word terms dropped, franchise dedupe, strip hides at 0 rows; Sports strip publishes `trendingRendered`. |
+| R41 evergreen lead | MOCKED | evergreen-r41: archive/listen/look-back/"Watch:" items never lead a cluster or Breaking (`retrospective-only`); a news cluster sharing the subject wins the lane verdict. |
+| R42 Energy lane guards | MOCKED | energy-guards-r42: AI-model titles (Gemini/Claude/GPT… + element word) rejected from Bloom Top Headlines (`ai-model-not-energy`, with outlet), Also Moving and Trending; "43 Hydrogen Trials" kept. |
+| R40 Briefing lastRun | MOCKED | briefing-lastrun-r40: `lastRun {attempts[{provider,errorClass,ms}],outcome,at}` (URLs/keys sanitised) persisted to sessionStorage; mocked 429→ok cascade recorded; manual Refresh bypasses the auto-tried skip. Provider order and model IDs unchanged. |
+| R39 More first tap | NEEDS-DEVICE | Mock does NOT reproduce the slowness: main measures open 10–23 ms / maxEvent 24–48 ms over 5 runs at 4× CPU with the og queue active (600 ms stub). Fix still shipped: More pointerdown/click sets a 1.2 s menu-yield window — the og pool waits between links (deferred, never cancelled) and its `setArts` commit is a `startTransition`. more-first-tap-r39 (guard): open 12–21 ms, maxEvent 32–48 ms; enrichment resumes after the menu (8 → 24 og calls). |
+| R43 feed resilience | MOCKED | feed-resilience-r43: 403/429/503 → cooldown (15 min Google News / 30 min other, localStorage) → fallback or `cooldown(Nm)` with no network; hosts with ≥2 timeouts/24 h get a non-blocking second chance via `onLate`; srcDbg shows `primarySkipped` + `primaryError`. Covers Daily Wire / BiggerPockets generically only. |
+| R44 report fields | MOCKED | report-fields-r44: `rails.modules[].titles`, `prices` module, `labelCounts.rows[].ladder{rung,wire}` (from `data-wire`), `sinceLastLooked`, `energyPrices`, `k3Hooks.notes.rivalDelta`. Report growth ≈ +3.0–3.8 KB per page (general 45,373→49,162 chars). |
+
+Bundle trim inside the batch: `lastRun` and `ShareControl` became lazy imports (R40 had pushed initial JS to 167,824).
+Follow-up inside the batch: `trending-sleek-w2` and `sop-removal-u4b` asserted a Trending surface is always mounted (R10's honest empty line). R38 hides an empty strip, so both now assert presence follows `trendingRendered.rows` (Energy rows=1 → mounted; Business/Home rows=0 → hidden).
+
+**Gates on the combined result (`wip/r4-batch`).** Non-browser **130/0**. Initial JS gz9 **166,121 B** (baseline 164,795, +1,326 B = +0.80%; allowance ≤166,772; cumulative cap 179,617). `ls api` = **12**. Full browser suite **65 tests: 61 pass, 4 fail = the known 4** (alt-governance, images-ap3, metric-images-t5, top-stories-images-s1). 400-cell consistency sweep **ALL PASS**. First paint (slow-feeds-r3, mock): Tech 201 → 202 ms, Pop Culture 201 → 201 ms.
+
+**Live checks for the booth (NEEDS-BOOTH).** `?debug=1` on Home/Business/Energy/Sports: `labelAgreement.disagreements` = 0; Rival Delta `refSource` ≠ blind on a cold load; no `trendingRejected` term in `trendingRendered`; Sports hero `matchEvidence.verified`; Briefing `lastRun.attempts`; srcDbg `primarySkipped`/`cooldown(Nm)` on Daily Wire/BiggerPockets; on the iPad, first More tap after a cold Home load (R39).

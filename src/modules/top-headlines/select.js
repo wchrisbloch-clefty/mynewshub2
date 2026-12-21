@@ -11,9 +11,10 @@
 // cluster has ≥6 core outlets.
 import { clusterStories } from '../clustering/index.js';
 import { isHardNewsTitle, isOpinionOrAnalysis, hasStrongTerm, isPromoItem, isJunkTitle } from '../breaking/index.js';
-import { importanceScore, clusterBreadth, LISTICLE_RE, BUY_RE, ADVICE_RE } from '../importance/index.js';
+import { importanceScore, clusterBreadth, registeredCount, LISTICLE_RE, BUY_RE, ADVICE_RE } from '../importance/index.js';
 import { outletFamily } from '../ranking/family.js';
 import { confirmationRung } from '../ladder/index.js'; // C2
+import { isAiModelTitle } from '../lanes/ai-model.js'; // R42
 import { excludeFromBreadth } from '../opinion/index.js';
 
 // AV.2 J1c: the lane lexicons live in ONE shared module (hero / Top Stories / Top Headlines agree).
@@ -73,7 +74,7 @@ export function selectTopHeadlines(items, opts = {}) {
     // the outlet / core counts see every real article, not one per representative.
     // App's title-dedupe keeps identical-title copies from other outlets as _dups — they count too.
     const members = (c._clusterMembers || [c]).flatMap(m => (m && m._clusterMembers && m._clusterMembers.length ? m._clusterMembers : [m])).flatMap(m => (m && m._dups ? [m, ...m._dups] : [m]));
-    const rej = reason => { if (rejected) rejected.push({ title: c.title, reason }); };
+    const rej = reason => { if (rejected) rejected.push({ title: c.title, reason, rule: reason, outlet: outletFamily(c.source, c.title) || c.source || null }); }; // R42: every reject names its outlet + rule
     // one story, one place — any member already placed (by key or cluster sibling) drops the cluster.
     if (members.some(m => (exclude && exclude.has(keyOf(m))) || (isClaimed && isClaimed(m)))) { rej('placed'); continue; }
     const srcFirst = new Map(); // outlet → first time it carried the story
@@ -86,7 +87,7 @@ export function selectTopHeadlines(items, opts = {}) {
       if (isCore(m.source)) core.add(s);
       if (t > freshest) freshest = t;
     }
-    const outlets = clusterBreadth(members, { category: c.cat, repTitle: c.title }).n || 1; // R15: the ONE breadth function
+    const outlets = registeredCount(members.map(m => m && m.link)) || clusterBreadth(members, { category: c.cat, repTitle: c.title }).n || 1; // R15 → R35: the registered count first
     const ageMin = Math.max(0, Math.round((now - freshest) / 60000));
     // A headline is corroborated: ≥2 distinct outlets (a lone post stays in Latest).
     // AV.2 J2 (D5): on a thin CATEGORY lane (Energy trade press is mostly single-outlet) a lone outlet
@@ -100,6 +101,8 @@ export function selectTopHeadlines(items, opts = {}) {
     const notAllowed = single && HARD_LANES.test(lane) && !HARD_NEWS_SINGLE.has(outletFamily(c.source, c.title));
     if (ageMin > 180 && core.size < 6) { rej('stale>3h'); continue; }
     const rep = c;
+    // R42: on Energy, an AI MODEL named after an element (Gemini 4 Hydrogen / Helium / Carbon / Neon) is not energy
+    if (lane === 'bloom' && isAiModelTitle(rep.title)) { rej('ai-model-not-energy'); continue; }
     const q = headlineQuality(rep.title); // R9: quality gate (listicle / newsletter / advice / fluff)
     if (q) { rej('quality:' + q); continue; }
     if (!isKnown(rep.source) && outlets < 3) { rej('obscure-outlet'); continue; }
@@ -128,7 +131,7 @@ export function selectTopHeadlines(items, opts = {}) {
     rows.push({
       key: keyOf(rep), memberKeys: members.map(keyOf), item: rep, title: rep.title, source: outletFamily(rep.source, rep.title) || rep.source,
       outlets, core: core.size, ageMin, pubDate: new Date(freshest).toISOString(), breaking, developing,
-      myTeam: !!lanePass.myTeam, score, single, notAllowed, ...(() => { const L = confirmationRung(outlets, members); return { rung: L.rung, rungLabel: L.label }; })(), // C2
+      myTeam: !!lanePass.myTeam, score, single, notAllowed, ...(() => { const L = confirmationRung(outlets, members); return { rung: L.rung, rungLabel: L.label, rungWire: L.wire }; })(), // C2 (+R44 wire)
       why: `${outlets}src·${core.size}core·${ageMin}m${breaking ? '·breaking' : ''}${developing ? '·developing' : ''}${lanePass.myTeam ? '·myteam' : ''}`,
     });
   }
