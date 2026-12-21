@@ -136,7 +136,8 @@ export function selectTopHeadlines(items, opts = {}) {
   const perOutlet = new Map(); const capped = [];
   for (const r of rows) {
     const prev = perOutlet.get(r.source) || [];
-    if (prev.length && !(r.outlets >= 3 && prev.every(p => p.outlets >= 3))) { if (rejected) rejected.push({ title: r.title, reason: 'outlet-cap' }); continue; }
+    // scoped like the allowlist: Energy's single-outlet trade-press fill (J2, ≥3 rows) is one outlet by design
+    if (HARD_LANES.test(lane) && prev.length && !(r.outlets >= 3 && prev.every(p => p.outlets >= 3))) { if (rejected) rejected.push({ title: r.title, reason: 'outlet-cap' }); continue; }
     prev.push(r); perOutlet.set(r.source, prev); capped.push(r);
   }
   // R17 (b): a lone non-allowlisted outlet never fills a hard-news lane — UNLESS the module would
