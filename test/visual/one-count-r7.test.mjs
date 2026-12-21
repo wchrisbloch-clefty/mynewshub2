@@ -31,5 +31,5 @@ const g = mergeSameEvent([
   { key: 'a', title: 'Senate Banking grills Lutnick over Nvidia chip export bills', pubDate: t, members: [] },
   { key: 'b', title: 'Kennedy presses Lutnick on chip export loopholes', pubDate: t, members: [] },
 ]).find(x => x.keys.length === 2);
-ok(g && g.links.length === 1 && g.links[0].entity === 'lutnick' && /^(words:\w+\+\w+|entity:\w+\+event:[\w-]+|url:same\+member)$/.test(g.links[0].via) /* R14: every via is a pair */, `merge records entity + via (${g && JSON.stringify(g.links[0])})`);
+ok(g && g.links.length === 1 && g.links[0].entity === 'lutnick' && /^(words:\w+\+\w+|entity:\w+\+event:[\w-]+|entity:\w+\+word:\w+|url:same\+member)$/.test(g.links[0].via) /* R14: every via is a pair */, `merge records entity + via (${g && JSON.stringify(g.links[0])})`);
 console.log(fail ? `\nFAIL (${fail})` : '\nR7 ONE COUNT: ALL PASS'); process.exit(fail ? 1 : 0);

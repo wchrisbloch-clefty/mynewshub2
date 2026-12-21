@@ -93,7 +93,7 @@ import { fiveThings, briefingSections, briefingAutoPlan } from './modules/briefi
 import { dropBadScript } from './modules/title-script/index.js'; // R12
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
-import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth } from './modules/importance';
+import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, outlets: storyBreadth(a).n } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
@@ -4660,7 +4660,7 @@ function FeedPage({ cat, ctx }) {
         // R2 (c): angles of ONE event (the Lutnick Senate Banking hearing showed up as three rows) merge
         // into the highest-importance angle with the COMBINED breadth; the other angles leave Top Stories.
         const mergedEvents = [];
-        for (const g of mergeSameEvent(pool.map(p => ({ key: p.key, title: p.title, pubDate: p.pubDate, members: p._members })))) {
+        for (const g of mergeSameEvent(pool.map(p => ({ key: p.key, title: p.title, pubDate: p.pubDate, members: p._members, cat: p.cat, source: p.source })))) { // R22: lanes; DF over the pool's STORIES (one row each — a story's own repeats don't count as generic)
           if (g.keys.length < 2) continue;
           const rows = pool.filter(p => g.keys.includes(p.key)).sort((x, y) => y.importance - x.importance);
           const lead = rows[0]; const seenM = new Set(); const mems = [];
@@ -4668,7 +4668,7 @@ function FeedPage({ cat, ctx }) {
           const imp = importanceScore({ title: lead.title, cat: lead.cat, pubDate: lead.pubDate, _clusterMembers: mems }, impCtx);
           Object.assign(lead, { importance: imp.score, _impParts: imp.parts, _members: mems, clusterSize: familySet(mems).size || 1, _angles: rows.slice(1).map(r => r.title) });
           impByKey.set(lead.key, { score: imp.score, parts: imp.parts }); membersByKey.set(lead.key, mems);
-          mergedEvents.push({ lead: lead.title, entity: (g.links[0] || {}).entity || null, topicKey: topicKeyOf(lead.title) || null, links: g.links, memberTitles: rows.map(r => r.title), members: mems.length, families: familySet(mems).size }); // R7
+          mergedEvents.push({ lead: lead.title, entity: (g.links[0] || {}).entity || null, topicKey: topicKeyOf(lead.title) || null, links: g.links, memberTitles: rows.map(r => r.title), members: mems.length, families: clusterBreadth(mems, { category: lead.cat, repTitle: lead.title }).n }); // R22: the ONE breadth function // R7
           for (const r of rows.slice(1)) pool.splice(pool.indexOf(r), 1);
         }
         const leadNonGen = catLead && (catLead.cat || 'general') !== 'general' ? 1 : 0;

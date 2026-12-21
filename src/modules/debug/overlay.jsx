@@ -164,7 +164,7 @@ export function buildDeviceReport() {
       // R15: labelCounts = { rows, disagreements, detail } — importance[] vs breaking[] vs the painted
       // label for the same story; disagreements must be 0 (one breadth function feeds all three).
       const rows = r.labelCounts; const W = (typeof window !== 'undefined' && window.__dbg) || {};
-      const agree = labelAgreement({ importance: W.importance || [], breaking: W.breaking || [], rendered: rows });
+      const agree = labelAgreement({ importance: W.importance || [], breaking: W.breaking || [], rendered: rows, mergedEvents: W.mergedEvents || [] });
       r.labelCounts = { rows, disagreements: agree.disagreements, detail: agree.detail };
     } catch (e) { r.labelCountsError = String(e); }
     // Y3.1: IMAGE SLOTS — the lead + the first 6 image slots, each with src, host, verdict and the
