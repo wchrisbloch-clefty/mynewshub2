@@ -136,7 +136,7 @@ const PM = { markets: [
   { question: 'Will an LNG export expansion be approved this quarter?', probability: 71, source: 'Polymarket', url:'#', matched:false },
   { question: 'Will the regional bank merger close before year end?', probability: 55, source: 'Kalshi', url:'#', matched:true },
 ]};
-export async function installRealFixtures(page, { emptyCats = [], failCats = [], noScores = false, delayMax = 0, batchStub = false, extraItems = null, distinctImages = false } = {}) {
+export async function installRealFixtures(page, { emptyCats = [], failCats = [], noScores = false, delayMax = 0, batchStub = false, extraItems = null, distinctImages = false, houston = false } = {}) {
   _DIST = distinctImages; _diN = 0; // S1: distinct-image mode (opt-in; default off keeps every other test unchanged)
   const D = () => delayMax ? new Promise(res=>setTimeout(res, Math.random()*delayMax)) : Promise.resolve();
   let _stubN = 0; // AN6: distinct id per batch-stub item so uncatalogued feeds don't cluster together
@@ -179,6 +179,18 @@ export async function installRealFixtures(page, { emptyCats = [], failCats = [],
     if (sxi >= 0) {
       const sinj = ((extraItems && extraItems.sports) || []).filter(x => x.perFeedLink).map(x => { const { perFeedLink, ...rest } = x; return { ...rest, link: `${x.link}/f${sxi + 1}` }; });
       return { items: sinj, status: 200 };
+    }
+    // R46: opt-in Houston local fixtures (KHOU / Chron feeds) — four distinct local stories, each with
+    // an image, so the phone/desktop Houston surfaces have rows to test. Off by default.
+    if (houston && /khou\.com|chron\.com/.test(feedUrl)) {
+      const k = /khou/.test(feedUrl) ? 0 : 1;
+      const H = [
+        ['Harris County approves new flood bond projects along Cypress Creek', 'harris-flood'],
+        ['Houston METRO adds late-night bus service in the Heights', 'metro-heights'],
+        ['Katy ISD board votes on new middle school boundaries', 'katy-isd'],
+        ['Sugar Land opens expanded library branch near Town Square', 'sugarland-library'],
+      ].filter((_, i) => i % 2 === k);
+      return { items: H.map(([title, slug], i) => ({ title, link: `https://local.example/${slug}`, pubDate: iso(-(30 + i * 25 + k * 10)), desc: title + '.', img: `https://img.example.com/houston-${slug}.jpg` })), status: 200 };
     }
     const cat = urlToCat[feedUrl];
     if (cat && failCats.includes(cat)) return { items: [], status: 503 };

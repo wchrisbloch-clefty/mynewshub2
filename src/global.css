@@ -202,10 +202,10 @@ body{
 .houston-area-chip{font-weight:600;color:var(--accent);background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-full);padding:0 7px;line-height:1.6;}
 /* ADD-8 (4e): Google-style "Local news · Houston" location label beside the eyebrow. */
 .houston-loc{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);}
-@media(max-width:640px){
-  /* ADD-8 (4e): Google-style LOCAL panel on phone — a text-only vertical list (no images), each
+@media(max-width:767px){
+  /* R46: phone is <768 (was <=640, which left 641-767 on the image scroller). ADD-8 (4e): Google-style LOCAL panel on phone — a text-only vertical list (no images), each
      headline a full-width row with its area/source/time meta. Replaces the horizontal image scroller. */
-  .houston-scroll{flex-direction:column;gap:0;overflow-x:visible;scroll-snap-type:none;padding-inline:16px;
+  .houston-scroll{flex-direction:column;gap:0;overflow-x:visible;scroll-snap-type:none;padding-inline:0; /* R46: text sits on the page gutter */
     -webkit-mask-image:none;mask-image:none;}
   .houston-card{flex:1 1 auto;width:100%;flex-direction:column;align-items:stretch;border:none;border-radius:0;
     border-bottom:1px solid var(--border2);background:none;padding:10px 0;}

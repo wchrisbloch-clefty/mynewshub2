@@ -4094,7 +4094,17 @@ function useHeldList(live, { keyOf, target, done = false, refreshKey }) {
   return { items: r.items || items, held: r.held, committed: r.items != null };
 }
 
+// R46: phone (<768) renders Houston with ZERO image elements — not a CSS-hidden <img>. Read
+// synchronously on first render (no swap after paint → CLS 0); follows resizes/rotation.
+const PHONE_MQ = '(max-width: 767px)';
+function usePhoneWidth() {
+  const get = () => { try { return typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(PHONE_MQ).matches; } catch { return false; } };
+  const [ph, setPh] = useState(get);
+  useEffect(() => { try { const m = window.matchMedia(PHONE_MQ); const on = () => setPh(m.matches); m.addEventListener('change', on); return () => m.removeEventListener('change', on); } catch { return undefined; } }, []);
+  return ph;
+}
 function HoustonRow({ items, onRead, formatDate }) {
+  const phone = usePhoneWidth();
   // Items are computed by the caller (FeedPage) so they share the page's
   // cross-module dedup set (Pass I item 1).
   if (!items || items.length < 2) return null;
@@ -4106,11 +4116,11 @@ function HoustonRow({ items, onRead, formatDate }) {
       <div className="houston-scroll" data-no-swipe>
         {items.map((a, i) => (
           <button key={a.link || i} data-card-tier="row" className="houston-card" onClick={() => onRead(a)}>
-            <SourceImage src={a.img} variant="thumb" className="houston-img" alt="" source={a.source} cat={a.cat}/>
+            {!phone && <SourceImage src={a.img} variant="thumb" className="houston-img" alt="" source={a.source} cat={a.cat}/>}
             <div className="houston-card-title">{a.title}</div>
             <div className="houston-card-meta">
               {/* ADD-8 (4c): area chip — which CB neighbourhood this story is in. */}
-              {areaOf(a) && <span className="houston-area-chip">{areaOf(a)}</span>}
+              {!phone && areaOf(a) && <span className="houston-area-chip">{areaOf(a)}</span>}
               <span>{a.source}</span><span>·</span><span>{formatDate(a.pubDate)}</span>
             </div>
           </button>
