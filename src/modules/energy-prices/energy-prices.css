@@ -1,0 +1,10 @@
+/* C4 — Energy "Prices" rail module. Shared tokens only; commodity moves stay NEUTRAL (U2: futures moves are
+   never red/green). Two compact tiles side by side; they wrap on a narrow rail. */
+.ep-mod { border-top: 1px solid var(--border); padding-top: var(--s3); min-width: 0; }
+.ep-label { font-family: var(--font-sans); font-size: var(--fs-label); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text3); margin: 0 0 var(--s2); }
+.ep-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--s2); }
+.ep-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: var(--s2) 0; }
+.ep-name { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-price { font-family: var(--font-sans); font-size: var(--fs-body); font-weight: 700; color: var(--text); }
+.ep-unit { font-weight: 500; font-size: var(--fs-meta); color: var(--text3); }
+.ep-pct { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); }
