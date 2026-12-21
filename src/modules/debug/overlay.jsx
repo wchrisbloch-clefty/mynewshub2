@@ -292,6 +292,11 @@ export function buildDeviceReport() {
     for (const k of PAGE_KEYS) if (k in r && of[k] && of[k] !== page) r[k] = null;
     const hi = of.heroInfo === page ? Wd.heroInfo : null;
     r.hero = hi ? { ...hi, heroKind: (r.imagesRendered && r.imagesRendered.heroKind) || r.heroKind || null } : null;
+    // K3: real-data check hooks at the top level, so the booth can verify live data without screenshots
+    r.heroFamilies = r.hero && Number.isFinite(r.hero.outlets) ? r.hero.outlets : null; // distinct outlet families of the hero
+    const cfp = Wd.categoryFirstPaintMs || {};
+    r.contentMs = page && cfp[page] != null ? cfp[page] : null; // this page's time to first content (ms)
+    r.k3Hooks = Object.fromEntries(['rails', 'rivalDelta', 'contentMs', 'imageRejects', 'headerHeight', 'heroFamilies'].map(k => [k, r[k] !== undefined && r[k] !== null]));
   } catch (e) { r.reportPageError = String(e); }
   // R26: never echo the Fox partner key (or any partnerKey) into the report
   try { return JSON.parse(JSON.stringify(r).replace(/(partnerKey(?:=|%3D))[^&"\s%\\]+/gi, '$1***')); } catch { return r; }
