@@ -40,7 +40,10 @@ async function scan(w, h, name, route) {
       const fixed = [...document.querySelectorAll('*')].filter(el => { const s = getComputedStyle(el); return (s.position === 'fixed' || s.position === 'sticky') && s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05; });
       const texts = [];
       const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      let n; while (n = tw.nextNode()) { const t = n.nodeValue.trim(); if (t.length < 2) continue; const el = n.parentElement; if (!el) continue; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') continue; const r = el.getBoundingClientRect(); if (r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight) texts.push({ el, r }); }
+      let n; while (n = tw.nextNode()) { const t = n.nodeValue.trim(); if (t.length < 2) continue; const el = n.parentElement; if (!el) continue; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') continue; const r = el.getBoundingClientRect(); if (r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight) { /* K1: a chip scrolled out of its overflow:auto row is CLIPPED by that row — measure only the VISIBLE part (the "<.sidebar> over Policy" cells were the off-screen end of Energy's one-line chip row, never visible) */
+  let v = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) { const cs = getComputedStyle(a); if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') { const ar = a.getBoundingClientRect(); v = { left: Math.max(v.left, ar.left), top: Math.max(v.top, ar.top), right: Math.min(v.right, ar.right), bottom: Math.min(v.bottom, ar.bottom) }; } }
+  if (v.right - v.left > 1 && v.bottom - v.top > 1) texts.push({ el, r: v }); } }
       for (const f of fixed) {
         if (f.closest(ALLOW) || ALLOW.split(',').some(sel => f.matches(sel.trim()))) continue;
         const fr = f.getBoundingClientRect();

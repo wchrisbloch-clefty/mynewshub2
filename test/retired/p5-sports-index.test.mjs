@@ -2,7 +2,7 @@
 // wrapping grid of equal outlined index tiles that carry live counts, hide 0-count leagues
 // (except the selected one), and never scroll horizontally at >=820. Chromium; Safari = NEEDS-DEVICE.
 import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
-import { installRealFixtures } from './realfix.mjs';
+import { installRealFixtures } from '../visual/realfix.mjs';
 
 const BASE = (process.env.BASE || 'http://localhost:8137') + '/?debug=1';
 const browser = await chromium.launch();
