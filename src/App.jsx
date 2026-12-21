@@ -47,7 +47,8 @@ import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdic
 // AV.2 B6: CoveragePips retired (plain "N sources" text — ≤2 chip styles)
 import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/wx.js'; // AL1/AN1: one weather fetch + header-band glyph
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
-import { ShareControl, buildBriefingExcerpt } from './modules/share';
+// R4 bundle: ShareControl is only handed to the (lazy) Podcasts page — load it lazily too
+const ShareControl = lazy(() => import('./modules/share').then(m => ({ default: m.ShareControl })));
 import { findConnections } from './modules/connections/connections.js';
 import { qualifyBreaking, isPromoItem, isJunkTitle, hasStrongTerm } from './modules/breaking';
 import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
@@ -90,7 +91,6 @@ function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props}
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { rankHomeTop, freshTopStories, TOP_FRESH_H } from './modules/top-stories/select';
 import { fiveThings, briefingSections, briefingAutoPlan } from './modules/briefing/fiveThings.js'; // R11, R21
-import { makeLastRun, saveLastRun, getLastRun } from './modules/briefing/last-run.js'; // R40
 import { dropBadScript } from './modules/title-script/index.js'; // R12
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
@@ -2178,7 +2178,7 @@ function MorningBriefingInline({arts, excludeCats}) {
     // R21 (c): an attempt row exists the moment generation STARTS (updated when it ends) — a browser that
     // gives up mid-request still leaves a record; briefingAi was null on a stale open.
     const _startedAt = Date.now();
-    if (DEBUG && typeof window !== 'undefined') { try { (window.__dbg = window.__dbg || {}).briefingAi = { ok: null, status: 'running', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), attempts: [], skipped: null, lastRun: getLastRun() }; } catch {} }
+    if (DEBUG && typeof window !== 'undefined') { try { (window.__dbg = window.__dbg || {}).briefingAi = { ok: null, status: 'running', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), attempts: [], skipped: null, lastRun: null }; import('./modules/briefing/last-run.js').then(m => { try { if (window.__dbg.briefingAi && window.__dbg.briefingAi.status === 'running') window.__dbg.briefingAi.lastRun = m.getLastRun(); } catch {} }).catch(() => {}); } catch {} }
 
     // ── TIER 1: Priority briefing sources (Axios, Morning Brew, Morning Wire, Bloomberg) ──
     // Pull the latest 1-2 articles from each priority source. These are
@@ -2261,7 +2261,8 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
     }
     // R11: the report says WHY the AI briefing is unavailable — per-provider reason/status/model from
     // /api/summarize's cascade (no keys: the server never echoes them). 'no-key' everywhere = env var.
-    const _lastRun = saveLastRun(makeLastRun({ at: _startedAt, trigger: typeof trigger === 'string' ? trigger : 'manual', ok: !!summary, totalMs: Date.now() - _startedAt, attempts: attempts || [] })); // R40: KEPT (memory + sessionStorage)
+    // R40: the run is KEPT (memory + sessionStorage) — lazy module, so the initial chunk doesn't carry it
+    const _lr = await import('./modules/briefing/last-run.js'); const _lastRun = _lr.saveLastRun(_lr.makeLastRun({ at: _startedAt, trigger: typeof trigger === 'string' ? trigger : 'manual', ok: !!summary, totalMs: Date.now() - _startedAt, attempts: attempts || [] }));
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })), droppedSentences, lastRun: _lastRun, status: 'done', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), skipped: null }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
     setLoading(false);
   }, [arts, dateStr]);
@@ -2280,7 +2281,7 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
       const plan = briefingAutoPlan({ cache: c, today, now: Date.now(), lastAutoAt: Number(ld('briefingAutoAt', 0)) || 0 });
       if (c && c.date === today) { setBody(c.body || ''); setBullets(c.bullets || []); setTs(c.ts || null); }
       if (plan.run) { sv('briefingAutoAt', Date.now()); generate('auto'); }
-      else if (DEBUG && typeof window !== 'undefined') { try { (window.__dbg = window.__dbg || {}).briefingAi = { ok: null, status: 'skipped', skipped: { reason: plan.reason }, attempts: [], lastRun: getLastRun() /* R40: the previous run stays visible */ }; } catch {} }
+      else if (DEBUG && typeof window !== 'undefined') { try { (window.__dbg = window.__dbg || {}).briefingAi = { ok: null, status: 'skipped', skipped: { reason: plan.reason }, attempts: [], lastRun: null }; import('./modules/briefing/last-run.js').then(m => { try { window.__dbg.briefingAi.lastRun = m.getLastRun(); } catch {} }).catch(() => {}); /* R40: the previous run stays visible (lazy) */ } catch {} }
     } catch {}
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
