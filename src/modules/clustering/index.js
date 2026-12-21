@@ -19,7 +19,8 @@ import { outletFamily, familySet } from '../ranking/family.js';
 // AV.2 J1a: one raw source name per outlet family (first seen), aggregators dropped.
 const byFamily = srcs => { const seen = new Set(), out = []; for (const x of srcs || []) { const f = outletFamily(x); if (!f || seen.has(f)) continue; seen.add(f); out.push(x); } return out; };
 import { tierRankOf } from '../../../lib/provenance.js';
-import { strongEntityMatch, entityTokens, topicTokens } from './entity.js'; // ADD-7.1: entity+event clustering (Buffett ×5 → ×1)
+import { strongEntityMatch, entityTokens, topicTokens, isSourceMaterial } from './entity.js';
+import { contentClass } from '../opinion/index.js'; // R14 (b) // ADD-7.1: entity+event clustering (Buffett ×5 → ×1)
 
 // X5.5b — event-noun lexicon + casualty extraction for the hard-news SECOND-PASS merge. Concrete
 // disaster/violence nouns only (no "fire"/"strike" — too polysemous), and the pass is gated to
@@ -84,6 +85,8 @@ export function clusterStories(articles) {
   const KEYS = new Array(articles.length);
   const TS = articles.map(x => new Date(x && x.pubDate).getTime());
   const LANE = articles.map(x => laneGroup(x && x.cat));
+  // R14 (b): transcripts / Sunday-show pages / opinion are a separate kind — never in a news cluster.
+  const SIDE = articles.map(x => (x && (isSourceMaterial(x.title) || contentClass(x) === 'opinion')) ? 1 : 0);
   // Candidate index: a pair can only match if it shares a title bigram (jaccard ≥0.28 needs ≥1), a
   // named-entity token or a topic token (every strongEntityMatch rule needs one) — so comparing only
   // those pairs gives the SAME clusters as the full O(n²) scan, far faster on a cross-category pool.
@@ -110,6 +113,7 @@ export function clusterStories(articles) {
       const b = articles[j];
       const timeDiff = Math.abs(TS[i] - TS[j]);
       if (timeDiff > sixHoursMs) continue;
+      if (SIDE[i] !== SIDE[j]) continue; // R14 (b)
       // ADD-7.1: bigram similarity OR a strong entity+event match (collapses differently-worded
       // headlines of the same event that bigram clustering missed).
       // R1: across lane groups (sports / soft culture / hard news) only a strong TITLE match merges — the

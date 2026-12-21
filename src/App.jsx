@@ -93,7 +93,7 @@ import { rankHomeTop, freshTopStories, TOP_FRESH_H } from './modules/top-stories
 import { fiveThings, briefingSections } from './modules/briefing/fiveThings.js'; // R11
 import { dropBadScript } from './modules/title-script/index.js'; // R12
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
-import { mergeSameEvent, topicKeyOf } from './modules/top-stories/event.js';
+import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
 import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, outlets: storyBreadth(a).n } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
@@ -4662,7 +4662,7 @@ function FeedPage({ cat, ctx }) {
         // U4c: carry each pick's importance score + parts onto the rendered item (the hero/catLead
         // is excluded from the pool, so compute it here) — the why-it-matters chip and the
         // window.__dbg.importance block read `_impParts` off the Top Story items.
-        return picks.slice(0, 6).map(p => {
+        const _ts = picks.slice(0, 6).map(p => {
           const k = storyKey(p);
           const known = impByKey.get(k);
           const pm = membersByKey.get(k) || expandMembers(p).map(toMember); // the hero's real members (J1b)
@@ -4670,6 +4670,10 @@ function FeedPage({ cat, ctx }) {
           const imp = importanceScore({ title: p.title, desc: p.desc, cat: p.cat, pubDate: p.pubDate, _clusterMembers: pm }, impCtx);
           return { ...p, importance: imp.score, _impParts: imp.parts, _members: pm };
         });
+        // R14 (c): two rendered Top Stories sharing ≥3 content words or a member URL are one row.
+        const _col = collapseRendered(_ts, { membersOf: p => p._members || [p] });
+        if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).collapsedRows = _col.collapsed;
+        return _col.kept;
       }
       if (!catLead) return [];   // category Top Stories = hero + 5 secondaries (6 shown total)
       // U4c2: rank the category's secondaries by IMPORTANCE (the same scorer as Home), not raw feed
@@ -4754,6 +4758,7 @@ function FeedPage({ cat, ctx }) {
       let rows = selectTopHeadlines(activeFilteredItems.filter(a => !isAltSource(a.source)), opts);
       const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
       if (subActive && rows.length < 3) rows = selectTopHeadlines((arts[cat] || []).filter(a => !isAltSource(a.source)), opts);
+      { const _c = collapseRendered(rows, { membersOf: r => expandMembers(r.item || r) }); if (_c.collapsed.length) { rows = _c.kept; if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).collapsedHeadlines = _c.collapsed; } } // R14 (c)
       if (rejected && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topHeadlinesDropped = rejected.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); window.__dbg.headlineRejects = rejected.filter(x => /^quality:|^obscure-outlet$/.test(x.reason)).map(x => ({ title: String(x.title || '').slice(0, 90), reason: x.reason })); } // R9
       return rows;
     }, [activeFilteredItems, thLane, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);

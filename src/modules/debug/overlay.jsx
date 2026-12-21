@@ -81,6 +81,7 @@ export function buildDeviceReport() {
       r.topStoriesDropped = W.topStoriesDropped || []; // R9: freshness floor (>24 h) drops
       r.headlineRejects = W.headlineRejects || []; // R9: Top Headlines quality gate + obscure outlets
       r.mergedEvents = W.mergedEvents || []; // R7: every same-event (R2c) merge — entity, topic key, member titles
+      r.collapsedRows = W.collapsedRows || []; r.collapsedHeadlines = W.collapsedHeadlines || []; // R14 (c): rendered rows collapsed as one story
       r.breakingRendered = W.breakingRendered || null;
       r.imagesRendered = W.imagesRendered || null;
       r.queueMsByCategory = W.queueMsByCategory || null;
