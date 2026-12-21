@@ -3609,7 +3609,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .ladder-confirmed{color:var(--accent);}
 
 /* R47: Listen header button (initial bundle — the player itself is a lazy chunk). */
-.listen-btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;min-width:44px;padding:0 10px;background:none;
+.listen-btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;height:44px;min-width:44px;flex:0 0 auto;box-sizing:border-box;white-space:nowrap;padding:0 10px;background:none;
   border:1px solid var(--border2);border-radius:var(--radius-f, 999px);color:var(--text2);font:600 var(--fs-meta)/1 var(--font-sans);cursor:pointer;}
 .listen-btn:hover{border-color:var(--accent);color:var(--text);}
 .sports-listen-row{display:flex;justify-content:flex-end;margin:0 0 6px;}

@@ -435,9 +435,10 @@ export function SportsPage({ ctx }) {
           </button>
         )}
 
-        <div className="sports-listen-row"><ListenButton target="page:sports"/></div>
         {/* ── SCORES — live scoreboard, anchored at the very top of the ribbon ── */}
         {!teamName && <SportsScoreStrip sportTab={sportTab} teams={[...teams, ...myTeams.map(t=>({match:t.name, league:t.league}))]}/>}
+        {/* R47: Listen sits BELOW the scores strip — the strip stays the page's first row (A5 chrome order). */}
+        <div className="sports-listen-row"><ListenButton target="page:sports"/></div>
 
         {/* ── LEAGUES (V1b) — the shared executive underline-TAB bar (ChipRow variant="tabs"), the
             same component as every category's sub-topic row. Counts are muted tabular numerals. A thin
