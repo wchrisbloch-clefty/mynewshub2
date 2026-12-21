@@ -95,7 +95,9 @@ function sameCatFamily(a, b) {
 }
 
 // ── Content classifiers (title + desc).
-const COMMERCE_RE = /\b(editor-approved|best .{0,24}\bto buy\b|deals?|discount|coupon|% off|shop(ping)?|on sale|prime day|black friday|cyber monday|gift guide|these .{0,30}products|horoscope|zodiac|quiz|listicle|top \d+ (gadgets|products|gifts))\b/i;
+// R33: 'deals' alone is NOT commerce — a reported business deal ('float multi-million dollar deals') is
+// news. Only retail deal ROUNDUPS / coupons / product promos match.
+const COMMERCE_RE = /\b(editor-approved|best .{0,24}\bto buy\b|(?:best|top|early|holiday|today'?s|daily|amazon|walmart|target|costco|apple|gift|tech|lightning|doorbuster)\s+(?:[\w-]+\s+){0,2}?deals?|deals?\s+(?:on|for)\s+(?:[\w-]+\s+){0,2}?(?:tvs?|laptops?|headphones|airpods|iphones?|mattress(?:es)?|gifts?|toys?|shoes|vacuums?|gear|tablets?|phones?)|discount|coupon|% off|shop(ping)?|on sale|prime day|black friday|cyber monday|gift guide|these .{0,30}products|horoscope|zodiac|quiz|listicle|top \d+ (gadgets|products|gifts))\b/i;
 const TRANSCRIPT_RE = /\b(transcript|full interview|full video|full remarks|read the full|watch the full)\b/i;
 const OBIT_RE = /\b(dies? at \d+|passed? away|obituary|dead at \d+)\b/i;
 const RECAP_RE = /\b(recap|highlights|what to know|trivia|how to watch)\b/i;
@@ -318,7 +320,8 @@ export function importanceScore(cluster, ctx = {}) {
   let penalty = 0; const pen = [];
   const isTier1 = [...outlets.values()].some(w => w >= 1.0);
   if (outletCount <= 1 && !isTier1) { penalty += 25; pen.push('single-outlet'); }
-  if (COMMERCE_RE.test(t)) { penalty += 50; pen.push('commerce'); }
+  // R33: never on a story ≥3 core/wire outlets carry, nor on a Breaking item
+  if (COMMERCE_RE.test(t) && !(cluster && cluster._breaking) && coreFamilies(mems) < 3) { penalty += 50; pen.push('commerce'); }
   if ((OBIT_RE.test(t) || RECAP_RE.test(t)) && outletCount < 2) { penalty += 20; pen.push('obit/recap-single'); }
   // V2.6: a small single-PROJECT energy story (a named plant/project/deal, not a commodity/market
   // macro) needs ≥3 outlets to lead — one wire picking up a foreign project announcement must not top
