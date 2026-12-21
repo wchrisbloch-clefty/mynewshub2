@@ -160,7 +160,7 @@ export function buildDeviceReport() {
     try {
       const cards = [...document.querySelectorAll('.toh-card-lead, .toh-text-row, .toh-compact-row, .snap-lead, .mh-lead .snap-card')].slice(0, 10);
       r.labelCounts = cards.map((el, i) => {
-        const nums = [...(el.textContent || '').matchAll(/(\d+)\s+(sources|outlets|src)\b/gi)].map((m) => Number(m[1]));
+        const nums = [...[...el.querySelectorAll('[data-outlets]')].map(x => Number(x.getAttribute('data-outlets'))), ...[...(el.textContent || '').matchAll(/(\d+)\s+(sources|outlets|src)\b/gi)].map((m) => Number(m[1]))]; // C2: the ladder carries the count in data-outlets
         return { slot: i === 0 ? 'hero' : `row${i}`, title: ((el.querySelector('h3, .toh-text-title, .toh-compact-title') || el).textContent || '').trim().slice(0, 60), numbers: nums, consistent: new Set(nums).size <= 1 };
       }).filter((x) => x.numbers.length);
       // R15: labelCounts = { rows, disagreements, detail } — importance[] vs breaking[] vs the painted

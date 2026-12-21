@@ -21,7 +21,8 @@ import { hasUsableImage, imgReferrerPolicy, imageVerdict, pickCardImage, logImag
 import { FollowSourceContext } from '../follow-source';
 import { useContext } from 'react';
 import { TierBadge } from '../provenance';
-import { storyBreadth } from '../importance'; // R7: one breadth per story
+import { storyBreadth } from '../importance';
+import { confirmationRung } from '../ladder/index.js'; // C2 // R7: one breadth per story
 import { perspectiveOf, perspectiveLabel } from '../perspective';
 import { dekIsRedundant } from '../../../lib/titles.js'; // AP4: never show a snippet that repeats the headline
 import { freshMs } from '../freshness'; // AQ10.2: items < 15 min old show their age in the accent colour
@@ -58,6 +59,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   const [imgErr, setImgErr] = useState(false);
   const topKw = a.matchedKw?.[0] || null;
   const nSrc = storyBreadth(a).n; // R7: same-lane outlet families — the one count every label uses
+  const rung = confirmationRung(nSrc, (a._members && a._members.length ? a._members : (a._clusterMembers || [a]))); // C2
   const multi = nSrc > 1;
   // W8: perspective chip — "Alt view" for controversial/alt outlets, "Satire" for satire. Never red,
   // never implying coverage, never hidden/unlabelled. (Was the longer "Alternative perspective".)
@@ -146,7 +148,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
                 onClick={e => { e.stopPropagation(); onPerspectives?.(a); }}>
                 {/* F8: the "N sources" count reuses the shared .sources-tag pill (State of
                     Play style); the button still opens Perspectives. */}
-                <span className="snap-sources-n">{nSrc} sources</span>{/* B6: plain meta text — no pill, no blue dot */}
+                <span className="snap-sources-n"><span className={`ladder ladder-${rung.rung}`} data-outlets={nSrc}>{rung.label}</span></span>{/* C2 */}{/* B6: plain meta text — no pill, no blue dot */}
                 {lead && <span className="snap-sources-cta">Perspectives</span>}
                 {lead && <svg className="snap-cov-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>}
               </button>}

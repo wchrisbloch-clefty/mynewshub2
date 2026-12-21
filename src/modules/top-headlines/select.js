@@ -13,6 +13,7 @@ import { clusterStories } from '../clustering/index.js';
 import { isHardNewsTitle, isOpinionOrAnalysis, hasStrongTerm, isPromoItem, isJunkTitle } from '../breaking/index.js';
 import { importanceScore, clusterBreadth, LISTICLE_RE, BUY_RE, ADVICE_RE } from '../importance/index.js';
 import { outletFamily } from '../ranking/family.js';
+import { confirmationRung } from '../ladder/index.js'; // C2
 import { excludeFromBreadth } from '../opinion/index.js';
 
 // AV.2 J1c: the lane lexicons live in ONE shared module (hero / Top Stories / Top Headlines agree).
@@ -127,7 +128,7 @@ export function selectTopHeadlines(items, opts = {}) {
     rows.push({
       key: keyOf(rep), memberKeys: members.map(keyOf), item: rep, title: rep.title, source: outletFamily(rep.source, rep.title) || rep.source,
       outlets, core: core.size, ageMin, pubDate: new Date(freshest).toISOString(), breaking, developing,
-      myTeam: !!lanePass.myTeam, score, single, notAllowed,
+      myTeam: !!lanePass.myTeam, score, single, notAllowed, ...(() => { const L = confirmationRung(outlets, members); return { rung: L.rung, rungLabel: L.label }; })(), // C2
       why: `${outlets}src·${core.size}core·${ageMin}m${breaking ? '·breaking' : ''}${developing ? '·developing' : ''}${lanePass.myTeam ? '·myteam' : ''}`,
     });
   }
