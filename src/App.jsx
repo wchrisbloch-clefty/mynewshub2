@@ -4969,7 +4969,10 @@ function FeedPage({ cat, ctx }) {
       const pool = dedupedFeed.filter(a => !topNowSet.has(a.link || a));
       // AG5.3: bind the lazy voice-flag matcher to this category's voice-signal tiles.
       const voiceFlag = (voiceFlagFn && voiceTiles && voiceTiles.length) ? (a => voiceFlagFn(a, voiceTiles)) : null;
-      return selectAlsoMoving(pool, { storyKey, kwMatch, cat, followedTeams, trendingHas, voiceFlag });
+      const amRej = []; // R19 (a): off-lane keyword items that did not qualify
+      const rows = selectAlsoMoving(pool, { storyKey, kwMatch, cat, followedTeams, trendingHas, voiceFlag, rejected: amRej });
+      if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).alsoMovingRejected = amRej.slice(0, 20);
+      return rows;
     }, [dedupedFeed, topNowSet, cat, activeKw, activeSrc, search, rankV2, followedTeams, kwMatch, trendingHas, voiceFlagFn, voiceTiles]);
     const alsoMovingKeys = useMemo(() => new Set(alsoMovingRows.map(r => storyKey(r.item))), [alsoMovingRows]);
     // AV.2 A3: the final ASSEMBLY — main column and rail in ONE explicit precedence pass (composeLayout):

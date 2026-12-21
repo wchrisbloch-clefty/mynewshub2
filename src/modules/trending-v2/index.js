@@ -3,7 +3,7 @@ import { keepLite, keepTrend } from '../../../lib/trend-denylist.js';
 // AJ2: Trending v2 orchestrator. buildTrends() is PURE (combines signal term-lists + feed clusters →
 // ranked, lane-split trends with a why-line each). The hook just fetches signals after first paint and
 // calls it. Thin re-exports; the heavy bits are the lazy engine/signals.
-import { trendMatchesCluster, scoreTrend, whyLine, assignLane, velocityFor, inFocus, matchesInterests } from './engine.js';
+import { trendMatchesCluster, scoreTrend, whyLine, assignLane, velocityFor, inFocus, matchesInterests, focusTermOf } from './engine.js';
 export * from './engine.js';
 export { GEOS } from './signals.js';
 
@@ -182,4 +182,24 @@ export function trendDropReason(t, { exclude = null, keyOf = null, laneCat = nul
   if ((t.extCount === 1) && (t.signals || []).includes('wikipedia') && !t.matchedKey) return 'wiki-no-news-tie';
   const v = trendVerdict(t, laneCat);
   return v.ok ? null : v.reason;
+}
+
+// R19 (b): on a CATEGORY page every in-lane cluster is usually already on the page (Latest included), so
+// the strip said "Nothing trending in your lanes" while two bloom-lane rows qualified (live Energy:
+// South Bow/Grand Rapids pipeline, US natural gas storage). A3 forbids repeating those STORIES in the
+// rail — so the strip shows their TOPICS instead: one row per lane focus term, with how many of the
+// page's stories carry it. Pure. rows = the in-lane rows dropped as 'already-on-page' (lane-checked).
+const TOPIC_LABEL = { gas: 'Natural gas', oil: 'Oil', lng: 'LNG', ercot: 'ERCOT', grid: 'Power grid', 'a.i.': 'AI', ai: 'AI' };
+export function laneTopicRows(rows, { laneCat = null, cap = 5 } = {}) {
+  const by = new Map();
+  for (const t of rows || []) {
+    if (!t || (laneCat && t.cat && t.cat !== laneCat)) continue;
+    const k = focusTermOf(`${t.term} ${t.matchedTitle || ''}`); if (!k) continue;
+    const e = by.get(k) || { k, n: 0, outlets: 0, cat: t.cat || laneCat };
+    e.n += 1; e.outlets += Number(t.outlets || 0) || 0; by.set(k, e);
+  }
+  return [...by.values()].sort((a, b) => b.n - a.n || b.outlets - a.outlets).slice(0, cap).map(e => ({
+    term: TOPIC_LABEL[e.k] || (e.k.charAt(0).toUpperCase() + e.k.slice(1)), cat: e.cat, seeded: true, topic: true, lane: 'in',
+    why: `${e.n} ${e.n === 1 ? 'story' : 'stories'} on this page · your lanes`, signals: ['velocity'], outlets: e.outlets,
+  }));
 }
