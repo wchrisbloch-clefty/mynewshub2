@@ -49,6 +49,7 @@ export function SourceImage({ src, alt = '', variant = 'row', className = '', so
     let reason = null;
     if (!w) reason = 'blank-or-404';
     else if (w < 400) reason = 'too-small';
+    else if (variant === 'lead' && h > 0 && w / h >= 0.9 && w / h <= 1.1 && w < 800) reason = 'square-small'; // R18 (c): headshot-shaped
     else if (h > 0 && (w / h < 1.2 || w / h > 2.4)) reason = 'bad-aspect';
     if (reason) { setFailed(true); logImageReject(src, reason, w, h); }
   };

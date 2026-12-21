@@ -55,7 +55,11 @@ export function isGenericCard(src) {
 // "default-share-card" (handled by generic-card) don't false-match.
 const LOGO_LIKE_RE = /(?:^|[/_.\-])(logos?|sprites?|placeholders?|defaults?|fallbacks?|avatars?|icons?)(?:[/_.\-]|$)/i;
 export function isLogoLikeUrl(src) { return !!src && LOGO_LIKE_RE.test(String(src)); }
-export function hasUsableImage(src) { return !!src && !isVideoUrl(src) && !isGenericCard(src) && !isLogoLikeUrl(src); }
+// R18 (c): a PERSON photo (author/columnist headshot, byline, avatar, staff page) is never a story image —
+// Energy Top Stories used a data-center columnist's headshot as the card image.
+const PERSON_PATH_RE = /\/(?:authors?|headshots?|bylines?|avatars?|staff)\//i;
+export function isPersonPhotoUrl(src) { return !!src && PERSON_PATH_RE.test(String(src).split(/[?#]/)[0]); }
+export function hasUsableImage(src) { return !!src && !isVideoUrl(src) && !isGenericCard(src) && !isLogoLikeUrl(src) && !isPersonPhotoUrl(src); }
 
 // ADD-3.3: an image URL repeated across >= `min` items is a shared stock/placeholder → treat as
 // missing. PURE: returns a Set of the offending URLs given the item list.
@@ -89,6 +93,7 @@ export function imageVerdict(src) {
 // count it; pickCardImage(a) adopts a usable https image from the story's cluster members instead.
 export function rejectReasonOf(src) {
   if (!src || hasUsableImage(src)) return null;
+  if (isPersonPhotoUrl(src)) return 'person-photo'; // R18 (c)
   const v = imageVerdict(src).verdict;
   return v === 'usable' ? 'logo-like' : v;
 }

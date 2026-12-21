@@ -87,6 +87,14 @@ async function cell([pname, route, sub, chip, feedPage], [w, h, mobile, touch], 
       const t = el.closest('[data-card-tier]') ? el.closest('[data-card-tier]').getAttribute('data-card-tier') : null;
       if (!['lead', 'row', 'compact', 'brief'].includes(t)) { out.push('row-missing-tier:' + (String(el.className).split(' ')[0] || '?')); break; }
     }
+    // R18 (b): a coverage count is never clipped — no ellipsis-truncated element may hold "N sources/src/outlets".
+    // measured on the COUNT's own text node (a Range), not scrollWidth — a tap-area ::after inset widens
+    // scrollWidth without clipping a glyph, and a truncated outlet NAME beside an intact count is fine.
+    const COUNT = /\d+\s*(sources?|src|outlets?)\b/i;
+    const countClipped = el => { const box = el.getBoundingClientRect(); const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n;
+      while ((n = w.nextNode())) { if (!COUNT.test(n.textContent || '')) continue; const r = document.createRange(); r.selectNodeContents(n); const b = r.getBoundingClientRect(); if (b.width && (b.right > box.right + 1 || b.left < box.left - 1)) return true; } return false; };
+    const clipped = [...document.querySelectorAll('body *')].filter(el => vis(el) && getComputedStyle(el).textOverflow === 'ellipsis' && getComputedStyle(el).overflowX !== 'visible' && COUNT.test(el.textContent || '') && countClipped(el));
+    if (clipped.length) out.push('clipped-count:' + clipped.length + '[' + String(clipped[0].className).split(' ')[0] + ']');
     if (/\bSDF\b/.test(txt)) out.push('weather-SDF');
     // B6: 12px minimum text (every visible text leaf).
     let sub12 = 0;
