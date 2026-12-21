@@ -236,14 +236,6 @@ body{
 .my-teams-item.active{color:var(--text);background:var(--surface2);}
 .my-teams-item .team-logo{width:20px;height:20px;}
 .my-teams-item-name{white-space:nowrap;}
-/* V1d: compact "My Teams" list after Top Stories (≤3 rows, ≤72px each) — replaces the 127px box. */
-.my-teams-list{margin:0 0 20px;}
-.my-teams-list-head{margin:0 0 8px;}
-.my-teams-row{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;background:transparent;border:none;border-top:1px solid var(--border);padding:10px 2px;cursor:pointer;max-height:72px;overflow:hidden;}
-.my-teams-row:first-of-type{border-top:none;}
-.my-teams-row-team{font-family:var(--font-sans);font-size:var(--fs-label);font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:var(--accent);}
-.my-teams-row-title{font-family:var(--font-serif);font-size:var(--fs-title);font-weight:500;color:var(--text);line-height:1.25;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;}
-.my-teams-row-meta{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);}
 /* ── Entity mini-hub header (Markets/Energy/etc.) ── */
 .entity-hub-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:var(--s4);padding-bottom:var(--s3);border-bottom:1px solid var(--border2);}
 .entity-hub-title{font-family:var(--font-serif);font-weight:700;font-size:var(--fs-lead);letter-spacing:-0.4px;color:var(--text);line-height:1.1;text-transform:capitalize;}
@@ -764,6 +756,9 @@ body:not(.dark) .pill-bar{
    module shrink below its content and spill onto the next module; now each module keeps its
    full height and pushes the next one down (reserved heights stay min-height FLOORS). */
 .sidebar > *{flex-shrink:0;}
+/* K1: on a narrow page every rail module is inlined into the main column, leaving the shared rail
+   container EMPTY — it still drew its 2px top rule + 132px chat clearance as a blank bordered box. */
+.sidebar:empty{display:none;}
 /* V3/U5: other rail modules keep their P2 bordered card; State of Play does NOT — it is a header
    (hairline rule) + boxed rows directly on the rail background (U5.1; the App wrapper, not just
    StateOfPlay.css, was still drawing the outer card). When StateOfPlay renders nothing (fewer than
@@ -3112,6 +3107,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 
 /* ── TOP OF HOUR STRIP ─────────────────────────────────────────── */
 .toh-strip{margin-bottom:28px;}
+.snap-feed:not(:has(.snap-card, [data-card-tier])) + .bottom-topics{margin-top:0;} /* K1: on a thin page (Energy) an EMPTY Latest feed sits between Top Stories and Topics — its gap stacked to 64px, over the 48px rhythm cap (AQ9) */
 /* Q4: reserve the Top Stories band's FINAL height so it does not grow as the cross-category
    picks fill in (the dominant desktop/iPad shifter). The min-height is kept at/below the
    loaded height at each breakpoint so the loaded layout is unchanged: ~388px in the
@@ -3217,8 +3213,8 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 /* W6: the photo-less hero headline is capped at 32px on wide screens and height-clamped to ~3 lines, so
    a long text hero no longer runs 5 lines tall. A plain max-height clamp (not -webkit-box) keeps the
    centered body's layout stable. Explicit margin-bottom guarantees separation from the dek. */
-.toh-card-noimg .toh-title{color:var(--text);text-shadow:none;font-size:var(--fs-hero);line-height:1.15;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;overflow-wrap:normal;word-break:normal;margin:0 0 8px;} /* J2 (D10): ellipsis at a word boundary, never an unmarked cut */
-@media(min-width:1100px){ .toh-card-noimg .toh-title{font-size:min(var(--fs-hero),32px);} }
+.toh-card-noimg .toh-title{color:var(--text);text-shadow:none;font-size:var(--fs-hero);line-height:1.15;overflow-wrap:normal;word-break:normal;margin:0 0 8px;} /* J2 (D10): ellipsis at a word boundary, never an unmarked cut */ /* K1: no clamp — the text hero shows the WHOLE headline (AP4: a hero title never clips) */
+/* K1: was min(var(--fs-hero),32px) — 32px is off the type scale (AQ9); the hero role token is already capped at 36px */
 .toh-card-noimg .toh-meta{color:var(--text3);}
 .toh-meta{font-size:var(--fs-meta);color:var(--text3);font-weight:500;font-family:var(--font-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;} /* X4a */
 

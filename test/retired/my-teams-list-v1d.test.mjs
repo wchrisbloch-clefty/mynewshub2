@@ -3,7 +3,7 @@
 // feed items that genuinely name a followed team (_favTeam). Injects team-named sports stories and
 // relies on the app's default followed teams (which include UK Basketball = "Kentucky").
 import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
-import { installRealFixtures } from './realfix.mjs';
+import { installRealFixtures } from '../visual/realfix.mjs';
 
 const BASE = (process.env.BASE || 'http://localhost:8137') + '/?debug=1';
 const iso = m => new Date(Date.now() - m * 60000).toISOString();

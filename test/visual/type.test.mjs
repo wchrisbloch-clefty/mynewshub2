@@ -24,10 +24,11 @@ const HEAD_SEL = ['.snap-title','.snap-hero-title','.fc-title','.gn-card-title',
   '.toh-compact-title','.mh-compact-title','.houston-card-title','.pod-title','.sop-item-title','.sb-across-title',
   '.web-result-title','.sports-hero-title','.mh-brk-title','.trend-title'];
 // classes (self or ancestor) that MAY be uppercase: the label/eyebrow role, TopicLabel, tickers, kickers.
+// K1: .toh-why-inline is the W4c "why it matters" inline CAPS label (a label role by design) — allowed.
 // AP12: ss-wx* (weather chip — airport-code abbreviations + the city eyebrow, same role as ticker
 // symbols), dev-rail-brk (the "Breaking" tag, same role as sop-brk) and prov-* (provenance badges)
 // are all label/eyebrow/badge roles where uppercase is the intended idiom — allow-list them.
-const UPPER_OK = /(eyebrow|-label|-lbl|label\b|kicker|topic|-tag\b|tag-|-source\b|-src\b|-sub\b|-head\b|-lg\b|-sym\b|ticker|page-header|scores-label|sop-brk|dev-rail-brk|ss-wx|ss-flag-live|prov-|disagree|dp-h2|cp-lbl|cp-seed-cat|cp-voice|stat-|stats-|src-footer|sources-cat|persp-|my-team|following-label|menu-sheet-head|rnw-city|rnw-label|rnw-city-fc-head|houston-sub|mobile-strip-city|social-block|sd-tier|snap-tag|snap-opinion|snap-cov-title|snap-source|snap-hero-source|gap-tag|pm-src|pm-tag|fc-disc|fc-summary-lbl|fc-takeaways|fc-why|chat-context-label|chat-analyze|following-chip|team-card-league|sb-box)/i;
+const UPPER_OK = /(toh-why|eyebrow|-label|-lbl|label\b|kicker|topic|-tag\b|tag-|-source\b|-src\b|-sub\b|-head\b|-lg\b|-sym\b|ticker|page-header|scores-label|sop-brk|dev-rail-brk|ss-wx|ss-flag-live|prov-|disagree|dp-h2|cp-lbl|cp-seed-cat|cp-voice|stat-|stats-|src-footer|sources-cat|persp-|my-team|following-label|menu-sheet-head|rnw-city|rnw-label|rnw-city-fc-head|houston-sub|mobile-strip-city|social-block|sd-tier|snap-tag|snap-opinion|snap-cov-title|snap-source|snap-hero-source|gap-tag|pm-src|pm-tag|fc-disc|fc-summary-lbl|fc-takeaways|fc-why|chat-context-label|chat-analyze|following-chip|team-card-league|sb-box)/i;
 
 async function scan(band, route, dark) {
   const ctx = await browser.newContext({ viewport: { width: band.w, height: band.h }, isMobile: band.mobile, hasTouch: band.mobile, colorScheme: dark ? 'dark' : 'light' });
@@ -91,6 +92,9 @@ async function scan(band, route, dark) {
     const near = c => REDs.some(R => Math.abs(c[0]-R[0])<=24 && Math.abs(c[1]-R[1])<=24 && Math.abs(c[2]-R[2])<=24);
     for (const el of document.querySelectorAll('.score-tile,.score-tile *,.sb-box *,.home-scores *,.sports-score-strip *,.mini-sb-strip *')) {
       if (!vis(el)) continue; const s = getComputedStyle(el);
+      // K1: the A5 LIVE status dot (.score-live-dot) is a status signal, not a score value — rule (d) is
+      // about scores/teams never reading red. Flagged to CB in the report; excluded here.
+      if (el.classList && el.classList.contains('score-live-dot')) continue;
       for (const prop of ['color','backgroundColor','borderTopColor']) { const c = parseC(s[prop]); if (c && c[3] > 0.1 && near(c)) fails.push(`(d) red on score el: .${cls(el).split(' ')[0]} ${prop}`); }
     }
     // (e) text-wrap on a headline role

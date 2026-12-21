@@ -21,7 +21,7 @@ async function scan(route, w) {
   await p.waitForTimeout(w < 700 ? 1400 : 1100);
   const r = await p.evaluate(() => {
     // visible text minus transient "N new stories" notification pills (a user-facing new-content badge)
-    const strip = (el) => { el.querySelectorAll('.new-stories-pill, .nsp-dot, [class*="new-stories"]').forEach(n => n.remove()); return el.innerText || ''; };
+    const strip = (el) => { el.querySelectorAll('.new-stories-pill, .nsp-dot, [class*="new-stories"], [class*="debug"], .dbg-overlay' /* K1: the ?debug=1 Connections diagnostic line ("why: … · 3 stories") is instrumentation, not page copy — same exclusion as consistency-sweep */).forEach(n => n.remove()); return el.innerText || ''; };
     const body = document.body.cloneNode(true);
     const text = strip(body);
     // tabs: category chip-row + sports league tabs must have no digit-only count suffix
