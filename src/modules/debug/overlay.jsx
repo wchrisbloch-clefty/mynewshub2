@@ -78,6 +78,7 @@ export function buildDeviceReport() {
       r.clusterLaneMix = W.clusterLaneMix ?? null;
       r.clusterLaneMixDetail = W.clusterLaneMixDetail || []; // R16
       r.alsoMovingRejected = W.alsoMovingRejected || []; // R19 (a)
+      r.rivalDelta = W.rivalDelta || null; // C1: reference top-10 vs our page (missing = not on your radar)
       r.importanceOmitted = W.importanceOmitted || [];
       r.titleScriptRejects = W.titleScriptRejects || []; // R12: non-English / mixed-script titles dropped
       r.briefingAi = W.briefingAi || null; // R11: why the AI briefing failed (provider/model/reason/status)
