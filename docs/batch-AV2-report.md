@@ -206,3 +206,5 @@ Base `main` @ `00f2b93` (booth: B8 live, 0 runtime errors / 6 h). Booth live rep
 - **R33 #276 FIXED (MOCKED).** Bare "deals" is no longer commerce (only retail roundups / deals-on-products / coupons); the penalty never applies with ≥3 core families or to a Breaking item (`_breaking` passed into the score). SCOOP → 62, top 3; deal roundups still penalised. JS 163,977 (+158 B). Sweep 400/400.
 
 - **R34 #278 DONE (MOCKED, report only).** `rivalDelta.missing[].why` ∈ not-ingested / older-than-window / dropped:<rule> / merged-into:<title> / other-lane / ranked-below-slot; `refEmpty` when the reference feed is empty. JS 164,064 (+87 B). Sweep 400/400. **Next: full browser suite checkpoint, then C2.**
+
+**R34 CHECKPOINT — full browser suite on main `1a290e4`: 50/13 = exactly the known 13.** Non-browser 122/0, JS 164,055 B gz9 (cap 179,617), `ls api` 12. Next: C2 (wip/c2).
