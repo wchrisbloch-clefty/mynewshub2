@@ -20,3 +20,7 @@
 /* AV.2 A5 (D8): the "↑ N new" pill keeps a ≥44px touch target (the device report's last <44 miss). */
 .th-pill { position: relative; }
 .th-pill::after { content: ''; position: absolute; inset: -8px -4px; }
+
+/* C3: new-since dot on a Top Headlines row (the shared .snap-new-dot look), pinned top-right so the row never reflows */
+.th-row{position:relative;}
+.th-new-dot{position:absolute;top:12px;right:0;}

@@ -17,6 +17,7 @@
 
 import { outletFamily } from '../ranking/family.js'; // AV.2 J1a: the outlet, never a feed's section name
 import { useState, useEffect } from 'react';
+import { useSeenAfterView } from '../since/index.js'; // C3: the new-since dot clears once seen
 import { hasUsableImage, imgReferrerPolicy, imageVerdict, pickCardImage, logImageReject } from '../source-image';
 import { FollowSourceContext } from '../follow-source';
 import { useContext } from 'react';
@@ -59,6 +60,8 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   const [imgErr, setImgErr] = useState(false);
   const topKw = a.matchedKw?.[0] || null;
   const nSrc = storyBreadth(a).n; // R7: same-lane outlet families — the one count every label uses
+  const [newRef, newSeen] = useSeenAfterView(!!newSince, a && a.link); // C3
+  const showNew = !!newSince && !newSeen;
   const rung = confirmationRung(nSrc, (a._members && a._members.length ? a._members : (a._clusterMembers || [a]))); // C2
   const multi = nSrc > 1;
   // W8: perspective chip — "Alt view" for controversial/alt outlets, "Satire" for satire. Never red,
@@ -87,7 +90,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   const hotCoverage = nSrc >= 5;
   return (
     <article data-card-tier={lead ? 'lead' : 'row'} className={`snap-card ${a.isAlert ? 'snap-breaking' : ''}${lead ? ' snap-lead' : ''}${lead && !hasImg ? ' snap-lead-noimg' : ''}${heroImg ? ' snap-lead-hero' : ''}${!heroImg ? ' snap-row' : ''}`} onClick={() => onRead(a)}
-      data-img-src={cardImg || ''} data-img-state={imgState} data-img-replaced={pick.rejected ? pick.rejected.reason : undefined} data-img-orig={pick.replaced ? String(pick.rejected.src).slice(0, 120) : undefined} data-img-pattern={iv.pattern || ''} data-img-unverified={iv.unverified ? '1' : ''} data-newsince={newSince ? '1' : ''}>
+      data-img-src={cardImg || ''} data-img-state={imgState} data-img-replaced={pick.rejected ? pick.rejected.reason : undefined} data-img-orig={pick.replaced ? String(pick.rejected.src).slice(0, 120) : undefined} data-img-pattern={iv.pattern || ''} data-img-unverified={iv.unverified ? '1' : ''} data-newsince={showNew ? '1' : undefined} ref={newRef}>
       {/* K6: STANDARD row — the image is on the LEFT at a fixed 4:3 (112x84 / 88x66),
           its space reserved via aspect-ratio so nothing shifts; a text-only row keeps
           the same min-height so the list rhythm holds (no placeholder tile). The accent
@@ -113,7 +116,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
       <div className="snap-main">
         {!heroImg && lead && (<>
         <div className="snap-meta">
-          {newSince && <span className="snap-new-dot" aria-hidden="true" title="New since your last visit"/>}
+          {showNew && <span className="snap-new-dot" aria-hidden="true" title="New since your last visit"/>}
           {local && <span className="snap-local" title="Local story" aria-label="Local"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></span>}
           <span className="snap-source">{outletFamily(a.source, a.title) || a.source}</span>
           {/* B6: no inline "+ Follow" (it is in ⋯); a byline only on an opinion piece. */}
@@ -135,7 +138,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
             its time in the overlay, so the foot omits it there to avoid duplication. */}
         <div className="snap-foot">
           <span className="snap-foot-left">
-            {!lead && newSince && <span className="snap-new-dot" aria-hidden="true" title="New since your last visit"/>}
+            {!lead && showNew && <span className="snap-new-dot" aria-hidden="true" title="New since your last visit"/>}
             {!lead && local && <span className="snap-local" title="Local story" aria-label="Local">●</span>}
             {!lead && a._favTeam && <span className="snap-fav" title={`Your team: ${a._favTeam}`}>★ {a._favTeam}</span>}{/* A6 guarantee 1 */}
             {!lead && <span className="snap-source">{outletFamily(a.source, a.title) || a.source}</span>}
