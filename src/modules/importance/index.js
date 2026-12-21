@@ -19,7 +19,8 @@ import { excludeFromBreadth } from '../opinion/index.js';
 const TOKEN_STOP = new Set(['this', 'that', 'with', 'from', 'have', 'will', 'your', 'about', 'after', 'over', 'into', 'what', 'when', 'they', 'them', 'than', 'then', 'says', 'said', 'amid', 'more', 'most', 'also', 'could', 'would', 'been', 'were', 'their']);
 function sigTokens(title) {
   const out = new Set();
-  for (const w of String(title || '').toLowerCase().match(/[a-z0-9]{4,}/g) || []) if (!TOKEN_STOP.has(w)) out.add(w);
+  // R15: a 5-char stem, so Serbia/Serbian and explosion/explosives agree (the same event, reworded).
+  for (const w of String(title || '').toLowerCase().match(/[a-z0-9]{4,}/g) || []) if (!TOKEN_STOP.has(w)) out.add(w.slice(0, 5));
   return out;
 }
 const laneOf = c => { c = String(c || 'general').toLowerCase(); return c === 'sports' ? 'sports' : CULTURE.test(c) ? 'soft' : 'hard'; };
@@ -48,9 +49,17 @@ export function realOutlets(cluster, { category, repTitle } = {}) {
   // (a very short headline can't demand 2 shared). Members without a title are never gated by it.
   const repTok = sigTokens(repTitle != null ? repTitle : (cluster && cluster.title));
   const tokenGate = repTok.size >= 2;
-  for (const m of members(cluster)) {
+  const mems = members(cluster);
+  // R15: the purity gate compares a member against the rep AND every other member — the same event
+  // carried under different headlines ("ER doctor…" / "Physician…") shared <2 tokens with the rep
+  // alone, so a 7-outlet story read `outlets: 2` in importance[] while breaking[] said 4.
+  const memTok = mems.map(m => (m && m.title) ? sigTokens(m.title) : null);
+  for (let i = 0; i < mems.length; i++) {
+    const m = mems[i];
     const s = String((m && m.source) || '').trim();
-    if (!s || isAggregatorSource(s)) continue;
+    // R15: an aggregator ("Google News — Top stories") counts as the publisher in its title suffix,
+    // never as itself and never not at all when the suffix names a real outlet (outletFamily maps it).
+    if (!s || (isAggregatorSource(s) && !outletFamily(s, m && m.title))) continue;
     // cluster purity: if the member carries a category and it conflicts with the story's, skip it.
     const mc = (m && (m.cat || m._cat)) || '';
     if (category && mc && !sameCatFamily(mc, category)) continue;
@@ -62,7 +71,8 @@ export function realOutlets(cluster, { category, repTitle } = {}) {
     // is left alone). A member with a title that shares <2 significant tokens with the rep is a loose
     // cluster join and is dropped from the coverage count (it still renders in the coverage list).
     if (m && (m._opinion === true || excludeFromBreadth(m))) continue;
-    if (tokenGate && m && m.title && sharedCount(repTok, sigTokens(m.title)) < 2) continue;
+    if (tokenGate && memTok[i] && sharedCount(repTok, memTok[i]) < 2
+      && !memTok.some((t, j) => j !== i && t && sharedCount(t, memTok[i]) >= 2)) continue;
     // AV.2 J1a: key by OUTLET FAMILY — ESPN NFL/NBA/CFB are one outlet, CNBC Top News + CNBC Energy one,
     // an aggregator only via the publisher in its title suffix.
     const fam = outletFamily(s, m && m.title);
@@ -161,10 +171,19 @@ export function expandMembers(a) {
 // the original cluster) on one card. Every label now renders from this value: the SAME-LANE outlet
 // families (realOutlets — the count importance scores on), from the story's merged members when known.
 // Returns { n, families: [names] }. Memoised on the object (`_breadth`) so it is computed once.
+// R15: clusterBreadth is THE breadth function — importance[].components.outlets (via importanceScore →
+// realOutlets), breaking[].detail.outlets, labelCounts, every card label and the score all read it.
+// `members` = ALL of the story's members (nested clusters + same-title copies expanded).
+export function clusterBreadth(members, { category, repTitle } = {}) {
+  const all = []; const seen = new Set();
+  for (const m of members || []) for (const x of expandMembers(m)) if (x && !seen.has(x)) { seen.add(x); all.push(x); }
+  const fams = realOutlets({ title: repTitle, _clusterMembers: all }, { category, repTitle });
+  return { n: fams.size, families: [...fams.keys()] };
+}
 export function storyBreadth(a) {
   if (!a) return { n: 0, families: [] };
   if (a._breadth && typeof a._breadth.n === 'number') return a._breadth;
-  const mem = (a._members && a._members.length) ? a._members : ((a._clusterMembers && a._clusterMembers.length) ? a._clusterMembers : [a]);
+  const mem = (a._members && a._members.length) ? a._members : expandMembers(a);
   const fams = realOutlets({ title: a.title, _clusterMembers: mem }, { category: a.cat, repTitle: a.title });
   const own = outletFamily(a.source, a.title);
   if (!fams.size && own) fams.set(own, 0.3); // a lone story is still one outlet
