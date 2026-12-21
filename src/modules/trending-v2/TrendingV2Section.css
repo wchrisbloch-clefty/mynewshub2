@@ -61,3 +61,15 @@
 /* AV.2 A5 (D8): the row ⋯ is 60% (was nearly invisible at 40%) and always ≥44×44 (a ::after hit area on fine pointers). */
 .tv2-ovf { position: relative; }
 .tv2-ovf::after { content: ''; position: absolute; inset: -12px -10px; }
+
+/* R45: up to TRENDING_MAX (10) rows. Phone: first 5 + "+N more" (44px) expanding in place. Wider: all
+   rows, two columns where the container is wide enough (a 340px rail stays one column). */
+.tv2-strip-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); column-gap: var(--s4, 16px); }
+.tv2-more { display: none; }
+@media (max-width: 767px) {
+  .tv2-strip-rows { grid-template-columns: minmax(0, 1fr); }
+  .tv2-strip-rows.tv2-collapsed > .tv2-row:nth-child(n+6) { display: none; }
+  .tv2-more { display: flex; align-items: center; min-height: 44px; width: 100%; padding: 0 var(--s2, 8px);
+    background: none; border: 0; border-top: 1px solid var(--border2); color: var(--text2);
+    font: 600 var(--fs-meta)/1.2 var(--font-sans); text-align: left; cursor: pointer; }
+}

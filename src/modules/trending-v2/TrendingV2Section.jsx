@@ -6,7 +6,7 @@
 // variant="strip" (Home) or "page" (the full Trending page). Fetches after first paint; no polling.
 import { useEffect, useRef, useState, useCallback } from 'react';
 import './TrendingV2Section.css';
-import { buildTrends, termKey, trendDropReason, laneTopicRows, finalStripRows } from './index.js';
+import { buildTrends, termKey, trendDropReason, laneTopicRows, finalStripRows, TRENDING_MAX, TRENDING_PHONE_FIRST } from './index.js';
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
 import { outletFamily } from '../ranking/family.js';
@@ -41,7 +41,8 @@ async function timed(fn) {
   catch { return { ok: false, count: 0, ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0), data: [] }; }
 }
 
-export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf: keyOfItem, cap = 5, catLabel, laneCat = null }) {
+export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf: keyOfItem, cap = TRENDING_MAX, catLabel, laneCat = null }) {
+  const [expanded, setExpanded] = useState(false); // R45: phone "+N more"
   // AV.2 J2 (D5): the page's used-set is keyed on ARTICLES (storyKey reads a.title), but trends were
   // checked with keyOf(term-string) → '' → the main↔rail dedupe never fired. Wrap the string as an item.
   const keyOf = keyOfItem ? (s => keyOfItem({ title: s })) : null;
@@ -162,7 +163,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // adult/non-English noise, and — U3 item 3 — DROP any trend with no context line (no `why`), so
   // every rendered row carries a context line. Beyond/Heating keep the stronger corroboration gate.
   const inLane = (lanes ? lanes.in : []).filter((t) => gate(t, false));
-  const beyondLane = (lanes ? lanes.beyond : []).filter((t) => gate(t, true)).slice(0, 6);
+  const beyondLane = (lanes ? lanes.beyond : []).filter((t) => gate(t, true)).slice(0, TRENDING_MAX); // R45: was 6
   const heating = (lanes ? (lanes.heating || []) : []).filter((t) => gate(t, true));
   // U3 item 4: the strip is ONE flat ranked rail (In first, then Beyond), deduped by term, up to
   // `cap` rows. W5: on Home, break ties toward outlet breadth (a ≥3-outlet cluster outranks a bare
@@ -176,7 +177,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // R38: lane topic rows are a deliberate re-admission; everything else that was rejected stays out
   stripRows = stripRows.map(t => (t && t.topic ? { ...t, readmittedBy: 'lane-topic' } : t));
   stripRows = finalStripRows(stripRows, { rejectedKeys });
-  const stripShown = stripRows.slice(0, cap);
+  const stripShown = stripRows.slice(0, Math.min(cap, TRENDING_MAX)); // R45: cap ≤ TRENDING_MAX
   if (variant === 'strip') for (const t of stripRows.slice(cap)) logRej(t, 'over-cap');
   // X6: publish exactly what the strip RENDERS (term + real category + why), scoped to this lane, so
   // the report's trendingRendered reconciles against the DOM (vs the raw __tv2debug pool).
@@ -214,7 +215,17 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
         </div>
       )}
 
-      {status === 'ok' && variant === 'strip' && stripShown.length > 0 && RowList(stripShown, true)}
+      {/* R45: every row stays in the DOM (trendingRendered === DOM rows); on phone, rows past the first
+          TRENDING_PHONE_FIRST are hidden by CSS until "+N more" expands in place (below — nothing above
+          the strip moves). ≥768 the button is hidden and all rows show, two columns where width allows. */}
+      {status === 'ok' && variant === 'strip' && stripShown.length > 0 && (
+        <>
+          <div className={`tv2-rows tv2-strip-rows${expanded ? '' : ' tv2-collapsed'}`}>{stripShown.map((t, i) => Row(t, true, i + 1))}</div>
+          {!expanded && stripShown.length > TRENDING_PHONE_FIRST && (
+            <button type="button" className="tv2-more" onClick={() => setExpanded(true)}>+{stripShown.length - TRENDING_PHONE_FIRST} more</button>
+          )}
+        </>
+      )}
       {/* R10: never a header over a blank body — one honest line instead (rails.trending rows 0). */}
       {status === 'ok' && variant === 'strip' && stripShown.length === 0 && <div className="tv2-empty tv2-empty-strip">{TRENDING_COPY.stripEmpty}</div>}
 
