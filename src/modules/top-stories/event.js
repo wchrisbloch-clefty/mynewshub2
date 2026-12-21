@@ -54,29 +54,63 @@ const eventClasses = t => new Set((String(t || '').toLowerCase().match(/[a-z]+/g
 import { isSourceMaterial } from '../clustering/entity.js';
 const OPINION_TITLE = /\b(needs to go|must go|op-ed|opinion|column|editorial|letters?:)\b|[|｜]\s*[A-Z][\p{L}.'’-]+(?:\s+[A-Z][\p{L}.'’-]+){1,3}\s*$/u;
 const sideOf = t => isSourceMaterial(t) || OPINION_TITLE.test(String(t || ''));
-export function linkVia(a, b) {
+// R22: generic words never make a pair (live false merges rested on face+action, police+shot, student+
+// school, killed+before, star+during, chip+stock, stock+market, name+change …). Plus, per feed, the top 3%
+// most frequent content words (document frequency across the current rows) are treated as generic.
+export const GENERIC_WORDS = new Set(('face action month police shot killed kill before star during student school stock market chip '
+  + 'hundred annual change name death dead mother former federal launching launch online year arrest arrested charged charge home '
+  + 'found woman man people new says amid area city county state officials report people million billion').split(' ').map(stem));
+export function frequentWords(rows, { share = 0.03 } = {}) {
+  const df = new Map();
+  for (const r of rows || []) for (const w of contentWords(r && r.title)) df.set(w, (df.get(w) || 0) + 1);
+  const ranked = [...df.entries()].filter(([, n]) => n > 1).sort((x, y) => y[1] - x[1]);
+  return new Set(ranked.slice(0, Math.ceil(ranked.length * share)).map(([w]) => w));
+}
+const SPORTS_LANE = c => String(c || '').toLowerCase() === 'sports';
+const SOFT_LANE = c => /^(popculture|comedy|entertainment|lifestyle|music|culture)$/i.test(String(c || ''));
+const BIZ_LANE = c => /^(business|finance|bloom|tech)$/i.test(String(c || ''));
+const laneOfCat = c => SPORTS_LANE(c) ? 'sports' : SOFT_LANE(c) ? 'soft' : BIZ_LANE(c) ? 'business' : 'news';
+const HUB_RE = /^(ap|ap news|associated press|reuters|google news)\b/i;
+export function linkVia(a, b, { frequent = null } = {}) {
   const ua = new Set((a.members || []).map(m => m && m.link).filter(Boolean));
   if ((b.members || []).some(m => m && m.link && ua.has(m.link))) return { entity: null, via: 'url:same+member' };
   if (sideOf(a.title) || sideOf(b.title)) return null;
+  // R22 (c): no cross-lane link (sports / news / business / culture) unless a hub/wire source bridges them
+  if (a.cat && b.cat && laneOfCat(a.cat) !== laneOfCat(b.cat) && !HUB_RE.test(String(a.source || '')) && !HUB_RE.test(String(b.source || ''))) return null;
   const wa = contentWords(a.title), wb = contentWords(b.title);
-  const sharedW = [...wa].filter(w => wb.has(w));
+  const rare = w => !GENERIC_WORDS.has(w) && !(frequent && frequent.has(w));
+  const sharedW = [...wa].filter(w => wb.has(w) && rare(w));
   const ea = [...entityTokens(a.title || '')].filter(e => e.length >= 5 && !COMMON.has(e) && !NAME_WORDS.has(e));
   const eb = new Set([...entityTokens(b.title || '')].filter(e => e.length >= 5 && !COMMON.has(e) && !NAME_WORDS.has(e)));
   const ent = ea.find(e => eb.has(e)) || null;
   if (sharedW.length >= 2) return { entity: ent, via: `words:${sharedW[0]}+${sharedW[1]}` };
   if (ent) { const ca = eventClasses(a.title), cb = eventClasses(b.title); const cls = [...ca].find(c => cb.has(c)); if (cls) return { entity: ent, via: `entity:${ent}+event:${cls}` }; }
+  // R22 (d): a shared named entity counts as one of the two
+  if (ent && sharedW.length >= 1 && !sharedW.includes(ent)) return { entity: ent, via: `entity:${ent}+word:${sharedW[0]}` };
   return null;
 }
-export function mergeSameEvent(rows, { hours = 6 } = {}) {
+export function mergeSameEvent(rows, { hours = 6, frequent: freqIn = null } = {}) {
   const n = rows.length;
   const ts = rows.map(r => new Date(r.pubDate).getTime());
   const parent = rows.map((_, i) => i);
   const links = []; // R7: every merge edge, for the booth's mergedEvents[] audit
   const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-    if (Number.isFinite(ts[i]) && Number.isFinite(ts[j]) && Math.abs(ts[i] - ts[j]) > hours * 3600e3) continue;
-    const l = linkVia(rows[i], rows[j]);
-    if (l) { links.push({ i, j, entity: l.entity, via: l.via }); const a = find(i), b = find(j); if (a !== b) parent[b] = a; }
+  // R22 (b): NO transitive chaining. Rows are taken in order (the first of a group is its LEAD); a row
+  // joins a group only if it links to the group's lead or to ≥2 of its members.
+  // document frequency over the pool's STORIES (one row per cluster, so a story's own repeated words
+  // aren't 'common'); a small row set can't tell the two apart, so it is skipped under 40 rows.
+  const frequent = freqIn || (n >= 40 ? frequentWords(rows) : null);
+  const pair = new Map(); const key = (i, j) => i < j ? `${i}|${j}` : `${j}|${i}`;
+  const lk = (i, j) => { const k = key(i, j); if (!pair.has(k)) { const within = !(Number.isFinite(ts[i]) && Number.isFinite(ts[j]) && Math.abs(ts[i] - ts[j]) > hours * 3600e3); pair.set(k, within ? linkVia(rows[i], rows[j], { frequent }) : null); } return pair.get(k); };
+  const groupsL = []; // [{lead, members:[idx]}]
+  for (let i = 0; i < n; i++) {
+    let joined = null;
+    for (const g of groupsL) {
+      const viaLead = lk(g.lead, i);
+      const hits = g.members.filter(m => lk(m, i));
+      if (viaLead || hits.length >= 2) { joined = g; for (const m of hits) { const l = lk(m, i); links.push({ i: m, j: i, entity: l.entity, via: l.via }); } break; }
+    }
+    if (joined) { joined.members.push(i); parent[i] = joined.lead; } else groupsL.push({ lead: i, members: [i] });
   }
   const groups = new Map();
   rows.forEach((r, i) => { const g = find(i); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); });
