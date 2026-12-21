@@ -67,7 +67,17 @@ export function favTeamName(item, teams, { nicheKws = [] } = {}) {
     const m = (t.match || '').toLowerCase();
     if (!m) continue;
     if (niche && !NICHE_SPORTS.has((t.sport || '').toLowerCase())) continue;
-    if (teamMatches(text, t)) return t.name || t.team || (t.match ? t.match.replace(/\b\w/g, c => c.toUpperCase()) : null);
+    if (teamMatches(text, t) || nickHit(text, t)) return t.name || t.team || (t.match ? t.match.replace(/\b\w/g, c => c.toUpperCase()) : null);
   }
   return null;
 }
+// R25: R20 moved the label to the TITLE, but follow records carry the FULL name as `match` ("Houston
+// Texans") while headlines say "Texans'…" — the title-only check never fired for a real Texans story.
+// The team NICKNAME (the record's `team`, else the last word of `match`) as a whole word counts too —
+// unless it is an ambiguous place word (those keep the league-term guard via teamMatches).
+function nickHit(text, t) {
+  const nick = lc(t.team || String(t.match || '').trim().split(/\s+/).pop());
+  if (!nick || nick.length < 4 || AMBIG_PLACE.has(nick)) return false;
+  return wordHit(text, nick);
+}
+const lc = s => String(s || '').toLowerCase();
