@@ -10,7 +10,7 @@ import { pickHero } from '../importance'; // V2.1b: Sports hero by importance, n
 import { rankSportsTop } from '../sports-rank/select'; // W4f: Top Stories by importance, ≤24h, ≤2 consecutive/source
 import { TrendingEntities } from '../trending-v2/TrendingEntities'; // W2: Sports Trending = ranked entity list
 import { SportsRail, MovesModule } from './SportsRail'; // W3/X1: Sports sidebar (Moves · Trending · Connections · My Teams)
-import { fetchTeamLogos } from './team-logos'; // X1: real followed-team logos, resolved independently of today's games
+import { teamBadgeReport, fetchTeamLogos } from './team-logos'; // X1: real followed-team logos, resolved independently of today's games
 import { findConnections } from '../connections/connections'; // X1: Connections module in the sports rail (only when real)
 import { StateOfPlay } from '../state-of-play';
 import { SnapshotCard } from '../snapshot-card';
@@ -149,7 +149,7 @@ export function SportsPage({ ctx }) {
     // with no game today still shows its crest (not a monogram). Best-effort; ESPN is 403 in the
     // sandbox (NEEDS-DEVICE) — on failure nothing caches and the monogram fallback renders.
     const railTeams = useMemo(() => [...(teams || []), ...(myTeams || []).map(t => ({ match: t.name, name: t.name, league: t.league }))], [teams, myTeams]);
-    useEffect(() => { fetchTeamLogos(railTeams); }, [railTeams]);
+    useEffect(() => { fetchTeamLogos(railTeams).then(byKey => { if (DEBUG && typeof window !== 'undefined') { const W = (window.__dbg = window.__dbg || {}); W.teamBadgeInput = { teams: railTeams, byKey, report: teamBadgeReport }; } }).catch(() => {}); }, [railTeams]); // R23: teamBadgeReport input
     // X1: Connections in the sports rail — only real cross-category bridges (usually empty on a
     // sports-only page, which is correct: the module hides when there is nothing genuine).
     const railConnections = useMemo(() => findConnections(allItems, { kw, max: 3, catLabel: c => (CATS[c]?.label) || c }), [allItems, kw, CATS]);

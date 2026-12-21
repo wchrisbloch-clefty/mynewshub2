@@ -10,7 +10,7 @@
 // PURE helpers (pickTeamLogo / teamIdFromUrl / espnLeaguePath) are unit-tested with a MOCKED ESPN
 // teams response. The live fetch is best-effort and NEEDS-DEVICE (ESPN is 403 in the sandbox); on
 // failure nothing is cached and the monogram fallback (24px circle, ≥12px text) still renders.
-import { setTeamLogos } from '../../state/scoresStore.js';
+import { setTeamLogos, getScoresSnapshot } from '../../state/scoresStore.js';
 import { leagueKey, teamLogoKey } from './rail-select.js';
 
 const lc = s => String(s || '').toLowerCase();
@@ -70,6 +70,33 @@ export function shareSchoolLogos(teams, byKey) {
   return out;
 }
 
+// R23: request a followed team's crest DIRECTLY from the id/abbr already stored in its espnUrl, on the
+// SAME logo host/path ESPN's own responses use (learned from a href we actually received — never a
+// typed-in host). Live: UK Football/Basketball (/id/96/) were never requested because the CFB/CBB teams
+// lists did not include Kentucky; Rockets/Astros/Braves showed letters on days without a game.
+const LOGO_RE = /^(https:\/\/[^/]+\/i\/teamlogos)\/(ncaa|nfl|nba|mlb)\/500\/[^/?#]+\.png/i;
+export function logoBaseFrom(hrefs) { for (const h of hrefs || []) { const m = LOGO_RE.exec(String(h || '')); if (m) return m[1]; } return ''; }
+const DIR = { cfb: 'ncaa', cbb: 'ncaa', nfl: 'nfl', nba: 'nba', mlb: 'mlb' };
+// → { sourceKind, url, reason } — url '' with reason when nothing can be built honestly.
+export function directCrest(team, base) {
+  const lg = leagueKey(team && team.league); const dir = DIR[lg];
+  const id = teamIdFromUrl(team && team.espnUrl), abbr = teamAbbrFromUrl(team && team.espnUrl);
+  if (!dir) return { sourceKind: 'fallback-text', url: '', reason: 'league-not-on-espn' };
+  if (!id && !abbr) return { sourceKind: 'fallback-text', url: '', reason: 'no-id' };
+  if (!base) return { sourceKind: 'fallback-text', url: '', reason: 'no-logo-host-seen' };
+  if (dir === 'ncaa') return id ? { sourceKind: 'espn-id', url: `${base}/ncaa/500/${id}.png`, reason: '' } : { sourceKind: 'fallback-text', url: '', reason: 'no-id' };
+  return abbr ? { sourceKind: 'abbr-url', url: `${base}/${dir}/500/${abbr}.png`, reason: '' } : { sourceKind: 'fallback-text', url: '', reason: 'no-id' };
+}
+// R23: the report row per followed team. loads = { [url]: 'loaded' | '404' } (TeamBadge img events).
+export function teamBadgeReport(teams, byKey = {}, plan = {}, loads = {}) {
+  return (teams || []).map(t => {
+    const key = teamLogoKey(t); const p = plan[key] || null; const url = (byKey && byKey[key]) || (p && p.url) || '';
+    const sourceKind = p ? p.sourceKind : (url ? 'teams-list' : 'fallback-text');
+    const status = url ? (loads[url] || 'requested') : (p ? 'no-id' : 'not-requested');
+    return { name: t.name || t.team || t.match, league: t.league || null, sourceKind, url: url || null, status, reason: (p && p.reason) || (url ? '' : 'no-logo') };
+  });
+}
+
 const DAY = 24 * 3600e3;
 const LS_KEY = 'teamLogos'; // { [teamLogoKey]: { href, at } }
 
@@ -79,7 +106,7 @@ function writeCache(obj) { try { localStorage.setItem(LS_KEY, JSON.stringify(obj
 // Resolve logos for the followed teams. Fresh (<24h) cache entries publish immediately; the rest
 // are fetched per league from the ESPN teams endpoint and cached. Fully best-effort: any failure
 // leaves the team without a cached logo (the monogram shows). fetchImpl/now are test seams.
-export async function fetchTeamLogos(teams, { fetchImpl, now = Date.now() } = {}) {
+export async function fetchTeamLogos(teams, { fetchImpl, now = Date.now(), seenHrefs = {} } = {}) {
   const doFetch = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
   const cache = readCache();
   const resolved = {};
@@ -91,6 +118,8 @@ export async function fetchTeamLogos(teams, { fetchImpl, now = Date.now() } = {}
     else stale.push(t);
   }
   if (Object.keys(resolved).length) setTeamLogos(resolved);
+  // R23: the scoreboard's own logo hrefs teach the logo host even when the teams endpoint fails.
+  try { for (const games of Object.values((getScoresSnapshot() || {}).scores || {})) for (const g of games || []) { if (g && g.homeLogo) seenHrefs['h' + g.homeLogo] = g.homeLogo; if (g && g.awayLogo) seenHrefs['a' + g.awayLogo] = g.awayLogo; } } catch { /* store not loaded */ }
   if (!stale.length || !doFetch) {
     const shared = shareSchoolLogos(teams, resolved);
     if (Object.keys(shared).length) setTeamLogos(shared);
@@ -108,12 +137,19 @@ export async function fetchTeamLogos(teams, { fetchImpl, now = Date.now() } = {}
       const r = await doFetch(`https://site.api.espn.com/apis/site/v2/sports/${path[0]}/${path[1]}/teams`);
       if (!r || !r.ok) return;
       const resp = await r.json();
+      for (const x of (resp && resp.sports?.[0]?.leagues?.[0]?.teams) || []) { const h = x && x.team && x.team.logos?.[0]?.href; if (h) seenHrefs['_' + lg + (x.team.id || '')] = h; }
       for (const t of group) {
         const href = pickTeamLogo(resp, t);
         if (href) { const key = teamLogoKey(t); freshly[key] = href; next[key] = { href, at: now }; }
       }
     } catch {}
   }));
+  // R23: any team still without a crest is requested DIRECTLY by its stored id/abbr on the logo host
+  // ESPN itself served (learned from the hrefs above or the scoreboard store).
+  const base = logoBaseFrom([...Object.values(resolved), ...Object.values(freshly), ...Object.values(seenHrefs)]);
+  const plan = {};
+  for (const t of teams || []) { const key = teamLogoKey(t); if (resolved[key] || freshly[key]) continue; const d = directCrest(t, base); plan[key] = d; if (d.url) { freshly[key] = d.url; next[key] = { href: d.url, at: now }; } }
+  if (typeof window !== 'undefined' && window.__dbg) window.__dbg.teamBadgePlan = { base, plan };
   // R13: a school's crest covers its other sports (UK Football's logo → UK Basketball).
   const shared = shareSchoolLogos(teams, { ...resolved, ...freshly });
   for (const [key, href] of Object.entries(shared)) { freshly[key] = href; next[key] = { href, at: now }; }
