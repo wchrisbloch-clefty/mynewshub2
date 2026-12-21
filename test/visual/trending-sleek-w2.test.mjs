@@ -31,14 +31,17 @@ async function go(route, w = 1366) {
     const reg = document.querySelector('.tv2-region');
     const regCS = reg ? getComputedStyle(reg) : null;
     const regCapsule = regCS ? (regCS.borderTopWidth !== '0px' || !/rgba?\(0, 0, 0, 0\)|transparent/.test(regCS.backgroundColor)) : false;
-    return { scopes: scopes.length, stars, ovf: ovf.length, badOvf, maxRowH, regCapsule, hasRegion: !!reg };
+    const tr = (window.__dbg && window.__dbg.trendingRendered) || null; const trRows = tr && Array.isArray(tr.rows) ? tr.rows.length : null;
+    return { trRows, scopes: scopes.length, stars, ovf: ovf.length, badOvf, maxRowH, regCapsule, hasRegion: !!reg };
   });
   await ctx.close();
   return r;
 }
 
 const home = await go('general');
-ok(home.scopes > 0, `[home] a Trending surface is present (${home.scopes})`);
+// R38 (Round 4): a strip with 0 rows that pass the gates is HIDDEN (no header over a blank body), so
+// presence follows trendingRendered: rows > 0 → a surface is present; rows = 0 → none is.
+ok(home.trRows > 0 ? home.scopes > 0 : home.scopes === 0, `[home] Trending surface follows its rows (rows=${home.trRows}, surfaces=${home.scopes})`);
 ok(home.stars === 0, `[home] zero ★/☆/✕ glyphs inside Trending (${home.stars})`);
 // R4: in this fixture Home Trending's only row was a podcast episode (now rejected) — every news-tied term
 // is already on the page (J2 dedupe), so 0 rows is correct; the size rule is asserted when rows exist.

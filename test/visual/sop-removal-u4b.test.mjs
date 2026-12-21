@@ -23,6 +23,7 @@ async function check(route, w) {
     sop: (window.__dbg && window.__dbg.sop) || null,
     devRail: document.querySelectorAll('.dev-rail').length,
     trending: document.querySelectorAll('.tv2').length,
+    trRows: (window.__dbg && window.__dbg.trendingRendered && Array.isArray(window.__dbg.trendingRendered.rows)) ? window.__dbg.trendingRendered.rows.length : null,
   }));
   await ctx.close();
 
@@ -33,7 +34,8 @@ async function check(route, w) {
   // U3 "not collapsed on Energy": category-scoped Trending is mounted on the rail at wide. (The
   // Developing rail is recency-gated — it renders only with ≥3 fresh core items — so it is correctly
   // absent on a quiet fixture; its wiring is covered by Home where fresh items exist.)
-  if (w >= 1101) ok(r.trending >= 1, `[${route} ${w}] category Trending is mounted on the rail (not collapsed) — trending=${r.trending}, dev=${r.devRail}`);
+  // R38 (Round 4): an EMPTY strip is hidden, so mounted-on-the-rail is required only when it has rows.
+  if (w >= 1101) ok(r.trRows === 0 ? r.trending === 0 : r.trending >= 1, `[${route} ${w}] category Trending is mounted on the rail when it has rows (not collapsed) — rows=${r.trRows}, trending=${r.trending}, dev=${r.devRail}`);
 }
 
 await check('bloom', 1366);   // Energy, wide (rail)
