@@ -4656,7 +4656,7 @@ function FeedPage({ cat, ctx }) {
           // S1.3: adopt a usable https image from any member (a wire copy often leads image-less).
           const img = hasUsableImage(a.img) ? a.img : (mems.find(m => hasUsableImage(m.img) && /^https:\/\//i.test(m.img)) || {}).img;
           byKey.set(k, img && img !== a.img ? { ...a, img } : a);
-          const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat, pubDate: a.pubDate, _clusterMembers: members }, impCtx);
+          const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat, pubDate: a.pubDate, _clusterMembers: members, _breaking: !!(a.isAlert || a._breaking) }, impCtx); // R33: a Breaking item never takes the commerce penalty
           impByKey.set(k, { score: imp.score, parts: imp.parts });
           pool.push({ key: k, cat: a.cat, source: a.source, title: a.title, clusterSize: familySet(members).size || 1, pubDate: a.pubDate, breaking: !!(a.isAlert || a._breaking), importance: imp.score, _impParts: imp.parts, _members: members });
         }
