@@ -6,9 +6,15 @@
 import { useState, useEffect, useRef } from 'react';
 import { X as XIcon } from 'lucide-react';
 import { XPulse } from '../x-pulse';
+import { listen } from '../listen/registry.js'; // R47
 
 export function ArticleReader({ article, onClose, onAskInChat, related = [], onOpen,
   fetchAISummary, formatDate, previewLabel = '', TakeawaysContent }) {
+  const listenArticle = async (mode) => {
+    let body = '';
+    try { const { getArticleText } = await import('../extractor'); const art = await getArticleText(article.link, { rssText: article.desc || '' }); body = (art && art.text) || ''; } catch { body = ''; }
+    listen({ type: 'item', mode, item: { id: article.link, title: article.title, text: (body || article.desc || '').slice(0, 6000), kind: 'article', page: 'Reader' } });
+  };
   const [aiResult, setAiResult] = useState('');
   const [aiErr, setAiErr] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
@@ -71,6 +77,9 @@ export function ArticleReader({ article, onClose, onAskInChat, related = [], onO
               Open Full Article
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
             </a>
+            {/* R47: Listen reads the EXTRACTED body (lazy extractor on tap; dek if extraction fails). */}
+            <button className="article-reader-btn" onClick={() => listenArticle('now')}>Listen</button>
+            <button className="article-reader-btn" onClick={() => listenArticle('next')}>Listen next</button>
             <button className="article-reader-btn" onClick={() => runAI('summary')}>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/></svg>
               Summarize

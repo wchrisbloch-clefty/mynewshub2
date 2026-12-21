@@ -95,6 +95,8 @@ import { dropBadScript } from './modules/title-script/index.js'; // R12
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
 import { confirmationRung } from './modules/ladder/index.js'; // C2
+import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
+import { registerSpeakable, listen as listenCmd } from './modules/listen/registry.js';
 import { setSessionLastVisit, pillLabel } from './modules/since/index.js'; // C3
 import { isEvergreen, subjectName } from './modules/evergreen/index.js'; // R41
 import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount } from './modules/importance';
@@ -4586,6 +4588,7 @@ function FeedPage({ cat, ctx }) {
     // carries the banner movers (moves), the banner trigger (moving, ≥1%/≥3%) and the DOMINANCE
     // trigger (active, ≥2%/≥4%). Declared before the hero so market-day dominance reaches it too.
     const [mkt, setMkt] = useState(() => marketMode(getMarketQuotes()));
+    const mktRef = useRef(null); mktRef.current = mkt; // R47: Markets read-out reads the live payload
     useEffect(() => { const u = () => setMkt(marketMode(getMarketQuotes())); u(); return subscribeMarketQuotes(u); }, []);
     const _heroNow = Date.now();
     // AV.2 J1c (D3 + B3): who may LEAD this page (hero / Top Stories), by CONTENT — routine sports never
@@ -4961,6 +4964,28 @@ function FeedPage({ cat, ctx }) {
         },
       }).dedupedFeed,
       [feedItems, topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, homeDupKeys, rankV2, cat]);
+    // R47: this page's toSpeech() — the rows it SHOWS, in order (Top Stories first, then the feed).
+    // Each item: headline + "N outlets" + C2 ladder label + one-line why. Digest = top 5 (engine).
+    const speakRowsRef = useRef([]);
+    speakRowsRef.current = [...(topStoriesShown || []), ...(dedupedFeed || [])];
+    useEffect(() => registerSpeakable('page:' + cat, (CATS[cat] || CATS.general).label, 'page', () => {
+      if (cat === 'finance') { // Markets read-out: indexes + 3 movers, then ONE "Not financial advice."
+        const m = mktRef.current || {}; const items = [];
+        const pct = (x) => (typeof x === 'number' ? `${x >= 0 ? '+' : ''}${x.toFixed(2)}%` : '');
+        for (const ix of (m.indices || []).slice(0, 4)) if (ix && ix.name) items.push({ id: 'ix:' + ix.symbol, kind: 'index', text: `${ix.name} ${typeof ix.price === 'number' ? ix.price.toLocaleString('en-US', { maximumFractionDigits: 2 }) : ''} ${pct(ix.pct)}.` });
+        for (const mv of [...(m.gainers || []), ...(m.losers || [])].sort((a, b) => Math.abs(b.pct || 0) - Math.abs(a.pct || 0)).slice(0, 3)) items.push({ id: 'mv:' + mv.symbol, kind: 'mover', text: `${mv.name || mv.symbol} ${pct(mv.pct)}.` });
+        return { title: 'Markets', items, max: items.length, nfa: true };
+      }
+      const seen = new Set(); const items = [];
+      for (const a of speakRowsRef.current) {
+        if (!a || !a.title) continue; const k = storyKey(a); if (seen.has(k)) continue; seen.add(k);
+        const n = countOutlets(a); const L = confirmationRung(n, a._members || a._clusterMembers || []);
+        const why = a._impParts ? impWhy(a._impParts, a) : '';
+        items.push({ id: k, kind: 'story', text: `${a.title}.${n > 1 ? ` ${n} outlets.` : ''}${L && L.rung && L.rung !== 'single' ? ` ${L.rung[0].toUpperCase() + L.rung.slice(1)}.` : ''}${why ? ` ${why}.` : ''}` });
+        if (items.length >= 5) break;
+      }
+      return { title: (CATS[cat] || CATS.general).label, items };
+    }), [cat]);
     // X3c (V6): the silent State-of-Play claim is GONE. The composer places every surface
     // explicitly, so the ≤5 clusters SoP used to withhold now flow into the feed (Latest). The
     // report marks SoP removed so the booth can confirm no hidden claim remains.
@@ -5166,6 +5191,7 @@ function FeedPage({ cat, ctx }) {
               </span>
               <div className="home-util-actions">
                 {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
+                <ListenButton target={'page:' + cat}/>
                 <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
               </div>
             </div>
@@ -5278,6 +5304,7 @@ function FeedPage({ cat, ctx }) {
                   const down = unavailableCount(srcRows);
                   return down>0 ? <button className="feed-degraded" title="Some sources failed to load — tap for details" onClick={()=>setSrcSheet(true)}>{down} source{down===1?'':'s'} unavailable</button> : null;
                 })()}
+                <ListenButton target={'page:' + cat}/>
                 <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
               </div>
             </div>}
@@ -5355,6 +5382,7 @@ function FeedPage({ cat, ctx }) {
                       </span>
                       <div className="phr-actions">
                       {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{`↑ ${newSince.count} new`}</button>}
+                      <ListenButton target={'page:' + cat}/>
                       <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
                       </div>
                     </div>
@@ -5582,6 +5610,10 @@ export default function App() {
     try { return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches); } catch { return false; }
   });
   const [saved, setSaved]       = useState(()=>ld('saved',[]));
+  const savedRef = useRef(saved); savedRef.current = saved;
+  // R47: "Play saved" — every saved story in order (queue cap 20 applies in the engine's digest of 20).
+  useEffect(() => registerSpeakable('page:saved', 'Saved', 'page', () => ({ title: 'Saved', max: 20,
+    items: (savedRef.current || []).filter(a => a && a.title).map(a => ({ id: a.link || a.title, kind: 'story', text: `${a.title}.${a.source ? ` From ${a.source}.` : ''}` })) })), []);
   const [clicks, setClicks]     = useState(()=>ld('clicks',{}));
   const [readLinks, setReadLinks] = useState(()=>new Set(ld('readLinks',[])));
   const [readerArticle, setReaderArticle] = useState(null);
@@ -6907,7 +6939,7 @@ export default function App() {
       )}
       {saved.length===0
         ?<div className="empty-state" style={{paddingTop:'80px'}}><div className="empty-msg">No saved items yet<br/><span style={{fontSize:'var(--fs-label)',color:'var(--text3)'}}>Tap Save on any article or episode</span></div></div>
-        :<div className="page-grid"><div className="feed-col"><span className="page-header" style={{marginBottom:'24px',display:'block'}}>Saved — {saved.length} items</span>{saved.map((a,i)=><SnapshotCard key={a.link||i} a={a} meta={CATS[a.cat]||CATS.general} isSaved={true} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate}/>)}</div></div>
+        :<div className="page-grid"><div className="feed-col"><span className="page-header saved-head" style={{marginBottom:'24px',display:'flex',alignItems:'center',justifyContent:'space-between',gap:'8px'}}>Saved — {saved.length} items<ListenButton target="page:saved" label="Play saved"/></span>{saved.map((a,i)=><SnapshotCard key={a.link||i} a={a} meta={CATS[a.cat]||CATS.general} isSaved={true} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate}/>)}</div></div>
       }
     </div>
   );
@@ -6957,6 +6989,7 @@ export default function App() {
               </div>
             </div>
             <div style={{display:'flex',alignItems:'center',gap:'12px'}}>
+              <ListenButton target="page:finance"/>
               <button className="fin-refresh" onClick={loadMarkets} disabled={mktLoading}>
                 {mktLoading?'⟳ Loading…':'↺ Refresh'}
               </button>
@@ -7282,6 +7315,8 @@ export default function App() {
           />
         )}
 
+        {/* R47: ONE root-level Listen player — survives tab changes; lazy until the first Listen tap. */}
+        <ListenRoot/>
         {/* Mobile bottom tab bar */}
         <BottomTabBar
           tab={tab}

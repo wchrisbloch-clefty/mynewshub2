@@ -4,6 +4,8 @@
 // components/helpers it uses arrive through ONE ctx object (no circular import back into
 // App). Lazy-loaded + idle/hover-prefetched; a skeleton is the Suspense fallback.
 import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from 'react';
+import { registerSpeakable } from '../listen/registry.js'; // R47
+import { ListenButton } from '../listen/ListenStub.jsx';
 import { ExternalLink, Star, Trophy, X as XIcon } from 'lucide-react';
 import { SourceImage, hasUsableImage } from '../source-image';
 import { pickHero } from '../importance'; // V2.1b: Sports hero by importance, not image
@@ -313,6 +315,10 @@ export function SportsPage({ ctx }) {
       : rankSportsTop(feedAfterSop, { now: Date.now(), followedTeams: teams || [], keywords: SPORT_KWS[sportTab] || [] });
     // The hero grid (gn-row) and the list below it draw from this ordered remainder, so they are
     // disjoint from each other AND from State of Play. The grid takes its 3 cards image-first.
+    // R47: Sports digest = the top stories this view shows, in order (followed teams lead via rankSportsTop).
+    const spSpeakRef = useRef([]); spSpeakRef.current = topOrdered;
+    useEffect(() => registerSpeakable('page:sports', 'Sports', 'page', () => ({ title: 'Sports',
+      items: (spSpeakRef.current || []).filter(a => a && a.title).slice(0, 5).map((a, i) => ({ id: a.link || String(i), kind: 'story', text: `${a.title}.${(a._clusterSize || 1) > 1 ? ` ${a._clusterSize} outlets.` : ''}` })) })), []);
     const showGrid = !activeTeam && topOrdered.length > 0;
     const gridCards = showGrid
       ? topOrdered.filter(leadOk).slice(0, 6).filter(a => a.img).slice(0, 3).concat(topOrdered.filter(leadOk).slice(0, 6).filter(a => !a.img)).slice(0, 3)
@@ -429,6 +435,7 @@ export function SportsPage({ ctx }) {
           </button>
         )}
 
+        <div className="sports-listen-row"><ListenButton target="page:sports"/></div>
         {/* ── SCORES — live scoreboard, anchored at the very top of the ribbon ── */}
         {!teamName && <SportsScoreStrip sportTab={sportTab} teams={[...teams, ...myTeams.map(t=>({match:t.name, league:t.league}))]}/>}
 

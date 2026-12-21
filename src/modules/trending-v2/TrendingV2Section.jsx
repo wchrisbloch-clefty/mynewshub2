@@ -5,6 +5,8 @@
 // ok/count/ms, lane sizes, region, cache age) is published to window.__tv2debug and the Copy report.
 // variant="strip" (Home) or "page" (the full Trending page). Fetches after first paint; no polling.
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { registerSpeakable } from '../listen/registry.js'; // R47
+import { ListenButton } from '../listen/ListenStub.jsx';
 import './TrendingV2Section.css';
 import { buildTrends, termKey, trendDropReason, laneTopicRows, finalStripRows, TRENDING_MAX, TRENDING_PHONE_FIRST } from './index.js';
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
@@ -186,6 +188,10 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
     try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).trendingRendered = (laneCat || 'general'); window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, seeded: !!t.seeded })) }; } catch { /* */ }
   });
 
+  // R47: Trending list read-out — the rows the strip renders, each term + its context line.
+  const spRef = useRef([]); spRef.current = variant === 'strip' ? stripShown : [];
+  useEffect(() => { if (variant !== 'strip') return undefined; return registerSpeakable('module:trending', 'Trending', 'module', () => ({ title: 'Trending', max: 10,
+    items: (spRef.current || []).map(t => ({ id: t.term, kind: 'trend', text: `${t.term}.${t.why ? ` ${t.why}.` : ''}` })) })); }, [variant]);
   // R38: minimum rows = 0 — prefer no row to an off-topic one; an empty strip is hidden (no blank module)
   if (variant === 'strip' && status === 'ok' && stripShown.length === 0) return null;
   return (
@@ -197,6 +203,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
             <button className={region === 'US' ? 'on' : ''} role="tab" aria-selected={region === 'US'} onClick={() => pickRegion('US')}>US</button>
             <button className={region === 'World' ? 'on' : ''} role="tab" aria-selected={region === 'World'} onClick={() => pickRegion('World')}>World</button>
           </div>
+          {variant === 'strip' && stripShown.length > 0 && <ListenButton target="module:trending"/>}
           {variant === 'strip' && onSeeAll && <button className="tv2-seeall" onClick={onSeeAll}>See all →</button>}
         </div>
       </div>
