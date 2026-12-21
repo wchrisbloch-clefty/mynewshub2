@@ -27,16 +27,34 @@ const EVENT_RE = /\b(explosions?|explodes?|blasts?|evacuat\w*|earthquake|shootin
 // Tribute To Caleb Williams' Nails"). Returns the reject reason or null.
 const NEWSLETTER_RE = /\b(?:bookmarked|reading list|newsletter|morning brief(?:ing)?|evening brief(?:ing)?|weekly (?:round-?up|digest)|round-?up:|what we(?:'|’)re reading|links we like|the download:)\b/i;
 const FLUFF_RE = /\b(?:swimsuit|bikini|wows? fans|fans react|goes viral|red carpet|outfit)\b|[’']s?\s+nails\b/i;
+// R17: clickbait / first-person advice shapes (live Business rail: three Motley Fool rows — "…Here's the
+// Price I Expect…", "…History Says What the First Year…", "…Just Announced Great News for Investors";
+// Also Moving: "Could rogue AI agents empty my bank account…"). Shared by Top Headlines, Also Moving
+// and the Briefing (deterministic + AI input), so one filter decides everywhere.
+const CLICKBAIT_RE = new RegExp([
+  "\\bI(?:'|’)?(?:m|ve|d|ll)?\\s+(?:expect|think|believe|predict|bought|sold|own|am|would|will|plan|just|wouldn(?:'|’)t|can(?:'|’)t|don(?:'|’)t)\\b", // first person
+  "^(?:could|can|should|will|would|is|are|do|does|did|am)\\b[^?]*\\b(?:my|me|i)\\b",                                                  // "Could … my bank account"
+  "\\bshould you (?:buy|sell|own|hold)\\b",
+  "\\b(?:\\d+|two|three|four|five|six|seven|eight|nine|ten)\\s+(?:[\\w'’-]+\\s+){0,2}?stocks?\\s+to\\s+(?:buy|own|hold|sell|watch)\\b",
+  "\\bjust (?:announced|delivered|gave|got) (?:great|good|terrific|fantastic|huge|wonderful) news\\b",
+  "\\bhistory says\\b",
+  "\\bhere(?:'|’)s why\\b",
+  "\\bworth owning\\b",
+].join('|'), 'i');
 export function headlineQuality(title) {
   const t = String(title || '');
   if (NEWSLETTER_RE.test(t)) return 'newsletter';
   if (LISTICLE_RE.test(t) || BUY_RE.test(t)) return 'listicle';
   if (ADVICE_RE.test(t)) return 'advice';
+  if (CLICKBAIT_RE.test(t)) return 'clickbait'; // R17
   if (FLUFF_RE.test(t)) return 'fluff';
   return null;
 }
 
 const H = 3600e3;
+// R17 (b): outlet families whose LONE report may hold a Top Headlines slot (names = outletFamily()).
+const HARD_LANES = /^(general|business|finance)$/;
+const HARD_NEWS_SINGLE = new Set(['Reuters', 'AP', 'Bloomberg', 'CNBC', 'WSJ', 'FT', 'Axios', 'BBC']);
 const lc = s => String(s || '').trim().toLowerCase();
 const tsOf = a => { const t = new Date(a && a.pubDate).getTime(); return Number.isFinite(t) ? t : NaN; };
 
@@ -74,6 +92,11 @@ export function selectTopHeadlines(items, opts = {}) {
     // may FILL the module up to `fillTo` rows — ranked below every corroborated row, never on Home.
     const single = outlets < 2;
     if (single && !(fillTo && lane !== 'general' && ageMin <= 360)) { rej('single-outlet'); continue; }
+    // R17 (b): a lone outlet fills a slot only from the hard-news allowlist (three Motley Fool rows
+    // filled the Business rail on single-outlet fill).
+    // Scope: the hard-news lanes (Home/general, Business, Markets). Topic lanes (Energy trade press, Tech,
+    // Health, Pop, Sports) keep their specialist-press fill — that press IS their hard news (J2).
+    const notAllowed = single && HARD_LANES.test(lane) && !HARD_NEWS_SINGLE.has(outletFamily(c.source, c.title));
     if (ageMin > 180 && core.size < 6) { rej('stale>3h'); continue; }
     const rep = c;
     const q = headlineQuality(rep.title); // R9: quality gate (listicle / newsletter / advice / fluff)
@@ -104,13 +127,27 @@ export function selectTopHeadlines(items, opts = {}) {
     rows.push({
       key: keyOf(rep), memberKeys: members.map(keyOf), item: rep, title: rep.title, source: outletFamily(rep.source, rep.title) || rep.source,
       outlets, core: core.size, ageMin, pubDate: new Date(freshest).toISOString(), breaking, developing,
-      myTeam: !!lanePass.myTeam, score, single,
+      myTeam: !!lanePass.myTeam, score, single, notAllowed,
       why: `${outlets}src·${core.size}core·${ageMin}m${breaking ? '·breaking' : ''}${developing ? '·developing' : ''}${lanePass.myTeam ? '·myteam' : ''}`,
     });
   }
   rows.sort((a, b) => (a.single - b.single) || b.score - a.score || a.ageMin - b.ageMin);
-  const multi = rows.filter(r => !r.single);
-  return (multi.length >= (fillTo || 0) ? multi : rows.slice(0, Math.max(multi.length, fillTo))).slice(0, max);
+  // R17 (b): max ONE row per outlet in the rail, unless that outlet's rows all carry ≥3 outlet families.
+  const perOutlet = new Map(); const capped = [];
+  for (const r of rows) {
+    const prev = perOutlet.get(r.source) || [];
+    if (prev.length && !(r.outlets >= 3 && prev.every(p => p.outlets >= 3))) { if (rejected) rejected.push({ title: r.title, reason: 'outlet-cap' }); continue; }
+    prev.push(r); perOutlet.set(r.source, prev); capped.push(r);
+  }
+  // R17 (b): a lone non-allowlisted outlet never fills a hard-news lane — UNLESS the module would
+  // otherwise be empty, then exactly ONE such row (quality-filtered, best score) keeps Top Headlines
+  // present (A2). Live Business always has allowlisted rows, so this only fires on thin data.
+  const allowed = capped.filter(r => !r.notAllowed);
+  const fallback = allowed.length ? [] : capped.filter(r => r.notAllowed).slice(0, 1);
+  for (const r of capped) if (r.notAllowed && !fallback.includes(r) && rejected) rejected.push({ title: r.title, reason: 'single-outlet-not-allowlisted' });
+  capped.length = 0; capped.push(...allowed, ...fallback);
+  const multi = capped.filter(r => !r.single);
+  return (multi.length >= (fillTo || 0) ? multi : capped.slice(0, Math.max(multi.length, fillTo))).slice(0, max);
 }
 
 // Page → lane. Home = general hard news; Business & Markets share one lane.
