@@ -36,7 +36,7 @@ export function TopHeadlines({ rows, onRead, compact = false, pendingCount = 0, 
                 {r.title}
               </span>
               <span className="th-meta">
-                <span className="th-src">{r.source}{r.outlets > 1 ? ` · ${r.outlets} sources` : ''}</span>
+                <span className="th-src">{r.source} · <span className={`ladder ladder-${r.rung || (r.outlets > 1 ? 'developing' : 'single')}`} data-outlets={r.outlets}>{r.rungLabel || (r.outlets > 1 ? 'Developing' : 'Single source')}</span></span>{/* C2 */}
                 {r.developing && <span className="th-tag">Developing</span>}
                 {r.myTeam && <span className="th-tag th-myteam">★ My Team</span>}
                 <span className="th-age tnum">{ageLabel(r.pubDate, now)}</span>

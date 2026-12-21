@@ -93,6 +93,7 @@ import { fiveThings, briefingSections, briefingAutoPlan } from './modules/briefi
 import { dropBadScript } from './modules/title-script/index.js'; // R12
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
+import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, outlets: storyBreadth(a).n } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
@@ -4123,6 +4124,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
   const sameGroup = (x, y) => x === y || ((x === 'business' || x === 'finance') && (y === 'business' || y === 'finance'));
   // AV.2 B6: "N sources" = outlet families (the J1a count), from the story's real members when known.
   const srcN = (a) => storyBreadth(a).n; // R7: one breadth per story (same-lane outlet families)
+  const rungOf = (a) => confirmationRung(srcN(a), expandMembers(a).concat(a._members || [])); // C2
   const showLabel = (a) => {
     if (!a || !a.cat) return false;
     if (pageCat && sameGroup(a.cat, pageCat)) return false;
@@ -4191,7 +4193,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {(() => { const d = dekFor(hero.title, hero.desc, hero.source); return d ? <p className="toh-dek">{d}</p> : null; })()}
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{outletFamily(hero.source, hero.title) || hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
-                {srcN(hero) >= 2 ? ` · ${srcN(hero)} sources` : ''}{/* AV.2 B6: plain "N sources" text — the dot/pip chip style is gone (≤2 chip styles) */}
+                {(() => { const L = rungOf(hero); return <> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} title={`${L.n} outlet${L.n === 1 ? '' : 's'}`}>{L.label}</span></>; })()}{/* C2: the confirmation ladder replaces "N sources" (data-outlets keeps the count for the report) */}
                 {(() => { const w = impWhy(hero._impParts, hero); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
               </div>
               {/* R18 (a): ONE meta line on the hero (outlet · age · count) — the coverage stack's two extra
@@ -4203,7 +4205,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {textHeads.map((a, i) => (
                 <button key={i} data-card-tier="compact" className="toh-text-row" onClick={() => onRead(a)}>
                   <span className="toh-text-title">{a.title}</span>
-                  <span className="toh-text-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{srcN(a) >= 2 ? <span className="meta-count"> · {srcN(a)} src</span> : null}</span>
+                  <span className="toh-text-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{(() => { const L = rungOf(a); return <span className="meta-count"> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n}>{L.label}</span></span>; })()}</span>
                 </button>
               ))}
             </div>
@@ -4218,7 +4220,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                 {hasUsableImage(a.img) && <SourceImage src={a.img} variant="row" className="toh-compact-thumb" alt=""/>}
                 <span className="toh-compact-body">
                   <span className="toh-compact-title">{a.title}</span>
-                  <span className="toh-compact-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{srcN(a) >= 2 ? <span className="meta-count"> · {srcN(a)} src</span> : null}</span>{/* B6: SOURCE · time · N sources — the clipped "IN YOUR L…" why-chip left the compact rows */}
+                  <span className="toh-compact-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{(() => { const L = rungOf(a); return <span className="meta-count"> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n}>{L.label}</span></span>; })()}</span>{/* B6: SOURCE · time · N sources — the clipped "IN YOUR L…" why-chip left the compact rows */}
                 </span>
               </button>
             ))}
