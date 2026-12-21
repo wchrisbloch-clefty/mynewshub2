@@ -15,3 +15,11 @@ export function labelAgreement({ importance = [], breaking = [], rendered = [] }
   const detail = [...by.values()].filter(e => Object.keys(e.counts).length > 1 && new Set(Object.values(e.counts)).size > 1);
   return { disagreements: detail.length, detail };
 }
+
+// R21 (a): slowFeeds[] = feeds MEASURED at ≥1500 ms + categories whose enrichment queue took ≥1500 ms.
+export const SLOW_MS = 1500;
+export function slowFeedsReport(feeds = [], queueMsByCategory = null) {
+  const out = (feeds || []).filter(f => f && Number(f.fetchMs) >= SLOW_MS).map(f => ({ ...f, kind: 'feed' }));
+  for (const [cat, q] of Object.entries(queueMsByCategory || {})) if (q && Number(q.ms) >= SLOW_MS) out.push({ name: `${cat} enrichment queue`, cat, kind: 'queue', fetchMs: Number(q.ms), drained: q.drained ?? null });
+  return out;
+}

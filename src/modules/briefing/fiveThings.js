@@ -56,3 +56,15 @@ export function briefingSections(arts, { perCat = 5, taken = new Set(), ...opts 
   }
   return sections;
 }
+
+// R21 (c): should opening the Briefing start an AI generation? Pure. Stale = no briefing today or one
+// ≥90 min old; an auto attempt runs at most once per 90 min. → { run, reason }.
+export const BRIEFING_STALE_MIN = 90;
+export function briefingAutoPlan({ cache = null, today, now = Date.now(), lastAutoAt = 0 } = {}) {
+  const has = !!(cache && cache.date === today && (cache.body || (cache.bullets || []).length));
+  const ageMin = has && cache.ts ? (now - cache.ts) / 60000 : Infinity;
+  if (has && ageMin < BRIEFING_STALE_MIN) return { run: false, reason: `fresh:${Math.round(ageMin)}m` };
+  const sinceAuto = lastAutoAt ? (now - lastAutoAt) / 60000 : Infinity;
+  if (sinceAuto < BRIEFING_STALE_MIN) return { run: false, reason: `auto-tried:${Math.round(sinceAuto)}m-ago` };
+  return { run: true, reason: has ? `stale:${Math.round(ageMin)}m` : 'none-today' };
+}

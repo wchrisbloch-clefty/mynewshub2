@@ -4,7 +4,7 @@
 // that every normal pageview downloads. The light counters (DEBUG, dbg, dbgRender…) stay in ./index,
 // eagerly loaded, because they are called synchronously in render paths.
 import { useEffect, useRef, useState } from 'react';
-import { labelAgreement } from './label-agree.js'; // R15
+import { labelAgreement, slowFeedsReport } from './label-agree.js'; // R15, R21
 import { dbg } from './index';
 import { imagesNoteOf, imageRejectsOf, paintedHero, heroKindOf } from './imageReport.js'; // R5, R13
 import { getArticleText, articleTextSessionSummary } from '../extractor';
@@ -89,7 +89,9 @@ export function buildDeviceReport() {
       r.imagesRendered = W.imagesRendered || null;
       r.queueMsByCategory = W.queueMsByCategory || null;
       r.categoryFirstPaintMs = W.categoryFirstPaintMs || null;
-      r.slowFeeds = W.slowFeeds || [];
+      // R21 (a): slow = MEASURED ≥1500 ms (a pre-flagged slow-lane host that answered in 49 ms is not slow),
+      // plus any category whose og-enrichment queue took ≥1500 ms (Finance 2761 ms was unflagged).
+      r.slowFeeds = slowFeedsReport(W.slowFeeds || [], W.queueMsByCategory || null);
       r.trendingRejected = W.trendingRejected || [];
     } catch (e) { r.reportTruthError = String(e); }
     // AQ1: the last 20 REAL events on the More toggle/menu (+ an open-geom snapshot) — copyable even

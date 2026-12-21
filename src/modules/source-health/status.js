@@ -13,3 +13,6 @@ export function sourceStatus({ okFresh, stale, skipped, reason, status } = {}) {
   const errored = (!!reason && reason !== 'empty') || Number(status) >= 400;
   return errored ? 'down' : 'quiet';
 }
+
+// R21 (b): the "N sources unavailable" pill counts DOWN + STALE rows only (quiet/retired/skipped are not).
+export function unavailableCount(rows) { return (rows || []).filter(r => r && (r.status === 'down' || r.status === 'stale')).length; }

@@ -118,7 +118,7 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
                     date: new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}),
                     site: 'https://mynewshub2.vercel.app' })}/>
                 {/* D6: manual refresh — reloads the feeds the briefing is built from. */}
-                <LastUpdated timestamp={lastUpdated.general} onRefresh={() => Object.keys(DEFAULT_FEEDS).forEach(c=>loadCat(c))}/>
+                <LastUpdated what="Headlines" timestamp={lastUpdated.general} onRefresh={() => Object.keys(DEFAULT_FEEDS).forEach(c=>loadCat(c))}/>{/* R21 (c): the header times the HEADLINES, the card times the briefing */}
               </div>
             </div>
             <p className="briefing-page-sub">
