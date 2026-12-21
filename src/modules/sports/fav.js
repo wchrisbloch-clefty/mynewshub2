@@ -57,8 +57,11 @@ export function favScore(item, teams, { nicheKws = [] } = {}) {
 // "★ MY TEAMS · <team>" badge — or null when the story names no followed team (so the badge never
 // appears on a story that doesn't actually name a team, e.g. the Thoroughbred racing hero). Same
 // whole-word + niche-sport guards as favScore.
+// R20 (b): the LABEL needs the team in the TITLE — "Jaguars' Travis Hunter climbs NFL rankings with
+// clutch INT" wore "MY TEAMS · Texans" because the Texans were only in the summary. (No roster data is
+// ingested, so a roster-player match is not available; the title must name the team.)
 export function favTeamName(item, teams, { nicheKws = [] } = {}) {
-  const text = (((item && item.title) || '') + ' ' + ((item && item.desc) || '')).toLowerCase();
+  const text = ((item && item.title) || '').toLowerCase();
   const niche = isNicheStory(text, nicheKws);
   for (const t of teams || []) {
     const m = (t.match || '').toLowerCase();

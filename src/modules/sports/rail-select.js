@@ -1,3 +1,4 @@
+import { clusterStories } from '../clustering/index.js'; // R20 (a)
 // W3 (AV) — Sports rail selection (PURE, unit-tested). Turns the data the app ALREADY has (the ESPN
 // scoreboard store + the loaded feed) into the rail's modules. No fetch here. Missing fields are
 // hidden by the caller (never guessed). ESPN response shapes are MOCKED in tests / NEEDS-DEVICE live.
@@ -100,6 +101,14 @@ export function movesInjuries(items, followedTeams = [], now = Date.now(), { max
     .filter(a => a && a.title && declarative(a))
     .map(a => ({ a, fav: (followedTeams || []).some(t => lc(a.title).includes(lc(t.match) || '\u0000') || lc(a.title).includes(lc(t.name) || '\u0000')) ? 0 : 1, t: new Date(a.pubDate).getTime() || 0 }))
     .sort((x, y) => x.fav - y.fav || y.t - x.t);
-  for (const { a } of scored) { const k = (a.title || '').slice(0, 48).toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(a); if (out.length >= max) break; }
+  // R20 (a): one transaction, one row — the same-event clusterer runs on this module too ("Magic's Goga
+  // Bitadze out for season with ruptured pectoral tendon" + "Magic's Bitadze out for season" were two rows).
+  const clusterOf = new Map();
+  for (const c of clusterStories(scored.map(x => x.a))) for (const m of (c._clusterMembers || [c])) clusterOf.set(m, c);
+  const usedClusters = new Set();
+  for (const { a } of scored) {
+    const c = clusterOf.get(a); if (c && usedClusters.has(c)) continue; if (c) usedClusters.add(c);
+    const k = (a.title || '').slice(0, 48).toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(a); if (out.length >= max) break;
+  }
   return out;
 }
