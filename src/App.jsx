@@ -4739,7 +4739,7 @@ function FeedPage({ cat, ctx }) {
         score: a.importance,
         why: impWhy(a._impParts, a),
         components: a._impParts || null,
-        members: (a._members || []).map(m => ({ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat, opinion: !!m._opinion, stale: m._stale ? true : undefined })), // R8: last-good items from a failing source still count
+        members: (a._members || []).filter((m, i, arr) => arr.findIndex(x => (outletFamily(x.source, x.title) || x.source) === (outletFamily(m.source, m.title) || m.source)) === i).map(m => ({ /* R29: a source counts once */ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat, opinion: !!m._opinion, stale: m._stale ? true : undefined })), // R8: last-good items from a failing source still count
       }));
       window.__dbg.marketMode = { active: !!mkt.active, moving: !!mkt.moving, session: mkt.session || null, recap: !!mkt.recap, spx: mkt.spx ?? null, dow: mkt.dow ?? null, nasdaq: mkt.nasdaq ?? null, oil: mkt.oil ?? null, gas: mkt.gas ?? null };
       // V4: imagesRendered — what the eye actually sees up top. heroKind is 'image' only when slot 1
