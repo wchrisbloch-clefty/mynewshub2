@@ -139,7 +139,41 @@ export async function hnFirebaseItems(fetchJson, { limit = 20 } = {}) {
   }));
 }
 
+// R28: sources whose PUBLISHER blocks us (EIA 403s every datacenter request; 247Sports 406s behind a
+// bot challenge) or has no public feed (Watcher Guru). Known by NAME so saved feed lists are covered
+// too. Their primary URL is NEVER requested: straight to the existing fallback, or — with none —
+// "unavailable" with the reason and no network call.
+export const BLOCKED_BY_PUBLISHER = {
+  'EIA Today in Energy': 'blocks datacenter requests',
+  '247Sports': 'bot challenge (406)',
+  'Watcher Guru': 'no public feed',
+};
+export function blockedReason(f) { return (f && (BLOCKED_BY_PUBLISHER[f.name] || (f.blocked === 'publisher' && (f.blockedReason || 'blocked by publisher')))) || ''; }
+const isGNewsUrl = u => /news\.google\.com\//i.test(String(u || ''));
+// the fallback a blocked source is served from ('' = none): its own fallback, or a primary that is
+// ALREADY a Google News fallback (Watcher Guru), or the derived Google News site: search.
+export function blockedFallbackUrl(f, gnews) { return (f && (f.fallbackUrl || f.mergeFallbackUrl || (isGNewsUrl(f.url) ? f.url : (gnews ? gnews(f.url) : '')))) || ''; }
+export async function loadBlocked(feeds, { doFetch, gnews } = {}) {
+  const out = new Map();
+  await Promise.all((feeds || []).map(async f => {
+    const why = blockedReason(f); const fb = blockedFallbackUrl(f, gnews);
+    const base = { primarySkipped: true, blockedReason: why, ms: 0, via: fb ? 'Google News' : '' };
+    if (!fb) { out.set(f, { ...base, items: [], status: 0, usedFallback: false, reason: `blocked-by-publisher: ${why}` }); return; }
+    let items = [];
+    try { const r = await doFetch(fb); items = (r && r.items) || []; } catch { items = []; }
+    out.set(f, { ...base, items, status: items.length ? 200 : 0, usedFallback: true, reason: items.length ? '' : `blocked-by-publisher: ${why} (fallback empty)` });
+  }));
+  return out;
+}
+
 export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCapMs = 1500, hnFallback = null, onLate = null } = {}) {
+  // R28: publisher-blocked sources skip their primary entirely
+  const blocked = (feeds || []).filter(f => blockedReason(f));
+  if (blocked.length) {
+    const rest = (feeds || []).filter(f => !blocked.includes(f));
+    const [b, r] = await Promise.all([loadBlocked(blocked, { doFetch, gnews }), rest.length ? loadFeeds(rest, { doFetch, batch, gnews, section, slowCapMs, hnFallback, onLate }) : new Map()]);
+    return new Map([...r, ...b]);
+  }
   const out = new Map();
   const sec = fcSection(section);
   const slowFeeds = batch ? (feeds || []).filter(f => !f.mergeFallbackUrl && isSlowFeed(f)) : [];

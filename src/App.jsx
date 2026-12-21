@@ -472,7 +472,7 @@ const DEFAULT_FEEDS = {
     { name:'Yahoo Sports',         url:'https://sports.yahoo.com/rss/',                                         on:true },
     { name:'OutKick',              url:'https://www.outkick.com/feed/',                                              on:true },
     { name:'Baseball America',     url:'https://www.baseballamerica.com/feed/',                                      on:false },
-    { name:'247Sports',            url:'https://247sports.com/Page/College-Sports-News-and-Recruiting-100021/Feeds/', on:true, note:'blocked-by-publisher' }, // R26: bot challenge on every probe — fallback only, never spoofed
+    { name:'247Sports',            url:'https://247sports.com/Page/College-Sports-News-and-Recruiting-100021/Feeds/', on:true, note:'blocked-by-publisher', blocked:'publisher', blockedReason:'bot challenge (406)' }, // R28: primary never requested · R26: bot challenge on every probe — fallback only, never spoofed
     { name:'On3 Recruiting',       url:'https://www.on3.com/feed/',                                             on:true },
     { name:'The Spun',             url:'https://thespun.com/.rss/full/',                                        on:true },
     // Horse racing
@@ -514,7 +514,7 @@ const DEFAULT_FEEDS = {
     { name:'WSJ Business',           url:'https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness',       on:true, _ae:true },
     // ALT lane (AE1.3b) — shown, labelled "alternative perspective", never leads/breaks.
     { name:'ZeroHedge',              url:'https://feeds.feedburner.com/zerohedge/feed',                         on:true, _ae:true, _alt:true },
-    { name:'Watcher Guru',           url:'https://news.google.com/rss/search?q=when:2d%20site:watcherguru.com&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, _alt:true, note:'no-public-feed' }, // R26: site is a web app now, no RSS advertised · AH2: own feed (watcher.guru/news/feed) now redirects to HTML, 0 items — GNews is the primary (name keeps alt rank)
+    { name:'Watcher Guru',           url:'https://news.google.com/rss/search?q=when:2d%20site:watcherguru.com&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, _alt:true, note:'no-public-feed', blocked:'publisher', blockedReason:'no public feed' }, // R26: site is a web app now, no RSS advertised · AH2: own feed (watcher.guru/news/feed) now redirects to HTML, 0 items — GNews is the primary (name keeps alt rank)
   ],
   finance: [
     { name:'MarketWatch',   url:'https://feeds.marketwatch.com/marketwatch/topstories/',                        on:true },
@@ -540,7 +540,7 @@ const DEFAULT_FEEDS = {
     //   verified-URL-pending in the sources doc — added under the +0.5% bundle cap in a follow-up. ──
     { name:'Natural Gas Intelligence', url:'https://www.naturalgasintel.com/feed/',                             on:true, _ae:true, sub:'midstream' },
     { name:'Hydrocarbon Processing', url:'https://www.hydrocarbonprocessing.com/rss',                           on:true, _ae:true, sub:'downstream' },
-    { name:'EIA Today in Energy',   url:'https://www.eia.gov/rss/todayinenergy.xml',                             on:true, _ae:true, tier:'verified', sub:'policy' },
+    { name:'EIA Today in Energy',   url:'https://www.eia.gov/rss/todayinenergy.xml',                             on:true, _ae:true, tier:'verified', sub:'policy', blocked:'publisher', blockedReason:'blocks datacenter requests' }, // R28: 403 from Vercel even with honest headers (R27) — primary never requested
     { name:'American Petroleum Institute (Google News)', url:'https://news.google.com/rss/search?q=%22American%20Petroleum%20Institute%22%20when:7d&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, sub:'policy' }, // AG1: name search (site:api.org returned nothing)
     // ── AF5: energy trade depth. World Oil + OGJ serve application/rss+xml 200 (publisher-listed
     //   feed URLs), item-level pending CB's device Source test → UNVERIFIED (no tier). The app
@@ -988,8 +988,10 @@ async function ensureFeedFetch() {
   if (!_ff) { try { _ff = await import('./modules/feed-fetch'); _doFetch = _ff.makeProxyFetch(fetchWithTimeout); _batch = _ff.makeBatchFetch(fetchWithTimeout); } catch { return false; } }
   return true;
 }
-async function fetchRSS(url, fallbackUrl, mergeFallbackUrl) {
+async function fetchRSS(url, fallbackUrl, mergeFallbackUrl, feed = null) {
   if (!await ensureFeedFetch()) return { items: [], usedFallback: false, reason: 'unavailable', status: 0 };
+  // R28: a publisher-blocked source never requests its primary (background poll / Customize test too)
+  if (feed && _ff.blockedReason(feed)) return (await _ff.loadBlocked([feed], { doFetch: _doFetch, gnews: _ff.gnewsFallback })).get(feed);
   return _ff.fetchWithFallback(url, { fallbackUrl, mergeFallbackUrl, gnews: _ff.gnewsFallback, doFetch: _doFetch });
 }
 // AN6: batched category load — orchestration lives in the lazy feed-fetch chunk (out of the
@@ -6134,7 +6136,7 @@ export default function App() {
       // stretches; conflating that with "down" made the health table cry wolf. Session quiet-tracking
       // accumulates the names so the report shows which sources were persistently quiet this session.
       const st = sourceStatus({ okFresh, stale, skipped, reason, status });
-      srcDbg.push({ id:f.url, name, note:f.note||undefined, category:cat, status: st, reason: stale?`stale(${lgcAge}m)`:rc, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
+      srcDbg.push({ id:f.url, name, note:f.note||undefined, primarySkipped: (byFeed.get(f)||{}).primarySkipped||undefined, blockedReason: (byFeed.get(f)||{}).blockedReason||undefined, category:cat, status: st, reason: (byFeed.get(f)||{}).primarySkipped ? `blocked-by-publisher: ${(byFeed.get(f)||{}).blockedReason}${okFresh?'':' (fallback failed)'}` : (stale?`stale(${lgcAge}m)`:rc), httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
       if (DEBUG && typeof window !== 'undefined' && (st === 'quiet' || st === 'down')) { try { window.__dbg = window.__dbg || {}; const q = (window.__dbg.quietSources = window.__dbg.quietSources || {}); const e = q[name] || { quiet: 0, down: 0, cat }; e[st]++; q[name] = e; } catch {} }
       used.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined,_feedName:f.name,_feedPos:ix});}); // C1: feed ORDER (rivalDelta's reference top-10)
     });
@@ -6219,7 +6221,7 @@ export default function App() {
   const fetchCatArticles = useCallback(async (cat)=>{
     const results=[];
     await Promise.allSettled((feeds[cat]||[]).filter(f=>f.on).map(async f=>{
-      const {items}=await fetchRSS(f.url,f.fallbackUrl,f.mergeFallbackUrl);
+      const {items}=await fetchRSS(f.url,f.fallbackUrl,f.mergeFallbackUrl,f); // R28: blocked → fallback only
       items.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,sourceLabel(f.name)),source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
     }));
     results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
