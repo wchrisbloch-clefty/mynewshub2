@@ -78,6 +78,8 @@ export function buildDeviceReport() {
       r.clusterLaneMix = W.clusterLaneMix ?? null;
       r.clusterLaneMixDetail = W.clusterLaneMixDetail || []; // R16
       r.alsoMovingRejected = W.alsoMovingRejected || []; // R19 (a)
+      // R23: per followed team — where its crest came from, the URL, and whether it loaded
+      try { const ti = W.teamBadgeInput; r.teamBadgeReport = ti && ti.report ? ti.report(ti.teams, ti.byKey, (W.teamBadgePlan || {}).plan || {}, W.teamBadgeLoads || {}) : null; } catch (e) { r.teamBadgeReportError = String(e); }
       r.rivalDelta = W.rivalDelta || null; // C1: reference top-10 vs our page (missing = not on your radar)
       r.importanceOmitted = W.importanceOmitted || [];
       r.titleScriptRejects = W.titleScriptRejects || []; // R12: non-English / mixed-script titles dropped

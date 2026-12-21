@@ -802,7 +802,9 @@ function TeamBadge({ name, league, size = 28, src: given = '' }) {
     return () => { live = false; };
   }, [name, league]);
   const src = given || stored || url;
-  if (src && !err) return <img className="team-logo" style={{ width: size, height: size }} src={src} alt="" onError={() => setErr(true)} loading="lazy"/>;
+  // R23: record each crest's load outcome for teamBadgeReport (DEBUG only)
+  const note = st => { if (DEBUG && typeof window !== 'undefined') { const W = (window.__dbg = window.__dbg || {}); (W.teamBadgeLoads = W.teamBadgeLoads || {})[src] = st; } };
+  if (src && !err) return <img className="team-logo" style={{ width: size, height: size }} src={src} alt="" onLoad={() => note('loaded')} onError={() => { note('404'); setErr(true); }} loading="lazy"/>;
   const ph = Math.max(24, size);
   return <span className="team-logo team-logo-ph" style={{ width: ph, height: ph, fontSize: Math.max(12, Math.round(ph * 0.4)) }} aria-hidden="true">{teamInitials(name)}</span>;
 }
