@@ -5,7 +5,7 @@
 // DEFAULT_FEEDS by feed name; Watcher Guru's URL is adopted only if the user still has the dead feed
 // URL (a user edit is left alone).
 const AH_PATCH = {
-  'Axios Markets': ['fallbackUrl'], 'Horse Race Nation': ['fallbackUrl'],
+  'Horse Race Nation': ['fallbackUrl'],
   'Data Center Frontier': ['mergeFallbackUrl'], 'VentureBeat': ['mergeFallbackUrl'],
   'Watcher Guru': ['url', 'fallbackUrl'],
 };

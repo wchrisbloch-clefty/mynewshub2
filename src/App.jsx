@@ -472,25 +472,25 @@ const DEFAULT_FEEDS = {
     { name:'Yahoo Sports',         url:'https://sports.yahoo.com/rss/',                                         on:true },
     { name:'OutKick',              url:'https://www.outkick.com/feed/',                                              on:true },
     { name:'Baseball America',     url:'https://www.baseballamerica.com/feed/',                                      on:false },
-    { name:'247Sports',            url:'https://247sports.com/Page/College-Sports-News-and-Recruiting-100021/Feeds/', on:true },
+    { name:'247Sports',            url:'https://247sports.com/Page/College-Sports-News-and-Recruiting-100021/Feeds/', on:true, note:'blocked-by-publisher' }, // R26: bot challenge on every probe — fallback only, never spoofed
     { name:'On3 Recruiting',       url:'https://www.on3.com/feed/',                                             on:true },
     { name:'The Spun',             url:'https://thespun.com/.rss/full/',                                        on:true },
     // Horse racing
-    { name:'BloodHorse',           url:'https://www.bloodhorse.com/horse-racing/feed/',                          on:true },
+    { name:'BloodHorse',           url:'https://www.bloodhorse.com/horse-racing/feeds/news/all-news',                          on:true },
     { name:'Thoroughbred Daily News', url:'https://www.thoroughbreddailynews.com/feed/',                         on:true },
-    { name:'Horse Race Nation',    url:'https://horseracenation.com/feed/',                                      on:true, fallbackUrl:'https://news.google.com/rss/search?q=when:2d%20site:horseracingnation.com&hl=en-US&gl=US&ceid=US:en' }, // AH2: code 0; GNews on the real domain
+    { name:'Horse Race Nation',    url:'https://www.horseracingnation.com/rss/newsfeed.aspx',                                      on:true, fallbackUrl:'https://news.google.com/rss/search?q=when:2d%20site:horseracingnation.com&hl=en-US&gl=US&ceid=US:en' }, // AH2: code 0; GNews on the real domain
     { name:"America's Best Racing", url:'https://www.americasbestracing.net/rss.xml',                            on:true },
     { name:'Daily Racing Form',    url:'https://www.drf.com/news/rss/news',                                      on:false },
     // Golf — GolfWeek / Golf Digest / Golf Channel / No Laying Up all went dead (404/403).
     { name:'Golf.com',             url:'https://golf.com/feed/',                                                on:true },
     { name:'ESPN Golf',            url:'https://site.api.espn.com/apis/site/v2/sports/golf/pga/news',           on:true },
-    { name:'Golf Monthly',         url:'https://www.golfmonthly.com/feed',                                      on:true },
+    { name:'Golf Monthly',         url:'https://www.golfmonthly.com/feeds.xml',                                      on:true },
     // ── AE1 core SPORTS additions (UNVERIFIED until CB's device runs the Source test, AE9).
     //   The Spun / OutKick / 247Sports / On3 are ranked `fan` (RANK_BY_NAME) so they never lead
     //   Top now or trigger Breaking; racing/golf appear only under their own chips (AE6). ──
     { name:'The Athletic',         url:'https://news.google.com/rss/search?q=when:1d%20site:nytimes.com/athletic&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true },
-    { name:'Fox Sports',           url:'https://www.foxsports.com/feedout/syndicatedContent?categoryId=0',      on:true, _ae:true },
-    { name:'Sports Illustrated',   url:'https://www.si.com/rss/si_topstories.rss',                              on:true, _ae:true },
+    { name:'Fox Sports',           url:'https://api.foxsports.com/v2/content/optimized-rss?partnerKey=MB0Wehpmuj2lUhuRhQaafhBjAJqaPU244mlTDK1i&size=30',      on:true, _ae:true },
+    { name:'Sports Illustrated',   url:'https://www.si.com/feed',                              on:true, _ae:true },
     { name:'Bleacher Report',      url:'https://feeds.bleacherreport.com/articles',                             on:true, _ae:true }, // T4: real feed (704 items verified) — was bleacherreport.com/articles/feed (404)
     { name:'Google News — Sports', url:'https://news.google.com/rss/headlines/section/topic/SPORTS?hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, tier:'inferred' },
     // AG2.2: general top-headline sports outlets for the "Across outlets" glance.
@@ -502,7 +502,7 @@ const DEFAULT_FEEDS = {
     // `business` so every feed has ONE home category (Oilprice, Utility Dive, Data Center
     // Dynamics, Power Magazine, Rigzone, Canary Media → bloom; MIT Tech Review → tech only).
     // Cross-category visibility stays via clustering / Top stories. AE1 core adds: Reuters
-    // Business + WSJ Business (Google News / publisher feeds), Axios Markets. (new = UNVERIFIED)
+    // Business + WSJ Business (Google News / publisher feeds). (new = UNVERIFIED)
     { name:'NPR Business',           url:'https://feeds.npr.org/1006/rss.xml',                                  on:true },
     { name:'CNBC Business',          url:'https://www.cnbc.com/id/10001147/device/rss/rss.html',                on:true },
     { name:'CNBC Top News',          url:'https://www.cnbc.com/id/100003114/device/rss/rss.html',               on:true }, // Z2: moved from general
@@ -512,15 +512,14 @@ const DEFAULT_FEEDS = {
     // ── AE1 additions (UNVERIFIED until the Source test runs on CB's device, AE9) ──
     { name:'Reuters Business (Google News)', url:'https://news.google.com/rss/search?q=when:1d%20site:reuters.com%20business&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true },
     { name:'WSJ Business',           url:'https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness',       on:true, _ae:true },
-    { name:'Axios Markets',          url:'https://api.axios.com/feed/business',                                 on:true, _ae:true, fallbackUrl:'https://news.google.com/rss/search?q=when:2d%20site:axios.com%20markets&hl=en-US&gl=US&ceid=US:en' }, // AH2: api.axios.com 404s; GNews on axios.com markets
     // ALT lane (AE1.3b) — shown, labelled "alternative perspective", never leads/breaks.
     { name:'ZeroHedge',              url:'https://feeds.feedburner.com/zerohedge/feed',                         on:true, _ae:true, _alt:true },
-    { name:'Watcher Guru',           url:'https://news.google.com/rss/search?q=when:2d%20site:watcherguru.com&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, _alt:true }, // AH2: own feed (watcher.guru/news/feed) now redirects to HTML, 0 items — GNews is the primary (name keeps alt rank)
+    { name:'Watcher Guru',           url:'https://news.google.com/rss/search?q=when:2d%20site:watcherguru.com&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, _alt:true, note:'no-public-feed' }, // R26: site is a web app now, no RSS advertised · AH2: own feed (watcher.guru/news/feed) now redirects to HTML, 0 items — GNews is the primary (name keeps alt rank)
   ],
   finance: [
     { name:'MarketWatch',   url:'https://feeds.marketwatch.com/marketwatch/topstories/',                        on:true },
     { name:'Bloomberg',     url:'https://feeds.bloomberg.com/markets/news.rss',                                 on:true }, // Z2: moved from general (markets)
-    { name:'Yahoo Finance', url:'https://finance.yahoo.com/news/rssindex',                                      on:true },
+    { name:'Yahoo Finance', url:'https://news.google.com/rss/search?q=when:2d%20site:finance.yahoo.com&hl=en-US&gl=US&ceid=US:en',                                      on:true },
     { name:'Motley Fool',   url:'https://www.fool.com/feeds/index.aspx',                                        on:true },
     { name:'BiggerPockets', url:'https://www.biggerpockets.com/blog/feed',                                      on:true },
     { name:'CNBC Finance',  url:'https://www.cnbc.com/id/10000664/device/rss/rss.html',                         on:true },
@@ -535,7 +534,7 @@ const DEFAULT_FEEDS = {
     { name:'CNBC Energy',           url:'https://www.cnbc.com/id/19836768/device/rss/rss.html',                  on:true },
     { name:'Canary Media',          url:'https://www.canarymedia.com/rss',                                       on:true, sub:'clean' },
     { name:'Rigzone',               url:'https://www.rigzone.com/news/rss/rigzone_latest.aspx',                   on:true, sub:'upstream' },
-    { name:'Data Center Frontier',  url:'https://www.datacenterfrontier.com/feed/',                                on:true,  tier:'reported', sub:'datacenter', mergeFallbackUrl:'https://news.google.com/rss/search?q=when:3d%20%22data%20center%20frontier%22&hl=en-US&gl=US&ceid=US:en' }, // AH2: thin (2 items) — merge GNews on the publisher name
+    { name:'Data Center Frontier',  url:'https://news.google.com/rss/search?q=when:3d%20%22data%20center%20frontier%22&hl=en-US&gl=US&ceid=US:en',                                on:true,  tier:'reported', sub:'datacenter' }, // AH2: thin (2 items) — merge GNews on the publisher name
     // ── AE1 additions (UNVERIFIED until CB's device runs the Source test, AE9). More energy
     //   depth (World Oil, Oil & Gas Journal, Offshore, Pipeline & Gas Journal, Hart) is listed
     //   verified-URL-pending in the sources doc — added under the +0.5% bundle cap in a follow-up. ──
@@ -574,7 +573,7 @@ const DEFAULT_FEEDS = {
     { name:'Ars Technica',      url:'https://feeds.arstechnica.com/arstechnica/index',            on:true },
     { name:'VentureBeat',       url:'https://venturebeat.com/feed/',                              on:true, mergeFallbackUrl:'https://news.google.com/rss/search?q=when:2d%20%22venturebeat%22&hl=en-US&gl=US&ceid=US:en' }, // AH2: thin (8 items) — merge GNews on the publisher name
     { name:'MIT Tech Review',   url:'https://www.technologyreview.com/feed/',                     on:true },
-    { name:'Hacker News',       url:'https://hnrss.org/frontpage',                                on:true,  tier:'inferred' }, // AG1: hnrss (news.ycombinator.com/rss blocked on device)
+    { name:'Hacker News',       url:'https://news.ycombinator.com/rss',                                on:true,  tier:'inferred' }, // AG1: hnrss (news.ycombinator.com/rss blocked on device)
     { name:'IEEE Spectrum',     url:'https://spectrum.ieee.org/feeds/feed.rss',                   on:true },
     { name:'9to5Google',        url:'https://9to5google.com/feed/',                               on:false },
     { name:'9to5Mac',           url:'https://9to5mac.com/feed/',                                  on:false },
@@ -5565,6 +5564,12 @@ export default function App() {
       if (r.changed) { try { sv('feeds', r.feeds); } catch {} return r.feeds; }
       return prev;
     })).catch(() => {});
+    // R26: booth-verified feed URL changes + Axios Markets removal, patched onto SAVED feeds by name
+    import('./modules/feeds-migrate/r26').then(m => setFeeds(prev => {
+      const r = m.migrateFeedsR26(prev, DEFAULT_FEEDS);
+      if (r.changed) { try { sv('feeds', r.feeds); } catch {} return r.feeds; }
+      return prev;
+    })).catch(() => {});
   }, []);
   // AF2.2: "Show alternative perspective" — default ON. When off, items from `alt` sources
   // (Daily Wire / ZeroHedge / Watcher Guru) are hidden on every page/band. Stored with prefs.
@@ -6129,7 +6134,7 @@ export default function App() {
       // stretches; conflating that with "down" made the health table cry wolf. Session quiet-tracking
       // accumulates the names so the report shows which sources were persistently quiet this session.
       const st = sourceStatus({ okFresh, stale, skipped, reason, status });
-      srcDbg.push({ id:f.url, name, category:cat, status: st, reason: stale?`stale(${lgcAge}m)`:rc, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
+      srcDbg.push({ id:f.url, name, note:f.note||undefined, category:cat, status: st, reason: stale?`stale(${lgcAge}m)`:rc, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
       if (DEBUG && typeof window !== 'undefined' && (st === 'quiet' || st === 'down')) { try { window.__dbg = window.__dbg || {}; const q = (window.__dbg.quietSources = window.__dbg.quietSources || {}); const e = q[name] || { quiet: 0, down: 0, cat }; e[st]++; q[name] = e; } catch {} }
       used.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined,_feedName:f.name,_feedPos:ix});}); // C1: feed ORDER (rivalDelta's reference top-10)
     });

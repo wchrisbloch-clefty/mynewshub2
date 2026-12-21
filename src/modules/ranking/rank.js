@@ -26,7 +26,7 @@ const CORE = new Set([
   // stays specialist; Daily Wire/ZeroHedge/Watcher Guru stay alt. REVERSIBLE — remove to revert.
   'Fox News',
   'The Guardian US', 'Reuters Business (Google News)', 'WSJ Business', 'WSJ Markets', 'CNBC Top News',
-  'CNBC Business', 'MarketWatch', 'Bloomberg', 'Yahoo Finance', 'FT (Google News)', 'Axios Markets',
+  'CNBC Business', 'MarketWatch', 'Bloomberg', 'Yahoo Finance', 'FT (Google News)',
   'The Guardian Business', 'EIA Today in Energy', 'U.S. Department of Energy', 'FERC',
   'American Petroleum Institute (Google News)', 'CNBC Energy', 'TechCrunch', 'The Verge', 'Wired',
   'Ars Technica', 'VentureBeat', 'MIT Tech Review', 'IEEE Spectrum', 'Techmeme', 'OpenAI',

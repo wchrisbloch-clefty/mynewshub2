@@ -285,7 +285,8 @@ export function buildDeviceReport() {
       r.imagesRendered.emptySlots = (r.images || []).filter((x) => x.verdict === 'empty').length;
     } catch (e) { r.imagesRenderedError = String(e); }
   } catch (e) { r.error = String(e); }
-  return r;
+  // R26: never echo the Fox partner key (or any partnerKey) into the report
+  try { return JSON.parse(JSON.stringify(r).replace(/(partnerKey(?:=|%3D))[^&"\s%\\]+/gi, '$1***')); } catch { return r; }
 }
 // This module loads only under ?debug=1 (lazy). Expose the report builder for headless checks
 // (the Y3.1 image-report verification) so a test can read the same blob the Copy button produces.
