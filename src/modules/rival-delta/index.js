@@ -35,9 +35,25 @@ export function whyMissing(a, { now = Date.now(), windowH = 24, pageItems = [], 
   if (laneOk && !laneOk(a)) return 'other-lane';
   return 'ranked-below-slot';
 }
+// R36: Home's reference (Google News — Top stories) is often paced or 429'd. Its last-good copy (≤90 min)
+// is used next; if that is empty too, a SECONDARY Home set of feeds already in the source list (BBC News,
+// NPR News, The New York Times — top 5 each, feed order). `refSource` says which: live | lastGood | secondary.
+export const RIVAL_SECONDARY = { general: ['BBC News', 'NPR News', 'The New York Times'] };
+export const LASTGOOD_MAX_MS = 90 * 60e3;
 export function rivalDelta({ cat, items = [], ours = [], top = 10, now = Date.now(), dropped = [], merged = [], laneOk = null } = {}) {
-  const refs = RIVAL_REF[cat]; if (!refs) return null;
-  const ref = (items || []).filter(a => a && refs.includes(a._feedName) && Number.isFinite(a._feedPos))
+  let refs = RIVAL_REF[cat]; if (!refs) return null;
+  const pick = names => (items || []).filter(a => a && names.includes(a._feedName) && Number.isFinite(a._feedPos));
+  let refSource = 'live', why = '';
+  let cand = pick(refs).filter(a => !a._lastGoodAt);
+  if (!cand.length) {
+    const lg = pick(refs).filter(a => a._lastGoodAt && now - a._lastGoodAt <= LASTGOOD_MAX_MS);
+    if (lg.length) { cand = lg; refSource = 'lastGood'; why = 'reference returned 0 items this load (paced / rate-limited) — its last-good copy is ≤90 min old'; }
+    else if (RIVAL_SECONDARY[cat]) {
+      const sec = RIVAL_SECONDARY[cat]; cand = sec.flatMap(n => pick([n]).sort((x, y) => x._feedPos - y._feedPos).slice(0, 5));
+      refs = sec; refSource = 'secondary'; why = 'reference empty and no last-good copy ≤90 min — secondary Home set (top 5 each)';
+    }
+  }
+  const ref = cand
     .sort((a, b) => a._feedPos - b._feedPos || String(a._feedName).localeCompare(String(b._feedName)));
   const seen = new Set(); const topRef = [];
   for (const a of ref) { const k = String(a.title || '').toLowerCase().slice(0, 60); if (seen.has(k)) continue; seen.add(k); topRef.push(a); if (topRef.length >= top) break; }
@@ -47,5 +63,5 @@ export function rivalDelta({ cat, items = [], ours = [], top = 10, now = Date.no
     return { pos: i + 1, feed: a._feedName, title: String(a.title || '').slice(0, 90), onPage: !!hit, ourTitle: hit ? String(hit.o.title || '').slice(0, 70) : null };
   });
   const missing = rows.filter(r => !r.onPage).map(r => { const a = topRef[r.pos - 1]; return { pos: r.pos, title: r.title, why: whyMissing(a, { now, pageItems: items, dropped, merged, laneOk }) }; });
-  return { cat, ref: refs, refEmpty: topRef.length === 0, top: rows, missing, coverage: rows.length ? `${rows.filter(r => r.onPage).length}/${rows.length}` : '0/0' };
+  return { cat, ref: refs, refSource, why, refEmpty: topRef.length === 0, top: rows, missing, coverage: rows.length ? `${rows.filter(r => r.onPage).length}/${rows.length}` : '0/0' };
 }

@@ -6132,7 +6132,7 @@ export default function App() {
     onAll.forEach(f=>{
       const name=sourceLabel(f.name);
       const pc=paced.get(f);
-      if (pc) { srcDbg.push({ id:f.url, name, category:cat, status:'ok', reason:`paced(${Math.round((Date.now()-pc.at)/60000)}m)`, httpStatus:0, queueMs:0, fetchMs:0, fallbackUsed:false }); hUpdates[f.name]='green'; fhUpdates[f.name]={code:0, ok:true, reason:'paced', usedFallback:false, stale:false}; pc.v.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f)});}); return; }
+      if (pc) { srcDbg.push({ id:f.url, name, category:cat, status:'ok', reason:`paced(${Math.round((Date.now()-pc.at)/60000)}m)`, httpStatus:0, queueMs:0, fetchMs:0, fallbackUsed:false }); hUpdates[f.name]='green'; fhUpdates[f.name]={code:0, ok:true, reason:'paced', usedFallback:false, stale:false}; pc.v.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_feedName:f.name,_feedPos:ix,_lastGoodAt:pc.at});}); return; } // R36: a paced feed's last-good copy keeps its feed ORDER (rivalDelta's reference was blind on Home)
       const skipped=!on.includes(f);
       const {items=[],status,reason,usedFallback,pending,ms:fetchMs=0}=skipped?{}:(byFeed.get(f)||{});
       const okFresh=items.length>0;
@@ -6151,7 +6151,7 @@ export default function App() {
       const st = sourceStatus({ okFresh, stale, skipped, reason, status });
       srcDbg.push({ id:f.url, name, note:f.note||undefined, primarySkipped: (byFeed.get(f)||{}).primarySkipped||undefined, blockedReason: (byFeed.get(f)||{}).blockedReason||undefined, category:cat, status: st, reason: (byFeed.get(f)||{}).primarySkipped ? `blocked-by-publisher: ${(byFeed.get(f)||{}).blockedReason}${okFresh?'':' (fallback failed)'}` : (stale?`stale(${lgcAge}m)`:rc), httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
       if (DEBUG && typeof window !== 'undefined' && (st === 'quiet' || st === 'down')) { try { window.__dbg = window.__dbg || {}; const q = (window.__dbg.quietSources = window.__dbg.quietSources || {}); const e = q[name] || { quiet: 0, down: 0, cat }; e[st]++; q[name] = e; } catch {} }
-      used.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined,_feedName:f.name,_feedPos:ix});}); // C1: feed ORDER (rivalDelta's reference top-10)
+      used.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined,_feedName:f.name,_feedPos:ix,_lastGoodAt:stale&&lgcAge!=null?Date.now()-lgcAge*60000:undefined});}); // C1: feed ORDER (rivalDelta's reference top-10)
     });
     // AQ5: a trailing " - X" / " | X" that repeats on ≥3 items in this set is a publisher/section tag
     // the per-item rule missed (host blocked, GNews <source> differs) — strip it across the board.
