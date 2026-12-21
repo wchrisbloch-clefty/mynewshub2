@@ -1,4 +1,4 @@
-import { laneVerdict } from '../lanes/index.js';
+import { laneVerdict, isSportsContent } from '../lanes/index.js';
 import { keepLite, keepTrend } from '../../../lib/trend-denylist.js';
 // AJ2: Trending v2 orchestrator. buildTrends() is PURE (combines signal term-lists + feed clusters →
 // ranked, lane-split trends with a why-line each). The hook just fetches signals after first paint and
@@ -170,14 +170,35 @@ export function trendVerdict(t, laneCat) {
 // R10: ONE drop reason for every Trending candidate (null = keep). The section logs each reason to
 // trendingRejected[] so a candidate that never renders always says why (hygiene / already-on-page /
 // no-trend-context / no-context-line / off-lane:<cat> / wiki-no-news-tie / R4 verdicts).
+// R32: lane vocabulary for Trending on a non-Home page (title + matched headline). Sports uses the shared
+// sports lexicon (lanes/isSportsContent); others a compact lane-term list. Unknown lanes pass.
+const LANE_CONTENT = {
+  bloom: /\b(oil|crude|gas|lng|gasoline|diesel|refiner\w*|pipelines?|grid|ercot|utilit\w+|power|nuclear|reactors?|data cent\w+|electric\w*|megawatts?|gigawatts?|petroleum|opec|shale|drilling|wind|solar|hydrogen|microgrids?|energy|emissions|carbon|batter\w+|coal|fuel)\b/i,
+  business: /\b(stocks?|markets?|shares|earnings|fed|rates?|banks?|deals?|ipo|mergers?|acquisitions?|economy|inflation|tariffs?|compan\w+|ceo|revenue|profits?|investors?|bonds?|dollar|crypto|bitcoin|wall street|s&p|nasdaq|dow|trade|jobs|layoffs?|retail|sales|billion|million)\b/i,
+  tech: /\b(ai|a\.i\.|openai|anthropic|nvidia|chips?|semiconductors?|software|apple|google|microsoft|meta|amazon|startups?|cyber\w*|robot\w*|data|cloud|tech\w*|app|iphone|android|model|gpt|gemini|claude)\b/i,
+  health: /\b(health|medical|drugs?|fda|vaccines?|hospitals?|disease|cancer|study|patients?|doctors?|covid|flu|virus|cdc|medicare|medicaid)\b/i,
+  popculture: /\b(film|movie|tv|music|album|song|show|series|star|actor|actress|singer|celebrit\w+|netflix|disney|box office|avengers|marvel|oscar|grammy|emmy|tour|trailer)\b/i,
+};
+LANE_CONTENT.finance = LANE_CONTENT.business;
+const sameLane = (a, b) => a === b || (/^(business|finance)$/.test(a) && /^(business|finance)$/.test(b));
+export function laneContent(laneCat, text) {
+  if (!laneCat || laneCat === 'general') return true;
+  if (laneCat === 'sports') return isSportsContent({ title: String(text || '') });
+  const re = LANE_CONTENT[laneCat]; return re ? re.test(String(text || '')) : true;
+}
 export function trendDropReason(t, { exclude = null, keyOf = null, laneCat = null, strong = false } = {}) {
   if (!keepLite(t)) return 'hygiene';
   if (!keepLite(t, { exclude, keyOf })) return 'already-on-page';
   if (strong && !keepTrend(t)) return 'no-trend-context';
   if (!(t && t.why)) return 'no-context-line';
   if (laneCat) {
-    if (!t.seeded && (t.cat == null || t.cat !== laneCat)) return `off-lane:${t.cat || 'none'}`;
-    if (t.seeded && t.cat && t.cat !== laneCat) return `off-lane:${t.cat}`;
+    if (!t.seeded && (t.cat == null || !sameLane(t.cat, laneCat))) return `off-lane:${t.cat || 'none'}`;
+    if (t.seeded && t.cat && !sameLane(t.cat, laneCat)) return `off-lane:${t.cat}`;
+    // R32: on a non-Home page the row's CONTENT must be in the page's lane. A seeded row's cat can be
+    // the PAGE's (wide-discovery items are stamped with it), so Sports showed "Congress rushes to
+    // tighten AI export controls…", "openai wedding", "Going postal"; Business showed "Avengers:
+    // Secret Wars" — none of them lane content.
+    if (!laneContent(laneCat, `${t.term} ${t.matchedTitle || ''}`)) return `off-lane-content:${laneCat}`;
   }
   if ((t.extCount === 1) && (t.signals || []).includes('wikipedia') && !t.matchedKey) return 'wiki-no-news-tie';
   const v = trendVerdict(t, laneCat);
