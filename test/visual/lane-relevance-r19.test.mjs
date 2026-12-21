@@ -18,7 +18,7 @@ const pool = [
 ];
 const am = selectAlsoMoving(pool, { kwMatch, cat: 'bloom', rejected: rej });
 ok(!am.some(r => /myocardial/.test(r.item.title)), 'Nature hydrogen-therapy paper rejected on Energy');
-ok(rej.some(r => /off-lane-keyword|journal-off-lane/.test(r.reason) && /myocardial/.test(r.title)), 'logged in alsoMovingRejected[] (off-lane-keyword)');
+ok(rej.some(r => /off-lane-keyword|journal-off-lane|source-class-off-lane/.test(r.reason) && /myocardial/.test(r.title)), 'logged in alsoMovingRejected[] (off-lane-keyword)');
 ok(am.some(r => /pipeline network/.test(r.item.title)), 'an off-lane item with ≥2 lane terms (hydrogen + pipeline) still qualifies');
 ok(am.some(r => /ERCOT/.test(r.item.title)), 'an in-lane keyword item is untouched');
 // (b)
