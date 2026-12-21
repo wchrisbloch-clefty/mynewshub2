@@ -32,7 +32,8 @@ together(['Trump urges Zelenskiy to go to Moscow for peace talks',
   "Trump says Ukraine war needs to end, presses Zelensky on Moscow trip"], 'the 3 Trump–Zelenskyy titles (aliases, word order)');
 together(['Jaguars rule out Parker Washington; J.K. Dobbins to play', 'Jaguars rule Parker Washington out for Monday night'], 'the 2 Jaguars / Parker Washington titles', 'sports');
 together(['Lions place Penei Sewell on injured reserve with knee sprain', 'Penei Sewell placed on IR by Lions after knee injury'], 'Penei Sewell IR variants', 'sports');
-together(['Transcript: Neel Kashkari on Face the Nation', "Fed's Kashkari says he sees no signs AI is a bubble"], 'the 2 Kashkari pieces (transcript + quote)');
+// R14 (b) supersedes J1c here: a transcript / Sunday-show page never joins a news cluster.
+apart(['Transcript: Neel Kashkari on Face the Nation', "Fed's Kashkari says he sees no signs AI is a bubble"], 'the 2 Kashkari pieces (transcript stays out of the news cluster — R14)');
 apart(['Trump signs order on federal hiring freeze extension', 'Trump pardons former congressman convicted of fraud'], 'Trump hiring-freeze order vs pardon');
 apart(['Trump signs order on federal hiring freeze extension', 'Trump signs tariff order on Mexican imports'], 'two different Trump signings (one shared object word only)');
 apart(['Lions place Penei Sewell on injured reserve', 'Lions rule out Amon-Ra St. Brown with ankle injury'], 'two different Lions players\' injuries', 'sports');

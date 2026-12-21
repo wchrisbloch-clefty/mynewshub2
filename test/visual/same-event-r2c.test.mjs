@@ -13,10 +13,14 @@ const ev = [
   { key: 'sand', title: 'Sanders forces Senate vote on drug-price caps', source: 'NBC News', pubDate: iso(70), members: [{ source: 'NBC News' }] },
 ];
 const merged = mergeSameEvent(ev);
+// R14 superseded part of this: the chip-bills story shares only "Nvidia" with the Kennedy angle (one
+// name, no event in common) — R14 forbids that link. The Lutnick HEARING stays one row (Kennedy +
+// Scott via lutnick + the hearing event class); chip bills is its own story.
 const lut = merged.find(g => g.keys.includes('ken'));
-ok(lut && ['chip', 'ken', 'scott'].every(k => lut.keys.includes(k)), `(c) chip bills + Kennedy + Scott → one event (got ${lut && lut.keys.join(',')})`);
-ok(lut && lut.members.length === 6, '(c) combined breadth = all members of the merged angles');
-ok(merged.length === 4, `(c) negative: defense bill, college sports bill and Sanders stay separate (groups ${merged.length})`);
+ok(lut && lut.keys.includes('scott') && !lut.keys.includes('chip'), `(c) Kennedy + Scott → one Lutnick-hearing event; chip bills apart (got ${lut && lut.keys.join(',')})`);
+ok(lut && lut.members.length === 4, '(c) combined breadth = all members of the merged angles');
+ok(lut && lut.links.every(l => l.via === 'entity:lutnick+event:hearing'), `(c) via is a pair (${lut && lut.links.map(l => l.via)})`);
+ok(merged.length === 5, `(c) negative: chip bills, defense bill, college sports bill and Sanders stay separate (groups ${merged.length})`);
 // over-merge guard: one shared common name (Trump) is not one event
 const tr = mergeSameEvent([{ key: 'a', title: 'Trump signs hiring freeze order', pubDate: iso(10) }, { key: 'b', title: 'Trump pardons former aide', pubDate: iso(20) }]);
 ok(tr.length === 2, '(c) negative: two Trump stories stay separate');

@@ -11,28 +11,72 @@ export function topicKeyOf(title) {
   return null;
 }
 
-// (c) Same-event merge. Two Top Stories candidates are one event when they are ≤6 h apart, share a
-// specific named entity (≥5 letters, not a name that heads many unrelated stories) AND share either
-// the topic key or another distinctive title word. Union-find, so "chip bills ↔ Nvidia ↔ Kennedy ↔
-// Lutnick ↔ Scott" becomes one story; two Senate stories with no shared name stay apart.
+// (c) Same-event merge — R14 rewrite. R2c linked two candidates on ONE shared name plus EITHER the
+// topic key OR any other shared word; live, `topic:us-congress` alone fused a Senate export-control
+// story with a Kennedy transcript and a Lutnick op-ed (14 members), and `word:trump` alone pulled a
+// Tim Scott Epstein quote into another. A link now needs ONE of:
+//   • an identical member article URL                                   → via `url:same+member`
+//   • ≥2 shared non-name content words (stopwords + person names out)    → via `words:<w1>+<w2>`
+//   • one shared named entity + one shared EVENT class                   → via `entity:<e>+event:<class>`
+// A topic key or a person-name word is never enough on its own. Transcripts / Sunday-show pages /
+// opinion never link (R14 b). Every `via` is a pair, so the booth can audit it.
 const COMMON = new Set('trump biden harris vance musk putin america american states united china russia ukraine israel texas california'.split(' '));
-const STOP = new Set('about after amid says said over with from this that will senate house bill bills vote votes their what when into'.split(' '));
-const words = t => new Set((String(t || '').toLowerCase().match(/[a-z]{5,}/g) || []).filter(w => !STOP.has(w)));
+// person names that head many unrelated stories — never content words, never the shared entity
+export const NAME_WORDS = new Set('trump trumps biden harris vance musk putin obama pelosi schumer johnson mcconnell netanyahu zelensky xi'.split(' '));
+const STOP = new Set(('about after amid says said over with from this that will senate house bill bills vote votes their what when into '
+  + 'than they them were been have has had more most some just only also could would should being which while where there these those '
+  + 'congress lawmakers senators senator rushes rush tighten tightens news report reports first last year years week today amid aftermath').split(' '));
+const stem = w => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss')) ? w.slice(0, -1) : w;
+// In a SENTENCE-case headline the capitalised words are names (Lutnick, Nvidia) — entities, not content
+// words. A Title Case headline capitalises everything, so there nothing can be told apart and only the
+// stop/name lists apply.
+function names(title) {
+  const ws = String(title || '').match(/[A-Za-z][A-Za-z'’-]{3,}/g) || [];
+  const caps = ws.filter(w => /^[A-Z]/.test(w)).length;
+  if (!ws.length || caps / ws.length >= 0.6) return new Set();
+  return new Set(ws.slice(1).filter(w => /^[A-Z]/.test(w)).map(w => stem(w.toLowerCase().replace(/[’']s$/, ''))));
+}
+export function contentWords(title) {
+  const nm = names(title);
+  return new Set((String(title || '').toLowerCase().replace(/[’']s\b/g, '').match(/[a-z]{4,}/g) || [])
+    .map(stem).filter(w => !STOP.has(w) && !NAME_WORDS.has(w) && !nm.has(w)));
+}
+// event classes — different words for ONE kind of event (a hearing is "testimony", "dodging", "grilled")
+const EVENT_CLASS = {};
+for (const [cls, ws] of Object.entries({
+  hearing: 'hearing testimony testify testifie testified dodging dodge dodged grilled grill grilling questioned questioning confirmation',
+  'export-controls': 'export exports control controls',
+  veto: 'veto vetoe vetoed', sanctions: 'sanction sanctions', tariffs: 'tariff tariffs', indictment: 'indicted indictment charged arraigned',
+  shutdown: 'shutdown', impeachment: 'impeach impeachment impeached', subpoena: 'subpoena subpoenaed', resignation: 'resign resigns resigned resignation',
+  strike: 'strike strikes airstrike airstrikes', ceasefire: 'ceasefire truce',
+})) for (const w of ws.split(' ')) EVENT_CLASS[w] = cls;
+const eventClasses = t => new Set((String(t || '').toLowerCase().match(/[a-z]+/g) || []).map(w => EVENT_CLASS[w] || EVENT_CLASS[stem(w)]).filter(Boolean));
+import { isSourceMaterial } from '../clustering/entity.js';
+const OPINION_TITLE = /\b(needs to go|must go|op-ed|opinion|column|editorial|letters?:)\b|[|｜]\s*[A-Z][\p{L}.'’-]+(?:\s+[A-Z][\p{L}.'’-]+){1,3}\s*$/u;
+const sideOf = t => isSourceMaterial(t) || OPINION_TITLE.test(String(t || ''));
+export function linkVia(a, b) {
+  const ua = new Set((a.members || []).map(m => m && m.link).filter(Boolean));
+  if ((b.members || []).some(m => m && m.link && ua.has(m.link))) return { entity: null, via: 'url:same+member' };
+  if (sideOf(a.title) || sideOf(b.title)) return null;
+  const wa = contentWords(a.title), wb = contentWords(b.title);
+  const sharedW = [...wa].filter(w => wb.has(w));
+  const ea = [...entityTokens(a.title || '')].filter(e => e.length >= 5 && !COMMON.has(e) && !NAME_WORDS.has(e));
+  const eb = new Set([...entityTokens(b.title || '')].filter(e => e.length >= 5 && !COMMON.has(e) && !NAME_WORDS.has(e)));
+  const ent = ea.find(e => eb.has(e)) || null;
+  if (sharedW.length >= 2) return { entity: ent, via: `words:${sharedW[0]}+${sharedW[1]}` };
+  if (ent) { const ca = eventClasses(a.title), cb = eventClasses(b.title); const cls = [...ca].find(c => cb.has(c)); if (cls) return { entity: ent, via: `entity:${ent}+event:${cls}` }; }
+  return null;
+}
 export function mergeSameEvent(rows, { hours = 6 } = {}) {
   const n = rows.length;
-  const ent = rows.map(r => new Set([...entityTokens(r.title || '')].filter(e => e.length >= 5 && !COMMON.has(e))));
-  const wd = rows.map(r => words(r.title));
-  const tk = rows.map(r => topicKeyOf(r.title));
   const ts = rows.map(r => new Date(r.pubDate).getTime());
   const parent = rows.map((_, i) => i);
   const links = []; // R7: every merge edge, for the booth's mergedEvents[] audit
   const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
     if (Number.isFinite(ts[i]) && Number.isFinite(ts[j]) && Math.abs(ts[i] - ts[j]) > hours * 3600e3) continue;
-    const shared = [...ent[i]].filter(e => ent[j].has(e));
-    if (!shared.length) continue;
-    const otherW = [...wd[i]].find(w => wd[j].has(w) && !shared.includes(w));
-    if (otherW || (tk[i] && tk[i] === tk[j])) { links.push({ i, j, entity: shared[0], via: otherW ? `word:${otherW}` : `topic:${tk[i]}` }); const a = find(i), b = find(j); if (a !== b) parent[b] = a; }
+    const l = linkVia(rows[i], rows[j]);
+    if (l) { links.push({ i, j, entity: l.entity, via: l.via }); const a = find(i), b = find(j); if (a !== b) parent[b] = a; }
   }
   const groups = new Map();
   rows.forEach((r, i) => { const g = find(i); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); });
@@ -41,4 +85,17 @@ export function mergeSameEvent(rows, { hours = 6 } = {}) {
     const lk = links.filter(l => idx.has(l.i) && idx.has(l.j)).map(l => ({ a: (rows[l.i].title || '').slice(0, 90), b: (rows[l.j].title || '').slice(0, 90), entity: l.entity, via: l.via }));
     return { keys: rs.map(r => r.key), rows: rs, members: rs.flatMap(r => r.members || []), links: lk };
   });
+}
+
+// R14 (c): after clustering, two RENDERED rows (Top Stories / Top Headlines) that share ≥3 content
+// words or ≥1 identical member URL are one story — keep the first (higher-ranked), drop the rest.
+// `membersOf(row)` returns the row's member items (links). Returns { kept, collapsed:[{kept,dropped,via}] }.
+export function collapseRendered(rows, { membersOf = r => r._members || r._clusterMembers || [r] } = {}) {
+  const kept = [], collapsed = [];
+  for (const r of rows || []) {
+    const w = contentWords(r && r.title); const urls = new Set(membersOf(r).map(m => m && m.link).filter(Boolean));
+    const dup = kept.find(k => { const kw = contentWords(k.title); let n = 0; for (const x of w) if (kw.has(x)) n++; if (n >= 3) return true; return membersOf(k).some(m => m && m.link && urls.has(m.link)); });
+    if (dup) collapsed.push({ kept: String(dup.title || '').slice(0, 80), dropped: String(r.title || '').slice(0, 80) }); else kept.push(r);
+  }
+  return { kept, collapsed };
 }

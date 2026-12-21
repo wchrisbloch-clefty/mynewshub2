@@ -102,9 +102,10 @@ export function entityConflict(a, b) {
   return ua >= 2 && ub >= 2;
 }
 // A transcript / interview page is the SAME story as a same-day piece quoting that person.
-const INTERVIEW_RE = /\b(transcript|full interview|interview|on face the nation|on meet the press|on this week|on state of the union|on fox news sunday|on cnbc)\b/i;
-const QUOTE_RE = /\b(says|said|sees|warns|tells|told|thinks|believes|argues|calls)\b/i;
-const TOO_COMMON_NAME = new Set(['trump', 'biden', 'harris', 'vance', 'musk', 'fed', 'us', 'u.s']);
+// R14 (b): source material — a transcript, full text/interview or Sunday-show page. Never joins a news
+// cluster (and a news story never joins it); two such pages may still cluster with each other.
+const SOURCE_MATERIAL_RE = /\b(transcript|full (?:text|interview|remarks|video)|face the nation|meet the press|fox news sunday|state of the union with|this week with)\b/i;
+export function isSourceMaterial(title) { return SOURCE_MATERIAL_RE.test(String(title || '')); }
 
 // Are a and b the same event? (AV.2 J1c rewrite — a shared name + verb class is NOT enough.)
 //   1. ≥2 shared names and no subject conflict (Warren + Buffett; Trump + Zelensky + Moscow);
@@ -132,9 +133,9 @@ export function strongEntityMatch(a, b, { hours = 12, timeChecked = false } = {}
     // a shared legislative noun ("bill"/"act") counts only beside a distinctive shared token ("energy bill")
     if (d >= 2 || (d >= 1 && [...ca].some(x => LEGIS.test(x) && cb.has(x)))) return true;
   }
-  if (sharedEnt >= 1 && (INTERVIEW_RE.test(a.title) || INTERVIEW_RE.test(b.title)) && (QUOTE_RE.test(a.title) || QUOTE_RE.test(b.title))) {
-    for (const x of ea) if (eb.has(x) && x.length >= 5 && !TOO_COMMON_NAME.has(x)) return true;
-  }
+  // R14 (b): rule 4 (transcript + quote piece) is RETIRED — a transcript / Sunday-show page is source
+  // material and never joins a news cluster (live: "Transcript: Sen. John Kennedy on Face the Nation"
+  // rode into a Senate export-control cluster). See isSourceMaterial / clusterStories.
   return false;
 }
 
