@@ -7,12 +7,26 @@
 // Phone/narrow: ≤5 rows with "Show more".
 import { useEffect, useState } from 'react';
 import './top-headlines.css';
+import { useSeenAfterView, isNewSince, getSessionLastVisit } from '../since/index.js'; // C3
 
 const ageLabel = (pubDate, now) => {
   const t = new Date(pubDate).getTime(); if (!Number.isFinite(t)) return '';
   const m = Math.max(0, Math.round((now - t) / 60000));
   if (m < 1) return 'now'; if (m < 60) return `${m}m`; return `${Math.floor(m / 60)}h`;
 };
+
+// C3: a row newer than the last visit carries the shared new-since dot until it has been seen.
+function ThRow({ r, children }) {
+  const isNew = isNewSince(r.pubDate, getSessionLastVisit());
+  const [ref, seen] = useSeenAfterView(isNew, r.item && r.item.link);
+  const show = isNew && !seen;
+  return (
+    <li ref={ref} className="th-row" data-card-tier="compact" data-th-key={r.key} data-breaking={r.breaking ? '1' : undefined} data-newsince={show ? '1' : undefined}>
+      {children}
+      {show && <span className="snap-new-dot th-new-dot" aria-hidden="true" title="New since your last visit"/>}
+    </li>
+  );
+}
 
 export function TopHeadlines({ rows, onRead, compact = false, pendingCount = 0, onShowPending }) {
   const [now, setNow] = useState(() => Date.now());
@@ -29,7 +43,7 @@ export function TopHeadlines({ rows, onRead, compact = false, pendingCount = 0, 
       </div>
       <ol className="th-list">
         {shown.map((r, i) => (
-          <li key={r.key || i} className="th-row" data-card-tier="compact" data-th-key={r.key} data-breaking={r.breaking ? '1' : undefined}>
+          <ThRow key={r.key || i} r={r}>
             <button type="button" className="th-link" onClick={() => onRead && onRead(r.item)}>
               <span className="th-title">
                 {r.breaking && <span className="th-dot" aria-label="Breaking" />}
@@ -42,7 +56,7 @@ export function TopHeadlines({ rows, onRead, compact = false, pendingCount = 0, 
                 <span className="th-age tnum">{ageLabel(r.pubDate, now)}</span>
               </span>
             </button>
-          </li>
+          </ThRow>
         ))}
       </ol>
       {rows.length > 5 && !more && <button type="button" className="th-more" onClick={() => setMore(true)}>Show more</button>}

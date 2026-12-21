@@ -94,6 +94,7 @@ import { dropBadScript } from './modules/title-script/index.js'; // R12
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
 import { confirmationRung } from './modules/ladder/index.js'; // C2
+import { setSessionLastVisit, pillLabel } from './modules/since/index.js'; // C3
 import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, outlets: storyBreadth(a).n } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
@@ -942,7 +943,7 @@ function sv(k, v) { try { localStorage.setItem(SK + k, JSON.stringify(v)); } cat
 
 // AQ2 / R8: per-source LAST-GOOD cache (6 h, localStorage — source-health/lastGood.js). A transient
 // failure or a 429 reuses the last good items (still counted in breadth, marked _stale).
-const _lgc = createLastGood({ storage: typeof localStorage !== 'undefined' ? localStorage : null, prefix: SK });
+const _lgc = createLastGood({ storage: (() => { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; } })(), prefix: SK }); // C3: blocked storage (private mode) throws on ACCESS — never at module load
 const lgcGet = (name) => _lgc.get(name);
 const lgcSet = (name, items) => _lgc.set(name, items);
 // AQ2: NEGATIVE cache with backoff — a source that keeps failing is skipped (not re-requested) for a
@@ -4353,6 +4354,7 @@ function FeedPage({ cat, ctx }) {
     // (FeedPage is mounted once, App re-renders don't remount it), then stamp "now" for next time.
     const lastVisitRef = useRef(null);
     if (lastVisitRef.current === null) lastVisitRef.current = Number(ld('lastVisit', 0)) || 0;
+    setSessionLastVisit(lastVisitRef.current); // C3: Top Headlines rows read the same visit clock
     useEffect(() => { const id = setTimeout(() => sv('lastVisit', Date.now()), 3000); return () => clearTimeout(id); }, []);
     // Collapsible State of Play — expanded on first visit, choice remembered per category.
     // X3c (V6): FeedPage's SoP collapse state is gone with the SoP renders.
@@ -5124,7 +5126,7 @@ function FeedPage({ cat, ctx }) {
                 <span className="home-util-upd"><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => { loadCat(cat); refreshVoiceSignals(cat); }}/></span>
               </span>
               <div className="home-util-actions">
-                {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('.snap-card[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}><span className="new-since-dot" aria-hidden="true"/>{newSince.count} new since {newSince.label}</button>}
+                {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
                 <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
               </div>
             </div>
@@ -5231,7 +5233,7 @@ function FeedPage({ cat, ctx }) {
                 <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => { loadCat(cat); refreshVoiceSignals(cat); }}/></span>
               </span>
               <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
-                {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('.snap-card[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}><span className="new-since-dot" aria-hidden="true"/>{newSince.count} new since {newSince.label}</button>}
+                {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
                 {(() => {
                   // R21 (b): "unavailable" counts DOWN + STALE only — a quiet source (Watcher Guru) is not down.
                   const down = unavailableCount(srcRows);
@@ -5313,7 +5315,7 @@ function FeedPage({ cat, ctx }) {
                         <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => loadCat(cat)}/></span>
                       </span>
                       <div className="phr-actions">
-                      {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('.snap-card[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}><span className="new-since-dot" aria-hidden="true"/>{newSince.count} new</button>}
+                      {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{`↑ ${newSince.count} new`}</button>}
                       <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
                       </div>
                     </div>
