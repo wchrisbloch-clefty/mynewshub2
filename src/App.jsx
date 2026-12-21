@@ -2172,7 +2172,9 @@ function MorningBriefingInline({arts, excludeCats}) {
     // ── TIER 1: Priority briefing sources (Axios, Morning Brew, Morning Wire, Bloomberg) ──
     // Pull the latest 1-2 articles from each priority source. These are
     // labeled as "anchor" content for the AI synthesis.
-    const allArts = Object.values(arts).flat().filter(a => !isPromoItem(a)); // K3
+    // R17: the guard is lazy — only a Generate pays for it (keeps it out of the initial chunk)
+    const { briefingInputOk, guardSentences, sentencesOf } = await import('./modules/briefing/guard.js');
+    const allArts = Object.values(arts).flat().filter(a => !isPromoItem(a) && briefingInputOk(a)); // K3 · R17 (c): same filter as the 5 things
     const tier1 = [];
     const tier1Keys = new Set(); // dedup keys for Tier 2 to filter against
     briefingSourceList().forEach(srcName => {
@@ -2224,8 +2226,17 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
       content: prompt,
       mode:'briefing-gen',
     });
+    let droppedSentences = [];
     if (summary) {
-      const { body: b, bullets: bs } = parseBriefing(summary.trim());
+      const parsed = parseBriefing(summary.trim());
+      // R17 (d): every number / proper noun in a sentence must come from an input title, else drop it.
+      const inputTitles = [...tier1.map(a => a.title), ...Object.values(tier2).flat()];
+      const gb = guardSentences(sentencesOf(parsed.body), inputTitles);
+      const gl = guardSentences(parsed.bullets, inputTitles);
+      droppedSentences = [...gb.dropped, ...gl.dropped];
+      const b = gb.kept.join(' '); const bs = gl.kept;
+      if (!b && !bs.length) { setError('AI summary did not match today\'s headlines — showing the 5 things only'); }
+      else {
       const now = Date.now();
       setBody(b);
       setBullets(bs);
@@ -2233,12 +2244,13 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
       // F4: persist today's briefing so a remount shows it without re-spending, and
       // "Refresh" vs "Generate" reflects whether today's briefing already exists.
       try { sv('briefingCache', { date: new Date().toDateString(), body: b, bullets: bs, ts: now }); } catch {}
+      }
     } else {
       setError(err||'Could not generate briefing');
     }
     // R11: the report says WHY the AI briefing is unavailable — per-provider reason/status/model from
     // /api/summarize's cascade (no keys: the server never echoes them). 'no-key' everywhere = env var.
-    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })) }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })), droppedSentences }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
     setLoading(false);
   }, [arts, dateStr]);
 
