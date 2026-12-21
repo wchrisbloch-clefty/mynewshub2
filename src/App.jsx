@@ -191,6 +191,7 @@ const prefetchCustomize = () => import('./modules/customize/CustomizePanel');
 const TopHeadlinesLazy = lazy(() => import('./modules/top-headlines/TopHeadlines.jsx').then(m => ({ default: m.TopHeadlines })));
 function TopHeadlines(props) { return <Suspense fallback={null}><TopHeadlinesLazy {...props}/></Suspense>; }
 const AlsoMoving = lazy(() => import('./modules/also-moving/AlsoMoving').then(m => ({ default: m.AlsoMoving })));
+const EnergyPrices = lazy(() => import('./modules/energy-prices/EnergyPrices').then(m => ({ default: m.EnergyPrices }))); // C4
 // AJ2: Trending v2 — lazy surface (two lanes + why-lines + region toggle). Engine/signals are inside.
 const TrendingV2Section = lazy(() => import('./modules/trending-v2/TrendingV2Section').then(m => ({ default: m.TrendingV2Section })));
 // AJ3: For You lane — lazy; interest-matched stories with "because you follow X".
@@ -5021,6 +5022,8 @@ function FeedPage({ cat, ctx }) {
       ? <button className="feed-load-more" onClick={() => setFeedLimit(n => n + 20)}>Load more</button>
       : null;
     const forMeNode = forMeShown.length ? <Suspense fallback={null}><ForYouLane rows={forMeShown} onRead={onRead} formatDate={fmtDate}/></Suspense> : null;
+    // C4: Energy-only "Prices" tiles, placed between Top Headlines and For Me (lazy chunk, no new fetch)
+    const pricesNode = cat === 'bloom' && !activeKw && !activeSrc && !search ? <Suspense fallback={null}><EnergyPrices/></Suspense> : null;
     const alsoMovingNode = alsoMovingShown.length ? <Suspense fallback={null}><AlsoMoving rows={alsoMovingShown} onRead={onRead} formatDate={fmtDate}/></Suspense> : null;
 
     // X3c (V6): the COVERAGE-GAP fetch is removed — it only fed State of Play's gap rows, which no
@@ -5178,7 +5181,7 @@ function FeedPage({ cat, ctx }) {
           // (Connections follows in the stacked sidebar).
           return isWide
             ? <>{header}{topStories}{topNowBlock}{tail}</>
-            : <>{header}{topStories}{topHeadlinesNarrow}{topNowBlock}{tail}<div className="rail-stack">{forMe}{alsoMovingBlock}{trending}</div></>;
+            : <>{header}{topStories}{topHeadlinesNarrow}{topNowBlock}{tail}<div className="rail-stack">{pricesNode}{forMe}{alsoMovingBlock}{trending}</div></>;
         })()}
 
 
@@ -5351,6 +5354,7 @@ function FeedPage({ cat, ctx }) {
                 (Connections follows in the stacked sidebar). On wide these live in railTop. */}
             {!homeMain && !isWide && !activeKw && !activeSrc && !search && (
               <div className="rail-stack">
+                {pricesNode}
                 {forMeNode}
                 {alsoMovingNode}
             <Suspense fallback={null}>
@@ -5487,6 +5491,7 @@ function FeedPage({ cat, ctx }) {
                  stack the same modules after Latest instead. */
               <>
                 <TopHeadlines rows={topHeadlines} onRead={onRead} pendingCount={thPending} onShowPending={() => setThBump(b => b + 1)}/>
+                {pricesNode}
                 {forMeNode}
                 {alsoMovingNode}
                 <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} cap={6} laneCat={isHome ? null : cat}/></Suspense>
