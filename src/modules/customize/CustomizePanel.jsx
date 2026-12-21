@@ -139,7 +139,7 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
       while (i < jobs.length) {
         const { cat, f } = jobs[i++];
         const t0 = Date.now();
-        let r; try { r = await fetchRSS(f.url, f.fallbackUrl, f.mergeFallbackUrl); } catch { r = { items:[], reason:'error', status:0 }; }
+        let r; try { r = await fetchRSS(f.url, f.fallbackUrl, f.mergeFallbackUrl, f); /* R28 */ } catch { r = { items:[], reason:'error', status:0 }; }
         const row = { cat, name:f.name, items:(r.items||[]).length, code:r.status||0, reason:r.reason||'',
           usedFallback:!!r.usedFallback, via:r.via||'', rank:rankOf(f.name), sub:f.sub||'', alt:!!f._alt, ms:Date.now()-t0 };
         done++;
