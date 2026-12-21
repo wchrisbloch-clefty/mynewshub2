@@ -24,3 +24,13 @@ export function slowFeedsReport(feeds = [], queueMsByCategory = null) {
   for (const [cat, q] of Object.entries(queueMsByCategory || {})) if (q && Number(q.ms) >= SLOW_MS) out.push({ name: `${cat} enrichment queue`, cat, kind: 'queue', fetchMs: Number(q.ms), drained: q.drained ?? null });
   return out;
 }
+
+// R31: page-dependent report arrays are stamped with the page that wrote them (`__pageOf[key]`); a
+// report keeps only the CURRENT page's arrays (a hidden Energy page re-writing importance[] must not
+// show up in the Sports report). Pure.
+export const PAGE_KEYS = ['importance', 'importanceOmitted', 'mergedEvents', 'alsoMovingRejected', 'headlineRejects', 'breakingRendered', 'topHeadlines', 'rivalDelta', 'trendingRendered', 'imagesRendered', 'heroInfo'];
+export function scopeToPage(dbg = {}, page = null) {
+  const out = { ...dbg }; const of = dbg.__pageOf || {};
+  for (const k of PAGE_KEYS) if (!page || of[k] !== page) { if (k in out || of[k]) out[k] = null; }
+  return out;
+}

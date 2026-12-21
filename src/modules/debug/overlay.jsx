@@ -4,7 +4,7 @@
 // that every normal pageview downloads. The light counters (DEBUG, dbg, dbgRender…) stay in ./index,
 // eagerly loaded, because they are called synchronously in render paths.
 import { useEffect, useRef, useState } from 'react';
-import { labelAgreement, slowFeedsReport } from './label-agree.js'; // R15, R21
+import { labelAgreement, slowFeedsReport, PAGE_KEYS } from './label-agree.js'; // R15, R21
 import { dbg } from './index';
 import { imagesNoteOf, imageRejectsOf, paintedHero, heroKindOf } from './imageReport.js'; // R5, R13
 import { getArticleText, articleTextSessionSummary } from '../extractor';
@@ -285,6 +285,14 @@ export function buildDeviceReport() {
       r.imagesRendered.emptySlots = (r.images || []).filter((x) => x.verdict === 'empty').length;
     } catch (e) { r.imagesRenderedError = String(e); }
   } catch (e) { r.error = String(e); }
+  // R31: page-scoped report — keep only arrays written by the CURRENT page; add the hero block
+  try {
+    const Wd = (typeof window !== 'undefined' && window.__dbg) || {}; const page = Wd.activePage || null; const of = Wd.__pageOf || {};
+    r.reportPage = page;
+    for (const k of PAGE_KEYS) if (k in r && of[k] && of[k] !== page) r[k] = null;
+    const hi = of.heroInfo === page ? Wd.heroInfo : null;
+    r.hero = hi ? { ...hi, heroKind: (r.imagesRendered && r.imagesRendered.heroKind) || r.heroKind || null } : null;
+  } catch (e) { r.reportPageError = String(e); }
   // R26: never echo the Fox partner key (or any partnerKey) into the report
   try { return JSON.parse(JSON.stringify(r).replace(/(partnerKey(?:=|%3D))[^&"\s%\\]+/gi, '$1***')); } catch { return r; }
 }
