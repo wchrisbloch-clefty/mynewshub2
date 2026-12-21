@@ -69,6 +69,8 @@ const FOCUS_RE = /\b(houston|harris county|bellaire|meyerland|river oaks|west un
 // AP10: exported predicates so the lane builder can SEED "In your world" from CB's own feed
 // clusters (not only from external trend lists) when the global trends under-fill his lane.
 export function inFocus(text) { return FOCUS_RE.test(String(text || '')); }
+// R19 (b): the focus term a title qualified on ("pipeline", "gas") — the TOPIC of a lane row.
+export function focusTermOf(text) { const m = String(text || '').match(FOCUS_RE); return m ? m[1].toLowerCase() : null; }
 export function matchesInterests(text, interests = []) {
   const t = String(text || '').toLowerCase();
   const labels = (interests || []).map((i) => String(i.label || i).toLowerCase()).filter((l) => l.length >= 3);

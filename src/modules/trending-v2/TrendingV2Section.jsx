@@ -6,7 +6,7 @@
 // variant="strip" (Home) or "page" (the full Trending page). Fetches after first paint; no polling.
 import { useEffect, useRef, useState, useCallback } from 'react';
 import './TrendingV2Section.css';
-import { buildTrends, termKey, trendDropReason } from './index.js';
+import { buildTrends, termKey, trendDropReason, laneTopicRows } from './index.js';
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
 import { outletFamily } from '../ranking/family.js';
@@ -55,9 +55,11 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   const page = laneCat || 'general';
   const logRej = (t, reason) => { try { const W = typeof window !== 'undefined' && window.__dbg; if (W && t) { const r = (W.trendingRejected = W.trendingRejected || []); if (!r.some(x => x.term === String(t.term).slice(0, 70) && x.page === page)) r.push({ term: String(t.term).slice(0, 70), page, reason }); } } catch { /* debug only */ } };
   // R10: one gate for every lane — returns true to keep, else logs the reason.
+  const onPage = []; // R19 (b): in-lane rows dropped only because their story is already on the page
   const gate = (t, strong) => {
     const reason = trendDropReason(t, { exclude, keyOf, laneCat, strong });
     if (reason) logRej(t, reason);
+    if (reason === 'already-on-page' && !strong) onPage.push(t);
     return !reason;
   };
   const [region, setRegion] = useState(() => ld('tv2_region', 'US'));
@@ -168,6 +170,8 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   const outletsOf = (t) => (t && t.detail && typeof t.detail.velocity === 'number' ? t.detail.velocity : 0) + (/(\d+)\s*outlet/.exec(t && t.why || '') ? Number(/(\d+)\s*outlet/.exec(t.why)[1]) : 0);
   let stripRows = [...inLane, ...beyondLane].filter((t) => { const k = termKey(t.term); /* J2: near-identical terms are one row */ if (_seen.has(k)) return false; _seen.add(k); return true; });
   if (!laneCat) stripRows = stripRows.slice().sort((a, b) => outletsOf(b) - outletsOf(a));
+  // R19 (b): a category page whose lane stories are all on the page shows their TOPICS, not "Nothing".
+  if (laneCat && !stripRows.length && onPage.length) stripRows = laneTopicRows(onPage, { laneCat, cap });
   const stripShown = stripRows.slice(0, cap);
   if (variant === 'strip') for (const t of stripRows.slice(cap)) logRej(t, 'over-cap');
   // X6: publish exactly what the strip RENDERS (term + real category + why), scoped to this lane, so
