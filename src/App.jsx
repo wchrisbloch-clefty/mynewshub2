@@ -4047,7 +4047,8 @@ let _knownOutlets = null;
 function isKnownOutlet(name) {
   if (!_knownOutlets) { _knownOutlets = new Set(); for (const list of Object.values(DEFAULT_FEEDS)) for (const f of (Array.isArray(list) ? list : [])) { _knownOutlets.add(String(f.name).toLowerCase()); _knownOutlets.add(String(sourceLabel(f.name)).toLowerCase()); } }
   const n = String(name || '').toLowerCase();
-  return isCore(name) || _knownOutlets.has(n) || _knownOutlets.has(String(outletFamily(name) || '').toLowerCase());
+  // R42: an outlet in our OWN configured source list (incl. its display label) is never 'obscure-outlet'
+  return isCore(name) || _knownOutlets.has(n) || _knownOutlets.has(String(outletFamily(name) || '').toLowerCase()) || _knownOutlets.has(String(sourceLabel(name) || '').toLowerCase());
 }
 const feedTier = f => { const t = (f && f.tier) || 'reported'; if (t === 'inferred') { const r = rankOf((f && f.name) || ''); if (r === 'core' || r === 'specialist') return 'reported'; } return t; };
 const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1) >= 2;
@@ -4802,7 +4803,7 @@ function FeedPage({ cat, ctx }) {
       const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
       if (subActive && rows.length < 3) rows = selectTopHeadlines((arts[cat] || []).filter(a => !isAltSource(a.source)), opts);
       { const _c = collapseRendered(rows, { membersOf: r => expandMembers(r.item || r) }); if (_c.collapsed.length) { rows = _c.kept; if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).collapsedHeadlines = _c.collapsed; } } // R14 (c)
-      if (rejected && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topHeadlinesDropped = rejected.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).headlineRejects = cat; window.__dbg.headlineRejects = rejected.filter(x => /^quality:|^obscure-outlet$/.test(x.reason)).map(x => ({ title: String(x.title || '').slice(0, 90), reason: x.reason })); } // R9
+      if (rejected && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topHeadlinesDropped = rejected.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).headlineRejects = cat; window.__dbg.headlineRejects = rejected.filter(x => /^quality:|^obscure-outlet$|^ai-model-not-energy$/.test(x.reason)).map(x => ({ title: String(x.title || '').slice(0, 90), reason: x.reason, rule: x.rule || x.reason, outlet: x.outlet || null })); /* R42: outlet + rule on every entry */ } // R9
       return rows;
     }, [activeFilteredItems, thLane, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
     const [thBump, setThBump] = useState(0);

@@ -1,4 +1,5 @@
 import { laneVerdict, isSportsContent } from '../lanes/index.js';
+import { isAiModelTitle } from '../lanes/ai-model.js'; // R42
 import { keepLite, keepTrend } from '../../../lib/trend-denylist.js';
 // AJ2: Trending v2 orchestrator. buildTrends() is PURE (combines signal term-lists + feed clusters →
 // ranked, lane-split trends with a why-line each). The hook just fetches signals after first paint and
@@ -184,6 +185,7 @@ const sameLane = (a, b) => a === b || (/^(business|finance)$/.test(a) && /^(busi
 export function laneContent(laneCat, text) {
   if (!laneCat || laneCat === 'general') return true;
   if (laneCat === 'sports') return isSportsContent({ title: String(text || '') });
+  if (laneCat === 'bloom' && isAiModelTitle(text)) return false; // R42
   const re = LANE_CONTENT[laneCat]; return re ? re.test(String(text || '')) : true;
 }
 export function trendDropReason(t, { exclude = null, keyOf = null, laneCat = null, strong = false } = {}) {

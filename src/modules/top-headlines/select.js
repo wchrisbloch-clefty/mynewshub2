@@ -14,6 +14,7 @@ import { isHardNewsTitle, isOpinionOrAnalysis, hasStrongTerm, isPromoItem, isJun
 import { importanceScore, clusterBreadth, registeredCount, LISTICLE_RE, BUY_RE, ADVICE_RE } from '../importance/index.js';
 import { outletFamily } from '../ranking/family.js';
 import { confirmationRung } from '../ladder/index.js'; // C2
+import { isAiModelTitle } from '../lanes/ai-model.js'; // R42
 import { excludeFromBreadth } from '../opinion/index.js';
 
 // AV.2 J1c: the lane lexicons live in ONE shared module (hero / Top Stories / Top Headlines agree).
@@ -73,7 +74,7 @@ export function selectTopHeadlines(items, opts = {}) {
     // the outlet / core counts see every real article, not one per representative.
     // App's title-dedupe keeps identical-title copies from other outlets as _dups — they count too.
     const members = (c._clusterMembers || [c]).flatMap(m => (m && m._clusterMembers && m._clusterMembers.length ? m._clusterMembers : [m])).flatMap(m => (m && m._dups ? [m, ...m._dups] : [m]));
-    const rej = reason => { if (rejected) rejected.push({ title: c.title, reason }); };
+    const rej = reason => { if (rejected) rejected.push({ title: c.title, reason, rule: reason, outlet: outletFamily(c.source, c.title) || c.source || null }); }; // R42: every reject names its outlet + rule
     // one story, one place — any member already placed (by key or cluster sibling) drops the cluster.
     if (members.some(m => (exclude && exclude.has(keyOf(m))) || (isClaimed && isClaimed(m)))) { rej('placed'); continue; }
     const srcFirst = new Map(); // outlet → first time it carried the story
@@ -100,6 +101,8 @@ export function selectTopHeadlines(items, opts = {}) {
     const notAllowed = single && HARD_LANES.test(lane) && !HARD_NEWS_SINGLE.has(outletFamily(c.source, c.title));
     if (ageMin > 180 && core.size < 6) { rej('stale>3h'); continue; }
     const rep = c;
+    // R42: on Energy, an AI MODEL named after an element (Gemini 4 Hydrogen / Helium / Carbon / Neon) is not energy
+    if (lane === 'bloom' && isAiModelTitle(rep.title)) { rej('ai-model-not-energy'); continue; }
     const q = headlineQuality(rep.title); // R9: quality gate (listicle / newsletter / advice / fluff)
     if (q) { rej('quality:' + q); continue; }
     if (!isKnown(rep.source) && outlets < 3) { rej('obscure-outlet'); continue; }

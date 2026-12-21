@@ -14,7 +14,7 @@ const rej = [];
 const rows = selectAlsoMoving([...KEEP, ...REJECT], { kwMatch, cat: 'bloom', rejected: rej, max: 10 });
 for (const k of KEEP) ok(rows.some(r => r.item.title === k.title), `Energy keeps: ${k.title.slice(0, 50)}`);
 for (const r of REJECT) ok(!rows.some(x => x.item.title === r.title), `Energy rejects: ${r.title.slice(0, 50)}`);
-ok(rej.length === 2 && rej.every(r => r.reason === 'source-class-off-lane' && r.sourceClass), `alsoMovingRejected[] records the source class (${rej.map(r => r.sourceClass).join(',')})`);
+ok(rej.length === 2 && rej.every(r => /source-class-off-lane|ai-model-not-energy/.test(r.reason) && r.sourceClass) /* R42 may reject the Gemini row first — it still records its source class */, `alsoMovingRejected[] records the source class (${rej.map(r => r.sourceClass).join(',')})`);
 ok(sourceClassOf('Nature') === 'journal' && sourceClassOf('Notebookcheck') === 'gadget' && sourceClassOf('Medscape') === 'medical' && sourceClassOf('Reuters') === null, 'source classes');
 const techRows = selectAlsoMoving([W('Gemini Helium Replaces Hydrogen at Same Price', 'Notebookcheck', 'tech')], { kwMatch, cat: 'tech' });
 ok(techRows.length === 1, 'a gadget site is in-lane on its own Tech page');
