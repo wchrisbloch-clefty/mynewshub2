@@ -1,5 +1,5 @@
 // /api/summarize.js — v6
-// Multi-provider AI cascade: Groq → Groq-Fast → Gemini → Grok → Perplexity → Claude
+// Multi-provider AI cascade: Groq → Groq-Fast → Gemini → Grok → Claude
 // Claude uses prompt caching. Supports modes: summary|takeaways|explain|briefing|briefing-gen
 //
 // Model IDs are NOT inline here — every one lives in ../lib/ai-models.js with the date it
@@ -14,10 +14,10 @@
 //   GROQ_API_KEY        — free, console.groq.com
 //   GOOGLE_AI_KEY       — free, aistudio.google.com
 //   XAI_API_KEY         — console.x.ai (free tier)
-//   PERPLEXITY_API_KEY  — perplexity.ai
+//   (Perplexity removed 2026-12-22: Sonar chat-completions was retired on 2026-09-27.)
 //   ANTHROPIC_API_KEY   — paid fallback, console.anthropic.com
 
-import { MODELS, CASCADE_ORDER, CASCADE_TIMEOUTS, PROMPT_VERSION, BRIEFING_BUDGET } from '../lib/ai-models.js';
+import { MODELS, CASCADE_ORDER, CASCADE_TIMEOUTS, PROMPT_VERSION, BRIEFING_BUDGET, REASONING, REASONING_HEADROOM } from '../lib/ai-models.js';
 import { runBudgeted, retiredSteps } from '../lib/ai-budget.js';
 
 // Input caps, per mode class. The EXTRACT modes are summarized from article body text
@@ -131,7 +131,8 @@ function buildPrompt(type, title, content, mode) {
 //                   404/400 → almost certainly a retired/renamed model, 429 → rate limit)
 //   timeout       — the request exceeded this step's budget; `detail` says the budget
 //   network-error — fetch itself threw (DNS, TLS, socket) before any response
-//   empty-response— 2xx, but the body carried no usable text (filtered/truncated output)
+//   truncated     — 2xx, but cut off by the token limit (finish_reason length / MAX_TOKENS / max_tokens),
+//                   empty, or shorter than the mode's minimum — falls through (errorClass "truncated")
 // Collapsing these into one null is what made a dead key and a dead network look the same.
 const TIMEOUTS = CASCADE_TIMEOUTS;
 
@@ -143,7 +144,10 @@ function redact(text, secret) {
   return s;
 }
 
-function buildRequest(entry, apiKey, { prompt, system, user, maxTokens }) {
+function buildRequest(entry, apiKey, { prompt, system, user, maxTokens: maxBase }, step) {
+  // Truncation guard (2026-12-22): lowest documented reasoning per provider + headroom where it still reasons.
+  const R = (step && REASONING[step]) || {};
+  const maxTokens = maxBase + ((step && REASONING_HEADROOM[step]) || 0);
   if (entry.api === 'gemini') {
     return {
       url: `${entry.endpoint}/${entry.id}:generateContent?key=${apiKey}`,
@@ -152,7 +156,7 @@ function buildRequest(entry, apiKey, { prompt, system, user, maxTokens }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { maxOutputTokens: maxTokens, temperature: 0.3 },
+          generationConfig: { maxOutputTokens: maxTokens, temperature: 0.3, ...(R.thinkingLevel ? { thinkingConfig: { thinkingLevel: R.thinkingLevel } } : {}) },
         }),
       },
     };
@@ -173,11 +177,13 @@ function buildRequest(entry, apiKey, { prompt, system, user, maxTokens }) {
           max_tokens: maxTokens,
           system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
           messages: [{ role: 'user', content: user }],
+          ...(R.thinking ? { thinking: R.thinking } : {}),
+          ...(R.output_config ? { output_config: R.output_config } : {}),
         }),
       },
     };
   }
-  // openai-compatible: Groq, Groq-Fast, Grok, Perplexity
+  // openai-compatible: Groq, Groq-Fast, Grok
   return {
     url: entry.endpoint,
     init: {
@@ -188,15 +194,34 @@ function buildRequest(entry, apiKey, { prompt, system, user, maxTokens }) {
         messages: [{ role: 'user', content: prompt }],
         max_tokens: maxTokens,
         temperature: 0.3,
+        ...(R.reasoning_effort ? { reasoning_effort: R.reasoning_effort } : {}),
+        ...(R.include_reasoning === false ? { include_reasoning: false } : {}),
       }),
     },
   };
 }
 
 function extractText(entry, data) {
-  if (entry.api === 'gemini')    return data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
-  if (entry.api === 'anthropic') return data?.content?.[0]?.text?.trim() || '';
+  if (entry.api === 'gemini')    return (data?.candidates?.[0]?.content?.parts || []).filter(p => p && !p.thought && typeof p.text === 'string').map(p => p.text).join('').trim();
+  if (entry.api === 'anthropic') return (data?.content || []).filter(b => b && b.type === 'text').map(b => b.text).join('').trim();
   return data?.choices?.[0]?.message?.content?.trim() || '';
+}
+// Truncation guard: each provider's own "hit the token limit" signal (documented values).
+export function stopReasonOf(entry, data) {
+  if (entry.api === 'gemini')    return data?.candidates?.[0]?.finishReason || null;   // MAX_TOKENS = cut off
+  if (entry.api === 'anthropic') return data?.stop_reason || null;                      // max_tokens = cut off
+  return data?.choices?.[0]?.finish_reason || null;                                     // length = cut off
+}
+const CUT_OFF = new Set(['length', 'MAX_TOKENS', 'max_tokens']);
+// Shortest answer a mode accepts as a real summary (a briefing is a paragraph plus bullets).
+const MIN_CHARS = { 'briefing-gen': 120 };
+export function truncationOf(entry, data, text, mode) {
+  const stop = stopReasonOf(entry, data);
+  if (stop && CUT_OFF.has(stop)) return `cut off (${stop})`;
+  if (!text) return 'empty';
+  const min = MIN_CHARS[mode] || 20;
+  if (text.length < min) return `short (${text.length} < ${min} chars)`;
+  return null;
 }
 
 async function callProvider(step, payload, timeoutOverride) {
@@ -209,7 +234,7 @@ async function callProvider(step, payload, timeoutOverride) {
 
   const started = Date.now();
   try {
-    const { url, init } = buildRequest(entry, apiKey, payload);
+    const { url, init } = buildRequest(entry, apiKey, payload, step);
     const r = await fetch(url, { ...init, signal: AbortSignal.timeout(timeout) });
     const ms = Date.now() - started;
     if (!r.ok) {
@@ -218,7 +243,9 @@ async function callProvider(step, payload, timeoutOverride) {
     }
     const data = await r.json().catch(() => null);
     const text = data ? extractText(entry, data) : '';
-    if (!text) return { ...base, ok: false, reason: 'empty-response', status: r.status, detail: 'no text in 2xx body', ms };
+    // A cut-off / empty / too-short answer is a FAILED attempt that falls through (errorClass "truncated").
+    const cut = data ? truncationOf(entry, data, text, payload && payload.mode) : 'empty';
+    if (cut) return { ...base, ok: false, reason: 'truncated', status: r.status, detail: cut, ms };
     return { ...base, ok: true, text, ms };
   } catch (err) {
     const ms = Date.now() - started;
@@ -240,7 +267,7 @@ function toAttempt(r) {
   if (r.status) a.status = r.status;
   // R55: the called host/path (never a key or query string) + a short class for the report
   try { if (entry.endpoint) { const u = new URL(entry.endpoint); a.path = u.host + u.pathname; } } catch {}
-  a.errorClass = r.reason === 'retired-skip' ? 'retired-skip' : r.status === 404 ? 'model-not-found' : r.status === 401 || r.status === 403 ? 'auth' : r.status === 429 ? 'rate-limit' : r.status >= 500 ? 'server-5xx' : r.reason || 'error';
+  a.errorClass = r.reason === 'truncated' ? 'truncated' : r.reason === 'retired-skip' ? 'retired-skip' : r.status === 404 ? 'model-not-found' : r.status === 401 || r.status === 403 ? 'auth' : r.status === 429 ? 'rate-limit' : r.status >= 500 ? 'server-5xx' : r.reason || 'error';
   if (r.detail) a.detail = r.detail;
   return a;
 }
@@ -281,9 +308,10 @@ export default async function handler(req, res) {
     // (Gemini); keep the preview constraint in that path too.
     prompt: m === 'briefing-gen' ? c : system + '\n\n' + buildUser(t, c, m),
     maxTokens,
+    mode: m, // truncation guard: per-mode minimum length
   };
 
-  // Cascade: Groq-70b → Groq-8b → Gemini → Grok → Perplexity → Claude.
+  // Cascade: Groq-70b → Groq-8b → Gemini → Grok → Claude.
   // Every failed step is kept so a total failure can say what actually happened, and a
   // success can still show what it had to fall through to get there.
   res.setHeader('X-Prompt-Version', PROMPT_VERSION);

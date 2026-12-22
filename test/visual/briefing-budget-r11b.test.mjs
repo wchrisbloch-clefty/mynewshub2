@@ -25,7 +25,7 @@ const sim = (script) => { let t = 0; const seen = []; return { now: () => t, see
 // (1) the diagnosed live shape: everything slow → old cascade ≈67 s; budgeted ≤20 s and ≤3 sent.
 { __resetRetired(); const S = sim({}); const r = await runBudgeted(CASCADE_ORDER, { call: S.call, timeouts: CASCADE_TIMEOUTS, envOf, budget: BRIEFING_BUDGET, now: S.now });
   const oldWorst = CASCADE_ORDER.reduce((a, s) => a + CASCADE_TIMEOUTS[s], 0);
-  ok(oldWorst > 60000, `old worst case ${oldWorst} ms (the 67 s the client never waited for)`);
+  ok(oldWorst > 2 * BRIEFING_BUDGET.totalMs, `unbudgeted worst case ${oldWorst} ms ≫ the ${BRIEFING_BUDGET.totalMs} ms budget (was 67 s with the retired Perplexity step)`);
   ok(r.totalMs <= 20000, `all-timeout: totalMs ${r.totalMs} ≤ 20000`);
   ok(S.seen.length <= 3 && S.seen.every(x => x.timeoutMs <= 6000), `≤3 providers sent, each ≤6 s (${S.seen.map(x => x.step + ':' + x.timeoutMs).join(', ')})`);
   ok(r.attempts.length === CASCADE_ORDER.length && r.attempts.slice(3).every(a => a.reason === 'not-attempted'), 'the rest are listed as not-attempted (no silent truncation)'); }
@@ -34,23 +34,23 @@ const sim = (script) => { let t = 0; const seen = []; return { now: () => t, see
   const r = await runBudgeted(CASCADE_ORDER, { call: S.call, timeouts: CASCADE_TIMEOUTS, envOf, budget: BRIEFING_BUDGET, now: S.now });
   ok(r.winner && r.winner.step === 'gemini' && r.attempts.map(a => a.status).join() === '404,404', `404,404 then Gemini answers in ${r.totalMs} ms`); }
 // (3) no-key steps cost nothing and do not count toward the 3.
-{ __resetRetired(); const S = sim({ groq: { reason: 'no-key' }, groqFast: { reason: 'no-key' }, gemini: { reason: 'http-error', status: 404 }, grok: { reason: 'timeout' }, perplexity: { ok: true, ms: 1800 } });
+{ __resetRetired(); const S = sim({ groq: { reason: 'no-key' }, groqFast: { reason: 'no-key' }, gemini: { reason: 'http-error', status: 404 }, grok: { reason: 'timeout' }, claude: { ok: true, ms: 1800 } }); // Perplexity removed 2026-12-22 (Sonar chat-completions retired 2026-09-27)
   const r = await runBudgeted(CASCADE_ORDER, { call: S.call, timeouts: CASCADE_TIMEOUTS, envOf, budget: BRIEFING_BUDGET, now: S.now });
-  ok(r.winner && r.winner.step === 'perplexity', `no-key Groq skipped free; Perplexity is the 3rd provider sent and answers (${r.totalMs} ms)`); }
+  ok(r.winner && r.winner.step === 'claude', `no-key Groq skipped free; a retired 404 is free; Claude answers after Grok times out (${r.totalMs} ms)`); }
 // (4) a rejected key (401) skips the other step on the same key.
 { __resetRetired(); const S = sim({ groq: { reason: 'http-error', status: 401 }, gemini: { ok: true } });
   const r = await runBudgeted(CASCADE_ORDER, { call: S.call, timeouts: CASCADE_TIMEOUTS, envOf, budget: BRIEFING_BUDGET, now: S.now });
   ok(r.attempts[1].reason === 'skipped-same-key' && !S.seen.some(x => x.step === 'groqFast'), 'GROQ_API_KEY rejected → groqFast skipped, not sent'); }
 // (5) non-briefing modes keep the old unbounded walk (Infinity budget → own timeouts).
 { __resetRetired(); const S = sim({}); await runBudgeted(CASCADE_ORDER, { call: (s, ms) => S.call(s, Number.isFinite(ms) ? ms : CASCADE_TIMEOUTS[s]), timeouts: CASCADE_TIMEOUTS, envOf, budget: { totalMs: Infinity, perStepMs: Infinity, maxAttempts: Infinity }, now: S.now });
-  ok(S.seen.length === 6, 'other modes: unchanged six-step cascade'); }
+  ok(S.seen.length === CASCADE_ORDER.length && CASCADE_ORDER.length === 5, `other modes: the whole ${CASCADE_ORDER.length}-step cascade is walked`); }
 
 // (6) the REAL handler, stubbed fetch: Groq 404 ×2, Gemini 200 → attempts[] (no keys) + totalMs.
 for (const s of CASCADE_ORDER) process.env[MODELS[s].env] = 'dummy-test-value';
 const orig = globalThis.fetch; const sentTo = [];
 globalThis.fetch = async (url, init = {}) => { sentTo.push(String(url).split('?')[0]);
   if (/groq\.com/.test(url)) return { ok: false, status: 404, text: async () => '{"error":{"message":"The model `x` has been decommissioned"}}' };
-  if (/googleapis/.test(url)) return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Briefing paragraph.\n- one' }] } }] }) };
+  if (/googleapis/.test(url)) return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Oil prices climbed as OPEC+ weighed deeper output cuts while the Senate passed the defense bill.\n- OPEC+ meets Sunday\n- Defense bill heads to the House\n- Fed holds rates' }], finishReason: 'STOP' } }] }) };
   return { ok: false, status: 500, text: async () => '' }; };
 const { default: handler } = await import('../../api/summarize.js');
 const res = { code: 0, h: {}, setHeader(k, v) { this.h[k] = v; }, status(c) { this.code = c; return this; }, json(o) { this.body = o; return this; }, end() { return this; } };
