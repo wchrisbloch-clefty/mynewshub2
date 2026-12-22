@@ -10,13 +10,15 @@ export function TodayStrip({ input, cats, onRead, onJumpNew }) {
   const [cards, setCards] = useState([]);
   const [open, setOpen] = useState(-1);
   const [seen, setSeen] = useState(load);
-  const ref = useRef(input); ref.current = input;
+  const [voices, setVoices] = useState(null); // R48: live Voices posts, when the Voices store has some
+  useEffect(() => { const f = e => setVoices(e.detail); window.addEventListener('mnh:voices', f); return () => window.removeEventListener('mnh:voices', f); }, []);
+  const ref = useRef(input); ref.current = voices ? { ...input, voices } : input;
   // Rebuild once the feeds settle (never per feed), and never while the viewer is open.
   useEffect(() => {
     if (open >= 0) return undefined;
     const id = setTimeout(() => import('./cards.js').then(m => { const c = m.buildTodayCards(ref.current); setCards(c); hook({ todayRings: c.length - 1, cardsBuilt: c.length, voicesCardIncluded: c.some(x => x.kind === 'voice') }); }).catch(() => {}), 1200);
     return () => clearTimeout(id);
-  }, [input.arts, input.breaking, input.since, open < 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [input.arts, input.breaking, input.since, voices, open < 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const markSeen = (id) => setSeen(s => { if (s.includes(id)) return s; const k = [...s, id]; try { localStorage.setItem(KEY, JSON.stringify({ d: day(), k })); } catch { /* private mode */ } return k; });
   const rings = cards.filter(c => c.kind !== 'end');
   return (

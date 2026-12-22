@@ -5,7 +5,7 @@
 // "game", "team", "coach"…), and returns up to `max` rows with a proportional weight for a thin bar.
 
 // Generic sport words that must never be a trending entity.
-const STOP = new Set([
+export const STOP_WORDS = new Set([
   'nfl', 'nba', 'mlb', 'nhl', 'ncaa', 'cfb', 'cbb', 'mls', 'wnba', 'pga', 'ufc',
   'football', 'basketball', 'baseball', 'hockey', 'soccer', 'golf', 'tennis', 'racing',
   'college', 'playoff', 'playoffs', 'betting', 'sports', 'sport', 'season', 'week', 'game', 'games',
@@ -32,7 +32,7 @@ const norm = s => String(s || '').toLowerCase().replace(/[’']/g, "'").replace(
 
 // Distinctive entities in one title: multi-word Capitalised phrases (people/teams/orgs) plus
 // single Capitalised proper nouns ≥4 chars. Lowercased + stoplisted.
-function entitiesOf(title) {
+export function entitiesOf(title) {
   const out = [];
   if (PROMO_TITLE_RE.test(String(title || ''))) return []; // R51: promo/betting ad contributes nothing
   const text = String(title || '').replace(LIST_RE, ' '); // R51: list mentions removed before extraction
@@ -43,17 +43,17 @@ function entitiesOf(title) {
     // R56: trim stop words off the ends ("What Eisenkot" → eisenkot) and short tail tokens ("Red Cross HQ"
     // → red cross), so one topic is one key; credit a phrase's leading name too ("Xbox Live" → xbox).
     let ws = norm(m[1]).split(' ');
-    while (ws.length && STOP.has(ws[0])) ws.shift();
-    while (ws.length > 1 && (STOP.has(ws[ws.length - 1]) || ws[ws.length - 1].replace(/[^a-z]/g, '').length <= 2)) ws.pop();
+    while (ws.length && STOP_WORDS.has(ws[0])) ws.shift();
+    while (ws.length > 1 && (STOP_WORDS.has(ws[ws.length - 1]) || ws[ws.length - 1].replace(/[^a-z]/g, '').length <= 2)) ws.pop();
     const p = ws.join(' ');
-    if (!p || STOP.has(p) || ws.every(w => STOP.has(w))) continue;
+    if (!p || STOP_WORDS.has(p) || ws.every(w => STOP_WORDS.has(w))) continue;
     out.push(p); covered.push(p);
-    if (ws.length > 1 && ws[0].length >= 4 && !STOP.has(ws[0])) out.push(ws[0]);
+    if (ws.length > 1 && ws[0].length >= 4 && !STOP_WORDS.has(ws[0])) out.push(ws[0]);
   }
   const single = /\b([A-Z][a-zA-Z]{3,})\b/g;
   while ((m = single.exec(text))) {
     const w = norm(m[1]);
-    if (STOP.has(w)) continue;
+    if (STOP_WORDS.has(w)) continue;
     if (covered.some(c => c.split(' ').includes(w))) continue; // already part of a multi-word entity
     out.push(w);
   }

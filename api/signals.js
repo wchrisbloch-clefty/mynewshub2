@@ -21,6 +21,7 @@ import voiceSignals from '../lib/voices/handler-signals.js';
 import voiceTest from '../lib/voices/handler-test.js';
 import voiceSearch from '../lib/voices/handler-search.js';
 import voiceFind from '../lib/voices/handler-find.js';
+import voiceYoutube from '../lib/voices/handler-youtube.js'; // R48: official per-channel Atom feeds
 
 const UA = 'MyNewsHub/1.0 (+https://mynewshub2.vercel.app; street signals)';
 
@@ -165,6 +166,7 @@ export default async function handler(req, res) {
   if (kind === 'voice-test') return voiceTest(req, res);
   if (kind === 'voice-search') return voiceSearch(req, res);
   if (kind === 'voicefind') return voiceFind(req, res);
+  if (kind === 'voice-youtube') return voiceYoutube(req, res); // R48
   res.setHeader('Access-Control-Allow-Origin', '*');
   if (kind === 'discussions') return handleDiscussions(req, res);
   if (kind === 'github') return handleGithub(req, res);

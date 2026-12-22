@@ -14,6 +14,7 @@ import { buildTrends, termKey, trendDropReason, laneTopicRows, finalStripRows, T
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
 import { outletFamily } from '../ranking/family.js';
+import { get as voicesNow, subscribe as onVoices } from '../voices-page/store.js'; // R48
 import { trendingStatus, heatingUp, cacheAgeMin, TRENDING_COPY } from './view.js';
 
 const WORLD_GEOS = ['US', 'GB', 'CA', 'AU', 'IN', 'DE', 'JP', 'BR', 'MX'];
@@ -46,6 +47,7 @@ async function timed(fn) {
 }
 
 export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf: keyOfItem, cap = TRENDING_MAX, catLabel, laneCat = null, onOpenTopic = null }) {
+  const [, voicesTick] = useState(0); useEffect(() => onVoices(() => voicesTick(n => n + 1)), []); // R48
   const [expanded, setExpanded] = useState(false); // R45: phone "+N more"
   // AV.2 J2 (D5): the page's used-set is keyed on ARTICLES (storyKey reads a.title), but trends were
   // checked with keyOf(term-string) → '' → the main↔rail dedupe never fired. Wrap the string as an item.
@@ -143,7 +145,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
       <span className="tv2-row-rank" aria-hidden="true">{rank}</span>
       <button className="tv2-row-main" onClick={() => (t._topic && onOpenTopic ? onOpenTopic(t) : onFollow && onFollow(t))} title={t.why || t.label}>
         <span className="tv2-row-term">{t.term}</span>
-        <span className="tv2-row-ctx">{(() => { const ln = laneLabelOf(t); return ln ? `${ln} · ${t.why}` : t.why; })()}</span>
+        <span className="tv2-row-ctx">{t.via === 'voices' && <span className="tv2-voices">{t.alt ? 'Voices · Alt view' : 'Voices'}</span>}{(() => { const ln = laneLabelOf(t); return ln ? `${ln} · ${t.why}` : t.why; })()}</span>
       </button>
       <button className="tv2-ovf" aria-label={`More options for ${t.term}`} aria-haspopup="menu" aria-expanded={open}
         onClick={(e) => { e.stopPropagation(); setMenuFor(open ? null : t.term); }}>⋯</button>
@@ -178,7 +180,11 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // R56: news-derived TOPIC rows (same engine as Sports) — every page gets real trending topics from its
   // own window; they rank with the signal rows by outlets × velocity.
   const topicRows = variant === 'strip' ? topicTrends(articles, { isAlt, exclude, keyOf: keyOfItem }) : [];
-  let stripRows = [...inLane, ...beyondLane, ...topicRows].filter((t) => { const k = termKey(t.term); /* J2: near-identical terms are one row */ if (_seen.has(k)) return false; _seen.add(k); return true; });
+  // R48: rows CB's confirmed voices earned (rules in voices-page/model.js) — through the SAME gates and cap.
+  // A term already on the strip keeps its row and gains the Voices chip.
+  const voiceRows = variant === 'strip' ? voicesNow().trends.filter((t) => !muted.has(t.term) && gate(t, false)) : [];
+  const voiced = new Map(voiceRows.map(t => [termKey(t.term), t]));
+  let stripRows = [...inLane, ...beyondLane, ...topicRows].map((t) => { const v = voiced.get(termKey(t.term)); return v ? { ...t, via: 'voices', voices: v.voices, alt: v.alt } : t; }).concat(voiceRows).filter((t) => { const k = termKey(t.term); /* J2: near-identical terms are one row */ if (_seen.has(k)) return false; _seen.add(k); return true; });
   if (!laneCat) stripRows = stripRows.slice().sort((a, b) => outletsOf(b) - outletsOf(a));
   // R19 (b): a category page whose lane stories are all on the page shows their TOPICS, not "Nothing".
   if (laneCat && !stripRows.length && onPage.length) stripRows = laneTopicRows(onPage, { laneCat, cap });
@@ -192,7 +198,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // the report's trendingRendered reconciles against the DOM (vs the raw __tv2debug pool).
   useEffect(() => {
     if (typeof window === 'undefined' || !window.__dbg) return;
-    try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).trendingRendered = (laneCat || 'general'); window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, seeded: !!t.seeded })) }; } catch { /* */ }
+    try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).trendingRendered = (laneCat || 'general'); window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, seeded: !!t.seeded, ...(t.via ? { via: t.via, voices: t.voices } : {}) })) }; } catch { /* */ }
   });
 
   // R47: Trending list read-out — the rows the strip renders, each term + its context line.
