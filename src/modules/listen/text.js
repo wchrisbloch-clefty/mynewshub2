@@ -47,7 +47,7 @@ export function speakNumbers(text) {
   t = t.replace(/(\d[\d,]*(?:\.\d+)?)\s?%/g, (_, n) => `${numberToWords(n)} percent`);
   t = t.replace(/(\d[\d,]*(?:\.\d+)?)\s?°\s?F\b/g, (_, n) => `${numberToWords(n)} degrees`);
   t = t.replace(/(\d+(?:\.\d+)?)\s?\/\s?MMBtu\b/gi, (_, n) => `${numberToWords(n)} per million B T U`);
-  t = t.replace(/(^|[^\w.])(\d{1,3}(?:,\d{3})+|\d+\.\d+|\d+)(?![\w.])/g, (m, pre, n) => /^(19|20)\d\d$/.test(n) ? m : pre + numberToWords(n));
+  t = t.replace(/(^|[^\w.])(\d{1,3}(?:,\d{3})+|\d+\.\d+|\d+)(?!\w|\.\d)/g, (m, pre, n) => /^(19|20)\d\d$/.test(n) ? m : pre + numberToWords(n));
   return t.replace(/&/g, ' and ').replace(/\s{2,}/g, ' ').trim();
 }
 
@@ -116,12 +116,13 @@ export function buildDigest(payload, { page, label, max = DIGEST_ITEMS, nfa = fa
     if (!k || seen.has(k)) continue; seen.add(k); lines.push({ id: it.id, kind: it.kind, text: line });
   }
   const n = lines.length;
-  const closing = n ? `That's the top ${n === 5 ? 'five' : intToWords(n)} on ${name}.` : `Nothing to read on ${name} right now.`;
+  const own = payload && payload.closing;
+  const closing = n && own ? own : n ? `That's the top ${n === 5 ? 'five' : intToWords(n)} on ${name}.` : `Nothing to read on ${name} right now.`;
   const tail = nfa ? ' Not financial advice.' : '';
   let budget = DIGEST_MAX_CHARS - closing.length - tail.length - 2;
   const kept = [];
   for (const l of lines) { if (l.text.length + 1 > budget) break; kept.push(l); budget -= l.text.length + 1; }
-  const closingK = kept.length === n ? closing : `That's the top ${intToWords(kept.length)} on ${name}.`;
+  const closingK = kept.length === n || own ? closing : `That's the top ${intToWords(kept.length)} on ${name}.`;
   const text = [...kept.map(l => l.text), closingK + tail].join(' ');
   return { title: name, items: kept, closing: closingK + tail, text };
 }

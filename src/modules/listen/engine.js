@@ -4,6 +4,7 @@
 import { queueReducer, initialQueue, SPEEDS, QUEUE_MAX } from './queue.js';
 import { chunkText, buildDigest, storyLine, speakNumbers, cleanForSpeech } from './text.js';
 import { getSpeakable, listSpeakables } from './registry.js';
+import { expandPayload } from './modules.js'; // R62
 import { PAGE_COVERAGE, MODULE_COVERAGE, NOT_APPLICABLE } from './coverage.js';
 
 export const NEURAL = { approved: true, provider: 'xai', cap: 60000 }; // Round 5 §1b (CB, Dec 21)
@@ -129,7 +130,7 @@ if (typeof document !== 'undefined') document.addEventListener('visibilitychange
 // ── tracks ────────────────────────────────────────────────────────────────────────────────────────
 export function trackFromDigest(key) {
   const e = getSpeakable(key); if (!e) return null;
-  let payload = null; try { payload = e.fn(); } catch { payload = null; }
+  let payload = null; try { payload = expandPayload(e.fn()); } catch { payload = null; }
   const d = buildDigest(payload || { items: [] }, { label: e.label, max: (payload && payload.max) || 5, nfa: !!(payload && payload.nfa) });
   R.lastDigest = { page: e.label, key, items: d.items.length, chars: d.text.length };
   return { id: key + ':' + Date.now(), title: `${e.label} — top ${d.items.length}`, kind: 'digest', page: e.label, itemCount: d.items.length, chunks: chunkText(d.text), digestText: d.text };
@@ -141,6 +142,7 @@ export function trackFromItem(it) {
 export function dispatch(cmd) {
   if (!cmd) return;
   if (cmd.type === 'target') { const t = trackFromDigest(cmd.key); if (t) set({ type: 'load', tracks: [t] }); return t; }
+  if (cmd.type === 'items') { const ts = (cmd.items || []).map(trackFromItem); if (ts.length) set({ type: 'load', tracks: ts }); return ts; } // R49 "Play all"
   if (cmd.type === 'item') { const t = trackFromItem(cmd.item); set({ type: cmd.mode === 'next' ? 'playNext' : cmd.mode === 'add' ? 'add' : 'load', track: t, tracks: [t] }); return t; }
 }
 export const play = () => set({ type: 'play' });

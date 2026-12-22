@@ -1,0 +1,25 @@
+/* R49 — Today viewer. Text only: typography and the category colour carry it. z sits UNDER the Listen
+   player (450) so its controls stay reachable, above every page bar. */
+.tv{position:fixed;inset:0;z-index:445;background:var(--bg);color:var(--text);display:flex;flex-direction:column;padding:calc(10px + env(safe-area-inset-top,0px)) 20px calc(24px + env(safe-area-inset-bottom,0px));touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;outline:none;}
+.tv-segs{display:flex;gap:4px;}
+.tv-seg{flex:1;height:3px;border-radius:4px;background:var(--border2);overflow:hidden;}
+.tv-seg i{display:block;height:100%;width:0;background:var(--ring);}
+.tv-seg.done i,.tv-seg.on i{width:100%;}
+.tv[data-paused="0"] .tv-seg.on i,.tv-seg.on i[style]{transform-origin:left;animation:tv-fill linear both;}
+@keyframes tv-fill{from{transform:scaleX(0);}to{transform:scaleX(1);}}
+.tv-top{display:flex;align-items:center;gap:8px;margin-top:8px;}
+.tv-pos{flex:1;font-size:var(--fs-meta);color:var(--text3);}
+.tv-btn{min-height:44px;min-width:44px;padding:0 16px;border-radius:var(--radius-full);border:1px solid var(--border);background:var(--surface);color:var(--text);font:600 var(--fs-body)/1 var(--font-sans);cursor:pointer;}
+.tv-x{padding:0;border:0;background:none;}
+.tv-main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);}
+.tv-card{flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px;min-height:0;}
+.tv-label{font:700 var(--fs-meta)/1.2 var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ring);}
+.tv-title{margin:0;font-family:var(--font-serif);font-weight:700;font-size:var(--fs-hero);line-height:1.18;color:var(--text);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
+.tv-title.is-long{font-size:var(--fs-lead);}
+.tv-title.is-xlong{font-size:var(--fs-headline);}
+.tv-why{margin:0;font-size:var(--fs-body);line-height:1.4;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.tv[data-card="end"] .tv-why{white-space:normal;}
+.tv-meta{margin:0;font-size:var(--fs-meta);color:var(--text3);}
+.tv-actions{display:flex;gap:10px;}
+body:has(.lp) .tv{padding-bottom:150px;}
+@media (prefers-reduced-motion:reduce){.tv .tv-segs .tv-seg i{animation:none;}}

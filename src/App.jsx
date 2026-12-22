@@ -98,7 +98,10 @@ import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { buildThreads } from './modules/threads/index.js'; // R57
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
 import { registerSpeakable, listen as listenCmd } from './modules/listen/registry.js';
-import { setSessionLastVisit, pillLabel, isNewSince, getSessionLastVisit, useSeenAfterView } from './modules/since/index.js'; // C3
+import { setSessionLastVisit, pillLabel, isNewSince, getSessionLastVisit, useSeenAfterView, appliedLinks, scrollToFirstNew, splitSeen, sinceLabel } from './modules/since/index.js'; // C3
+import { NewStoriesPill, CaughtUp } from './modules/since/NewPill.jsx'; // R49/R63
+import { TodayStrip } from './modules/today/TodayStrip.jsx'; // R49 (stub; viewer + cards are lazy)
+import { hook } from './modules/today/hook.js';
 import { isEvergreen, subjectName } from './modules/evergreen/index.js'; // R41
 import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
@@ -901,6 +904,8 @@ function briefingSourceList() {
   const s = ld('briefingSources', []);
   return Array.isArray(s) && s.length ? s : BRIEFING_PRIORITY_SOURCES;
 }
+let lastReturnAt = 0;
+const RETURN_REFRESH_MS = 15 * 60e3; // R49: a page this old re-checks its feeds when the app is reopened
 const BRIEFING_EXCLUDE_CATS = ['comedy']; // satire dilutes professional briefing voice
 
 const DEFAULT_URGENT = [
@@ -2097,6 +2102,8 @@ function ActiveScoresBar({ onGoToSports, favTeams }) {
       .slice(0, 8); // X2: ≤8 cards
   }, [scores, favTeams]);
 
+  const gRef = useRef(null); gRef.current = games;
+  useEffect(() => registerSpeakable('module:scores', 'Live scores', 'module', () => ({ games: gRef.current, max: 8 })), []); // R62
   if (!games.length) return null;
 
   return (
@@ -2104,6 +2111,7 @@ function ActiveScoresBar({ onGoToSports, favTeams }) {
       <div className="home-scores-head">
         {/* AA1: always plain "Scores" — the scores are shown, so there is no "live" shout and no dot. */}
         <span className="home-scores-label">Scores</span>
+        <ListenButton target="module:scores" icon="live scores"/>
       </div>
       <div className="score-strip-scroll home-scores-scroll" data-no-swipe>
         {games.map((g, i) => <ScoreTile key={`${g._league}-${i}`} g={g}/>)}
@@ -3594,6 +3602,8 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
   // the ticker line all read this one dataset. Tap the chip → shared WeatherSheet.
   const weatherData = useWeatherData(weatherCities);
   const [wxSheet, setWxSheet] = useState(false);
+  const wxRef = useRef(null); wxRef.current = weatherData;
+  useEffect(() => registerSpeakable('module:weather', 'Weather', 'module', () => ({ wx: wxRef.current })), []); // R62
   // D1: desktop search collapses to an icon (reclaims width for the nav); mobile
   // "More" chip opens a sheet holding Briefing/Podcasts/Sources/Saved.
   const [searchOpenDesktop, setSearchOpenDesktop] = useState(false);
@@ -4428,8 +4438,7 @@ function FeedPage({ cat, ctx }) {
     // AQ10.2: "new since your last visit". Capture the PREVIOUS visit time once per session
     // (FeedPage is mounted once, App re-renders don't remount it), then stamp "now" for next time.
     const lastVisitRef = useRef(null);
-    if (lastVisitRef.current === null) lastVisitRef.current = Number(ld('lastVisit', 0)) || 0;
-    setSessionLastVisit(lastVisitRef.current); // C3: Top Headlines rows read the same visit clock
+    if (lastVisitRef.current === null) { setSessionLastVisit(ld('lastVisit', 0)); lastVisitRef.current = getSessionLastVisit(); } // C3: one visit clock per app open (R49: this page remounts per tab)
     useEffect(() => { const id = setTimeout(() => sv('lastVisit', Date.now()), 3000); return () => clearTimeout(id); }, []);
     // Collapsible State of Play — expanded on first visit, choice remembered per category.
     // X3c (V6): FeedPage's SoP collapse state is gone with the SoP renders.
@@ -5099,12 +5108,20 @@ function FeedPage({ cat, ctx }) {
     // and the "since HH:MM" label for the header chip. Skipped on keyword/source/search views.
     const newSince = useMemo(() => {
       const lv = lastVisitRef.current;
-      if (!lv || activeKw || activeSrc || search) return { keys: new Set(), count: 0, label: '' };
+      if (!lv || activeKw || activeSrc || search) return { keys: new Set(appliedLinks), count: 0, label: '' };
       const base = (orderedFeed && orderedFeed.length) ? orderedFeed : (feedItems || []);
       const keys = new Set();
       for (const a of base) { const t = freshMs(a.pubDate); if (Number.isFinite(t) && t > lv) keys.add(a.link || a); }
-      return { keys, count: keys.size, label: new Date(lv).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) };
+      const count = keys.size; for (const l of appliedLinks) keys.add(l); // H3: just-applied rows are marked and are the scroll target
+      return { keys, count, label: new Date(lv).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) };
     }, [orderedFeed, feedItems, activeKw, activeSrc, search]);
+    // R49 H1 / R62: the same rows, newest first, for the Today card and Listen.
+    const newPill = <NewStoriesPill n={(pendingNew[cat]||[]).length} onTap={()=>applyPending(cat)}/>;
+    const sinceInfo = useMemo(() => (newSince.count ? { count: newSince.count, label: newSince.label, items: (orderedFeed || []).filter(a => newSince.keys.has(a.link || a)).sort((x, y) => new Date(y.pubDate) - new Date(x.pubDate)).slice(0, 5) } : null), [newSince, orderedFeed]);
+    const sinceRef = useRef(null); sinceRef.current = sinceInfo;
+    useEffect(() => { registerSpeakable('module:since', 'Since you last looked', 'module', () => ({ items: ((sinceRef.current || {}).items || []).map(a => ({ id: a.link, kind: 'story', text: `${a.title}.` })) })); hook({ lastSeenSource: getSessionLastVisit() ? 'localStorage:lastVisit' : 'none' }); }, []);
+    // R54 (1): ONE pill — the "↑ N new stories" pill wins while it is up.
+    const sinceChip = (short) => (newSince.count > 0 && !(pendingNew[cat] || []).length ? <><button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={scrollToFirstNew}>{short ? `↑ ${newSince.count} new` : pillLabel(newSince.count, newSince.label)}</button>{!phoneW && <ListenButton target="module:since" icon="what's new"/>}</> : null);
     // AG3: "Also moving" — behind-the-scenes stories that aren't in Top now or any outlet's glance
     // lead. Computed here (not in the component) so its keys can be excluded from Latest. Pool is the
     // score-ordered feed (already minus Top Stories / Breaking / SoP / Houston); we further exclude
@@ -5145,6 +5162,9 @@ function FeedPage({ cat, ctx }) {
     const latestList = latestAll.slice(0, feedLimit);
     const topNowShownN = filteredView ? 0 : latestList.filter(a => topNowSet.has(a.link || a)).length;
     useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.layout = { cat, forMe: forMeShown.length, alsoMoving: alsoMovingShown.length, latest: latestAll.length, topNow: topNowShownN, dropped: layout.dropped.length }; } }, [layout, cat]);
+    // R49 H2 (phone category pages): rows older than the last visit wait under one "Earlier" row.
+    const [showOlder, setShowOlder] = useState(false);
+    const cut = phoneW && !homeMain && !filteredView ? splitSeen(latestList.slice(topNowShownN)) : null;
     const loadMoreNode = latestAll.length > feedLimit
       ? <button className="feed-load-more" onClick={() => setFeedLimit(n => n + 20)}>Load more</button>
       : null;
@@ -5222,18 +5242,15 @@ function FeedPage({ cat, ctx }) {
 
     return (
       <div className="page">
-        {/* v46: "N new stories" pill — background poll staged fresh articles */}
-        {(pendingNew[cat]||[]).length > 0 && (
-          <button className="new-stories-pill" onClick={()=>applyPending(cat)}>
-            <span className="nsp-dot"/> ↑ {pendingNew[cat].length} new {pendingNew[cat].length===1?'story':'stories'}
-          </button>
-        )}
         {/* AV.2 A5 (D8): Home's scores strip is the first row under the nav — same place as Sports. */}
         {isHome && !activeKw && !activeSrc && !search && (
           <div className="topbar-scores home-scores-band">
             <ActiveScoresBar favTeams={[...teams, ...myTeams.map(t=>({match:t.name, league:t.league}))]} onGoToSports={() => navigate('sports')}/>
           </div>
         )}
+        {/* R63-1: zero-height anchor. On Home it sits under the page header row — below the scores strip and the Today rings. */}
+        {!homeMain && newPill}
+        {homeMain && phoneW && <TodayStrip cats={CATS} onRead={onRead} onJumpNew={scrollToFirstNew} input={{ arts, cats: CATS, breaking: breakingItems, exclude: briefingExclude || BRIEFING_EXCLUDE_CATS, since: sinceInfo, nextAt: (lastUpdated[cat] || Date.now()) + RETURN_REFRESH_MS }}/>}
         {/* Following row relocated into the sidebar (Pass K item 3) — see
             `followingModule` passed to <Sidebar/> below. */}
         {/* Welcome/onboarding banner removed (Pass H item 1): it wasn't driving
@@ -5249,18 +5266,18 @@ function FeedPage({ cat, ctx }) {
             (Developing + Trending live in the rail). Narrow (<1101): Breaking → Top Stories →
             Developing(3) → Trending(3) → For you → Top now → Also moving → Latest. */}
         {homeMain && (() => {
-          const header = (
+          const header = (<>
             <div className="page-header-row phr-desktop home-util">
               <span className="page-header" data-cat={cat}>
                 {cc.label}
                 <span className="home-util-upd"><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => { loadCat(cat); refreshVoiceSignals(cat); }}/></span>
               </span>
               <div className="home-util-actions">
-                {newSince.count>0 && !((pendingNew[cat]||[]).length) /* R54 (1): ONE pill — the v46 "↑ N new stories" pill wins while it is up */ && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
+                {sinceChip(phoneW)}
                 <ListenButton target={'page:' + cat}/>
                 <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
               </div>
-            </div>
+            </div>{newPill}</>
           );
           /* X3b: the in-column "Markets moving" banner is removed — the status-strip ticker already
              shows the move, and the hero keeps its inline market chip. Breaking is just the strip. */
@@ -5367,7 +5384,7 @@ function FeedPage({ cat, ctx }) {
                 <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => { loadCat(cat); refreshVoiceSignals(cat); }}/></span>
               </span>
               <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
-                {newSince.count>0 && !((pendingNew[cat]||[]).length) /* R54 (1): ONE pill — the v46 "↑ N new stories" pill wins while it is up */ && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
+                {sinceChip()}
                 {(() => {
                   // R21 (b): "unavailable" counts DOWN + STALE only — a quiet source (Watcher Guru) is not down.
                   const down = unavailableCount(srcRows);
@@ -5450,7 +5467,7 @@ function FeedPage({ cat, ctx }) {
                         <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => loadCat(cat)}/></span>
                       </span>
                       <div className="phr-actions">
-                      {newSince.count>0 && !((pendingNew[cat]||[]).length) /* R54 (1): ONE pill — the v46 "↑ N new stories" pill wins while it is up */ && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{`↑ ${newSince.count} new`}</button>}
+                      {sinceChip(1)}
                       <ListenButton target={'page:' + cat}/>
                       <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
                       </div>
@@ -5460,7 +5477,7 @@ function FeedPage({ cat, ctx }) {
                   {/* AG2: "Right now across outlets" glance — at a glance, what each top outlet leads
                       with. Lazy; only on the main category view (not keyword/source/search). */}
                   {/* W5: AcrossOutlets retired here too — see Connections in the rail. */}
-                  {(()=>{ const feedList = latestList; const topNowN = topNowShownN; let _lastGrp=null; return feedList.map((a,i)=>{
+                  {(()=>{ const topNowN = topNowShownN; const feedList = cut ? [...latestList.slice(0, topNowN), ...cut[0], ...(showOlder ? cut[1] : [])] : latestList; let _lastGrp=null; return feedList.map((a,i)=>{
                     const showSplit = !activeKw && !activeSrc && !search && rankV2 && topNowN > 0;
                     // AQ10.3: break the Latest wall with coarse time-group dividers. Only within the
                     // Latest flow (after Top now); the first Latest row sits under the "Latest" label,
@@ -5472,6 +5489,7 @@ function FeedPage({ cat, ctx }) {
                     return (
                     <Fragment key={a.link||i}>
                       {showSplit && i===0 && <span className="eyebrow feed-rank-eyebrow">Top now</span>}
+                      {cut && showOlder && i===topNowN+cut[0].length && <CaughtUp label={newSince.label || sinceLabel()} n={cut[1].length} open/>}
                       {/* AV.2 A3: Also Moving moved to the rail; after the Top now bucket the time groups
                           ("Last hour" / "Earlier today" / "Yesterday") label the Latest stream. */}
                       {showGrp && <span className="eyebrow feed-rank-eyebrow feed-time-group">{grp}</span>}
@@ -5480,7 +5498,8 @@ function FeedPage({ cat, ctx }) {
                     </Fragment>
                     );
                   }); })()}
-                  {!activeKw && !activeSrc && !search && loadMoreNode}
+                  {cut && !showOlder && <CaughtUp label={newSince.label || sinceLabel()} n={cut[1].length + latestAll.length - latestList.length} onOpen={()=>setShowOlder(true)}/>}
+                  {!activeKw && !activeSrc && !search && (!cut || showOlder) && loadMoreNode}
                  </div>
             )}
             {/* AV.2 A3: NARROW (<1101) stacked rail order after Latest: For Me → Also Moving → Trending
@@ -6026,6 +6045,7 @@ export default function App() {
   // unified list is derived (getInterests); writes go to meta + the existing stores, never a migration.
   const [interestMeta, setInterestMeta] = useState(()=>ld('interestMeta', {}));
   const interests = useMemo(() => getInterests({ myTopics, teams: myTeams, voices, places: localAreas, meta: interestMeta }), [myTopics, myTeams, voices, localAreas, interestMeta]);
+  const muteTopic = (term) => setInterestFlag(interestId('topic', term), { muted: true, adhoc: true });
   const cycleInterest = (id) => setInterestMeta(prev => { const next = cycleMeta(prev, id); sv('interestMeta', next); return next; });
   const setInterestFlag = (id, patch) => setInterestMeta(prev => { const next = setMeta(prev, id, patch); sv('interestMeta', next); return next; });
   const [briefingExclude, setBriefingExclude] = useState(()=>ld('briefingExclude',['comedy']));
@@ -6314,7 +6334,10 @@ export default function App() {
     setLastUpdated(prev => ({...prev, [cat]: Date.now()}));
     have=new Set(clean.map(x=>x.link)); committed=true; if (lateBuf) applyLate(lateBuf);
     // R3: first paint of this category = when its fast feeds landed (slow lane excluded).
-    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; (window.__dbg.categoryFirstPaintMs = window.__dbg.categoryFirstPaintMs || {})[cat] = Date.now()-t0; } catch {} }
+    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; (window.__dbg.categoryFirstPaintMs = window.__dbg.categoryFirstPaintMs || {})[cat] = Date.now()-t0;
+      // R64: where that time went. startMs = page load → this category's turn; queueMs = the slowest source's wait for a fetch slot; fetchMs = the slowest single fetch; parseMs = client work; renderMs = commit → next frame.
+      const done=Date.now(), live=srcDbg.filter(x=>x.fetchMs>0), T=(window.__dbg.categoryTiming = window.__dbg.categoryTiming || {}), row=T[cat]={ startMs: Math.round(performance.now()-(done-t0)), queueMs: live.length?Math.max(...live.map(x=>x.queueMs)):0, fetchMs: live.length?Math.max(...live.map(x=>x.fetchMs)):0, batchMs: ms, parseMs: done-t0-ms, renderMs: null, totalMs: done-t0, sources: on.length };
+      requestAnimationFrame(()=>setTimeout(()=>{ row.renderMs=Date.now()-done; },0)); } catch {} }
     setLoading(l=>({...l,[cat]:false}));
     // AQ4: AFTER paint, enrich up to 10 image-less items with og:image (skip gnews redirect links).
     // Split the image-less items into "gnews-fallback" vs "feed had no image" for the ?debug report.
@@ -6394,7 +6417,8 @@ export default function App() {
     // Z4: applying is user-initiated, so a visible update is correct — bump lastUpdated so the phone
     // Home's frozen head re-picks to surface the newly-applied stories (no-op cost on FeedPage).
     setLastUpdated(prev => ({...prev, [cat]: Date.now()}));
-    window.scrollTo({top:0,behavior:'smooth'});
+    for (const x of pendingNew[cat]||[]) if (x.link) appliedLinks.add(x.link);
+    setTimeout(() => { if (!scrollToFirstNew()) window.scrollTo({top:0,behavior:'smooth'}); }, 400); // R49 H3: land on the first new row
   },[pendingNew]);
 
   const loadPod = useCallback(async (pod)=>{
@@ -6449,17 +6473,21 @@ export default function App() {
     if (staged.length) setPendingNew(p => ({ ...p, [cat]: staged }));
     return staged.length;
   }, [arts, fetchCatArticles]);
-  const stageGeneralRefresh = useCallback(() => stageCatRefresh('general'), [stageCatRefresh]);
-  const refreshHomeStaged = useCallback(async () => {
+  const refreshStaged = useCallback(async (cat) => { // R49 H3: any phone feed page, not only Home
     await Promise.allSettled([
-      ...Object.keys(DEFAULT_FEEDS).filter(c => c !== 'general').map(c => loadCat(c)),
+      ...Object.keys(DEFAULT_FEEDS).filter(c => c !== cat).map(c => loadCat(c)),
       ...PODCAST_FEEDS.map(p => loadPod(p)),
-      loadScores(), loadMarketData(), stageGeneralRefresh(),
+      loadScores(), loadMarketData(), stageCatRefresh(cat),
     ]);
-  }, [loadCat, loadPod, loadScores, loadMarketData, stageGeneralRefresh]);
+  }, [loadCat, loadPod, loadScores, loadMarketData, stageCatRefresh]);
+  // R49 H3: back in the app (phone) with the page ≥15 min old → stage what is new behind the pill.
+  // Event-driven, no timer; this is the "Next refresh" the Today END card names.
+  const retRef = useRef(null);
+  retRef.current = () => { if (document.hidden || !isMobile || search || activeKw || activeSrc || !DEFAULT_FEEDS[tab]) return; if (Date.now() - Math.max(lastUpdated[tab] || Infinity, lastReturnAt) < RETURN_REFRESH_MS) return; lastReturnAt = Date.now(); stageCatRefresh(tab); };
+  useEffect(() => { const f = () => retRef.current(); document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, []);
   // AA5.2: the header/page refresh. When the user is scrolled past 600px into a feed category, STAGE
   // the new stories (the pill, 0 shift) instead of replacing the list under them; otherwise do the
-  // normal full refresh. Keeps the phone pull-to-refresh (refreshHomeStaged) and this on one model.
+  // normal full refresh. Keeps the phone pull-to-refresh (refreshStaged) and this on one model.
   const smartRefresh = useCallback(async () => {
     const scrolled = typeof window !== 'undefined' && window.scrollY > 600;
     const cat = tab;
@@ -6820,8 +6848,8 @@ export default function App() {
       setRefreshing(true);
       // Z4: on the phone Home, stage general (0-shift pill) instead of replacing it; everywhere
       // else keep the destructive full refresh.
-      const stageHome = isMobile && tab === 'general' && !search && !activeKw && !activeSrc;
-      try { await (stageHome ? refreshHomeStaged() : refreshAll()); } finally { setRefreshing(false); }
+      const stage = isMobile && !!DEFAULT_FEEDS[tab] && !search && !activeKw && !activeSrc; // R49 H3: was Home only
+      try { await (stage ? refreshStaged(tab) : refreshAll()); } finally { setRefreshing(false); }
     },
     { enabled: isMobile, threshold: 110 }
   );
@@ -7211,7 +7239,7 @@ export default function App() {
   // ─── RENDER ────────────────────────────────────────────────────────────
   return (
     <>
-      <FollowSourceContext.Provider value={{ isSourceFollowed, followSource, claimFollowFirst, releaseFollowFirst, toggleTopic, isTopicFollowed }}>
+      <FollowSourceContext.Provider value={{ isSourceFollowed, followSource, claimFollowFirst, releaseFollowFirst, toggleTopic, isTopicFollowed, muteTopic }}>
       <div className={`hub${dark?' dark':''}${ipadSections?' ipad-sections':''}`}>
         <TopBar tab={tab} setTab={handleTabChange} search={search} setSearch={setSearch}
           dark={dark} setDark={setDark}
@@ -7276,7 +7304,7 @@ export default function App() {
                 followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll,
                 openCustomize, getRelated, voicesStripFor,
                 CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar,
-                SourceFooter, SourcesDisagree, SportsScoreStrip, TEAM_CHIPS, TeamBadge, TrendingPills,
+                SourceFooter, SourcesDisagree, SportsScoreStrip, usePhoneWidth, TEAM_CHIPS, TeamBadge, TrendingPills,
                 storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch,
                 ld, sv, opinionLabel,
               }}/></Suspense>}
@@ -7307,7 +7335,7 @@ export default function App() {
                 sorted, sourceRecs, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic,
                 unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas,
                 voiceFlagFn, voiceTiles: (voiceSignals[tab] || {}).tiles || [], localAreas, interests,
-                onMuteInterest: (term) => setInterestFlag(interestId('topic', term), { muted: true }),
+                onMuteInterest: muteTopic,
                 signedIn: !!userId, // AO5: owner flag for the SmartBrief empty state
               }}/>}
               {tab==='finance'&&<FinancePage/>}
@@ -7316,7 +7344,7 @@ export default function App() {
                 <Suspense fallback={<TrendRadarSkeleton/>}>
                   <TrendingV2Section variant="page" articles={Object.values(arts).flat()} interests={interests}
                     onFollow={(t)=>{ if(t&&t.term) toggleTopic(t.term); }}
-                    onMute={(term)=>setInterestFlag(interestId('topic', term), { muted: true })}
+                    onMute={muteTopic}
                     onSetInterests={()=>openCustomize('interests')}/>
                 </Suspense>
                 </div>

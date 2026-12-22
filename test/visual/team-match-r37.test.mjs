@@ -29,5 +29,5 @@ ok(h && h.hero && h.hero.title === ap, `hero = the AP Top 25 story (${h && h.her
 const e = teamMatchEvidence(ap, teams.find(t => t.team === 'UK Basketball'));
 ok(e && e.verified && e.alias === 'kentucky' && Array.isArray(e.span), `hero.matchEvidence = ${JSON.stringify(e)}`);
 const sp = readFileSync(new URL('../../src/modules/sports/SportsPage.jsx', import.meta.url), 'utf8');
-ok(/matchEvidence: \(\(\) => \{ for \(const tm of \(teams/.test(sp), 'Sports report hero block carries matchEvidence');
+ok(/heroEvidence = a => \{ for \(const tm of \(teams[^\n]*teamMatchEvidence/.test(sp) && /matchEvidence: heroEvidence\(lead\)/.test(sp), 'Sports report hero block carries matchEvidence');
 console.log(fail ? `\n${fail} FAILED` : '\nALL PASS'); process.exit(fail ? 1 : 0);

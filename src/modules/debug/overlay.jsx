@@ -98,6 +98,8 @@ export function buildDeviceReport() {
       // plus any category whose og-enrichment queue took ≥1500 ms (Finance 2761 ms was unflagged).
       r.slowFeeds = slowFeedsReport(W.slowFeeds || [], W.queueMsByCategory || null);
       r.trendingRejected = W.trendingRejected || [];
+      r.mobileHook = W.mobileHook || null; // R49
+      r.categoryTiming = W.categoryTiming || null; // R64
     } catch (e) { r.reportTruthError = String(e); }
     // AQ1: the last 20 REAL events on the More toggle/menu (+ an open-geom snapshot) — copyable even
     // when the menu never shows, so an iPad failure is diagnosable from the report alone.

@@ -7,7 +7,17 @@ import { useEffect, useRef, useState } from 'react';
 const seenThisSession = new Set();
 // the PREVIOUS visit time captured by FeedPage at mount (storage is re-stamped 3 s later)
 let sessionLastVisit = 0;
-export function setSessionLastVisit(t) { if (t && !sessionLastVisit) sessionLastVisit = t; }
+// R49: captured ONCE per app open, including "no previous visit" (0). FeedPage remounts on every tab
+// change and re-stamps storage, so a later page used to read a clock only seconds old.
+let captured = false;
+export function setSessionLastVisit(t) { if (!captured) { captured = true; sessionLastVisit = Number(t) || 0; } }
+// H3: links the reader just pulled in with the pill — marked new, and the scroll target.
+export const appliedLinks = new Set();
+const calm = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+export function scrollToFirstNew() { const el = document.querySelector('[data-newsince="1"]'); if (el) el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'center' }); return !!el; }
+// H2: [newer than the last visit, the rest]; no stored last visit → no boundary (null).
+export function splitSeen(items, lv = sessionLastVisit) { if (!lv) return null; const a = [], b = []; for (const x of items || []) (isNewSince(x.pubDate, lv) || appliedLinks.has(x.link) ? a : b).push(x); return b.length ? [a, b] : null; }
+export const sinceLabel = (lv = sessionLastVisit) => new Date(lv).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 export function getSessionLastVisit() { return sessionLastVisit; }
 export const SEEN_MS = 1500;
 export function isNewSince(ts, lastVisit) { const t = new Date(ts).getTime(); return !!lastVisit && Number.isFinite(t) && t > lastVisit; }
