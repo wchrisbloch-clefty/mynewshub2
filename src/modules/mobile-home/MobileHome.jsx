@@ -63,7 +63,7 @@ function SeeAll({ label, onClick }) {
 // fixtures — far over the 20% STOP threshold — because kwMatch needs an exact DEFAULT_KW keyword hit
 // that most genuine headlines lack. Per the spec's "if >20% disappear, STOP and report (no new
 // classifier)" clause, the label is NOT gated here; see docs/verification/batch-Y-report.md (Y4).
-function CompactRow({ a, fmtDate, onRead, onPerspectives }) {
+function CompactRow({ a, fmtDate, onRead, onPerspectives, plain }) {
   // Z1.2: a quiet "N sources" chip when the cluster is widely covered (>=3 outlets); tapping it opens
   // the existing perspective/coverage view instead of the story. No numbers anywhere else.
   const sources = a._clusterSize || 1;
@@ -71,7 +71,7 @@ function CompactRow({ a, fmtDate, onRead, onPerspectives }) {
     <button data-card-tier="compact" className="mh-compact" type="button" onClick={() => onRead(a)}>
       <span className="mh-compact-title">{a.title}</span>
       <span className="mh-compact-meta">
-        <TopicTag cat={a.cat}/> · {a.source} · {fmtDate(a.pubDate)}
+        {plain ? null : <><TopicTag cat={a.cat}/> · </>}{a.source} · {fmtDate(a.pubDate)}
         {sources >= 3 && onPerspectives && (
           <span className="mh-compact-sources" role="button" tabIndex={0}
             onClick={e => { e.stopPropagation(); onPerspectives(a); }}
@@ -449,9 +449,8 @@ export function MobileHome({ ctx }) {
         <section className="mh-section mh-houston">
           <div className="mh-sec-head"><span className="eyebrow mh-sec-label">Houston Local</span></div>
           <div className="mh-rows">
-            {model.houston.map((a, i) => i === 0
-              ? <SnapshotCard key={a.link || i} a={a} meta={sopMeta} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} lead={false}/>
-              : <CompactRow key={a.link || i} a={a} fmtDate={fmtDate} onRead={onRead}/>)}
+            {/* R46: Houston on phone is TEXT ONLY — no lead card, no image, meta "Source · age". */}
+            {model.houston.map((a, i) => <CompactRow key={a.link || i} a={a} fmtDate={fmtDate} onRead={onRead} plain/>)}
           </div>
         </section>
       )}

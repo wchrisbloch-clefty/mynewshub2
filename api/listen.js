@@ -180,6 +180,53 @@ async function summarizeText(title, text) {
 }
 
 // ── Handler ──────────────────────────────────────────────────────────────────
+// ── R47: neural voice for a Listen DIGEST (tap-only, capped) ─────────────────────────────────────
+// NEURAL_TTS_APPROVED: yes (CB, Dec 21) · provider xai. Endpoint, body and default voice are from
+// xAI's official docs (docs.x.ai → docs.grok.com/developers/model-capabilities/audio/text-to-speech,
+// read 2026-12-21): POST https://api.grok.com/v1/tts {text, voice_id, language} → MP3 bytes (24 kHz /
+// 128 kbps default). There is no model field. Key = the EXISTING env var XAI_API_KEY (never logged).
+// Input is a digest: server-side cap 1,600 chars (longer → 413; this is not a free-text TTS proxy).
+// ONE mp3 per digest (never chained: a locked iPad suspends JS, so an "ended" handler can't start
+// the next file). Cost guards: sha256 warm cache (identical text = 0 chars), daily char cap
+// (lib/tts-budget.js — in-memory, best-effort across cold starts), 8 s timeout. On any refusal the
+// client falls back to the device voice and records why.
+import { createHash } from 'node:crypto';
+import { ttsBudgetTake, ttsBudgetState } from '../lib/tts-budget.js';
+const TTS_URL = 'https://api.grok.com/v1/tts';
+const TTS_VOICE = 'eve';               // documented default voice_id
+const TTS_MAX_INPUT = 1600;
+const TTS_DAILY_CHAR_CAP = 60000;      // NEURAL_TTS_DAILY_CHAR_CAP (Round 5 §1b)
+const TTS_TIMEOUT_MS = 8000;
+const _ttsCache = new Map();           // sha256 → Buffer (warm instance only; ≤40 entries)
+async function ttsAction(body, res) {
+  const text = typeof body.text === 'string' ? body.text.trim() : '';
+  const fail = (code, why, extra = {}) => { console.warn(`[listen:tts] ${why}`); return res.status(code).json({ ok: false, fallback: 'device', why, ...extra }); };
+  if (!text) return fail(400, 'empty-text');
+  if (text.length > TTS_MAX_INPUT) return fail(413, 'too-long', { max: TTS_MAX_INPUT });
+  const key = createHash('sha256').update(text).digest('hex');
+  const hit = _ttsCache.get(key);
+  if (hit) { res.setHeader('Content-Type', 'audio/mpeg'); res.setHeader('X-TTS-Cache', 'hit'); res.setHeader('X-TTS-Chars', '0'); return res.status(200).send(hit); }
+  if (!process.env.XAI_API_KEY) return res.status(200).json({ ok: false, fallback: 'device', why: 'needs-key', needsKey: 'XAI_API_KEY' });
+  const b = ttsBudgetTake(text.length, TTS_DAILY_CHAR_CAP);
+  if (!b.ok) return res.status(200).json({ ok: false, fallback: 'device', why: 'daily-cap', charsToday: b.charsToday, cap: b.cap });
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), TTS_TIMEOUT_MS);
+  try {
+    const r = await fetch(TTS_URL, { method: 'POST', signal: ac.signal,
+      headers: { Authorization: `Bearer ${process.env.XAI_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice_id: TTS_VOICE, language: 'en' }) });
+    if (!r.ok) return res.status(200).json({ ok: false, fallback: 'device', why: `provider-http-${r.status}` });
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (_ttsCache.size >= 40) _ttsCache.delete(_ttsCache.keys().next().value);
+    _ttsCache.set(key, buf);
+    res.setHeader('Content-Type', 'audio/mpeg'); res.setHeader('X-TTS-Cache', 'miss'); res.setHeader('X-TTS-Chars', String(text.length));
+    res.setHeader('X-TTS-Chars-Today', String(ttsBudgetState().chars));
+    return res.status(200).send(buf);
+  } catch (e) {
+    return res.status(200).json({ ok: false, fallback: 'device', why: e && e.name === 'AbortError' ? 'timeout-8s' : 'provider-error' });
+  } finally { clearTimeout(t); }
+}
+export { ttsAction as __ttsAction, _ttsCache as __ttsCache };
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -189,6 +236,7 @@ export default async function handler(req, res) {
 
   let body;
   try { body = await readBody(req); } catch { return res.status(400).json({ error: 'Bad body' }); }
+  if (body && body.action === 'tts') return ttsAction(body, res); // R47: neural digest voice (tap-only)
   const url = String(body.url || '').trim();
   if (!/^https?:\/\//i.test(url)) return res.status(400).json({ error: 'url required' });
 

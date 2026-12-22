@@ -8,3 +8,5 @@
 .ep-price { font-family: var(--font-sans); font-size: var(--fs-body); font-weight: 700; color: var(--text); }
 .ep-unit { font-weight: 500; font-size: var(--fs-meta); color: var(--text3); }
 .ep-pct { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); }
+
+.ep-head{display:flex;align-items:center;justify-content:space-between;gap:8px;} /* R47 */

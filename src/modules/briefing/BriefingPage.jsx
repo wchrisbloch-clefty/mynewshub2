@@ -3,7 +3,9 @@
 // (its Briefing-only BriefingArticleItem is nested here so it reads the same props).
 // ShareControl/buildBriefingExcerpt come from the share module; Sparkles from lucide.
 // Styles are the global .briefing-*/.ba-*/.today-* rules. Lazy + idle/hover-prefetched.
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
+import { registerSpeakable } from '../listen/registry.js'; // R47
+import { ListenButton } from '../listen/ListenStub.jsx';
 import { Sparkles } from 'lucide-react';
 import { ShareControl, buildBriefingExcerpt } from '../share';
 import { SourceImage } from '../source-image';
@@ -104,6 +106,10 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
     // section and never repeating a Tier 1 item (was first-5-by-recency per category).
     const tier2 = useMemo(() => briefingSections(arts, { exclude: BRIEFING_EXCLUDE_CATS, taken: new Set(tier1.seen) }), [arts, tier1.seen]);
 
+    // R47: Briefing digest = the five things, in order.
+    const t1Ref = useRef(tier1.items); t1Ref.current = tier1.items;
+    useEffect(() => registerSpeakable('page:briefing', 'The Briefing', 'page', () => ({ title: 'The Briefing', max: 5,
+      items: (t1Ref.current || []).slice(0, 5).map((a, i) => ({ id: a.link || String(i), kind: 'story', text: `${a.title}.${a.source ? ` ${a.source}.` : ''}` })) })), []);
     return (
       <div className="page">
         <div className="today-flow" style={{maxWidth:'780px'}}>
@@ -111,6 +117,7 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
             <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'10px',flexWrap:'wrap'}}>
               <h1 className="briefing-page-title">The Briefing</h1>
               <div style={{display:'flex',alignItems:'center',gap:'8px'}}>
+                <ListenButton target="page:briefing"/>
                 {/* G2: share a plain-text briefing excerpt (same ShareControl, text override). */}
                 <ShareControl label="Share briefing" title="MyNewsHub — The Briefing"
                   url="https://mynewshub2.vercel.app"

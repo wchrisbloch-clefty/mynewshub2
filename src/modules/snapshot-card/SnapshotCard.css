@@ -262,3 +262,11 @@
 .snap-sources-n{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);flex-shrink:0;} /* R18: the count never clips */
 .snap-sources-btn{max-width:100%;}
 .snap-live{color:var(--red);background:none;padding:0;border-radius:0;font-size:var(--fs-meta);} /* AV.2 B6: LIVE is a red ACCENT LABEL (no filled pill) — ≤2 chip styles */
+
+/* R47/R49 H4: long-press quick actions — text buttons, 44px, no icons, no pictures. */
+.snap-card{position:relative;}
+.snap-quick{position:absolute;z-index:20;right:8px;top:8px;display:flex;flex-direction:column;min-width:160px;background:var(--surface);
+  border:1px solid var(--border);border-radius:var(--radius, 8px);padding:4px;}
+.snap-quick button{min-height:44px;padding:0 12px;text-align:left;background:none;border:0;color:var(--text);font:600 var(--fs-meta)/1.2 var(--font-sans);cursor:pointer;}
+.snap-quick button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
+.snap-card{-webkit-touch-callout:none;}

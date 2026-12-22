@@ -16,7 +16,8 @@
 // Styling: co-located SnapshotCard.css + design tokens (src/styles/tokens.css).
 
 import { outletFamily } from '../ranking/family.js'; // AV.2 J1a: the outlet, never a feed's section name
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { listen } from '../listen/registry.js'; // R47: Listen next / Add to queue
 import { useSeenAfterView } from '../since/index.js'; // C3: the new-since dot clears once seen
 import { hasUsableImage, imgReferrerPolicy, imageVerdict, pickCardImage, logImageReject } from '../source-image';
 import { FollowSourceContext } from '../follow-source';
@@ -88,8 +89,17 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   const _fms = freshMs(a.pubDate);
   const isNew = Number.isFinite(_fms) && (Date.now() - _fms) < 15 * 60e3;
   const hotCoverage = nSrc >= 5;
+  // R47 (+R49 H4): long-press (touch, 500 ms) or right-click opens quick actions — Save, Listen next,
+  // Add to queue. The press that opened the sheet never also opens the story.
+  const [quick, setQuick] = useState(false);
+  const lp = useRef({ t: 0, x: 0, y: 0, fired: false });
+  const lpStart = (e) => { if (e.pointerType === 'mouse') return; lp.current = { x: e.clientX, y: e.clientY, fired: false, t: setTimeout(() => { lp.current.fired = true; setQuick(true); }, 500) }; };
+  const lpEnd = () => clearTimeout(lp.current.t);
+  const lpMove = (e) => { if (Math.abs(e.clientX - lp.current.x) > 10 || Math.abs(e.clientY - lp.current.y) > 10) clearTimeout(lp.current.t); };
+  const speakItem = () => { const n = countOutlets(a); const L = confirmationRung(n, a._members || a._clusterMembers || []); return { id: a.link || a.title, kind: 'story', title: a.title, outlets: n, ladder: L && L.rung !== 'single' ? L.rung[0].toUpperCase() + L.rung.slice(1) : '', page: '' }; };
+  const quickAct = (fn) => (e) => { e.stopPropagation(); setQuick(false); fn(); };
   return (
-    <article data-card-tier={lead ? 'lead' : 'row'} className={`snap-card ${a.isAlert ? 'snap-breaking' : ''}${lead ? ' snap-lead' : ''}${lead && !hasImg ? ' snap-lead-noimg' : ''}${heroImg ? ' snap-lead-hero' : ''}${!heroImg ? ' snap-row' : ''}`} onClick={() => onRead(a)}
+    <article data-card-tier={lead ? 'lead' : 'row'} className={`snap-card ${a.isAlert ? 'snap-breaking' : ''}${lead ? ' snap-lead' : ''}${lead && !hasImg ? ' snap-lead-noimg' : ''}${heroImg ? ' snap-lead-hero' : ''}${!heroImg ? ' snap-row' : ''}`} onClick={() => { if (lp.current.fired) { lp.current.fired = false; return; } onRead(a); }} onPointerDown={lpStart} onPointerUp={lpEnd} onPointerCancel={lpEnd} onPointerMove={lpMove} onContextMenu={(e) => { e.preventDefault(); setQuick(true); }}
       data-img-src={cardImg || ''} data-img-state={imgState} data-img-replaced={pick.rejected ? pick.rejected.reason : undefined} data-img-orig={pick.replaced ? String(pick.rejected.src).slice(0, 120) : undefined} data-img-pattern={iv.pattern || ''} data-img-unverified={iv.unverified ? '1' : ''} data-newsince={showNew ? '1' : undefined} ref={newRef}>
       {/* K6: STANDARD row — the image is on the LEFT at a fixed 4:3 (112x84 / 88x66),
           its space reserved via aspect-ratio so nothing shifts; a text-only row keeps
@@ -195,6 +205,14 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
           )}
         </div>
       </div>
+      {quick && (
+        <div className="snap-quick" role="menu" aria-label="Quick actions" onClick={(e) => e.stopPropagation()}>
+          {onSave && <button type="button" role="menuitem" onClick={quickAct(() => onSave(a))}>{isSaved ? 'Unsave' : 'Save'}</button>}
+          <button type="button" role="menuitem" onClick={quickAct(() => listen({ type: 'item', mode: 'next', item: speakItem() }))}>Listen next</button>
+          <button type="button" role="menuitem" onClick={quickAct(() => listen({ type: 'item', mode: 'add', item: speakItem() }))}>Add to queue</button>
+          <button type="button" role="menuitem" onClick={quickAct(() => {})}>Close</button>
+        </div>
+      )}
     </article>
   );
 }

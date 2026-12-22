@@ -132,6 +132,9 @@
 .mh-scores:empty{display:none;}
 
 .mh-houston{min-height:0;}
+/* R46: Houston Local on phone — full-width text rows, 16px side padding, title clamped to 2 lines. */
+.mh-houston .mh-compact{padding-left:16px;padding-right:16px;}
+.mh-houston .mh-compact-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;}
 
 /* Footer — Edit sections opens Customize. */
 .mh-footer{display:flex;justify-content:center;padding:8px 0 4px;}

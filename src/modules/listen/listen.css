@@ -1,0 +1,23 @@
+/* R47 — Listen: header button + root mini-player. Tokens only; no pictures; 44px targets. */
+.lp{position:fixed;z-index:450;left:16px;bottom:16px;width:min(380px, calc(100vw - 32px));background:var(--surface);
+  border:1px solid var(--border);border-radius:var(--radius-lg, 14px);padding:10px 12px;display:flex;flex-direction:column;gap:6px;
+  font-family:var(--font-sans);color:var(--text);box-sizing:border-box;}
+.lp-top{display:flex;align-items:flex-start;gap:8px;min-width:0;}
+.lp-meta{flex:1 1 auto;min-width:0;}
+.lp-title{font-weight:600;font-size:var(--fs-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.lp-sub{font-size:var(--fs-meta);color:var(--text3);}
+.lp-text{max-height:3.2em;overflow-y:auto;font-size:var(--fs-meta);line-height:1.6;color:var(--text2);}
+.lp-cur{color:var(--text);font-weight:600;}
+.lp-ctrls{display:flex;align-items:center;justify-content:space-between;gap:4px;}
+.lp-btn{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;
+  border-radius:var(--radius, 8px);color:var(--text);font:600 var(--fs-body)/1 var(--font-sans);cursor:pointer;}
+.lp-btn:disabled{opacity:.35;cursor:default;}
+.lp-btn:focus-visible,.listen-btn:focus-visible,.lp-qitem:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+.lp-main{border:1px solid var(--border2);}
+.lp-queue{list-style:none;margin:0;padding:0;max-height:40vh;overflow-y:auto;border-top:1px solid var(--border2);}
+.lp-qitem{display:block;width:100%;min-height:44px;text-align:left;background:none;border:0;color:var(--text2);font:500 var(--fs-meta)/1.3 var(--font-sans);padding:6px 4px;cursor:pointer;}
+.lp-qitem.on{color:var(--text);font-weight:700;}
+@media (max-width:640px){
+  .lp{left:8px;right:8px;width:auto;bottom:calc(60px + 8px + env(safe-area-inset-bottom, 0px));}
+}
+@media (prefers-reduced-motion: reduce){ .lp *{scroll-behavior:auto;} }

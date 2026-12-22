@@ -202,10 +202,10 @@ body{
 .houston-area-chip{font-weight:600;color:var(--accent);background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-full);padding:0 7px;line-height:1.6;}
 /* ADD-8 (4e): Google-style "Local news · Houston" location label beside the eyebrow. */
 .houston-loc{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);}
-@media(max-width:640px){
-  /* ADD-8 (4e): Google-style LOCAL panel on phone — a text-only vertical list (no images), each
+@media(max-width:767px){
+  /* R46: phone is <768 (was <=640, which left 641-767 on the image scroller). ADD-8 (4e): Google-style LOCAL panel on phone — a text-only vertical list (no images), each
      headline a full-width row with its area/source/time meta. Replaces the horizontal image scroller. */
-  .houston-scroll{flex-direction:column;gap:0;overflow-x:visible;scroll-snap-type:none;padding-inline:16px;
+  .houston-scroll{flex-direction:column;gap:0;overflow-x:visible;scroll-snap-type:none;padding-inline:0; /* R46: text sits on the page gutter */
     -webkit-mask-image:none;mask-image:none;}
   .houston-card{flex:1 1 auto;width:100%;flex-direction:column;align-items:stretch;border:none;border-radius:0;
     border-bottom:1px solid var(--border2);background:none;padding:10px 0;}
@@ -3607,3 +3607,10 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
    accent; Developing / Single source read at meta weight in the surrounding meta colour. */
 .ladder{font-weight:600;}
 .ladder-confirmed{color:var(--accent);}
+
+/* R47: Listen header button (initial bundle — the player itself is a lazy chunk). */
+.listen-btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;height:44px;min-width:44px;flex:0 0 auto;box-sizing:border-box;white-space:nowrap;padding:0 10px;background:none;
+  border:1px solid var(--border2);border-radius:var(--radius-f, 999px);color:var(--text2);font:600 var(--fs-meta)/1 var(--font-sans);cursor:pointer;}
+.listen-btn:hover{border-color:var(--accent);color:var(--text);}
+.sports-tabs-wrap{display:flex;align-items:center;gap:8px;min-width:0;}
+.sports-tabs-wrap > :first-child{flex:1 1 auto;min-width:0;} /* R47: chips keep scrolling; Listen stays at the end */

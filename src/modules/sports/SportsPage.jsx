@@ -4,6 +4,8 @@
 // components/helpers it uses arrive through ONE ctx object (no circular import back into
 // App). Lazy-loaded + idle/hover-prefetched; a skeleton is the Suspense fallback.
 import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from 'react';
+import { registerSpeakable } from '../listen/registry.js'; // R47
+import { ListenButton } from '../listen/ListenStub.jsx';
 import { ExternalLink, Star, Trophy, X as XIcon } from 'lucide-react';
 import { SourceImage, hasUsableImage } from '../source-image';
 import { pickHero } from '../importance'; // V2.1b: Sports hero by importance, not image
@@ -313,6 +315,10 @@ export function SportsPage({ ctx }) {
       : rankSportsTop(feedAfterSop, { now: Date.now(), followedTeams: teams || [], keywords: SPORT_KWS[sportTab] || [] });
     // The hero grid (gn-row) and the list below it draw from this ordered remainder, so they are
     // disjoint from each other AND from State of Play. The grid takes its 3 cards image-first.
+    // R47: Sports digest = the top stories this view shows, in order (followed teams lead via rankSportsTop).
+    const spSpeakRef = useRef([]); spSpeakRef.current = topOrdered;
+    useEffect(() => registerSpeakable('page:sports', 'Sports', 'page', () => ({ title: 'Sports',
+      items: (spSpeakRef.current || []).filter(a => a && a.title).slice(0, 5).map((a, i) => ({ id: a.link || String(i), kind: 'story', text: `${a.title}.${(a._clusterSize || 1) > 1 ? ` ${a._clusterSize} outlets.` : ''}` })) })), []);
     const showGrid = !activeTeam && topOrdered.length > 0;
     const gridCards = showGrid
       ? topOrdered.filter(leadOk).slice(0, 6).filter(a => a.img).slice(0, 3).concat(topOrdered.filter(leadOk).slice(0, 6).filter(a => !a.img)).slice(0, 3)
@@ -435,7 +441,8 @@ export function SportsPage({ ctx }) {
         {/* ── LEAGUES (V1b) — the shared executive underline-TAB bar (ChipRow variant="tabs"), the
             same component as every category's sub-topic row. Counts are muted tabular numerals. A thin
             league (College Baseball, minCount) and 0-count leagues are hidden unless selected. ── */}
-        <div ref={sportTabsRef}>
+        {/* R47: Listen rides at the end of the leagues tab row — no extra chrome row (A5 order, V1b ≤230px). */}
+        <div ref={sportTabsRef} className="sports-tabs-wrap">
           <ChipRow
             variant="tabs"
             ariaLabel="Leagues"
@@ -453,6 +460,7 @@ export function SportsPage({ ctx }) {
               count: undefined, // W1: league tabs are label-only (counts removed; leagueCounts still gates thin/empty leagues above)
             }))}
           />
+          <ListenButton target="page:sports"/>
         </div>
 
         {/* ── MY TEAMS strip (V1b, Yahoo "My Teams" influence) — a fixed "MY TEAMS" label on the left
