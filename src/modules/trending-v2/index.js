@@ -198,8 +198,11 @@ export function isWikiOnlyNoTie(t) {
 // filtered against a Set rebuilt per render inside one component, while trendingRejected accumulates
 // across renders/instances — so a term rejected in one pass rendered from another.
 const _pageRejects = new Map();
-export function notePageReject(page, key, reason) { if (!key) return; const m = _pageRejects.get(page) || new Map(); if (!m.has(key)) m.set(key, reason); _pageRejects.set(page, m); }
-export function pageRejectedKeys(page) { return new Set((_pageRejects.get(page) || new Map()).keys()); }
+// R56: a no-news-tie rejection follows the TERM across pages (an HN- or Wikipedia-only term with no news
+// cluster renders nowhere — live: rejected on Home, rendered on Business tagged "Markets").
+const TERM_WIDE = /^(hn-no-news-tie|wiki-no-news-tie)$/;
+export function notePageReject(page, key, reason) { if (!key) return; for (const pg of TERM_WIDE.test(String(reason)) ? [page, '*'] : [page]) { const m = _pageRejects.get(pg) || new Map(); if (!m.has(key)) m.set(key, reason); _pageRejects.set(pg, m); } }
+export function pageRejectedKeys(page) { return new Set([...(_pageRejects.get(page) || new Map()).keys(), ...(_pageRejects.get('*') || new Map()).keys()]); }
 export function __resetPageRejects() { _pageRejects.clear(); }
 export function trendDropReason(t, { exclude = null, keyOf = null, laneCat = null, strong = false } = {}) {
   if (!keepLite(t)) return 'hygiene';
