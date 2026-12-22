@@ -95,6 +95,7 @@ import { dropBadScript } from './modules/title-script/index.js'; // R12
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
 import { confirmationRung } from './modules/ladder/index.js'; // C2
+import { buildThreads } from './modules/threads/index.js'; // R57
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
 import { registerSpeakable, listen as listenCmd } from './modules/listen/registry.js';
 import { setSessionLastVisit, pillLabel, isNewSince, getSessionLastVisit, useSeenAfterView } from './modules/since/index.js'; // C3
@@ -4137,6 +4138,24 @@ function HoustonRow({ items, onRead, formatDate, phoneTop = false }) {
     </section>
   );
 }
+// R57: the "+N related" row under Top Stories — collapsed by default (one 44px button), expands to the
+// other angles of the thread. Text only.
+function ThreadRelated({ threads, onRead }) {
+  const [open, setOpen] = useState(null);
+  const rows = threads ? [...threads.related.entries()].filter(([, v]) => v && v.length) : [];
+  if (!rows.length) return null;
+  return (
+    <div className="thread-related" data-threads={rows.length}>
+      {rows.map(([k, angles]) => (
+        <div key={k} className="thread-group">
+          <button type="button" className="thread-more" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>+{angles.length} related {angles.length === 1 ? 'angle' : 'angles'}</button>
+          {open === k && <ul className="thread-list">{angles.map(a => (
+            <li key={a.link || a.title}><button type="button" className="thread-row" onClick={() => onRead(a)}><span className="thread-title">{a.title}</span><span className="thread-src">{a.source}</span></button></li>))}</ul>}
+        </div>
+      ))}
+    </div>
+  );
+}
 // R65: one Houston row; carries the shared C3 new-since dot (same mechanism as Top Headlines).
 function HoustonCard({ a, phone, onRead, formatDate }) {
   const isNew = isNewSince(a.pubDate, getSessionLastVisit());
@@ -4830,7 +4849,12 @@ function FeedPage({ cat, ctx }) {
     }, [breakingItems, topStoryItems]);
     // R53: one story, one place by MERGED EVENT — every member of a merged Top Story is claimed, so the same
     // event (7 outlets, 7 wordings) can't reappear in Top Headlines / Also Moving / Latest under another title.
-    const topStoryKeys = useMemo(() => new Set(topStoryItems.flatMap(a => [a, ...((a && a._members) || [])]).filter(x => x && x.title).map(storyKey)), [topStoryItems]);
+    // R57: THREADS — angles of one topic (chip-export: vote / chip-stock selloff / markets wrap / EU backlash /
+    // explainer) show ONCE per page as the lead Top Story + a "+N related" row; later angles are claimed here
+    // so Top Headlines / Also Moving / Top now / Latest never repeat the thread. Breaking is never hidden.
+    const threadsT = useMemo(() => buildThreads(topStoryItems, activeFilteredItems, { keyOf: storyKey }), [topStoryItems, activeFilteredItems]);
+    useEffect(() => { if (!DEBUG || typeof window === 'undefined') return; try { window.__dbg = window.__dbg || {}; (window.__dbg.__pageOf = window.__dbg.__pageOf || {}).threads = cat; window.__dbg.threads = threadsT.report; } catch {} }, [threadsT, cat]);
+    const topStoryKeys = useMemo(() => { const k = new Set(topStoryItems.flatMap(a => [a, ...((a && a._members) || [])]).filter(x => x && x.title).map(storyKey)); for (const h of threadsT.hiddenKeys) k.add(h); return k; }, [topStoryItems, threadsT]);
     // AR4.1 / T1: cross-module dedupe. developingKeys / trendExcludeKeys moved below the breaking
     // block so they can also fold in catBreaking + the near-duplicate keys (homeDupKeys), so one
     // story appears once across every Home module (Breaking → Top Stories → Developing → Trending →
@@ -4883,7 +4907,7 @@ function FeedPage({ cat, ctx }) {
     const catBreakingKeys = useMemo(() => new Set(topHeadlines.flatMap(r => r.memberKeys || [r.key])), [topHeadlines]);
     // AV.2 A2: Top Stories come FIRST (hero → secondary → Top Headlines); Top Headlines already excludes
     // them and their cluster siblings, so Top Stories render unfiltered.
-    const topStoriesShown = topStoryItems;
+    const topStoriesShown = threadsT.shown; // R57: later angles of a shown thread fold into "+N related"
     // V4: breakingRendered = exactly the rows this page shows in the Breaking strip (vs breakingRaw,
     // the global qualified pool). `macro` flags market stories so the booth can confirm a dominant day
     // actually surfaced one; marketActive echoes the dominance trigger that drove the V2.2 injection.
@@ -5235,6 +5259,7 @@ function FeedPage({ cat, ctx }) {
              shows the move, and the hero keeps its inline market chip. Breaking is just the strip. */
           // A2: the main-column Breaking strip is gone — Top Headlines (rail on wide, after Top Stories on narrow).
           const topHeadlinesNarrow = <TopHeadlines rows={topHeadlines} onRead={onRead} compact pendingCount={thPending} onShowPending={() => setThBump(b => b + 1)}/>;
+          const threadRelated = <ThreadRelated threads={threadsT} onRead={onRead}/>; // R57
           const topStories = (topStoriesCommitted || !isLoading) && topStoriesShown.length
             ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoriesShown} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (isLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
@@ -5273,14 +5298,14 @@ function FeedPage({ cat, ctx }) {
           // DOM order below IS the visual order at each width (no CSS order tricks). Desktop puts
           // Top now before For you; narrow puts For you first (after the inlined Developing/Trending).
           if (feedCore) return isWide
-            ? <>{header}{topStories}{feedCore}</>
-            : <>{header}{topStories}{topHeadlinesNarrow}{feedCore}</>;
+            ? <>{header}{topStories}{threadRelated}{feedCore}</>
+            : <>{header}{topStories}{threadRelated}{topHeadlinesNarrow}{feedCore}</>;
           // AV.2 A3: main column = header → Top Stories → Latest (Top now bucket first, then time
           // groups) → Load more. Narrow appends the stacked rail order: For Me → Also Moving → Trending
           // (Connections follows in the stacked sidebar).
           return isWide
-            ? <>{header}{topStories}{topNowBlock}{tail}</>
-            : <>{header}{topStories}{topHeadlinesNarrow}{phoneW ? houston : null}{topNowBlock}{tail}<div className="rail-stack">{pricesNode}{forMe}{alsoMovingBlock}{trending}</div></>;
+            ? <>{header}{topStories}{threadRelated}{topNowBlock}{tail}</>
+            : <>{header}{topStories}{threadRelated}{topHeadlinesNarrow}{phoneW ? houston : null}{topNowBlock}{tail}<div className="rail-stack">{pricesNode}{forMe}{alsoMovingBlock}{trending}</div></>;
         })()}
 
 

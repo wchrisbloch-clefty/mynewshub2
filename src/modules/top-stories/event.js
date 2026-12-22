@@ -88,7 +88,11 @@ export const GENERIC_WORDS = new Set(('face action month police shot killed kill
   // R53: adjectives / determiners are never evidence or an entity (live N1: longtime+anchor), and a
   // generic verb never completes a pair (live N2: venezuela+help). ('chip' is no longer generic: the
   // chip-export bill was split into 4 clusters; chip+stock stays blocked by 'stock'.)
-  + 'longtime former latest major last big help helps helped helping want wants wanted spark sparks sparked fight fights').split(' ').map(stem));
+  + 'longtime former latest major last big help helps helped helping want wants wanted spark sparks sparked fight fights '
+  // R57: 'account' alone is not evidence (live: Trump accounts vs a bank account)
+  + 'account accounts').split(' ').map(stem));
+// R57: a pronoun / determiner is NEVER an entity (live: entity:this+word:account).
+const PRONOUN_RE = /^(this|that|these|those|here|there|what|who|whom|whose|how|why|when|where|which|it|its|one|ones|they|them|their|we|our|you|your|he|she|his|her|i|my|me)$/;
 // R53: a PLACE name is never the linking entity on its own (Venezuela + one verb is not one event).
 const PLACE_RE = /^(venezuela|china|russia|ukraine|iran|israel|gaza|mexico|canada|cuba|india|japan|taiwan|korea|syria|iraq|yemen|lebanon|egypt|turkey|germany|france|britain|england|spain|italy|brazil|argentina|colombia|chile|peru|panama|greenland|texas|florida|california|ohio|georgia|virginia|houston|dallas|austin|chicago|york|london|paris|beijing|moscow|washington|europe|africa|asia|america)$/;
 // R29: capitalised COMMON nouns are never an "entity" (live: democrats, brands, assets, futures,
@@ -194,7 +198,7 @@ export function linkVia(a, b, { frequent = null } = {}) {
   const ea = [...entityTokens(a.title || '')].filter(e => e.length >= 4 && !COMMON.has(e) && !NAME_WORDS.has(e));
   const eb = new Set([...entityTokens(b.title || '')].filter(e => e.length >= 4 && !COMMON.has(e) && !NAME_WORDS.has(e)));
   const ent0 = ea.find(e => eb.has(e) && properName(e, a.title, b.title, frequent)) || null; // R29: a real proper name only
-  const ent = ent0 && !DEMONYM_RE.test(ent0) && !COMMON_ENTITY.has(stem(ent0)) && !PLACE_RE.test(ent0) && !GENERIC_WORDS.has(stem(ent0)) ? ent0 : null; // R35: demonyms / common nouns are never the entity; R53: nor a place or an adjective
+  const ent = ent0 && !DEMONYM_RE.test(ent0) && !COMMON_ENTITY.has(stem(ent0)) && !PLACE_RE.test(ent0) && !PRONOUN_RE.test(ent0) && !GENERIC_WORDS.has(stem(ent0)) ? ent0 : null; // R35: demonyms / common nouns are never the entity; R53: nor a place or an adjective
   // R35 (a): DIFFERENT SUBJECTS — both titles name someone/something specific and share none of it
   // (Coinbase vs AT&T breaches; NYC hospital vs HFD apartment fire; Spain's DGT vs Duke/CMU) → not one event.
   const na = subjectNames(a.title), nb = subjectNames(b.title);
