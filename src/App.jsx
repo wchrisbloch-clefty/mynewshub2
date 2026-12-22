@@ -42,7 +42,7 @@ import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (
 import { clusterStories, laneMixDetail, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinion';
 import { ogBudgetTake, ogBudgetState, ogNoteCached, OG_BUDGET_MAX as OG_BUDGET_MAX_ } from './modules/og-budget';
-import { sourceStatus, unavailableCount } from './modules/source-health/status';
+import { sourceStatus, unavailableCount, noteSourceLoad } from './modules/source-health/status';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 // AV.2 B6: CoveragePips retired (plain "N sources" text — ≤2 chip styles)
 import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/wx.js'; // AL1/AN1: one weather fetch + header-band glyph
@@ -522,7 +522,8 @@ const DEFAULT_FEEDS = {
     { name:'WSJ Business',           url:'https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness',       on:true, _ae:true },
     // ALT lane (AE1.3b) — shown, labelled "alternative perspective", never leads/breaks.
     { name:'ZeroHedge',              url:'https://feeds.feedburner.com/zerohedge/feed',                         on:true, _ae:true, _alt:true },
-    { name:'Watcher Guru',           url:'https://news.google.com/rss/search?q=when:2d%20site:watcherguru.com&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, _alt:true, note:'no-public-feed', blocked:'publisher', blockedReason:'no public feed' }, // R26: site is a web app now, no RSS advertised · AH2: own feed (watcher.guru/news/feed) now redirects to HTML, 0 items — GNews is the primary (name keeps alt rank)
+    // R60 (CB, 2026-12-22): Watcher Guru REMOVED from Business — no public feed; its Google News proxy was the
+    // failing step. It lives on as a Voices entry (seed, Alt view; CB-named handle confirmed via Accept).
   ],
   finance: [
     { name:'MarketWatch',   url:'https://feeds.marketwatch.com/marketwatch/topstories/',                        on:true },
@@ -4069,6 +4070,10 @@ function isKnownOutlet(name) {
   // R42: an outlet in our OWN configured source list (incl. its display label) is never 'obscure-outlet'
   return isCore(name) || _knownOutlets.has(n) || _knownOutlets.has(String(outletFamily(name) || '').toLowerCase()) || _knownOutlets.has(String(sourceLabel(name) || '').toLowerCase());
 }
+// R60: feeds REMOVED from the product. A saved list that still holds one simply stops showing it (no crash,
+// no "down" entry); the saved copy is left as-is so nothing is destroyed.
+export const REMOVED_FEEDS = new Set(['Watcher Guru']);
+export function dropRemovedFeeds(feeds) { if (!feeds || typeof feeds !== 'object') return feeds; const out = {}; for (const [c, list] of Object.entries(feeds)) out[c] = Array.isArray(list) ? list.filter(f => !(f && REMOVED_FEEDS.has(f.name))) : list; return out; }
 const feedTier = f => { const t = (f && f.tier) || 'reported'; if (t === 'inferred') { const r = rankOf((f && f.name) || ''); if (r === 'core' || r === 'specialist') return 'reported'; } return t; };
 const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1) >= 2;
 // Cross-module dedup identity: a normalized title key (same convention as dedupe()),
@@ -5691,13 +5696,13 @@ export default function App() {
   const [feeds, setFeeds]       = useState(()=>{
     const saved = ld('feeds', null);
     if (saved == null) return DEFAULT_FEEDS;              // fresh browser — already Z2-tagged
-    if (ld('feedsMigV', 0) >= FEEDS_MIG_V) return saved;  // migrated already; respect later user edits
+    if (ld('feedsMigV', 0) >= FEEDS_MIG_V) return dropRemovedFeeds(saved);  // migrated already; respect later user edits (R60: minus removed feeds)
     // AF1: Z2 (category moves) then AE (add-only new defaults + de-dup) — chained, both idempotent.
     const z2 = migrateFeedsZ2(saved);
     const ae = migrateFeedsAE(z2.feeds, DEFAULT_FEEDS);
     try { sv('feeds', ae.feeds); sv('feedsMigV', FEEDS_MIG_V); sv('feedsAEAdded', ae.added); } catch {}
     if (DEBUG && typeof console !== 'undefined') console.log('[feedsMigrationAE] applied; added:', ae.added, 'z2 moved:', z2.changed);
-    return ae.feeds;
+    return dropRemovedFeeds(ae.feeds);
   });
   // AH2: after first paint, lazily patch saved feeds with the dead-feed fallbacks (idempotent; the
   // patch module is in its own lazy chunk, out of the initial bundle). Applies the next refresh.
@@ -6278,6 +6283,7 @@ export default function App() {
       // stretches; conflating that with "down" made the health table cry wolf. Session quiet-tracking
       // accumulates the names so the report shows which sources were persistently quiet this session.
       const st = sourceStatus({ okFresh, stale, skipped, reason, status });
+      noteSourceLoad(f.name, st); // R60: consecutive-failure streak for the header chip
       srcDbg.push({ id:f.url, name, note:f.note||undefined, primarySkipped: (byFeed.get(f)||{}).primarySkipped||undefined, blockedReason: (byFeed.get(f)||{}).blockedReason||undefined, category:cat, status: st, reason: typeof (byFeed.get(f)||{}).primarySkipped === 'string' ? (byFeed.get(f)||{}).primarySkipped : (byFeed.get(f)||{}).primarySkipped ? `blocked-by-publisher: ${(byFeed.get(f)||{}).blockedReason}${okFresh?'':' (fallback failed)'}` : (stale?`stale(${lgcAge}m)`:rc), primaryError: (byFeed.get(f)||{}).primaryError || (usedFallback ? (status ? `http-${status}` : (reason || 'empty')) : undefined) /* R43 (c) */, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
       if (DEBUG && typeof window !== 'undefined' && (st === 'quiet' || st === 'down')) { try { window.__dbg = window.__dbg || {}; const q = (window.__dbg.quietSources = window.__dbg.quietSources || {}); const e = q[name] || { quiet: 0, down: 0, cat }; e[st]++; q[name] = e; } catch {} }
       used.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined,_feedName:f.name,_feedPos:ix,_lastGoodAt:stale&&lgcAge!=null?Date.now()-lgcAge*60000:undefined});}); // C1: feed ORDER (rivalDelta's reference top-10)

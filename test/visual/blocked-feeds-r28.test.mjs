@@ -30,7 +30,8 @@ const okRow = { status: sourceStatus({ okFresh: true }) };
 const failed = (await loadBlocked([EIA], { doFetch: async () => ({ items: [] }), gnews: gnewsFallback })).get(EIA);
 const badRow = { status: sourceStatus({ okFresh: false, reason: failed.reason, status: failed.status }) };
 ok(unavailableCount([okRow]) === 0, 'pill: a blocked source delivering via fallback is NOT unavailable');
-ok(unavailableCount([badRow]) === 1, `pill: counted only when the fallback also fails (${badRow.status})`);
+// R60 (CB decision): a no-public-feed source whose fallback also fails is LIMITED — Sources page detail only, never the header chip.
+ok(badRow.status === 'limited' && unavailableCount([badRow]) === 0, `pill: a blocked source whose fallback fails is limited, not counted (${badRow.status})`);
 // headers: EIA keeps R27 headers on any request that still reaches eia.gov; others unchanged
 ok(feedHeaders(EIA.url, { 'User-Agent': 'Mozilla' })['User-Agent'] === EIA_UA, 'EIA keeps the R27 headers');
 ok(feedHeaders(CNBC.url, { 'User-Agent': 'Mozilla' })['User-Agent'] === 'Mozilla', 'other hosts unchanged');

@@ -10,9 +10,17 @@ export function sourceStatus({ okFresh, stale, skipped, reason, status } = {}) {
   if (okFresh) return 'ok';
   if (stale) return 'stale';
   if (skipped) return 'skipped';
+  // R60: a publisher with NO public feed whose fallback failed is LIMITED (shown in the Sources page detail
+  // only) — not "down": nothing is broken on our side or theirs that a refresh would fix.
+  if (/^blocked-by-publisher/.test(String(reason || ''))) return 'limited';
   const errored = (!!reason && reason !== 'empty') || Number(status) >= 400;
   return errored ? 'down' : 'quiet';
 }
+// R60: the header chip counts a REAL feed only after it fails on 2 consecutive loads (one blip is noise).
+const STREAK_KEY = 'mnh_src_downstreak_v1';
+const _rd = () => { try { return JSON.parse(localStorage.getItem(STREAK_KEY) || '{}') || {}; } catch { return {}; } };
+export function noteSourceLoad(name, st) { if (!name) return; try { const m = _rd(); m[name] = st === 'down' ? (m[name] || 0) + 1 : 0; localStorage.setItem(STREAK_KEY, JSON.stringify(m)); } catch { /* storage blocked */ } }
+export function downStreak(name) { return _rd()[name] || 0; }
 
 // R21 (b): the "N sources unavailable" pill counts DOWN + STALE rows only (quiet/retired/skipped are not).
-export function unavailableCount(rows) { return (rows || []).filter(r => r && (r.status === 'down' || r.status === 'stale')).length; }
+export function unavailableCount(rows) { return (rows || []).filter(r => r && (r.status === 'stale' || (r.status === 'down' && downStreak(r.feedName || r.name) >= 2))).length; } // R60: limited never counts; down needs 2 loads in a row

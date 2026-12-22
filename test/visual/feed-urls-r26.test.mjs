@@ -21,7 +21,7 @@ ok(/^https:\/\/api\.foxsports\.com\/v2\/content\/optimized-rss\?partnerKey=[A-Za
 ok(!/mergeFallbackUrl/.test(entry('Data Center Frontier')), 'Data Center Frontier: dead /feed/ dropped (its fallback is now the primary)');
 ok(/fallbackUrl:'https:\/\/news\.google\.com[^']*horseracingnation/.test(entry('Horse Race Nation')), 'Horse Race Nation keeps its Google News fallback');
 for (const n of ['EIA Today in Energy', 'ESPN', 'Axios', 'VentureBeat', 'Hydrocarbon Processing']) ok(!!urlOf(n), `${n} unchanged/present`);
-ok(/note:'blocked-by-publisher'/.test(entry('247Sports')) && /note:'no-public-feed'/.test(entry('Watcher Guru')), '247Sports blocked-by-publisher, Watcher Guru no-public-feed (both stay on fallback)');
+ok(/note:'blocked-by-publisher'/.test(entry('247Sports')) && !entry('Watcher Guru'), '247Sports blocked-by-publisher (stays on fallback); Watcher Guru REMOVED from the defaults (R60, CB decision)');
 const src = ['src/App.jsx', 'src/modules/ranking/rank.js', 'src/modules/feeds-migrate/ah.js'].map(p => readFileSync(new URL('../../' + p, import.meta.url), 'utf8')).join('\n');
 ok(!/name:'Axios Markets'|'Axios Markets'[,\]]/.test(src), 'no source list references "Axios Markets"');
 const names = [...app.slice(app.indexOf('const DEFAULT_FEEDS'), app.indexOf('const DEFAULT_TEAMS')).matchAll(/\{ name:'([^']+)'/g)].length;
