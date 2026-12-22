@@ -6162,12 +6162,13 @@ export default function App() {
       }
       const _rej = [];
       const q = qualifyBreaking(rest, { now: Date.now(), rejected: _rej });
+      unifyBreakingCounts(q); // R58: ONE count on every page (Briefing/Sports never mount FeedPage, which re-unifies after registering Top Stories)
       // AP6/S4 debug: the WHY behind every Breaking label, plus breaking.rejected (why each candidate
       // was NOT breaking) so the ?debug report can show the list is ≤5 and single-outlet-clean.
       if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.breaking = q.map(b => ({ title: b.title, source: b.source, why: b._breakingWhy, detail: b._breakingWhyDetail ? { ...b._breakingWhyDetail, outlets: countOutlets({ ...b, _members: b._clusterMembers }) } : null, /* R35: the ONE registered count */ sources: b._clusterSources || [] })); window.__dbg.breakingRejected = _rej.slice(0, 40);
         // V4: breakingRaw = the full qualified global pool before per-page relevance/dedupe filtering,
         // so the booth can see what was available vs. what each page actually rendered (breakingRendered).
-        window.__dbg.breakingRaw = q.map(b => ({ title: (b.title || '').slice(0, 70), source: b.source, why: b._breakingWhy, outlets: (b._clusterSources || []).length })); } catch {} }
+        window.__dbg.breakingRaw = q.map(b => ({ title: (b.title || '').slice(0, 70), source: b.source, why: b._breakingWhy, outlets: Number.isFinite(b._breakingOutlets) ? b._breakingOutlets : countOutlets({ ...b, _members: b._clusterMembers }) })); /* R58: same authority as the row */ } catch {} }
       return q;
     },
     [arts]
