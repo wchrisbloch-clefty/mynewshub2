@@ -156,7 +156,7 @@ const StateOfPlayPage = lazy(() => import('./modules/state-of-play-page/StateOfP
 const DesignPage = lazy(() => import('./modules/design-page/DesignPage').then(m => ({ default: m.DesignPage }))); // U7: URL-only /design
 const PAGE_IMPORTERS = { podcasts: () => import('./modules/podcasts/PodcastsPage'), sources: () => import('./modules/sources/SourcesPage'), briefing: () => import('./modules/briefing/BriefingPage'), sports: () => import('./modules/sports/SportsPage'),
   // AL3: More-menu destinations prefetch too (were missing → first open paid the chunk cost).
-  trending: () => import('./modules/trending-v2/TrendingV2Section'), radar: () => import('./modules/radar/RadarPage') };
+  trending: () => import('./modules/trending-v2/TrendingV2Section'), radar: () => import('./modules/radar/RadarPage'), voices: () => import('./modules/voices-page/VoicesPage') };
 export const prefetchPage = (name) => { const f = PAGE_IMPORTERS[name]; return f ? Promise.resolve().then(f).catch(() => {}) : Promise.resolve(); };
 // AQ1: navigating from More must survive a stale/failed page chunk — set the tab optimistically, retry
 // the import once, and on a second failure do a full reload (fresh index + chunks). Pure + injectable.
@@ -207,6 +207,7 @@ const ForYouLane = lazy(() => import('./modules/interests/ForYouLane').then(m =>
 // AJ1: Search v2 full page — lazy (the small search input stays in the initial chunk).
 const SearchV2Panel = lazy(() => import('./modules/search-v2/SearchV2Panel').then(m => ({ default: m.SearchV2Panel })));
 // AI3: Radar tab — lazy chunk (0 bytes on first paint).
+const VoicesPage = lazy(() => import('./modules/voices-page/VoicesPage').then(m => ({ default: m.VoicesPage }))); // R48
 const RadarPage = lazy(() => import('./modules/radar/RadarPage').then(m => ({ default: m.RadarPage })));
 const SmartBriefCard = lazy(() => import('./modules/smartbrief/SmartBriefCard').then(m => ({ default: m.SmartBriefCard }))); // AO5
 const SourceHealthSheet = lazy(() => import('./modules/source-health/SourceHealthSheet').then(m => ({ default: m.SourceHealthSheet }))); // AQ2
@@ -3367,7 +3368,7 @@ function LastUpdated({ timestamp, onRefresh, what = null }) {
 const NAV_PRIMARY = ['general','business','bloom','tech','sports','health','popculture','briefing','podcasts'];
 // AM: Trending (AL2) and Radar (C2) are destinations with no primary-nav chip, so they ALWAYS live
 // in the desktop/iPad More menu (like Sources/Saved) — otherwise they were unreachable there.
-const NAV_ALWAYS_MORE = ['sources','saved','trending','radar'];
+const NAV_ALWAYS_MORE = ['sources','saved','trending','radar','voices'];
 const NAV_MORE_RESERVE = 104; // AN1: px kept free for the "More (N) ▾" button (was 172 — too wide,
 // it was forcing primary tabs into More even at 1440; the button is ~96px, so 104 covers it + a gap)
 
@@ -3547,7 +3548,7 @@ function Wordmark({ height = 24 }) {
 // in DOM. CSS media queries decide which is visible. `hidden` prop drives
 // the auto-hide-on-scroll-down behavior (mobile only — drives translate).
 // AL3: stable (module-scope) tab label/class maps — see note at their use in TopBar.
-const TAB_LABELS_M = {general:'News',business:'Business & Markets',bloom:'Energy',finance:'Markets',tech:'AI & Tech',health:'Health',popculture:'Pop Culture',podcasts:'Podcasts',sources:'Sources',saved:'Saved',briefing:'Briefing',trending:'Trending',radar:'Radar'};
+const TAB_LABELS_M = {general:'News',business:'Business & Markets',bloom:'Energy',finance:'Markets',tech:'AI & Tech',health:'Health',popculture:'Pop Culture',podcasts:'Podcasts',sources:'Sources',saved:'Saved',briefing:'Briefing',trending:'Trending',radar:'Radar',voices:'Voices'};
 const TAB_CLASS_M  = {general:'t-general',sports:'t-sports',business:'t-business',finance:'t-finance',bloom:'t-bloom',tech:'t-tech',popculture:'t-popculture',podcasts:'t-podcasts'};
 function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatOpen,
                  onCustomize, onRefresh, breakingItems, onTickerClick,
@@ -3608,7 +3609,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
   // "More" chip opens a sheet holding Briefing/Podcasts/Sources/Saved.
   const [searchOpenDesktop, setSearchOpenDesktop] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
-  const MORE_SHEET_TABS = ['briefing','trending','radar','podcasts','sources','saved']; // AI3 Radar + AL2 Trending in More
+  const MORE_SHEET_TABS = ['briefing','trending','radar','voices','podcasts','sources','saved']; // AI3 Radar + AL2 Trending in More
   useEffect(() => {
     if (!moreSheetOpen) return;
     const onKey = e => { if (e.key === 'Escape') setMoreSheetOpen(false); };
@@ -6067,11 +6068,17 @@ export default function App() {
   // AG5: load the seed roster lazily (SEED_VOICES + AetherHub) the first time the Customize panel is
   // opened — keeps both out of the initial chunk. Idempotent; the seed queue fills in once loaded.
   useEffect(() => {
-    if (!showPanel || seedBase.length) return;
+    if ((!showPanel && tab !== 'voices') || seedBase.length) return;
     let alive = true;
     import('./modules/voices/seeds').then(m => { if (alive) setSeedBase(m.SEED_VOICES || []); }).catch(() => {});
     return () => { alive = false; };
-  }, [showPanel, seedBase.length]);
+  }, [showPanel, tab, seedBase.length]);
+  // R48: Voices data loads once, 3 s after the feeds go quiet — never ahead of a news feed.
+  useEffect(() => {
+    if (!voices.length) return;
+    const id = setTimeout(() => import('./modules/voices-page/store').then(m => m.sync({ voices, arts: Object.values(arts).flat(), isTracked: isTopicFollowed })).catch(() => {}), 3000);
+    return () => clearTimeout(id);
+  }, [voices, arts]); // eslint-disable-line react-hooks/exhaustive-deps
   // AV.2 B7 (D12): More-menu content time (~430–450ms for Trending / Radar) was the LAZY page CHUNK being
   // fetched + parsed on the tap, before the view could paint. Prefetch those chunks once the app is idle
   // after first paint — the tap then only waits for the view's own data. No initial-bundle cost (the
@@ -7349,6 +7356,7 @@ export default function App() {
                 </Suspense>
                 </div>
               )}
+              {tab==='voices'&&<Suspense fallback={<TrendRadarSkeleton/>}><VoicesPage voices={voices} artsByCat={arts} seeds={seedQueue} isTracked={isTopicFollowed} onTrack={toggleTopic} onResolve={resolveVoiceFlow} onRemove={removeVoiceById} onRadar={()=>setTab('radar')}/></Suspense>}
               {tab==='radar'&&(
                 <Suspense fallback={<TrendRadarSkeleton/>}>
                   <RadarPage articles={Object.values(arts).flat()} interests={interests} voices={voices}

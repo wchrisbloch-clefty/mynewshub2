@@ -3601,7 +3601,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .page-header-row .feed-degraded{min-height:0;position:relative;}
 .page-header-row .feed-degraded::before{content:'';position:absolute;inset:-12px -2px;} /* ::before — the hit area every scanner credits */
 .page-header-row .page-header{display:inline-flex;align-items:center;flex-wrap:nowrap;white-space:nowrap;min-width:0;overflow:hidden;} /* A6: label + "Updated …" on ONE line — the phone header stays ≤48px */
-@media(max-width:640px){ .page-header-row:has(.feed-degraded) .last-updated-label{display:none;} } /* A6: labels fit or drop — the refresh icon (aria-label carries the time) stays */
+@media(max-width:640px){ .page-header-row:has(.feed-degraded, .new-since-chip) .last-updated-label{display:none;} } /* A6: labels fit or drop — the refresh icon (aria-label carries the time) stays */
 /* AV.2 B8 (full-matrix sweep): every remaining under-44 touch control gets the ONE credited pattern — an
    invisible ::before hit area (no visual change). Verified none of these already uses position or ::before. */
 @media(any-pointer:coarse){

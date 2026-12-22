@@ -73,3 +73,6 @@
     background: none; border: 0; border-top: 1px solid var(--border2); color: var(--text2);
     font: 600 var(--fs-meta)/1.2 var(--font-sans); text-align: left; cursor: pointer; }
 }
+
+/* R48: a row CB's voices earned */
+.tv2-voices{margin-right:6px;padding:0 6px;border:1px solid var(--border);border-radius:var(--radius-full);font-weight:600;color:var(--text2);}

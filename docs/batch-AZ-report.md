@@ -52,3 +52,44 @@ Mock, one load with feeds answering in 0–600 ms (the other loads look the same
 - Non-browser: 154 of 155 files pass. The one failure, `src/modules/feeds-migrate/migrate.test.mjs` (Axios Markets fallback), fails the same way on untouched main 7b3e9cc.
 - Browser, full rerun after the last code change: 73 of 78 files pass. Four are the known failures (alt-governance, images-ap3, metric-images-t5, top-stories-images-s1). The fifth, `trending-sleek-w2`, sampled the Trending strip before its rows had loaded while four browser tests ran at once; it passed in the previous full run and 3 of 3 times alone, on this build and on main.
 - `type-scale-aq9` failed on untouched main too (60 px gap on desktop Energy when Latest is empty and no topics have loaded; 4–5 cells on either build). It is not on the known-failure list, so it is fixed here with one CSS selector.
+
+---
+
+# Merge point B — R48 Voices page
+
+**Are "Voices" and "Social" one system or two? Two.** *Voices* (`voices` in localStorage) is a list of people, organizations and teams with handles CB confirmed; it drives the sidebar strip, and now this page. *Social* (`DEFAULT_SOCIAL` + Customize → Social) is a separate per-category list of follow LINKS that nothing reads posts from. The only bridge is one-way: Social links are offered as suggested voices. This batch leaves both stores as they are; the page reads Voices only.
+
+**Where it lives:** More menu (phone and iPad/desktop) and `/voices`. The phone bottom bar has no free slot.
+**Which function hosts YouTube:** `api/signals.js`, new `kind=voice-youtube` (`lib/voices/handler-youtube.js`). `ls api` stays 12.
+**Switches:** NEURAL_TTS_APPROVED yes · X_API_POLLING_APPROVED **no** (no X API code exists; a test greps for it).
+
+| Part | Label | What it does |
+|---|---|---|
+| Page | MOCKED · NEEDS-DEVICE | Top now (one post per voice, news-linked first, ≤48 h) / Latest (≤7 d) / Also moving (each other voice's newest). Row: name, role chip, platform, age, post text ≤3 lines, "On the news: … · N outlets", link out. Category and platform chips, New dot, Listen. No pictures. |
+| YouTube | MOCKED · NEEDS-DEVICE | Official Atom feed, one request for all voices, 30-min cache. A channel ID is only read: from the handle itself, YouTube's own `forHandle` lookup (`YOUTUBE_API_KEY`, if set), or the channel page's canonical link. Never guessed. A failed voice is named; the others still load; a failed feed serves the last good copy, marked. |
+| X | MOCKED · NEEDS-DEVICE | "Recent posts" loads X's official embedded timeline on tap; nothing before. If X sends nothing, it says so and links out. |
+| LinkedIn / Instagram | MOCKED | Link only. |
+| Not on your radar | MOCKED | Topics in posts that no loaded story mentions, with Track. Platforms not read are named, so an empty panel never looks like "all clear". |
+| Voices worth following | MOCKED | From our own news titles and summaries: ≥3 stories, ≥2 outlets, 7 days, a role cue. Office-holders, outlets, organizations, followed and dismissed names are out. |
+| Quiet voices | MOCKED | YouTube only, 30+ days, Keep / Drop. |
+| Trending | MOCKED | 2 confirmed voices on one name within 6 h, or 1 voice + a story with ≥2 outlets. Same gates, same cap of 10. Never raises trust, leads Top now or triggers Breaking. |
+| Watcher Guru | MOCKED | Under "Needs a handle", Alt view, no handle filled in. |
+
+**Changed because of the new hard rule (no scraping of X, Instagram or LinkedIn):** the sidebar Voices strip was already fetching Instagram and LinkedIn company posts through RSSHub, a scraping proxy, and the voice finder could send one of those pages to Firecrawl. Both are removed. "Test voices" now reads "link only" for them. TikTok through RSSHub was not named in the rule and is untouched.
+
+**Limits, plainly**
+- No real channel was reached from this sandbox (youtube.com is blocked here), so no confirmed channel ID resolved and no real post has been seen. All rows above used invented voices. The Atom sample in the test is hand-written to YouTube's documented shape, not a capture.
+- YouTube titles are often all Title Case. There a phrase counts as a topic only if it is an acronym or the video description also uses it as a name, so some real topics will be missed rather than junk shown.
+- "Voices worth following" reads the short summaries feeds send, not full articles, so it will under-count.
+- The official X timeline can contain pictures. It only appears after a tap.
+
+**Also changed in B**
+- Phone Home header: with the "N new" chip showing, "Updated just now" was cut off mid-word (from merge point A). The label now drops and the refresh icon stays.
+- Consistency sweep: Voices added (410 cells). The sweep bans "N stories" text, but R56 specified exactly that for Trending topic rows, so the sweep failed now and then on main whenever such a row appeared. That one line is now allowed; the ban stands everywhere else.
+
+## Gates (merge point B)
+- Initial JS (gzip -9): **173,214 B** (A shipped at 172,967; limit 174,500). Lazy: Voices page 3,650 B js + 902 B css; Voices data and rules 7,910 B. X's widget script loads only after a tap.
+- `ls api` = 12. No env, SQL, Supabase or Vercel change. No new env var is required; the existing `YOUTUBE_API_KEY` is used if set.
+- Browser, full rerun after the last code change: 75 of 79 files pass; the four failures are the known ones.
+- Non-browser: 155 of 156 files pass; `feeds-migrate/migrate.test.mjs` fails the same way on untouched main.
+- First paint (mock): Tech first paint 202 ms, Pop Culture first paint 201 ms.

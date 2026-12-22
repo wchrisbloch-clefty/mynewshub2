@@ -99,6 +99,7 @@ export function buildDeviceReport() {
       r.slowFeeds = slowFeedsReport(W.slowFeeds || [], W.queueMsByCategory || null);
       r.trendingRejected = W.trendingRejected || [];
       r.mobileHook = W.mobileHook || null; // R49
+      r.voicesReport = W.voicesReport || null; // R48
       r.categoryTiming = W.categoryTiming || null; // R64
     } catch (e) { r.reportTruthError = String(e); }
     // AQ1: the last 20 REAL events on the More toggle/menu (+ an open-geom snapshot) — copyable even

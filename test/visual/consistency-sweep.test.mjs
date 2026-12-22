@@ -36,7 +36,7 @@ const PAGES = [
   ['PopCulture', 'popculture', null, null, true],
   ...['Shows/Movies', 'Music', 'Books', 'Comedy'].map(l => [`Pop›${l}`, 'popculture', null, l, true]),
   ['Briefing', 'briefing', null, null, false], ['Podcasts', 'podcasts', null, null, false], ['Sources', 'sources', null, null, false],
-  ['Saved', 'saved', null, null, false], ['Trending', 'trending', null, null, false], ['Radar', 'radar', null, null, false],
+  ['Saved', 'saved', null, null, false], ['Trending', 'trending', null, null, false], ['Radar', 'radar', null, null, false], ['Voices', 'voices', null, null, false],
   ['SeeAll', 'stateofplay', null, null, false],
 ];
 // [w, h, isMobile, hasTouch]
@@ -73,7 +73,9 @@ async function cell([pname, route, sub, chip, feedPage], [w, h, mobile, touch], 
     const txt = [...document.querySelectorAll('body *')]
       .filter(el => !el.closest('[class*="debug"],[class*="tv2-dbg"],.gs-debug'))
       .flatMap(el => [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent)).join(' ');
-    if (/\b\d+\s+(articles|stories|items)\b/i.test(txt)) out.push('count-text');
+    // R56 specified "N stories · M outlets · since Xh" for Trending topic rows — that exact line is allowed, nothing else is.
+    const counted = [...document.querySelectorAll('.tv2-row-ctx')].reduce((s, e) => s.replace(/\d+ stories · \d+ outlets/.exec(e.textContent)?.[0] || '\u0000', ''), txt);
+    if (/\b\d+\s+(articles|stories|items)\b/i.test(counted)) out.push('count-text');
     if (/\bMore\s*\(\d+\)/.test(txt)) out.push('more-(N)');
     if (document.querySelector('.ttp-chips')) out.push('legacy-topics-cloud');
     const rail = document.querySelector('.sidebar, .srail');
