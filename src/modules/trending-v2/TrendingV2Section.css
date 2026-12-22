@@ -60,7 +60,7 @@
 
 /* AV.2 A5 (D8): the row ⋯ is 60% (was nearly invisible at 40%) and always ≥44×44 (a ::after hit area on fine pointers). */
 .tv2-ovf { position: relative; }
-.tv2-ovf::after { content: ''; position: absolute; inset: -12px -10px; }
+.tv2-ovf::after { content: ''; position: absolute; inset: -12px -4px -12px -10px; /* R70: never past the phone's edge (it widened the page to 396 px) */ }
 
 /* R45: up to TRENDING_MAX (10) rows. Phone: first 5 + "+N more" (44px) expanding in place. Wider: all
    rows, two columns where the container is wide enough (a 340px rail stays one column). */

@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { get, subscribe, sync, radar, dismiss, keepQuiet, retry, rendered } from './store.js';
 import { CHIPS, PLATFORMS, inChip, isConfirmed, layoutPosts, profileUrl } from './model.js';
+import { ImportBox } from './ImportBox.jsx';
 import { RecentPosts } from './RecentPosts.jsx';
 import { isAlt } from '../ranking/rank.js';
 import { isNewSince, getSessionLastVisit, useSeenAfterView } from '../since/index.js';
@@ -27,12 +28,14 @@ function Post({ p }) {
     </article>
   );
 }
+// What a name-only entry is, when CB said so (never a handle)
+const KNOWN = { 'Watcher Guru': 'Crypto/markets news account' };
 function Voice({ v, children }) {
-  return <div className="vp-voice"><div className="vp-voice-main"><b>{v.name}</b><span className="vp-chip">{ROLE[v.type] || 'Person'}</span>{isAlt(v.name) && <span className="vp-chip vp-alt">Alt view</span>}</div><div className="vp-acts">{children}</div></div>;
+  return <div className="vp-voice"><div className="vp-voice-main"><b>{v.name}</b><span className="vp-chip">{KNOWN[v.name] || ROLE[v.type] || 'Person'}</span>{isAlt(v.name) && <span className="vp-chip vp-alt">Alt view</span>}</div><div className="vp-acts">{children}</div></div>;
 }
 const Sec = ({ title, note, children, ...rest }) => <section className="vp-sec" {...rest}><h2 className="section-label">{title}</h2>{note && <p className="vp-note">{note}</p>}{children}</section>;
 
-export function VoicesPage({ voices, artsByCat, seeds = [], isTracked, onTrack, onResolve, onRemove, onRadar }) {
+export function VoicesPage({ voices, artsByCat, seeds = [], isTracked, onTrack, onResolve, onImport, onRemove, onRadar }) {
   const [, bump] = useReducer(x => x + 1, 0); useEffect(() => subscribe(bump), []);
   const arts = useMemo(() => Object.values(artsByCat || {}).flat(), [artsByCat]);
   useEffect(() => { sync({ voices, arts, isTracked }); }, [voices, arts]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -42,9 +45,8 @@ export function VoicesPage({ voices, artsByCat, seeds = [], isTracked, onTrack, 
   const mine = ok.filter(v => inChip(v.category, chip));
   const posts = s.posts.filter(p => inChip(p.cat, chip) && (!plat || p.platform === plat));
   const L = layoutPosts(posts); const latest = more ? L.latest : L.latest.slice(0, LATEST_N);
-  const r = useMemo(radar, [s.posts, s.answers, voices, arts, s]); // eslint-disable-line react-hooks/exhaustive-deps
+  const r = useMemo(() => radar(arts), [s.posts, s.answers, voices, arts, s]); // eslint-disable-line react-hooks/exhaustive-deps
   const count = L.top.length + latest.length + L.also.length;
-  useEffect(() => { rendered(count, r); }, [count, r]);
   const sp = useRef([]); sp.current = [...L.top, ...latest];
   useEffect(() => registerSpeakable('module:voices', 'Voices', 'module', () => ({ title: 'Voices', max: 10, items: sp.current.slice(0, 10).map(p => ({ id: p.link, kind: 'voice', text: `${p.voice}: ${p.title}.` })) })), []);
   const on = p => (!plat || plat === p) ? mine.filter(v => v.handles[p]) : [];
@@ -52,34 +54,37 @@ export function VoicesPage({ voices, artsByCat, seeds = [], isTracked, onTrack, 
   const wait = yt > 0 && (s.status === 'idle' || s.status === 'loading') && !s.posts.length; // hold the page so nothing jumps when posts land
   const have = new Set(ok.map(v => v.id));
   const pend = voices.filter(v => !isConfirmed(v)); const pid = new Set(pend.map(v => v.id));
-  const needs = [...pend, ...seeds.filter(v => !pid.has(v.id) && !have.has(v.id))].filter(v => inChip(v.category, chip));
+  const needs = [...pend, ...seeds.filter(v => !pid.has(v.id) && !have.has(v.id))].filter(v => inChip(v.category, chip)).sort((a, b) => (KNOWN[b.name] ? 1 : 0) - (KNOWN[a.name] ? 1 : 0)); // asked for by name → first
+  const needNames = needs.map(v => v.name).join('|');
+  useEffect(() => { rendered(count, r, needNames ? needNames.split('|') : []); }, [count, r, needNames]);
   const blind = r.blind.map(p => PL[p].l);
   return (
     <div className="page voices-page">
       <header className="vp-head"><h1>Voices</h1>{count > 0 && <ListenButton target="module:voices"/>}</header>
-      <p className="vp-note" role="status">{s.status === 'loading' ? 'Reading YouTube…' : yt ? `YouTube: ${ytOk} of ${yt} voices read` : 'No YouTube voices confirmed yet'} · X on tap · LinkedIn and Instagram link only
+      <p className="vp-note" role="status">{s.status === 'loading' ? 'Reading YouTube…' : yt ? `YouTube: ${ytOk} of ${yt} voices read` : ok.length ? 'No YouTube voices yet' : 'No voices yet. Import or add one.'}{ok.length > 0 && ' · X on tap · LinkedIn and Instagram link only'}
         {(s.status === 'error' || (yt > 0 && s.status === 'ready' && ytOk < yt)) && <button type="button" className="vp-btn" onClick={retry}>Retry</button>}</p>
-      <div className="vp-chips" role="group" aria-label="Category" data-no-swipe>{CHIPS.map(([k, l]) => <button key={k} type="button" className="vp-filter" aria-pressed={chip === k} onClick={() => setChip(k)}>{l}</button>)}</div>
+      {onImport && <ImportBox voices={voices} onSave={onImport}/>}
+      <div className="vp-chips vp-chips--cat" role="group" aria-label="Category" data-no-swipe>{CHIPS.map(([k, l]) => <button key={k} type="button" className="vp-filter" aria-pressed={chip === k} onClick={() => setChip(k)}>{l}</button>)}</div>
       <div className="vp-chips" role="group" aria-label="Platform" data-no-swipe>{[PLATFORMS[1], PLATFORMS[0], PLATFORMS[2], PLATFORMS[3]].map(([k, l]) => <button key={k} type="button" className="vp-filter" aria-pressed={plat === k} onClick={() => setPlat(p => (p === k ? null : k))}>{l}</button>)}</div>
 
       {wait ? <div className="vp-wait" aria-hidden="true">{[0, 1, 2, 3, 4].map(i => <div key={i}/>)}</div> : <>
       {L.top.length > 0 && <Sec title="Top now">{L.top.map(p => <Post key={p.id} p={p}/>)}</Sec>}
       {latest.length > 0 && <Sec title="Latest">{latest.map(p => <Post key={p.id} p={p}/>)}{L.latest.length > latest.length && <button type="button" className="vp-btn" onClick={() => setMore(true)}>Show {L.latest.length - latest.length} more</button>}</Sec>}
       {L.also.length > 0 && <Sec title="Also moving">{L.also.map(p => <Post key={p.id} p={p}/>)}</Sec>}
-      {!posts.length && (!plat || plat === 'youtube') && s.status !== 'loading' && <p className="vp-note">{s.status === 'error' ? `YouTube could not be read (${s.error}).` : 'No posts loaded for this filter.'}</p>}
+      {ok.length > 0 && !posts.length && (!plat || plat === 'youtube') && s.status !== 'loading' && <p className="vp-note">{s.status === 'error' ? `YouTube could not be read (${s.error}).` : 'No posts loaded for this filter.'}</p>}
 
       {on('x').length > 0 && <Sec title={`On X (${on('x').length})`} note="Nothing loads from X until you tap.">{on('x').map(v => <Voice key={v.id} v={v}><RecentPosts url={profileUrl('x', v.handles.x)} name={v.name}/></Voice>)}</Sec>}
       {['linkedin', 'instagram'].map(p => on(p).length > 0 && <Sec key={p} title={`On ${PL[p].l} (${on(p).length})`} note="Link only.">{on(p).map(v => <Voice key={v.id} v={v}><a className="vp-btn" href={profileUrl(p, v.handles[p])} target="_blank" rel="noreferrer">Open on {PL[p].l}</a></Voice>)}</Sec>)}
 
-      <Sec title="Not on your radar" data-vp="gaps" note={`Topics your voices are on that no story here covers.${blind.length ? ` ${blind.join(', ')} not read this load.` : ''}`}>
+      <Sec title="Not on your radar" data-vp="gaps" note={!ok.length ? 'No voices yet, so nothing can be checked. Import or add one.' : `Topics your voices are on that no story here covers.${blind.length ? ` ${blind.join(', ')} not read this load.` : ''}`}>
         {r.gaps.map(g => <div key={g.key} className="vp-voice"><div className="vp-voice-main"><a className="vp-text" href={g.link} target="_blank" rel="noreferrer">{g.topic}</a><span>{g.voices.join(', ')} · {ago(g.pubDate)}</span></div><div className="vp-acts"><button type="button" className="vp-btn" onClick={() => onTrack(g.topic)}>Track</button></div></div>)}
-        {!r.gaps.length && !blind.length && s.posts.length > 0 && <p className="vp-note">Everything your voices posted is covered.</p>}
+        {!r.gaps.length && s.posts.length > 0 && <p className="vp-note">Every topic in the {s.posts.length} YouTube posts read is covered. The other platforms were not checked.</p>}
       </Sec>
       <Sec title="Voices worth following" data-vp="suggest" note="People the news keeps quoting this week. Office-holders are left out.">
         {asked.filter(n => voices.some(v => v.name === n && !isConfirmed(v))).map(n => <p key={n} className="vp-note" role="status">{n} is saved by name only. No handle confirmed yet.</p>)}
         {r.suggested.filter(x => inChip(x.category, chip)).map(x => (
           <div key={x.name} className="vp-voice vp-sug"><div className="vp-voice-main"><b>{x.name}</b><span className="vp-chip">{(CHIPS.find(c => c[0] === x.category) || [0, 'News'])[1]}</span><span>{x.roleCue}</span></div>
-            <p className="vp-note">Quoted in {x.stories} stories by {x.outlets} outlets this week</p>
+            <p className="vp-note">Quoted in {n2(x.stories, 'story', 'stories')} by {n2(x.outlets, 'outlet')} this week</p>
             <ul>{x.links.map(l => <li key={l.link}><a href={l.link} target="_blank" rel="noreferrer">{l.title}</a></li>)}</ul>
             <div className="vp-acts"><button type="button" className="vp-btn" onClick={() => { setAsked(a => [...a, x.name]); onResolve({ name: x.name, type: 'person', category: x.category }); }}>Add as voice</button><button type="button" className="vp-btn" onClick={() => dismiss(x.name)}>Not interested</button></div></div>))}
         {!r.suggested.length && <p className="vp-note">Nobody new has been quoted often enough yet.</p>}

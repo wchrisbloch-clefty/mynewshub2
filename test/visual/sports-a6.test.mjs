@@ -12,7 +12,7 @@
 // MOCKED fixtures; live ESPN logos are NEEDS-DEVICE (egress-blocked here).
 import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
 import { installRealFixtures } from './realfix.mjs';
-import { rankTrendingEntities } from '../../src/modules/trending-v2/entities.js';
+import { topicRows } from '../../src/modules/threads/topics.js'; // R66: the word-count engine is retired
 
 const BASE = (process.env.BASE || 'http://localhost:8137') + '/?debug=1';
 const iso = m => new Date(Date.now() - m * 60000).toISOString(); let n = 0;
@@ -35,7 +35,7 @@ const b = await chromium.launch();
 let fail = 0; const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) fail++; };
 
 // Trending entity stoplist (pure).
-const ents = rankTrendingEntities([
+const ents = topicRows([
   { title: 'Texans vs Cowboys Live Stream, Time, Tv Channel' }, { title: 'How To Watch Texans vs Cowboys: Time, Tv Channel, Live Stream' },
   { title: 'Texans rally late as C.J. Stroud throws three touchdowns' }, { title: 'C.J. Stroud leads Texans past Cowboys' },
 ]).map(r => r.key);

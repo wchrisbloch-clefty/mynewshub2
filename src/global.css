@@ -489,6 +489,7 @@ body:not(.dark) .pill-bar{
 .mkt-banner-move{color:var(--text2);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;}
 .home-util .page-header{font-family:var(--font-sans);}
 .home-util-actions{display:flex;align-items:center;gap:10px;}
+@media(max-width:767px){ .home-util{gap:10px;} .home-util-actions{display:contents;} .home-util-actions>:first-child{margin-left:auto;} } /* R70: no box of its own, so a late "N new" pill shifts nothing */
 .home-util-upd{margin-left:10px;}
 .hs-skel .snap-skel-line.l1{width:30%;height:11px;}
 .hs-skel .snap-skel-line.l2{width:96%;height:17px;margin-top:10px;}
@@ -528,6 +529,8 @@ body:not(.dark) .pill-bar{
 /* AQ10.2: "N new since HH:MM" — an accent freshness pill in the page header that scrolls to the
    first new row. Same ~32px height as the other status pills; accent wash signals "fresh". */
 .new-since-chip{display:inline-flex;align-items:center;gap:6px;font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:700;color:var(--accent);background:var(--accent-bg);border:1px solid var(--accent);border-radius:var(--radius-full);padding:4px 10px;line-height:1;white-space:nowrap;cursor:pointer;}
+.new-since-chip{position:relative;}
+.new-since-chip::after{content:'';position:absolute;inset:-12px 0;} /* R70: 44 px tap height, same look */
 @media(hover:hover){ .new-since-chip:hover{background:var(--accent);color:var(--on-accent);} }
 .new-since-chip:hover .new-since-dot{background:var(--on-accent);}
 .new-since-dot{width:6px;height:6px;border-radius:var(--radius-full);background:var(--accent);flex-shrink:0;}
@@ -825,6 +828,7 @@ body:not(.dark) .pill-bar{
 .sidebar-sec-action{
   background:none;border:none;color:var(--accent);cursor:pointer;
   font-size:var(--fs-label);font-weight:600;font-family:inherit;padding:0;
+  display:inline-flex;align-items:center;min-height:44px;min-width:44px;margin:-14px 0;justify-content:flex-end; /* R72: 44px target, same visual size */
 }
 .sidebar-sec-action:hover{text-decoration:underline;}
 .sidebar-sec-collapse{
@@ -3203,6 +3207,8 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .toh-why-inline{color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:0.04em;font-size:var(--fs-label);}
 /* over a photo the meta line is white; keep the why legible there (on-media), accent on surface cards. */
 .toh-card-lead .toh-why-inline{color:var(--on-media);}
+.toh-n-short{display:none;}
+@media(max-width:640px){.toh-why-long{display:none;}.toh-n-short{display:inline;}.toh-card-lead .toh-meta{white-space:normal;overflow:visible;text-overflow:clip;}} /* R70: the outlet count is never cut on a phone */
 /* A1: a no-image lead is ink on white — the why chip returns to the accent text (was white-on-white). */
 .toh-card-lead.toh-card-noimg .toh-why-inline{color:var(--accent);}
 /* G7f item 2: no-image lead — typographic (D5 style), NOT a giant watermark. Surface
@@ -3593,7 +3599,8 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
    the logo. The "Daily briefing" sub-label drops on phones (labels fit or drop); on ≤400px Refresh
    (also in the More menu) yields its slot. */
 @media(max-width:640px){ .mobile-logo-sub{display:none;} }
-@media(max-width:400px){ .mobile-refresh-btn{display:none;} .mobile-actions{gap:4px;} }
+@media(max-width:440px){ .mobile-refresh-btn{display:none;} .mobile-actions{gap:4px;} } /* R70: at 402–440 px (iPhone Pro / Pro Max) the header was up to 23 px wider than the screen */
+@media(max-width:380px){ .mobile-wx-chip .wx-city:nth-child(2){display:none;} } /* both cities are in the weather sheet */
 @media(max-width:380px){ .mobile-actions{gap:2px;} }
 .gn-card-img:empty{display:none;} /* AV.2 A6 (D9-2): a grid card with no real image collapses its slot */
 /* AV.2 A6: the page header now shows on phones too — its "N sources unavailable" status pill stays a
@@ -3627,12 +3634,12 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .home-scores-head .listen-icon{margin:-4px 0 -12px;}
 .wxs-head .listen-btn{margin-left:auto;}
 /* R49 H1: phone "Today" strip — fixed height from first paint (CLS 0), text only. */
-.today-strip{display:flex;gap:6px;height:80px;margin:0 0 var(--s2);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;}
+.today-strip{display:flex;gap:6px;height:72px;margin:0 0 var(--s2);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;}
 .today-strip::-webkit-scrollbar{display:none;}
-.today-ring{flex:0 0 60px;height:80px;padding:4px 0 0;display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;color:var(--text2);font-family:var(--font-sans);cursor:pointer;}
+.today-ring{flex:0 0 56px;height:72px;padding:4px 0 0;display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;color:var(--text2);font-family:var(--font-sans);cursor:pointer;}
 .today-glyph{width:44px;height:44px;box-sizing:border-box;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:var(--fs-body);font-weight:700;color:var(--text3);}
 .today-ring[data-unread="1"] .today-glyph{border-color:var(--ring);color:var(--ring);border-width:3px;}
-.today-name{max-width:60px;font-size:var(--fs-meta);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.today-name{max-width:56px;font-size:var(--fs-eyebrow);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .today-ring:focus-visible .today-glyph{outline:2px solid var(--accent);outline-offset:2px;}
 /* R49 H2: the last-seen boundary. */
 .caught-up{padding:var(--s3) 0;border-top:1px solid var(--border);}

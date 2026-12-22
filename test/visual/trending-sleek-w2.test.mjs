@@ -14,7 +14,9 @@ async function go(route, w = 1366) {
   await installRealFixtures(p, { distinctImages: true });
   await p.goto(BASE, { waitUntil: 'domcontentloaded' });
   if (route !== 'general') await p.evaluate(r => window.__nav && window.__nav(r), route).catch(() => {});
-  await p.waitForTimeout(1600);
+  // R72: wait for the state the assertions read (Trending computed for THIS page, and unchanged for 600 ms),
+  // not a fixed 1.6 s — under load the page was still filling in when it was measured.
+  await p.waitForFunction(r => { const d = window.__dbg || {}, t = d.trendingRendered; if (!t || (d.__pageOf || {}).trendingRendered !== r) return false; const k = `${(t.rows || []).length}|${document.querySelectorAll('.tv2, .trend-ent').length}|${document.querySelectorAll('.tv2-row, .trend-ent-row').length}`; if (window.__k !== k) { window.__k = k; window.__kAt = performance.now(); return false; } return performance.now() - window.__kAt > 600; }, route, { timeout: 20000, polling: 100 }).catch(() => {});
   const r = await p.evaluate(() => {
     const scopes = [...document.querySelectorAll('.tv2, .trend-ent')];
     let stars = 0, ovf = [], badOvf = 0, maxRowH = 0;

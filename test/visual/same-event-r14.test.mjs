@@ -30,7 +30,8 @@ ok(!['tr', 'ken', 'oped'].some(x => grp('nv1').keys.includes(x)), 'Kennedy trans
 ok(grp('tr').keys.length === 1, 'the transcript joins nothing');
 ok(!grp('ep').keys.includes('scott'), 'Tim Scott "I can only speculate..." not merged into the Epstein story (no lone name word)');
 const allVia = g.flatMap(x => x.links.map(l => l.via));
-ok(allVia.length > 0 && allVia.every(v => /^(words:[a-z]+\+[a-z]+|entity:[a-z]+\+event:[a-z-]+|entity:[a-z]+\+word:[a-z]+|url:same\+member)$/.test(v)), `every via is a pair, never a lone topic:/name word (${allVia.join(' | ')})`);
+// R67: entity+one word is no longer a merge; a canonical event key and an identical quote are.
+ok(allVia.length > 0 && allVia.every(v => /^(words:[a-z-]+(\+[a-z]+){1,2}(\+entity:[a-z]+)?|entity:[a-z]+\+event:[a-z-]+|key:event\+[a-z-]+|quote:[a-z0-9*-]+|url:same\+member)$/.test(v)), `every via is a pair, never a lone topic:/name word (${allVia.join(' | ')})`);
 // identical member URL links even with different titles
 const u = mergeSameEvent([{ key: 'a', title: 'Alpha headline one', pubDate: iso(1), members: [{ link: 'https://same' }] }, { key: 'b', title: 'Different words entirely here', pubDate: iso(2), members: [{ link: 'https://same' }] }]);
 ok(u.length === 1 && u[0].links[0].via === 'url:same+member', 'identical member URL → one story');

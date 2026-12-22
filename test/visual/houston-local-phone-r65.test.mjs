@@ -8,7 +8,7 @@ const b = await chromium.launch();
 async function probe(w, h, houston = true) {
   const ctx = await b.newContext({ viewport: { width: w, height: h }, hasTouch: w < 1024, isMobile: w < 768 });
   await installRealFixtures(ctx, { distinctImages: true, houston });
-  await ctx.route(/img\.example\.com/, r => r.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=', 'base64') }));
+  await ctx.route(/img\.example\.com/, r => r.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect width="480" height="270" fill="#456"/></svg>' }));
   const p = await ctx.newPage();
   await p.addInitScript(() => { window.__cls = 0; try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; }).observe({ type: 'layout-shift', buffered: true }); } catch {} });
   await p.goto(BASE, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(5000);

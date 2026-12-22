@@ -1,6 +1,7 @@
 // R2 — Top Stories topic spread + same-event merge (booth live report Dec 20: all six Top Stories were
 // Capitol Hill, and three of them were angles of ONE event — the Lutnick Senate Banking hearing).
 import { entityTokens as entityTokensRaw } from '../clustering/entity.js';
+import { drain } from '../perf/sliced.js'; // R68
 // R59: the merge pass is O(n²) over pair checks, and every check recomputed the same per-TITLE features
 // (content words, subject names, capitalised runs, entities, event classes) with regexes — on a 200-row
 // live pool that was ~0.7 s on desktop (≈1.6 s on iPad), long enough to block the first "More" tap.
@@ -61,15 +62,14 @@ for (const [cls, ws] of Object.entries({
   'export-controls': 'export exports control controls restrict restricts restricted restriction restrictions crackdown crackdowns curb curbs', // R53: one event, many words
   veto: 'veto vetoe vetoed', sanctions: 'sanction sanctions', tariffs: 'tariff tariffs', indictment: 'indicted indictment charged arraigned',
   shutdown: 'shutdown', impeachment: 'impeach impeachment impeached', subpoena: 'subpoena subpoenaed', resignation: 'resign resigns resigned resignation',
-  strike: 'strike strikes airstrike airstrikes', ceasefire: 'ceasefire truce',
+  strike: 'strike strikes airstrike airstrikes attack attacks attacked', protest: 'protest protests protester protesters', conviction: 'convicted convict convicts conviction guilty sentenced verdict', meeting: 'meet meets meeting meetings', ceasefire: 'ceasefire truce', 'box-office': 'boxoffice',
 })) for (const w of ws.split(' ')) EVENT_CLASS[w] = cls;
-const TOPIC_LINK_CLASSES = new Set(['export-controls', 'shutdown', 'impeachment', 'veto']); // R53
 const eventClasses = t => memo('ev', t, eventClassesRaw);
-const eventClassesRaw = t => new Set((String(t || '').toLowerCase().match(/[a-z]+/g) || []).map(w => EVENT_CLASS[w] || EVENT_CLASS[stem(w)]).filter(Boolean));
+const eventClassesRaw = t => new Set((String(t || '').toLowerCase().replace(/\bbox office\b/g, 'boxoffice').match(/[a-z]+/g) || []).map(w => EVENT_CLASS[w] || EVENT_CLASS[stem(w)]).filter(Boolean));
 import { isSourceMaterial } from '../clustering/entity.js';
 import { isEvergreen } from '../evergreen/index.js'; // R41
 const OPINION_TITLE = /\b(needs to go|must go|op-ed|opinion|column|editorial|letters?:)\b|[|｜]\s*[A-Z][\p{L}.'’-]+(?:\s+[A-Z][\p{L}.'’-]+){1,3}\s*$/u;
-const sideOf = t => isSourceMaterial(t) || OPINION_TITLE.test(String(t || ''));
+const sideOf = t => memo('side', t, x => isSourceMaterial(x) || OPINION_TITLE.test(String(x || '')));
 // R22: generic words never make a pair (live false merges rested on face+action, police+shot, student+
 // school, killed+before, star+during, chip+stock, stock+market, name+change …). Plus, per feed, the top 3%
 // most frequent content words (document frequency across the current rows) are treated as generic.
@@ -90,11 +90,13 @@ export const GENERIC_WORDS = new Set(('face action month police shot killed kill
   // chip-export bill was split into 4 clusters; chip+stock stays blocked by 'stock'.)
   + 'longtime former latest major last big help helps helped helping want wants wanted spark sparks sparked fight fights '
   // R57: 'account' alone is not evidence (live: Trump accounts vs a bank account)
-  + 'account accounts').split(' ').map(stem));
+  + 'account accounts '
+  // R67: live weak links (winter+threaten, sell+stake, here+think, …+policy, …+china, openai+model, roblox+child)
+  + 'here think your policy china sell sells stake stakes winter threaten threatens model models child children say year week report').split(' ').map(stem));
 // R57: a pronoun / determiner is NEVER an entity (live: entity:this+word:account).
 const PRONOUN_RE = /^(this|that|these|those|here|there|what|who|whom|whose|how|why|when|where|which|it|its|one|ones|they|them|their|we|our|you|your|he|she|his|her|i|my|me)$/;
 // R53: a PLACE name is never the linking entity on its own (Venezuela + one verb is not one event).
-const PLACE_RE = /^(venezuela|china|russia|ukraine|iran|israel|gaza|mexico|canada|cuba|india|japan|taiwan|korea|syria|iraq|yemen|lebanon|egypt|turkey|germany|france|britain|england|spain|italy|brazil|argentina|colombia|chile|peru|panama|greenland|texas|florida|california|ohio|georgia|virginia|houston|dallas|austin|chicago|york|london|paris|beijing|moscow|washington|europe|africa|asia|america)$/;
+export const PLACE_RE = /^(venezuela|china|russia|ukraine|iran|israel|gaza|mexico|canada|cuba|india|japan|taiwan|korea|syria|iraq|yemen|lebanon|egypt|turkey|germany|france|britain|england|spain|italy|brazil|argentina|colombia|chile|peru|panama|greenland|texas|florida|california|ohio|georgia|virginia|houston|dallas|austin|chicago|york|london|paris|beijing|moscow|washington|europe|africa|asia|america)$/;
 // R29: capitalised COMMON nouns are never an "entity" (live: democrats, brands, assets, futures,
 // companies, earnings, stock, units, former …). A token is a proper NAME only if it isn't generic/
 // frequent AND it is never written lower-case in either title AND it is capitalised MID-sentence in a
@@ -115,7 +117,7 @@ export function properName(ent, a, b, frequent) {
   return midSentence(a) || midSentence(b) || inRun(a) || inRun(b) || KNOWN_NAMES.has(e);
 }
 // names known to be names whatever the casing (companies the feed writes in Title Case headlines)
-const KNOWN_NAMES = new Set('nvidia openai anthropic lutnick dunesday kerch newsom valli spacex alphabet google microsoft apple amazon meta tesla'.split(' '));
+const KNOWN_NAMES = new Set('nvidia openai anthropic lutnick dunesday kerch newsom valli spacex alphabet google microsoft apple amazon meta tesla roblox snapchat shopify maradona hegseth'.split(' '));
 // R29 (Valli): a 'Watch:' / look-back / video item about a person links to that person's news event when
 // the SAME full name (≥2 capitalised words) is in both titles (24 h window via mergeSameEvent's hours).
 const LOOKBACK_RE = /^\s*(watch|video|photos|in photos|look back|from the archives|from our archives|listen|throwback)\b|\ba look back\b|\blook(?:ing)? back at\b|\bin photos\b|\bthrowback\b/i; // R41: archives / listen / throwback too
@@ -124,8 +126,9 @@ function sharedFullName(a, b) {
   for (const r of ra) { const ws = r.split(/\s+/); for (let i = 0; i + 1 < ws.length; i++) { const pair = ws[i] + ' ' + ws[i + 1]; if (!GENERIC_WORDS.has(stem(ws[i])) && !GENERIC_WORDS.has(stem(ws[i + 1])) && !/^(a|the|watch|look)$/.test(ws[i]) && rb.includes(pair)) return pair; } }
   return null;
 }
-export function frequentWordsByEvent(rows, { hours = 6, share = 0.03 } = {}) {
-  const pre = mergeSameEvent(rows, { hours, frequent: new Set() });
+export function frequentWordsByEvent(rows, opts) { return drain(frequentWordsByEventGen(rows, opts)); }
+function* frequentWordsByEventGen(rows, { hours = 6, share = 0.03 } = {}) {
+  const pre = yield* mergeSameEventGen(rows, { hours, frequent: new Set() });
   const groups = [...((pre && pre.kept) || []).map(g => g.rows || [g]), ...(((pre && pre.collapsed) || []).filter(g => g && g.rows).map(g => g.rows))];
   const df = new Map();
   for (const g of groups) { const ws = new Set(); for (const r of g) for (const w of contentWords(r && r.title)) ws.add(w); for (const w of ws) df.set(w, (df.get(w) || 0) + 1); }
@@ -158,7 +161,7 @@ const HUB_RE = /^(ap|ap news|associated press|reuters|google news)\b/i;
 // R35: demonyms and capitalised common nouns are never link evidence (americans+season, ukrainian+strike,
 // entity:power, entity:americans). Subject names = capitalised tokens that are neither (sentence case: any
 // position; Title Case can't tell names apart, so none) — plus tokens with internal caps/& (AT&T, OpenAI).
-const DEMONYM_RE = /^(american|americans|ukrainian|ukrainians|russian|russians|chinese|israeli|israelis|palestinian|palestinians|british|briton|britons|european|europeans|iranian|iranians|indian|indians|mexican|mexicans|canadian|canadians|german|germans|french|japanese|korean|koreans|saudi|saudis|syrian|syrians|venezuelan|venezuelans|cuban|cubans|turkish|african|africans|asian|asians|latino|latinos|arab|arabs|kurdish|afghan|afghans|polish|italian|italians|spanish|greek|swiss|dutch|irish|scottish|welsh|australian|australians)$/;
+export const DEMONYM_RE = /^(american|americans|ukrainian|ukrainians|russian|russians|chinese|israeli|israelis|palestinian|palestinians|british|briton|britons|european|europeans|iranian|iranians|indian|indians|mexican|mexicans|canadian|canadians|german|germans|french|japanese|korean|koreans|saudi|saudis|syrian|syrians|venezuelan|venezuelans|cuban|cubans|turkish|african|africans|asian|asians|latino|latinos|arab|arabs|kurdish|afghan|afghans|polish|italian|italians|spanish|greek|swiss|dutch|irish|scottish|welsh|australian|australians)$/;
 const COMMON_ENTITY = new Set('power project energy grid service customer firm access high clean data market trade tariff season holiday strike city state plan deal report rule rules sector industry company group people world nation country region'.split(' ').map(stem));
 function subjectNames(title) { return memo('subj', title, subjectNamesRaw); }
 function subjectNamesRaw(title) {
@@ -182,14 +185,36 @@ function subjectNamesRaw(title) {
   });
   return out;
 }
-export function linkVia(a, b, { frequent = null } = {}) {
+// R67 (c): an identical quoted phrase of ≥4 words in both titles is one event ("Get your a** up here").
+const NOT_A_NAME = /\b(white house|new york|new jersey|united states|united kingdom|wall street|prime minister|middle east|south korea|north korea|los angeles|san francisco|trump|biden|vance|musk|putin|christmas|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/;
+const RELATION_WORDS = new Set(['model', 'child'].map(stem));
+const quotesOf = t => memo('q', t, quotesRaw);
+function quotesRaw(title) {
+  const t = String(title || '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+  const out = new Set();
+  for (const re of [/"([^"]+)"/g, /(?:^|[\s(:])'(.+?)'(?=$|[\s.,;:!?)])/g]) for (const m of t.matchAll(re)) {
+    const ws = m[1].toLowerCase().replace(/[^a-z0-9* ]+/g, '').trim().split(/\s+/);
+    if (ws.length >= 4) out.add(ws.join(' '));
+  }
+  return out;
+}
+// R67 (d): the same CANONICAL EVENT KEY. One registry line per event that outlets describe in different
+// words; every pattern must match. (Was `topic:<class>+word:<any word>`, which linked on "policy"/"china".)
+const EVENT_KEYS = [
+  { id: 'chip-export-bill', all: [/\b(chips?|semiconductors?|nvidia|a\.?i\.?|export[- ]controls?)(?!\w)/i, /\b(congress|senate|house|lawmakers|bill|legislation)\b/i, /\b(exports?|crackdown|curbs?|restrict\w*)\b|\bkeep\b.*\bout of\b/i, /\b(pass\w*|approv\w*|targets?|tighten\w*|sends?|clears?|crackdown)\b/i] },
+  { id: 'cdc-measles-plan', all: [/\bCDC\b/, /\bmeasles\b/i, /\b(plans?|strategy|roadmap|elimination)\b/i] },
+];
+const eventKeyOf = t => memo('ek', t, x => (EVENT_KEYS.find(k => k.all.every(re => re.test(String(x || '')))) || {}).id || null);
+export function linkVia(a, b, { frequent = null, related = false } = {}) {
   const ua = new Set((a.members || []).map(m => m && m.link).filter(Boolean));
   if ((b.members || []).some(m => m && m.link && ua.has(m.link))) return { entity: null, via: 'url:same+member' };
   if ((LOOKBACK_RE.test(a.title || '') || LOOKBACK_RE.test(b.title || '')) && !(LOOKBACK_RE.test(a.title || '') && LOOKBACK_RE.test(b.title || ''))) {
     const nm = sharedFullName(a.title, b.title) || sharedFullName(b.title, a.title);
     if (nm) return { entity: nm, via: `person:${nm.replace(/\s+/g, '-')}+lookback` };
   }
+  { const qa = quotesOf(a.title); if (qa.size) for (const q of quotesOf(b.title)) if (qa.has(q)) return { entity: null, via: `quote:${q.replace(/\s+/g, '-').slice(0, 40)}` }; }
   if (sideOf(a.title) || sideOf(b.title)) return null;
+  { const ka = eventKeyOf(a.title); if (ka && ka === eventKeyOf(b.title)) return { entity: null, via: `key:event+${ka}` }; }
   // R22 (c): no cross-lane link (sports / news / business / culture) unless a hub/wire source bridges them
   if (a.cat && b.cat && laneOfCat(a.cat) !== laneOfCat(b.cat) && !HUB_RE.test(String(a.source || '')) && !HUB_RE.test(String(b.source || ''))) return null;
   const wa = contentWords(a.title), wb = contentWords(b.title);
@@ -212,21 +237,20 @@ export function linkVia(a, b, { frequent = null } = {}) {
   // R35 (b): words alone link on REAL shared evidence — ≥3 shared content stems incl. ≥2 distinctive, or
   // 2 distinctive stems that make up ≥half of the shorter title's distinctive words. Two common words
   // shared by two different stories (firms+access, vows+against, crude+high, clean+energy) are not enough.
-  if (sharedNG.length >= 2 && sharedAll.length >= 3) return { entity: ent, via: `words:${sharedAll.slice(0, 3).join('+')}` };
+  if (sharedNG.length >= 2 && sharedAll.length >= 3) return { entity: ent, via: `words:${sharedNG.slice(0, 3).join('+')}` };
   if (sharedNG.length >= 2 && ratio >= 0.5) return { entity: ent, via: `words:${sharedNG[0]}+${sharedNG[1]}` };
+  if (ent && sharedNG.length >= 2) return { entity: ent, via: `words:${sharedNG.slice(0, 2).join('+')}+entity:${ent}` }; // R67 (b): two real words AND a name
+  { const nm = sharedNG.length && !NOT_A_NAME.test(sharedFullName(a.title, b.title) || 'white house') && sharedFullName(a.title, b.title); // R67 (b): a full name (≥2 words) + a real word
+    const w = nm && sharedNG.find(x => !nm.split(' ').map(stem).includes(x)); if (w) return { entity: nm, via: `words:${nm.replace(/\s+/g, '-')}+${w}` }; }
   if (ent) { const ca = eventClasses(a.title), cb = eventClasses(b.title); const cls = [...ca].find(c => cb.has(c)); if (cls) return { entity: ent, via: `entity:${ent}+event:${cls}` }; }
-  // R53: a LEGISLATIVE-ACTION event (export controls, shutdown, impeachment, veto) in both titles + ≥1 shared
-  // distinctive word is one event — outlets describe it in different words ("chip crackdown" / "export
-  // restrictions on A.I. chips" / "export-control bill"). Scoped to these classes on purpose.
-  { const ca = eventClasses(a.title), cb = eventClasses(b.title); const cls = [...ca].find(c => cb.has(c) && TOPIC_LINK_CLASSES.has(c));
-    const evw = w => EVENT_CLASS[w] === cls;
-    const w1 = cls && sharedNG.find(w => !evw(w));
-    if (cls && w1) return { entity: ent, via: `topic:${cls}+word:${w1}` }; }
-  // R22 (d): a shared named entity counts as one of the two
-  { const w2 = sharedW.find(w => w !== stem(ent || '') && w !== ent); if (ent && w2) return { entity: ent, via: `entity:${ent}+word:${w2}` }; } // R29: the word can't be the entity again (brands+brand)
+  // R67: one shared entity + one shared WORD is a relation, not an event (→ the thread layer's "+N related").
+  // `model` / `child` are too generic to MERGE on, but beside a shared company name they do mark a related
+  // angle (OpenAI models; the two Roblox child-safety suits). A head of state relates to everything → never.
+  if (related && ent && !NOT_A_NAME.test(ent)) { const w2 = [...wa].find(w => wb.has(w) && w !== stem(ent) && w !== ent && (rare(w) || RELATION_WORDS.has(w))); if (w2) return { entity: ent, via: `entity:${ent}+word:${w2}`, related: true }; }
   return null;
 }
-export function mergeSameEvent(rowsIn, { hours = 6, frequent: freqIn = null } = {}) {
+export function mergeSameEvent(rowsIn, opts) { return drain(mergeSameEventGen(rowsIn, opts)); }
+export function* mergeSameEventGen(rowsIn, { hours = 6, frequent: freqIn = null } = {}) {
   // R41: news rows first (stable), so a group's LEAD is never an archive / look-back piece
   const rows = [...(rowsIn || [])].filter(r => !isEvergreen(r && r.title)).concat((rowsIn || []).filter(r => isEvergreen(r && r.title)));
   const n = rows.length;
@@ -240,11 +264,20 @@ export function mergeSameEvent(rowsIn, { hours = 6, frequent: freqIn = null } = 
   // aren't 'common'); a small row set can't tell the two apart, so it is skipped under 40 rows.
   // R53: frequency is counted per EVENT — a first pass with no frequency filter groups the pool, then each
   // word counts once per event (a story covered by 30 outlets no longer makes its own words "generic").
-  const frequent = freqIn || (n >= 40 ? frequentWordsByEvent(rowsIn, { hours }) : null);
+  const frequent = freqIn || (n >= 40 ? yield* frequentWordsByEventGen(rowsIn, { hours }) : null);
   const pair = new Map(); const key = (i, j) => i < j ? `${i}|${j}` : `${j}|${i}`;
-  const lk = (i, j) => { const k = key(i, j); if (!pair.has(k)) { const within = !(Number.isFinite(ts[i]) && Number.isFinite(ts[j]) && Math.abs(ts[i] - ts[j]) > hours * 3600e3); pair.set(k, within ? linkVia(rows[i], rows[j], { frequent }) : null); } return pair.get(k); };
+  const lk = (i, j) => { if (!near[i].has(j)) return null; const k = key(i, j); if (!pair.has(k)) { const within = !(Number.isFinite(ts[i]) && Number.isFinite(ts[j]) && Math.abs(ts[i] - ts[j]) > hours * 3600e3); pair.set(k, within ? linkVia(rows[i], rows[j], { frequent }) : null); } return pair.get(k); };
+  // R68: a pair can only link if it shares a word, a name, a member link, a quote or an event key — so only
+  // those pairs are ever checked. Same result as the full O(n²) scan.
+  const IX = new Map(); const near = rows.map(() => new Set());
+  for (let i = 0; i < n; i++) { const r = rows[i]; if (i % 40 === 39) yield;
+    const t = r.title || ''; const ks = new Set([...contentWords(t), ...[...entityTokens(t)].map(e => 'e' + e), ...capRuns(t).flatMap(x => x.split(/\s+/).map(w => 'c' + w)), ...[...quotesOf(t)].map(q => 'q' + q), ...(r.members || []).map(m => m && m.link).filter(Boolean)]);
+    if (eventKeyOf(t)) ks.add('k' + eventKeyOf(t));
+    for (const k of ks) { const l = IX.get(k); if (!l) { IX.set(k, [i]); continue; } for (const j of l) { near[i].add(j); near[j].add(i); } l.push(i); }
+  }
   const groupsL = []; // [{lead, members:[idx]}]
   for (let i = 0; i < n; i++) {
+    if (i % 8 === 7) yield;
     let joined = null;
     for (const g of groupsL) {
       const viaLead = lk(g.lead, i);
@@ -257,7 +290,7 @@ export function mergeSameEvent(rowsIn, { hours = 6, frequent: freqIn = null } = 
   // ≥2 of its (now complete) members is the same event (live: "US House unanimously passes export-control
   // bill…" linked 4 of the 6 chip-export rows but not the lead, and became a 2nd cluster). Same ≥2 rule.
   for (let gi = groupsL.length - 1; gi > 0; gi--) {
-    const g = groupsL[gi];
+    const g = groupsL[gi]; if (gi % 8 === 7) yield;
     for (let hi = 0; hi < gi; hi++) {
       const h = groupsL[hi]; if (!h.members.length) continue;
       const hits = h.members.filter(m => lk(m, g.lead));
@@ -268,10 +301,11 @@ export function mergeSameEvent(rowsIn, { hours = 6, frequent: freqIn = null } = 
       }
     }
   }
+  yield; const at = new Map(rows.map((r, i) => [r, i]));
   const groups = new Map();
   rows.forEach((r, i) => { const g = find(i); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); });
   return [...groups.values()].map(rs => {
-    const idx = new Set(rs.map(r => rows.indexOf(r)));
+    const idx = new Set(rs.map(r => at.get(r)));
     const lk = links.filter(l => idx.has(l.i) && idx.has(l.j)).map(l => ({ a: (rows[l.i].title || '').slice(0, 90), b: (rows[l.j].title || '').slice(0, 90), entity: l.entity, via: l.via }));
     return { keys: rs.map(r => r.key), rows: rs, members: rs.flatMap(r => r.members || []), links: lk };
   });

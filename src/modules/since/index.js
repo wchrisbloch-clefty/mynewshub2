@@ -21,7 +21,18 @@ export const sinceLabel = (lv = sessionLastVisit) => new Date(lv).toLocaleTimeSt
 export function getSessionLastVisit() { return sessionLastVisit; }
 export const SEEN_MS = 1500;
 export function isNewSince(ts, lastVisit) { const t = new Date(ts).getTime(); return !!lastVisit && Number.isFinite(t) && t > lastVisit; }
-export function pillLabel(count, label) { return count > 0 ? `↑ ${count} new since ${label}` : ''; }
+// R70: a number is only useful while it is small and recent. Above 99 it reads "99+"; once the last visit is
+// more than 12 h old the pill says WHEN instead of how many ("New since yesterday"). Storage keeps the count.
+export const capCount = n => (n > 99 ? '99+' : String(n));
+export function sinceText(lv, now = Date.now()) {
+  if (!lv || now - lv < 12 * 3600e3) return '';
+  const d = new Date(lv), day0 = x => new Date(x).setHours(0, 0, 0, 0), days = Math.round((day0(now) - day0(lv)) / 864e5);
+  if (days <= 0) return 'New since this morning';
+  if (days === 1) return d.getHours() >= 18 ? 'New since last night' : 'New since yesterday';
+  return `New since ${days < 7 ? d.toLocaleDateString([], { weekday: 'long' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+}
+export function pillLabel(count, label, lv = 0, now = Date.now()) { return count > 0 ? (sinceText(lv, now) ? `↑ ${sinceText(lv, now)}` : `↑ ${capCount(count)} new since ${label}`) : ''; }
+export function pillShort(count, lv = 0, now = Date.now()) { return count > 0 ? `↑ ${sinceText(lv, now) || `${capCount(count)} new`}` : ''; }
 
 // → [ref, seen]. `active` = the row is new since the last visit. No IntersectionObserver → never clears
 // (the dot simply stays, nothing breaks).

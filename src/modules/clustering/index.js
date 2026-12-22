@@ -23,6 +23,8 @@ import { strongEntityMatch, entityTokens, topicTokens, isSourceMaterial } from '
 import { contentClass } from '../opinion/index.js'; // R14 (b) // ADD-7.1: entity+event clustering (Buffett ×5 → ×1)
 import { clusterBreadth } from '../importance/index.js'; // R15: one breadth function
 import { isEvergreen } from '../evergreen/index.js'; // R41
+import { memo1 } from './memo.js'; // R68
+import { drain } from '../perf/sliced.js';
 
 // X5.5b — event-noun lexicon + casualty extraction for the hard-news SECOND-PASS merge. Concrete
 // disaster/violence nouns only (no "fire"/"strike" — too polysemous), and the pass is gated to
@@ -31,7 +33,7 @@ import { isEvergreen } from '../evergreen/index.js'; // R41
 const EVENT_NOUN = /\b(explosions?|blasts?|crash(?:es)?|shootings?|attacks?|earthquakes?|collapses?|wildfires?|derailments?)\b/i;
 const SOFT_CLUSTER_CAT = new Set(['sports', 'popculture', 'comedy', 'entertainment', 'lifestyle', 'music']);
 const CASUALTY_RE = /([\d][\d,]*)\s+(?:dead|killed|injured|wounded|missing)|(?:kill\w*|injur\w+|wound\w*)\s+(?:(?:more than|over|at least|about|nearly)\s+)?([\d][\d,]*)/gi;
-function placeTokens(title) { const o = new Set(); for (const t of entityTokens(title)) o.add(t.length > 4 ? t.replace(/[sn]$/, '') : t); return o; }
+const placeTokens = memo1((title) => { const o = new Set(); for (const t of entityTokens(title)) o.add(t.length > 4 ? t.replace(/[sn]$/, '') : t); return o; });
 function sharesToken(a, b) { for (const x of a) if (x.length > 2 && b.has(x)) return true; return false; }
 function casualtyNums(title) { const o = new Set(); let m; CASUALTY_RE.lastIndex = 0; while ((m = CASUALTY_RE.exec(title || ''))) o.add((m[1] || m[2]).replace(/,/g, '')); return o; }
 
@@ -63,47 +65,53 @@ function tierRank(a) { return tierRankOf(a && (a._tier || a.tier), 2); }
 // newest-first) — annotated with _clusterSize and up to 5 _clusterSources.
 // Title → set of word bigrams (words >2 chars, punctuation stripped). Module-level so
 // the same similarity primitive powers clusterStories AND the cross-list sameStory test.
-function bigrams(str) {
+const bigrams = memo1((str) => {
   const words = (str || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(w => w.length > 2);
   const bg = new Set();
   for (let i = 0; i < words.length - 1; i++) bg.add(words[i] + '_' + words[i + 1]);
   return bg;
-}
+});
 function jaccard(a, b) {
   if (!a.size || !b.size) return 0;
+  if (a.size > b.size) { const t = a; a = b; b = t; }
   let inter = 0;
   for (const k of a) if (b.has(k)) inter++;
   return inter / (a.size + b.size - inter);
 }
 
-export function clusterStories(articles) {
+// R68: the work is a generator so a big pool can be clustered in slices (`yield` = a safe pause point).
+export function clusterStories(articles) { return drain(clusterStoriesGen(articles)); }
+export function* clusterStoriesGen(articles) {
   const sixHoursMs = 6 * 60 * 60 * 1000;
   const clustered = new Set();
   const result = [];
 
   // AV.2 J1b: bigrams + timestamps computed once per article (were recomputed for every pair), so the
   // cross-category Top Stories pool can be clustered without long frames.
+  for (let i = 0; i < articles.length; i++) { const t = articles[i] && articles[i].title; bigrams(t); if (t) { entityTokens(t); topicTokens(t); } if (i % 40 === 39) yield; } // warm the per-title memos
   const BG = articles.map(x => bigrams(x && x.title));
   const KEYS = new Array(articles.length);
   const TS = articles.map(x => new Date(x && x.pubDate).getTime());
   const LANE = articles.map(x => laneGroup(x && x.cat));
   const CROSS = articles.map(x => isCrossLaneSource(x && x.source, x && x.title) ? 1 : 0); // R16
   // R14 (b): transcripts / Sunday-show pages / opinion are a separate kind — never in a news cluster.
+  yield;
   const SIDE = articles.map(x => (x && (isSourceMaterial(x.title) || contentClass(x) === 'opinion')) ? 1 : 0);
   // Candidate index: a pair can only match if it shares a title bigram (jaccard ≥0.28 needs ≥1), a
   // named-entity token or a topic token (every strongEntityMatch rule needs one) — so comparing only
   // those pairs gives the SAME clusters as the full O(n²) scan, far faster on a cross-category pool.
   const IDX = new Map();
-  articles.forEach((x, i) => {
+  for (let i = 0; i < articles.length; i++) { const x = articles[i]; if (i % 60 === 59) yield;
     const t = x && x.title;
     const keys = new Set();
     for (const g of BG[i]) keys.add('b' + g);
     if (t) { for (const e of entityTokens(t)) keys.add('e' + e); for (const e of topicTokens(t)) keys.add('t' + e); }
     for (const k of keys) { let l = IDX.get(k); if (!l) IDX.set(k, l = []); l.push(i); }
     KEYS[i] = keys;
-  });
+  }
   for (let i = 0; i < articles.length; i++) {
     if (clustered.has(i)) continue;
+    if (i % 15 === 14) yield;
     const a = articles[i];
     const bgA = BG[i];
     const cluster = [a];
@@ -150,7 +158,7 @@ export function clusterStories(articles) {
       _clusterMembers: cluster, // every article in the cluster — powers Full Coverage
     });
   }
-  return mergeEventClusters(result);
+  return yield* mergeEventClusters(result);
 }
 
 // X5.5b — SECOND PASS for hard news: the first pass (bigram / strongEntityMatch) under-clusters a
@@ -159,7 +167,7 @@ export function clusterStories(articles) {
 // proper-noun token AND both name an event noun (explosion, blast, crash, …) — OR they cite the same
 // casualty number. Gated to hard-news categories so a "Wake Forest fires its coach" never merges.
 // Union–find keeps it transitive (t1↔t3 via place+event, t1↔t2 via casualty → one cluster of 4).
-function mergeEventClusters(reps) {
+function* mergeEventClusters(reps) {
   const H3 = 3 * 3600e3;
   const n = reps.length;
   if (n < 2) return reps;
@@ -173,6 +181,7 @@ function mergeEventClusters(reps) {
   const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
   for (let i = 0; i < n; i++) {
     if (!hard[i]) continue;
+    if (i % 20 === 19) yield;
     for (let j = i + 1; j < n; j++) {
       if (!hard[j]) continue;
       if (Number.isFinite(ts[i]) && Number.isFinite(ts[j]) && Math.abs(ts[i] - ts[j]) > H3) continue;
@@ -203,6 +212,7 @@ function mergeEventClusters(reps) {
 // Decode HTML entities (numeric + named) so titles/topics never render raw
 // &#8217; / &quot; / &#8230; etc. Safe on already-decoded strings.
 function decodeEntitiesOnce(str) {
+  if (str.indexOf('&') < 0) return str; // R68: nothing to decode
   return str
     .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch { return _; } })
     .replace(/&#(\d+);/g, (_, d) => { try { return String.fromCodePoint(parseInt(d, 10)); } catch { return _; } })
@@ -242,9 +252,8 @@ export function capByPublisher(items, max = 2) {
 // didn't). This is the de-facto cluster id used to dedupe any ranked list — within one
 // list (rankClusters) AND across lists (e.g. State of Play's Breaking rows vs its
 // numbered rows, so a breaking story never repeats below — I0.7).
-export function clusterKey(title) {
-  return decodeEntities(title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').slice(0, 10).join(' ');
-}
+export const clusterKey = memo1((title) =>
+  decodeEntities(title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').slice(0, 10).join(' '));
 
 // Are two articles the same story (same cluster)? True when they are the same link, a
 // member of each other's cluster (_clusterMembers), share a clusterKey, or their titles

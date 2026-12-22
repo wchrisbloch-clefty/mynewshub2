@@ -88,17 +88,22 @@ eq(migrateFeedsAE(editedBiz, DEF).feeds.business.some(f=>f.name==='Oilprice.com'
 // ── AH2: dead-feed fallback patch ────────────────────────────────────────────
 const AH_DEF = {
   business: [{ name: 'Axios Markets', url: 'https://api.axios.com/feed/business', fallbackUrl: 'GN-axios' }],
+  sports: [{ name: 'Horse Race Nation', url: 'https://hrn.example/rss', fallbackUrl: 'GN-hrn' }],
   bloom: [{ name: 'Watcher Guru', url: 'https://news.google.com/rss/search?q=watcherguru', fallbackUrl: 'GN-wg' }],
   tech: [{ name: 'VentureBeat', url: 'https://venturebeat.com/feed/', mergeFallbackUrl: 'GN-vb' }],
 };
 // saved feeds lack the fallback fields + still have Watcher Guru's old dead URL
 const savedAH = {
   business: [{ name: 'Axios Markets', url: 'https://api.axios.com/feed/business', on: true }],
+  sports: [{ name: 'Horse Race Nation', url: 'https://hrn.example/rss', on: true }],
   bloom: [{ name: 'Watcher Guru', url: 'https://watcher.guru/news/feed', on: true }],
   tech: [{ name: 'VentureBeat', url: 'https://venturebeat.com/feed/', on: true }],
 };
 const ah = migrateFeedsAH(savedAH, AH_DEF);
-eq(ah.feeds.business[0].fallbackUrl, 'GN-axios', 'AH2: Axios Markets gets the fallbackUrl');
+// R72: R26 removed the Axios Markets feed on purpose and dropped its patch entry; this line still expected the
+// old patch and had failed since. The add-a-fallback rule is now checked on a feed that is still patched.
+eq(ah.feeds.sports[0].fallbackUrl, 'GN-hrn', 'AH2: Horse Race Nation gets the fallbackUrl');
+eq(ah.feeds.business[0].fallbackUrl, undefined, 'R26: Axios Markets (removed feed) is no longer patched');
 eq(ah.feeds.tech[0].mergeFallbackUrl, 'GN-vb', 'AH2: VentureBeat gets the mergeFallbackUrl');
 eq(ah.feeds.bloom[0].url, 'https://news.google.com/rss/search?q=watcherguru', 'AH2: Watcher Guru adopts the GNews primary (old dead URL)');
 eq(ah.feeds.business[0].on, true, 'AH2: the user on/off flag is preserved');

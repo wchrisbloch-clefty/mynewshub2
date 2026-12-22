@@ -17,6 +17,6 @@ cases.forEach((c, i) => {
   ok(shown === detail && detail === raw, `${c.t.slice(0, 26)}: shown ${shown} = detail ${detail} = raw ${raw}`);
 });
 const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
-ok(app.includes('const q = qualifyBreaking(rest, { now: Date.now(), rejected: _rej });\n      unifyBreakingCounts(q);'), 'unified where Breaking is qualified (app root → every page, Briefing and Sports included)');
+ok(/const q = yield\* qualifyBreakingGen\(rest, \{ now: Date\.now\(\), rejected: _rej \}\);\s*unifyBreakingCounts\(q\);/.test(app), 'unified where Breaking is qualified (app root → every page, Briefing and Sports included)');
 ok(/breakingRaw = q\.map\(b => \(\{[^}]*outlets: Number\.isFinite\(b\._breakingOutlets\)/.test(app), 'breakingRaw.outlets reads the same authority');
 console.log(`\nBREAKING-PAGES-R58 — ${fail} failure(s)`); console.log(fail ? 'FAIL' : 'ALL PASS'); process.exit(fail ? 1 : 0);

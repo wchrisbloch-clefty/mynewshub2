@@ -11,9 +11,10 @@ import { ShareControl, buildBriefingExcerpt } from '../share';
 import { SourceImage } from '../source-image';
 import { briefingSections } from './fiveThings.js'; // R11
 import { sameStory } from '../clustering/index.js';
+import { MorningBriefingInline } from './MorningBriefingInline.jsx';
 
 export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourceList, loadCat, handleTabChange,
-  openCustomize, onRead, fetchAISummary, fmtDate, CoverImg, MorningBriefingInline,
+  openCustomize, onRead, fetchAISummary, fmtDate, CoverImg, ld, sv,
   ExplainContent, CATS, DEFAULT_FEEDS, BRIEFING_EXCLUDE_CATS, PREVIEW_LABEL, LastUpdated }) {
   const BriefingArticleItem = ({ a }) => {
     const [showSum,setShowSum]     = useState(false);
@@ -136,7 +137,7 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
           </header>
 
           {/* The synthesized briefing itself (paragraph + bullets) */}
-          <MorningBriefingInline arts={arts} excludeCats={briefingExclude}/>
+          <MorningBriefingInline arts={arts} excludeCats={briefingExclude} CATS={CATS} BRIEFING_EXCLUDE_CATS={BRIEFING_EXCLUDE_CATS} briefingSourceList={briefingSourceList} fetchAISummary={fetchAISummary} ld={ld} sv={sv}/>
 
           {/* Tier 1 — Priority briefings */}
           <section className="briefing-sources">

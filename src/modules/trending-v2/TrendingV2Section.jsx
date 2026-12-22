@@ -6,11 +6,13 @@
 // variant="strip" (Home) or "page" (the full Trending page). Fetches after first paint; no polling.
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { registerSpeakable } from '../listen/registry.js'; // R47
-import { topicTrends } from './entities.js'; // R56
+import { topicRowsGen } from '../threads/topics.js'; // R66
+import { useSliced } from '../perf/useSliced.js'; // R68
+import { matchesInterests } from './engine.js';
 import { isAlt } from '../ranking';
 import { ListenButton } from '../listen/ListenStub.jsx';
 import './TrendingV2Section.css';
-import { buildTrends, termKey, trendDropReason, laneTopicRows, finalStripRows, TRENDING_MAX, TRENDING_PHONE_FIRST, notePageReject, pageRejectedKeys } from './index.js';
+import { buildTrends, termKey, trendDropReason, laneTopicRows, finalStripRows, rankStrip, TRENDING_MAX, TRENDING_PHONE_FIRST, notePageReject, pageRejectedKeys } from './index.js';
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
 import { outletFamily } from '../ranking/family.js';
@@ -179,13 +181,25 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   const outletsOf = (t) => (t && t.detail && typeof t.detail.velocity === 'number' ? t.detail.velocity : 0) + (/(\d+)\s*outlet/.exec(t && t.why || '') ? Number(/(\d+)\s*outlet/.exec(t.why)[1]) : 0);
   // R56: news-derived TOPIC rows (same engine as Sports) — every page gets real trending topics from its
   // own window; they rank with the signal rows by outlets × velocity.
-  const topicRows = variant === 'strip' ? topicTrends(articles, { isAlt, exclude, keyOf: keyOfItem }) : [];
+  // R66: rows are TOPICS (threads/topics.js), computed once per story set and off the render path (R68).
+  const topicRes = useSliced(function* () {
+    if (variant !== 'strip') return { rows: [], rejected: [] };
+    const rejected = []; const rows = yield* topicRowsGen(articles, { isAlt, rejected, max: TRENDING_MAX + 5, boost: (r) => (matchesInterests(`${r.term} ${r.lead}`, interests) ? 1.35 : 1) });
+    return { rows, rejected };
+  }, [articles, interests, variant], { label: 'trending', initial: null }) || { rows: [], rejected: [] };
+  const topicRows = topicRes.rows.filter((t) => !muted.has(t.term));
+  useEffect(() => { for (const r of topicRes.rejected) logRej(r, r.reason); }, [topicRes]); // eslint-disable-line react-hooks/exhaustive-deps
+  // an outside signal about a story that already sits in a topic is that topic, not a second row
+  const topicOf = (t) => { const m = String(t.matchedTitle || '').replace(/\s+[-–|]\s+[^-–|]{2,40}$/, '').replace(/\s+/g, ' ').trim().toLowerCase(); return m ? topicRows.find((r) => r.titles.has(m)) : null; };
+  const own = (list) => list.filter((t) => { const r = topicOf(t); if (r) { logRej(t, `collapsed-into:${r.term}`); return false; } return true; });
+  const inLaneOwn = own(inLane), beyondOwn = own(beyondLane);
   // R48: rows CB's confirmed voices earned (rules in voices-page/model.js) — through the SAME gates and cap.
   // A term already on the strip keeps its row and gains the Voices chip.
   const voiceRows = variant === 'strip' ? voicesNow().trends.filter((t) => !muted.has(t.term) && gate(t, false)) : [];
   const voiced = new Map(voiceRows.map(t => [termKey(t.term), t]));
-  let stripRows = [...inLane, ...beyondLane, ...topicRows].map((t) => { const v = voiced.get(termKey(t.term)); return v ? { ...t, via: 'voices', voices: v.voices, alt: v.alt } : t; }).concat(voiceRows).filter((t) => { const k = termKey(t.term); /* J2: near-identical terms are one row */ if (_seen.has(k)) return false; _seen.add(k); return true; });
-  if (!laneCat) stripRows = stripRows.slice().sort((a, b) => outletsOf(b) - outletsOf(a));
+  for (const [k, v] of [...voiced]) { const r = topicRows.find((x) => x.words.includes(k) || [...x.titles].some((s) => s.includes(String(v.term).toLowerCase()))); if (r) { voiced.delete(k); voiced.set(termKey(r.term), v); voiceRows.splice(voiceRows.indexOf(v), 1); } }
+  let stripRows = [...inLaneOwn, ...beyondOwn, ...topicRows].map((t) => { const v = voiced.get(termKey(t.term)); return v ? { ...t, via: 'voices', voices: v.voices, alt: v.alt } : t; }).concat(voiceRows).filter((t) => { const k = termKey(t.term); /* J2: near-identical terms are one row */ if (_seen.has(k)) return false; _seen.add(k); return true; });
+  stripRows = rankStrip(stripRows, { laneCat, scoreOf: (t) => t._score || outletsOf(t) });
   // R19 (b): a category page whose lane stories are all on the page shows their TOPICS, not "Nothing".
   if (laneCat && !stripRows.length && onPage.length) stripRows = laneTopicRows(onPage, { laneCat, cap });
   // R38: lane topic rows are a deliberate re-admission; everything else that was rejected stays out
@@ -198,7 +212,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // the report's trendingRendered reconciles against the DOM (vs the raw __tv2debug pool).
   useEffect(() => {
     if (typeof window === 'undefined' || !window.__dbg) return;
-    try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).trendingRendered = (laneCat || 'general'); window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, seeded: !!t.seeded, ...(t.via ? { via: t.via, voices: t.voices } : {}) })) }; } catch { /* */ }
+    try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).trendingRendered = (laneCat || 'general'); window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, stories: t.stories ?? null, outlets: t.outlets ?? (outletsOf(t) || null), newestAgeH: t.newestAgeH ?? null, threadId: t.threadId || null, seeded: !!t.seeded, ...(t.via ? { via: t.via, voices: t.voices } : {}) })) }; } catch { /* */ }
   });
 
   // R47: Trending list read-out — the rows the strip renders, each term + its context line.
@@ -206,7 +220,10 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   useEffect(() => { if (variant !== 'strip') return undefined; return registerSpeakable('module:trending', 'Trending', 'module', () => ({ title: 'Trending', max: 10,
     items: (spRef.current || []).map(t => ({ id: t.term, kind: 'trend', text: `${t.term}.${t.why ? ` ${t.why}.` : ''}` })) })); }, [variant]);
   // R38: minimum rows = 0 — prefer no row to an off-topic one; an empty strip is hidden (no blank module)
-  if (variant === 'strip' && status === 'ok' && stripShown.length === 0) return null;
+  // R66: news topics never wait for Google Trends / Wikipedia / Hacker News, and a refresh never puts the grey
+  // skeleton back over rows that are already there (each arriving feed used to restart the wait).
+  const view = variant === 'strip' && (topicRows.length > 0 || (status === 'loading' && lanes)) ? 'ok' : status;
+  if (variant === 'strip' && view === 'ok' && stripShown.length === 0) return null;
   return (
     <section className={`tv2 tv2-${variant}`} data-no-swipe>
       <div className="tv2-head">
@@ -221,9 +238,9 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
         </div>
       </div>
 
-      {status === 'loading' && <Skeleton/>}
+      {view === 'loading' && <Skeleton/>}
 
-      {status === 'error' && (
+      {view === 'error' && (
         <div className="tv2-lane">
           <div className="tv2-error">{TRENDING_COPY.errorRetry} <button className="tv2-retry" onClick={() => setNonce((n) => n + 1)}>Retry</button></div>
           {heating.length > 0 && (
@@ -238,7 +255,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
       {/* R45: every row stays in the DOM (trendingRendered === DOM rows); on phone, rows past the first
           TRENDING_PHONE_FIRST are hidden by CSS until "+N more" expands in place (below — nothing above
           the strip moves). ≥768 the button is hidden and all rows show, two columns where width allows. */}
-      {status === 'ok' && variant === 'strip' && stripShown.length > 0 && (
+      {view === 'ok' && variant === 'strip' && stripShown.length > 0 && (
         <>
           <div className={`tv2-rows tv2-strip-rows${expanded ? '' : ' tv2-collapsed'}`}>{stripShown.map((t, i) => Row(t, true, i + 1))}</div>
           {!expanded && stripShown.length > TRENDING_PHONE_FIRST && (
@@ -247,9 +264,9 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
         </>
       )}
       {/* R10: never a header over a blank body — one honest line instead (rails.trending rows 0). */}
-      {status === 'ok' && variant === 'strip' && stripShown.length === 0 && <div className="tv2-empty tv2-empty-strip">{TRENDING_COPY.stripEmpty}</div>}
+      {view === 'ok' && variant === 'strip' && stripShown.length === 0 && <div className="tv2-empty tv2-empty-strip">{TRENDING_COPY.stripEmpty}</div>}
 
-      {status === 'ok' && variant === 'page' && (
+      {view === 'ok' && variant === 'page' && (
         <>
           {inLane.length > 0 && (
             <div className="tv2-lane">

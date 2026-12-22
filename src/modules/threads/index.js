@@ -3,8 +3,11 @@
 // merged — but on one page they must show ONCE: the thread's lead event, plus a "+N related" row.
 // A topic is a small registry entry (`all` terms must all match, plus at least one `any` term), so adding a
 // thread later is one line. Pure + node-tested.
+import { linkVia } from '../top-stories/event.js';
+import { entityTokens } from '../clustering/entity.js';
+import { familySet } from '../ranking/family.js';
 export const THREAD_TOPICS = [
-  { id: 'chip-export', label: 'Chip export controls',
+  { id: 'chip-export', label: 'Chip export controls', q: 'chip',
     all: [/\b(chips?|semiconductors?|chipmakers?|nvidia)\b/i],
     any: [/\bexports?\b|\bcontrols?\b|\bcrackdown\b|\brestrict\w*|\bcurbs?\b|\brules?\b|\blimit\w*|\bbill\b|\bcongress\b|\bhouse\b|\bsenate\b|\bban\w*/i] },
 ];
@@ -16,7 +19,14 @@ export function threadOf(title) {
 const isBreaking = a => !!(a && (a._breakingWhy || a.isAlert));
 // topStories: the page's Top Stories in order. pageItems: every other row candidate on the page.
 // Returns { shown: Top Stories with later same-thread angles removed, related: Map(lead key → angles[]),
-//           hiddenKeys: Set(keyOf) to exclude downstream, report: [{lead, angles, hiddenRows}] }.
+//           hiddenKeys: Set(keyOf) to exclude downstream,
+//           report: [{id, lead, members, related:[{title, via}], outlets, …}] }.
+// R67: besides the registry topics, a row that shares ONE name and ONE word with a lead ("entity+word") is no
+// longer merged into it — it is a RELATED angle here (same 24 h, at most RELATED_MAX per lead).
+export const RELATED_MAX = 5;
+const membersOf = a => (a && (a._members || a._clusterMembers)) || [a];
+const near = (a, b) => { const x = new Date(a.pubDate).getTime(), y = new Date(b.pubDate).getTime(); return !(Number.isFinite(x) && Number.isFinite(y)) || Math.abs(x - y) <= 24 * 3600e3; };
+const row = a => ({ title: a.title, cat: a.cat, source: a.source, members: [] });
 export function buildThreads(topStories, pageItems, { keyOf }) {
   const leadOf = new Map(); const shown = []; const related = new Map(); const hiddenKeys = new Set();
   const add = (th, a) => { const lead = leadOf.get(th); const k = keyOf(lead); if (!related.has(k)) related.set(k, []); if (!related.get(k).some(x => keyOf(x) === keyOf(a))) related.get(k).push(a); hiddenKeys.add(keyOf(a)); };
@@ -32,6 +42,20 @@ export function buildThreads(topStories, pageItems, { keyOf }) {
     if (!th || !leadOf.has(th) || isBreaking(a) || placed.has(keyOf(a))) continue;
     add(th, a);
   }
-  const report = [...leadOf.entries()].map(([th, lead]) => ({ thread: th, lead: String(lead.title || '').slice(0, 90), angles: (related.get(keyOf(lead)) || []).map(x => String(x.title || '').slice(0, 90)), hiddenRows: (related.get(keyOf(lead)) || []).length }));
+  const via = new Map(); const threadLeads = new Set([...leadOf.values()]); const idOf = new Map([...leadOf.entries()].map(([th, a]) => [a, th]));
+  const names = shown.map(a => entityTokens(a.title));
+  for (const b of pageItems || []) {
+    if (!b || !b.title || isBreaking(b)) continue; const k = keyOf(b); if (placed.has(k) || hiddenKeys.has(k)) continue;
+    let eb = null;
+    for (let i = 0; i < shown.length; i++) {
+      const a = shown[i]; if (!names[i].size) continue; eb = eb || entityTokens(b.title);
+      let hit = false; for (const e of names[i]) if (eb.has(e)) { hit = true; break; }
+      if (!hit || !near(a, b) || (related.get(keyOf(a)) || []).length >= RELATED_MAX) continue;
+      const l = linkVia(row(a), row(b), { related: true }); if (!l || !l.related) continue;
+      const lk = keyOf(a); if (!related.has(lk)) related.set(lk, []); related.get(lk).push(b); hiddenKeys.add(k); via.set(k, l.via); threadLeads.add(a); if (!idOf.has(a)) idOf.set(a, `rel:${l.entity}`); break;
+    }
+  }
+  const report = [...threadLeads].map(lead => { const rel = related.get(keyOf(lead)) || []; const mem = membersOf(lead); const th = idOf.get(lead);
+    return { id: th, thread: th, lead: String(lead.title || '').slice(0, 90), members: mem.length, related: rel.map(x => ({ title: String(x.title || '').slice(0, 90), via: via.get(keyOf(x)) || `topic:${th}` })), outlets: familySet([...mem, ...rel.flatMap(membersOf)]).size, angles: rel.map(x => String(x.title || '').slice(0, 90)), hiddenRows: rel.length }; });
   return { shown, related, hiddenKeys, report };
 }

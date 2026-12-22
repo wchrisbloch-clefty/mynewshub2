@@ -39,7 +39,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment, lazy, Suspense, startTransition } from 'react';
 import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (escapes .nav-tabs overflow:hidden clip)
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
-import { clusterStories, laneMixDetail, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
+import { clusterStories, clusterStoriesGen, laneMixDetail, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinion';
 import { ogBudgetTake, ogBudgetState, ogNoteCached, OG_BUDGET_MAX as OG_BUDGET_MAX_ } from './modules/og-budget';
 import { sourceStatus, unavailableCount, noteSourceLoad } from './modules/source-health/status';
@@ -49,11 +49,14 @@ import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionG
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
 // R4 bundle: ShareControl is only handed to the (lazy) Podcasts page — load it lazily too
 const ShareControl = lazy(() => import('./modules/share').then(m => ({ default: m.ShareControl })));
-import { findConnections } from './modules/connections/connections.js';
-import { qualifyBreaking, isPromoItem, isJunkTitle, hasStrongTerm } from './modules/breaking';
+import { findConnections, findConnectionsGen } from './modules/connections/connections.js';
+import { gateAncient, isAncient } from './modules/freshness-gate.js'; // R71
+import { useSlicedMemo } from './modules/perf/useSliced.js'; // R68
+import { commitGate, busy, noteSlice, sampleFrameGaps } from './modules/perf/sliced.js';
+import { qualifyBreakingGen, isPromoItem, isJunkTitle, hasStrongTerm } from './modules/breaking';
 import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
 import { ChipRow } from './modules/chip-row/ChipRow'; // T2: one shared sub-topic chip row
-import { reconcileHeld } from './modules/stable-list/heldList';
+import { reconcileHeld, refreshHeld } from './modules/stable-list/heldList';
 import { partitionSatire } from './modules/satire';
 import { rankByVelocity, signalFor } from '../lib/voices/velocity';
 import { DEBUG, dbgRender, dbgPoll, dbgMount, dbgSwipe, DebugOverlay } from './modules/debug';
@@ -90,15 +93,14 @@ const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: 
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { rankHomeTop, freshTopStories, TOP_FRESH_H } from './modules/top-stories/select';
-import { fiveThings, briefingSections, briefingAutoPlan } from './modules/briefing/fiveThings.js'; // R11, R21
 import { dropBadScript } from './modules/title-script/index.js'; // R12
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
-import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
+import { mergeSameEventGen, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { buildThreads } from './modules/threads/index.js'; // R57
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
 import { registerSpeakable, listen as listenCmd } from './modules/listen/registry.js';
-import { setSessionLastVisit, pillLabel, isNewSince, getSessionLastVisit, useSeenAfterView, appliedLinks, scrollToFirstNew, splitSeen, sinceLabel } from './modules/since/index.js'; // C3
+import { setSessionLastVisit, pillLabel, pillShort, sinceText, isNewSince, getSessionLastVisit, useSeenAfterView, appliedLinks, scrollToFirstNew, splitSeen, sinceLabel } from './modules/since/index.js'; // C3
 import { NewStoriesPill, CaughtUp } from './modules/since/NewPill.jsx'; // R49/R63
 import { TodayStrip } from './modules/today/TodayStrip.jsx'; // R49 (stub; viewer + cards are lazy)
 import { hook } from './modules/today/hook.js';
@@ -1719,7 +1721,7 @@ function ogHostNegMark(host) { if (!host) return; try { const m = _ogHostNeg(); 
 const MENU_YIELD_MS = 1200;
 function pauseEnrichForMenu() { try { window.__menuYieldUntil = Date.now() + MENU_YIELD_MS; // separate from S3.3's skip flag: a menu tap DEFERS enrichment, never cancels it
    window.__dbg && ((window.__dbg.menuYield = window.__dbg.menuYield || { count: 0 }).count++); } catch {} }
-async function waitEnrichUnpaused() { try { while (typeof window !== 'undefined' && (window.__menuYieldUntil > Date.now() || window.__pauseEnrich > Date.now())) await new Promise(r => setTimeout(r, 100)); } catch {} }
+async function waitEnrichUnpaused() { try { while (typeof window !== 'undefined' && (window.__menuYieldUntil > Date.now() || window.__pauseEnrich > Date.now() || busy())) await new Promise(r => setTimeout(r, 100)); } catch {} }
 async function enrichImage(link) {
   if (!link || !/^https:\/\//i.test(link)) return { img: '', reason: 'insecure' };
   if (OG_BAD_HOST.test(_ogHost(link))) { ogNoteCached(); return { img: '', reason: 'gnews-skip' }; }
@@ -2157,227 +2159,6 @@ function ExplainContent({ text }) {
 // ─── TODAY ITEM ───────────────────────────────────────────────────────────────
 
 
-// ─── MORNING BRIEFING INLINE (v19 enhanced) ──────────────────────────────────
-// Editorial-style briefing: single synthesized paragraph + 3–5 bullet
-// takeaways + "Updated Xm ago" timestamp + visible Refresh Digest button.
-// Parses AI output for bullet markers (- or • or numbered) and splits into
-// paragraph vs. bullets. Ghost treatment — no card, no border, no bg.
-function MorningBriefingInline({arts, excludeCats}) {
-  const effectiveExclude = excludeCats || BRIEFING_EXCLUDE_CATS;
-  const [body, setBody]       = useState('');   // main paragraph
-  const [bullets, setBullets] = useState([]);   // array of strings
-  const [ts, setTs]           = useState(null); // timestamp of last gen
-  const [loading, setLoading] = useState(false);
-  const [error, setError]     = useState('');
-  const dateStr = new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
-  // AQ3: after 8s with no AI result, fall back to a DETERMINISTIC Quick digest (top 3 per category
-  // from the feeds already loaded) so Briefing never sits on "Generating…".
-  const [slowBrief, setSlowBrief] = useState(false);
-  useEffect(() => { if (!loading) { setSlowBrief(false); return undefined; } const id = setTimeout(() => setSlowBrief(true), 8000); return () => clearTimeout(id); }, [loading]);
-  // R11: the deterministic "5 things" — ONE cluster pass across categories (a story appears once),
-  // ranked by importance (not first-per-category recency). Renders with no AI at all.
-  const quickDigest = useMemo(() => fiveThings(arts, { exclude: excludeCats || BRIEFING_EXCLUDE_CATS }), [arts, excludeCats]);
-
-  // Parse AI output: first non-bullet paragraph = body, bullets = takeaways
-  const parseBriefing = (text) => {
-    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-    const paragraphs = [];
-    const bulletLines = [];
-    for (const line of lines) {
-      // Match -, •, *, or numbered bullets
-      const m = line.match(/^(?:[-•*]|\d+[.)])\s+(.+)$/);
-      if (m) bulletLines.push(m[1].trim());
-      else paragraphs.push(line);
-    }
-    // Body = joined non-bullet paragraphs (usually just one)
-    return { body: paragraphs.join(' '), bullets: bulletLines.slice(0, 5) };
-  };
-
-  const generate = useCallback(async (trigger = 'manual') => {
-    setLoading(true); setError('');
-    try { // R55: whatever throws, the page ends in an honest state, never a stuck spinner
-    // R21 (c): an attempt row exists the moment generation STARTS (updated when it ends) — a browser that
-    // gives up mid-request still leaves a record; briefingAi was null on a stale open.
-    const _startedAt = Date.now();
-    if (DEBUG && typeof window !== 'undefined') { try { (window.__dbg = window.__dbg || {}).briefingAi = { ok: null, status: 'running', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), attempts: [], skipped: null, lastRun: null }; import('./modules/briefing/last-run.js').then(m => { try { if (window.__dbg.briefingAi && window.__dbg.briefingAi.status === 'running') window.__dbg.briefingAi.lastRun = m.getLastRun(); } catch {} }).catch(() => {}); } catch {} }
-
-    // ── TIER 1: Priority briefing sources (Axios, Morning Brew, Morning Wire, Bloomberg) ──
-    // Pull the latest 1-2 articles from each priority source. These are
-    // labeled as "anchor" content for the AI synthesis.
-    // R17: the guard is lazy — only a Generate pays for it (keeps it out of the initial chunk)
-    const { briefingInputOk, guardSentences, sentencesOf } = await import('./modules/briefing/guard.js');
-    const allArts = Object.values(arts).flat().filter(a => !isPromoItem(a) && briefingInputOk(a)); // K3 · R17 (c): same filter as the 5 things
-    const tier1 = [];
-    const tier1Keys = new Set(); // dedup keys for Tier 2 to filter against
-    briefingSourceList().forEach(srcName => {
-      const matches = allArts
-        .filter(a => a.source === srcName)
-        .sort((a,b) => new Date(b.pubDate) - new Date(a.pubDate))
-        .slice(0, 2);
-      matches.forEach(a => {
-        tier1.push({...a, _priority: srcName});
-        const key = a.title.slice(0,60).toLowerCase().replace(/\s+/g,'');
-        tier1Keys.add(key);
-      });
-    });
-
-    // ── TIER 2: per-category headlines (R11: one cluster pass, importance-ranked, deduped vs Tier 1) ──
-    const tier2 = {};
-    const taken = new Set(tier1.map(a => a.link));
-    for (const [cat, items] of Object.entries(briefingSections(arts, { exclude: effectiveExclude, taken }))) tier2[cat] = items.map(a => a.title);
-
-    // Build the structured AI prompt
-    const tier1Block = tier1.length > 0
-      ? `PRIORITY BRIEFINGS (today's authoritative summaries from Axios, Morning Brew, Morning Wire, Bloomberg):\n${tier1.map(a => `• [${a.source}] ${a.title}`).join('\n')}`
-      : '';
-    const tier2Block = Object.entries(tier2).map(([cat, hl]) =>
-      `${CATS[cat]?.label || cat.toUpperCase()}:\n${hl.map(t => `• ${t}`).join('\n')}`
-    ).join('\n\n');
-
-    const prompt = `You are synthesizing a smart professional briefing in the style of Morning Brew + Axios + Bloomberg 5 Things — punchy, specific, no fluff. A busy executive checks this multiple times a day.
-
-${tier1Block}
-
-FRESH HEADLINES BY CATEGORY:
-${tier2Block}
-
-OUTPUT FORMAT:
-1. A punchy 3-4 sentence opening paragraph synthesizing the day's biggest story or theme. Be specific and name the actual stories. Lead with what changed today, not what's ongoing.
-2. 5-7 bullet takeaways covering the most important news across the categories above. Each bullet must:
-   - Start with a dash marker (-)
-   - Be one specific sentence (no fluff)
-   - Name the actual story/people/companies
-   - Cover different categories (don't pile up bullets in one area)
-   - Reference Tier 1 priority briefings where relevant
-Output ONLY the paragraph followed by the bullets. No headers, no labels, no closing remarks.`;
-
-    const _t0 = Date.now(); const _prepMs = _t0 - _startedAt; // R55: client prep (lazy guard chunk + input build)
-    const {summary, error:err, attempts, totalMs: serverMs, provider: winProvider, model: winModel, retired: _retired, finishReason: _finish} = await fetchAISummary({
-      type:'article',
-      title:`News Briefing — ${dateStr}`,
-      content: prompt,
-      mode:'briefing-gen',
-    });
-    let droppedSentences = [];
-    if (summary) {
-      const parsed = parseBriefing(summary.trim());
-      // R17 (d): every number / proper noun in a sentence must come from an input title, else drop it.
-      const inputTitles = [...tier1.map(a => a.title), ...Object.values(tier2).flat()];
-      const gb = guardSentences(sentencesOf(parsed.body), inputTitles);
-      const gl = guardSentences(parsed.bullets, inputTitles);
-      droppedSentences = [...gb.dropped, ...gl.dropped];
-      const b = gb.kept.join(' '); const bs = gl.kept;
-      if (!b && !bs.length) { setError('AI summary did not match today\'s headlines — showing the 5 things only'); }
-      else {
-      const now = Date.now();
-      setBody(b);
-      setBullets(bs);
-      setTs(now);
-      // F4: persist today's briefing so a remount shows it without re-spending, and
-      // "Refresh" vs "Generate" reflects whether today's briefing already exists.
-      try { sv('briefingCache', { date: new Date().toDateString(), body: b, bullets: bs, ts: now }); } catch {}
-      }
-    } else {
-      // R55: honest one-line state when every provider failed — never a spinner or a blank
-      setError('AI summary unavailable — showing the five things.');
-      if (DEBUG && err) { try { console.warn('[briefing] all providers failed:', String(err).slice(0, 300)); } catch {} }
-    }
-    const _requestMs = Date.now() - _t0;
-    // R11: the report says WHY the AI briefing is unavailable — per-provider reason/status/model from
-    // /api/summarize's cascade (no keys: the server never echoes them). 'no-key' everywhere = env var.
-    // R40: the run is KEPT (memory + sessionStorage) — lazy module, so the initial chunk doesn't carry it
-    const _lr = await import('./modules/briefing/last-run.js'); const _lastRun = _lr.saveLastRun(_lr.makeLastRun({ at: _startedAt, trigger: typeof trigger === 'string' ? trigger : 'manual', ok: !!summary, totalMs: Date.now() - _startedAt, timing: { prepMs: _prepMs, requestMs: _requestMs, serverMs: Number.isFinite(serverMs) ? serverMs : null }, retired: _retired || [], winner: summary ? { provider: winProvider, model: winModel, finishReason: _finish } : null, attempts: (summary && winProvider && !(attempts || []).some(a => a && a.model === winModel && (a.ok || Number(a.status) < 300))) ? [...(attempts || []), { provider: winProvider, model: winModel, status: 200, errorClass: 'ok', path: null }] : attempts || [] }));
-    if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })), droppedSentences, lastRun: _lastRun, status: 'done', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), skipped: null }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
-    } catch (e) { setError('AI summary unavailable — showing the five things.'); if (DEBUG) { try { console.warn('[briefing] generate failed', e); } catch {} } }
-    finally { setLoading(false); }
-  }, [arts, dateStr]);
-
-  // AI1.7(a): auto-generate ONCE on the first open of the day when no briefing exists yet. Cost guard:
-  // a per-day 'briefingAutoTried' flag ensures at most ONE auto request per day even if it fails, and
-  // a cached briefing for today short-circuits it. Progress shows via `loading`; on failure the manual
-  // button below remains the fallback. Manual Refresh is unchanged.
-  useEffect(() => {
-    try {
-      const today = new Date().toDateString();
-      const c = ld('briefingCache', null);
-      // R21 (c): the page promises "regenerates when stale (90+ min) each time you open it" — keep it.
-      // An auto attempt is rate-limited to one per 90 min (a failing provider can't re-spend on every
-      // open); whenever no attempt starts, briefingAi.skipped says why.
-      // R61: the guard chunk is the first thing Generate awaits (part of timing.prepMs) — warm it on idle.
-      try { (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => { import('./modules/briefing/guard.js').catch(() => {}); }); } catch {}
-      const plan = briefingAutoPlan({ cache: c, today, now: Date.now(), lastAutoAt: Number(ld('briefingAutoAt', 0)) || 0 });
-      if (c && c.date === today) { setBody(c.body || ''); setBullets(c.bullets || []); setTs(c.ts || null); }
-      if (plan.run) { sv('briefingAutoAt', Date.now()); generate('auto'); }
-      else if (DEBUG && typeof window !== 'undefined') { try { (window.__dbg = window.__dbg || {}).briefingAi = { ok: null, status: 'skipped', skipped: { reason: plan.reason }, attempts: [], lastRun: null }; import('./modules/briefing/last-run.js').then(m => { try { window.__dbg.briefingAi.lastRun = m.getLastRun(); } catch {} }).catch(() => {}); /* R40: the previous run stays visible (lazy) */ } catch {} }
-    } catch {}
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Freshness indicator: green <30min, amber older
-  const tsLabel = useMemo(() => {
-    if (!ts) return null;
-    const age = (Date.now() - ts) / 60000;
-    if (age < 1) return { text: 'Just now', stale: false };
-    if (age < 60) return { text: `${Math.floor(age)}m ago`, stale: age >= 30 };
-    return { text: `${Math.floor(age/60)}h ago`, stale: true };
-  }, [ts]);
-
-  return (
-    <section className="briefing-inline">
-      <div className="briefing-inline-head">
-        <div className="briefing-inline-label-row">
-          <span className="briefing-inline-label">The Briefing</span>
-          <span className="briefing-inline-date">{dateStr}</span>
-          {tsLabel && (
-            <span className="briefing-inline-ts">
-              <span className={`briefing-inline-ts-dot ${tsLabel.stale?'stale':''}`}/>
-              Briefing generated {tsLabel.text === 'Just now' ? 'just now' : tsLabel.text}
-            </span>
-          )}
-        </div>
-        {/* F4: ONE button — Generate when no briefing exists for today, Refresh otherwise.
-            Disabled while running (debounces double taps); one press = one generation. */}
-        <button className="briefing-inline-refresh-btn" onClick={generate} disabled={loading}>
-          {loading ? 'Generating…' : body ? <><RefreshCw size={12} aria-hidden="true"/> Refresh briefing</> : "Generate today's briefing"}
-        </button>
-      </div>
-      <div className="briefing-inline-sources">
-        <span className="briefing-src-pill">{briefingSourceList().join(' · ')}</span>
-        <span className="briefing-src-pill">Top headlines per category</span>
-      </div>
-      {body
-        ? <p className="briefing-inline-body" dangerouslySetInnerHTML={{__html: body.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')}}/>
-        : quickDigest.length
-          ? (
-            // R11: the deterministic "5 things" ALWAYS renders when there is no AI paragraph — it needs
-            // no AI. The label is honest: "generating" while the request runs, "unavailable" only after
-            // it actually failed (it used to say "unavailable" at 8 s while still generating).
-            <div className="briefing-quick">
-              <div className="briefing-quick-head">5 things{loading ? (slowBrief ? ' — AI summary still generating…' : '') : error ? ' — AI summary unavailable' : ''}
-                {error && !loading && <button className="sport-retry-inline" onClick={generate}>Retry</button>}</div>
-              <ol className="briefing-quick-list briefing-five">
-                {quickDigest.map((r, i) => (
-                  <li key={i}><a href={r.item.link} target="_blank" rel="noopener noreferrer">{r.item.title}</a> <span className="briefing-quick-src">{r.item.source}</span></li>
-                ))}
-              </ol>
-            </div>
-          )
-          : error
-            ? <p className="briefing-inline-empty">Generation failed: {error}. Press “Generate today's briefing” to try again.</p>
-            : loading
-              ? <p className="briefing-inline-empty">Synthesizing today's headlines…</p>
-              : <p className="briefing-inline-empty">No briefing yet today — press “Generate today's briefing”.</p>}
-      {bullets.length > 0 && (
-        <ul className="briefing-inline-bullets">
-          {bullets.map((b, i) => (
-            <li key={i} dangerouslySetInnerHTML={{__html: b.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')}}/>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 // BRIEFING TEASER — v24a — compact preview of the morning briefing for use
 // on the General homepage. Shares the same 3-tier methodology as the full
 // MorningBriefingInline (Tier 1 priority sources + Tier 2 deduped per-cat),
@@ -2798,7 +2579,7 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
   // here (no feed-column dedup needed there).
   const connItems = useMemo(() => {
     if (connItemsProp) return connItemsProp;
-    const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c }))).filter(a => !isPromoItem(a)); // K3
+    const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c }))).filter(a => !isPromoItem(a) && !isAncient(a)); // K3
     const all = findConnections(flat, { kw: DEFAULT_KW, max: 12, catLabel: c => (CATS[c]?.label) || c });
     const scoped = cat === 'general' ? all : all.filter(c => c.categories.includes(cat));
     return scoped.slice(0, 3);
@@ -4280,8 +4061,8 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {(() => { const d = dekFor(hero.title, hero.desc, hero.source); return d ? <p className="toh-dek">{d}</p> : null; })()}
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{outletFamily(hero.source, hero.title) || hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
-                {(() => { const L = rungOf(hero); return <> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'} title={`${L.n} outlet${L.n === 1 ? '' : 's'}`}>{L.label}</span></>; })()}{/* C2: the confirmation ladder replaces "N sources" (data-outlets keeps the count for the report) */}
-                {(() => { const w = impWhy(hero._impParts, hero); /* R54 (7): no "Developing · DEVELOPING FAST" — the ladder already says it */ return w && !(w === 'Developing fast' && rungOf(hero).rung === 'developing') ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
+                {(() => { const L = rungOf(hero); return <> · {L.n > 1 && <span className="toh-n-short">{L.n} outlets · </span>}<span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'} title={`${L.n} outlet${L.n === 1 ? '' : 's'}`}>{L.label}</span></>; })()}{/* C2: the confirmation ladder replaces "N sources" (data-outlets keeps the count for the report) */}
+                {(() => { const w = impWhy(hero._impParts, hero); /* R54 (7): no "Developing · DEVELOPING FAST" — the ladder already says it */ const m = w && /^\d+ outlets covering$/.test(w); return w && !(w === 'Developing fast' && rungOf(hero).rung === 'developing') ? <span className={m ? 'toh-why-long' : undefined}> · <span className="toh-why-inline">{w}</span></span> : null; })()}
               </div>
               {/* R18 (a): ONE meta line on the hero (outlet · age · count) — the coverage stack's two extra
                   lines ("NY Post · 58m ago", "2 outlets · Full coverage") are gone; Full coverage stays in the reader. */}
@@ -4425,6 +4206,11 @@ function AuthModal({ onClose, onSend, status, email, setEmail, userId, onSignOut
 // J3/J-bundle: SportsPage hoisted AND extracted to src/modules/sports (lazy). It
 // receives everything via one ctx object; rendered in App under <Suspense>.
 
+// R68: up to this many stories the heavy page math runs at once (first paint); above it, in slices.
+const SYNC_POOL = 700; const NO_ROWS = []; const TOP_PENDING = [], BREAKING_PENDING = [];
+const startupDone = (() => { let done; const p = new Promise(r => { done = r; }); return { p, done }; })();
+const ancientLog = () => (typeof window === 'undefined' || !DEBUG ? null : ((window.__dbg = window.__dbg || {}).ancient = window.__dbg.ancient || {}));
+const poolSize = arts => Object.values(arts || {}).reduce((n, l) => n + (l ? l.length : 0), 0);
 function FeedPage({ cat, ctx }) {
   // J3: hoisted to module scope (stable identity) so App re-renders re-render this
   // page instead of remounting it. App-internal values arrive via one ctx object.
@@ -4463,10 +4249,10 @@ function FeedPage({ cat, ctx }) {
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [cat]);
     // Apply story clustering before sorting so cluster metadata is available
-    const rawItems = isMergedBiz
+    const rawItems = useMemo(() => isMergedBiz // R68: memoized — a new array here re-ran every calculation below on every render
       ? (bizFilter === 'business' ? sorted('business')
          : [...sorted('business'), ...sorted('finance')].sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate)))
-      : sorted(cat);
+      : sorted(cat), [isMergedBiz, bizFilter, sorted, cat]);
     // AF2.2: hide `alt` sources entirely when the "Show alternative perspective" switch is off.
     const items=useMemo(()=>clusterStories(showAlt ? rawItems : rawItems.filter(a => !isAltSource(a.source))),[rawItems, showAlt]);
     const isLoading = isMergedBiz ? (loading.business || loading.finance) : loading[cat];
@@ -4592,7 +4378,7 @@ function FeedPage({ cat, ctx }) {
       if (!kws.length) { setCatWideItems([]); return () => { alive = false; }; }
       fetchDiscover(cat, kws, [], 'feed').then(r => {
         if (!alive) return;
-        const rows = ((r && r.items) || []).map(x => ({ ...x, cat, _tier: 'reported', _wide: true })).filter(a => !isPromoItem(a)); // K3
+        const rows = ((r && r.items) || []).map(x => ({ ...x, cat, _tier: 'reported', _wide: true })).filter(a => !isPromoItem(a) && !isAncient(a)); // K3, R71
         setCatWideItems(rows);
       });
       return () => { alive = false; };
@@ -4639,7 +4425,7 @@ function FeedPage({ cat, ctx }) {
     // never counts toward coverage). It is kept out of the hero/lead pool here and out of the Top
     // Stories pool below, so it surfaces only in the feed's "Latest" with its "Alternative
     // perspective" chip (SnapshotCard) — where the Show-alternative-perspective switch can hide it.
-    const heroItems=activeFilteredItems.filter(a=>a.img && !isAltSource(a.source) && laneVerdict(a, laneForPage(cat, cat === 'general'), {}).ok);
+    const heroItems = activeFilteredItems.filter(a=>a.img && !isAltSource(a.source) && laneVerdict(a, laneForPage(cat, cat === 'general'), {}).ok);
     // V2.1b: the hero is the highest-IMPORTANCE cluster ≤24h, image-independent (a text hero when the
     // winner has no usable image). An image never changes rank — so a 1-day-old photo story no longer
     // out-ranks a fresh, widely-covered text story. Falls back to the old score-based selectHero, then
@@ -4667,14 +4453,14 @@ function FeedPage({ cat, ctx }) {
       const myTeam = isSportsContent(a) && teamWords.some(w => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(a.title || ''));
       return laneVerdict(a, leadLane, { families: fam, ageMin, myTeam, celebNames, sportsBreaking: myTeam && hasStrongTerm(a) && fam >= 2 && ageMin != null && ageMin <= 120 });
     };
-    const _leadPool = activeFilteredItems.filter(a => !isAltSource(a.source) && leadVerdict(a).ok);
+    const catLead = useMemo(() => { const _leadPool = activeFilteredItems.filter(a => !isAltSource(a.source) && leadVerdict(a).ok);
     const _heroPick = pickHero(_leadPool.length ? _leadPool : activeFilteredItems.filter(a => !isAltSource(a.source)),
       { now: _heroNow, cat, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap },
       { storyKey, usableImage: hasUsableImage, now: _heroNow });
-    const catLead = (_heroPick && _heroPick.hero)
+    return (_heroPick && _heroPick.hero)
       || selectHero(heroItems, { now: _heroNow, coverageOf, scoreOf: a => scoreStory(a, { cat, now: _heroNow, majorEvent: isMajorLocalEvent(a) }) })
-      || heroItems[0] || null;
-    const feedItems=catLead?activeFilteredItems.filter(a=>a.link!==catLead.link):activeFilteredItems;
+      || heroItems[0] || null; }, [activeFilteredItems, celebNames, kw, teams, mkt, cat]); // eslint-disable-line react-hooks/exhaustive-deps
+    const feedItems = useMemo(() => catLead ? activeFilteredItems.filter(a => a.link !== catLead.link) : activeFilteredItems, [activeFilteredItems, catLead]);
 
     const isHome = cat === 'general';
     const catKws = kw[cat] || [];
@@ -4683,7 +4469,11 @@ function FeedPage({ cat, ctx }) {
     // A story placed in a top-of-page module is excluded from every other module
     // on the SAME page — on every category, not just General. Priority order:
     // Top Stories → State of Play → Houston → main feed.
-    const liveTopStoryItems = useMemo(() => {
+    // R68: this was the startup cost — `feedItems` / `catLead` are new objects on every render, so the whole
+    // cross-category ranking (clusters + same-event merge, ~0.7 s on ~2,000 stories) re-ran each time, in one
+    // blocking piece. Now keyed on what it reads, and sliced once the pool is large.
+    const leadKey = catLead ? `${catLead.link}|${catLead.img || ''}|${catLead.title}` : '';
+    const liveTopStoryItems = useSlicedMemo(function* () {
       if (isHome) {
         // Home Top Stories = TopOfHourStrip picks (catLead + cross-category images).
         // Mirror its selection exactly so State of Play + the feed exclude what it
@@ -4705,7 +4495,7 @@ function FeedPage({ cat, ctx }) {
         // scope) — breadth+category still lift a widely-covered macro story; the +15 market boost and
         // the market banner are NEEDS-DEVICE until the quote is plumbed through.
         const impCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] };
-        const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c })));
+        const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).filter(a => !isAncient(a)).map(a => ({ ...a, cat: a.cat || c })));
         // AV.2 J1b (D2): the pool is CLUSTERED across categories (clusterStories, indexed — cheap), and
         // every cluster scores importance on its REAL members. Before, members were grouped by exact
         // title key, so a story carried under 7 different headlines scored as 7 one-outlet stories
@@ -4716,7 +4506,8 @@ function FeedPage({ cat, ctx }) {
         const byKey = new Map();
         const impByKey = new Map(); // U4c: key → {score, parts} so the picks carry importance for the chip + __dbg
         const pool = [];
-        const homeClusters = clusterStories(flat);
+        if (!flat.length) return TOP_PENDING; // nothing loaded yet is not a finished ranking
+        yield; const homeClusters = yield* clusterStoriesGen(flat);
         const omittedTop = []; // R2 (a): agreement stories not shown, each with its reason
         const topDropped = []; // R9: stories over the 24 h freshness floor
         // R1: clusters whose members span lanes (sports / culture / hard news) — must be 0.
@@ -4732,7 +4523,9 @@ function FeedPage({ cat, ctx }) {
             const news = cs.find(c => !isEvergreen(c.title)); if (!news) continue;
             subjVerdict.set(sn, leadVerdict(news, cs.flatMap(c => expandMembers(c))));
           } }
+        let _n = 0;
         for (const c of homeClusters) {
+          if (++_n % 12 === 0) yield;
           const mems = expandMembers(c);
           const memKeys = mems.map(storyKey);
           // one story, one place: any member the hero already holds drops the whole cluster.
@@ -4765,7 +4558,7 @@ function FeedPage({ cat, ctx }) {
         // R2 (c): angles of ONE event (the Lutnick Senate Banking hearing showed up as three rows) merge
         // into the highest-importance angle with the COMBINED breadth; the other angles leave Top Stories.
         const mergedEvents = [];
-        for (const g of mergeSameEvent(pool.map(p => ({ key: p.key, title: p.title, pubDate: p.pubDate, members: p._members, cat: p.cat, source: p.source })))) { // R22: lanes; DF over the pool's STORIES (one row each — a story's own repeats don't count as generic)
+        for (const g of yield* mergeSameEventGen(pool.map(p => ({ key: p.key, title: p.title, pubDate: p.pubDate, members: p._members, cat: p.cat, source: p.source })))) { // R22: lanes; DF over the pool's STORIES (one row each — a story's own repeats don't count as generic)
           if (g.keys.length < 2) continue;
           const rows = pool.filter(p => g.keys.includes(p.key)).sort((x, y) => y.importance - x.importance);
           const lead = rows[0]; const seenM = new Set(); const mems = [];
@@ -4819,21 +4612,26 @@ function FeedPage({ cat, ctx }) {
       const fresh = freshTopStories([lead, ...ranked], { dropped: catDropped });
       if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topStoriesDropped = catDropped; }
       return fresh.slice(0, 6);
-    }, [isHome, catLead, feedItems, arts, kw, teams, cat, mkt]);
+    }, [isHome, leadKey, isHome ? null : activeFilteredItems, isHome ? arts : null, kw, teams, mkt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome, pending: TOP_PENDING });
+    // R68: Home's first ranking is computed in slices too — until it is ready the page keeps its loading layout
+    // (same reserved heights), so nothing shifts and a tap on More is answered at once.
+    const topPending = isHome && (liveTopStoryItems === TOP_PENDING || breakingItems === BREAKING_PENDING) && poolSize(arts) > 0;
+    const pageItems = topPending ? NO_ROWS : activeFilteredItems, pageFeed = topPending ? NO_ROWS : feedItems, pageLoading = isLoading || topPending;
     // R2: hold the chosen Top Stories + order once the first full set has rendered, so late
     // feeds don't reorder/replace what's above the fold (they flow to the sections instead, and
     // are picked up on the next refresh). Home commits once it reaches 6 cross-category picks;
     // a category commits at 6 or when its own load finishes. Resets on page switch / refresh.
-    const { items: topStoryItems, held: topStoriesHeld, committed: topStoriesCommitted } = useHeldList(liveTopStoryItems, {
+    const { items: heldTopItems, held: topStoriesHeld, committed: topStoriesCommitted } = useHeldList(topPending ? NO_ROWS : liveTopStoryItems, { // R68: never ahead of Breaking, or the skeleton below it jumps
       keyOf: storyKey, target: 6, done: !isHome && !isLoading,
       refreshKey: lastUpdated[cat],
     });
+    const topStoryItems = useMemo(() => refreshHeld(heldTopItems, liveTopStoryItems, storyKey), [heldTopItems, liveTopStoryItems]); // R70: order held, outlet counts live
     useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.heldTopStories = topStoriesHeld; window.__dbg.topStoriesCommitted = topStoriesCommitted; window.__dbg.topStoriesLive = liveTopStoryItems.length; window.__dbg.topStoriesWithImg = liveTopStoryItems.filter(a => hasUsableImage(a.img)).length;
       // V4: per-Top-Story importance the booth can audit — rank (visual slot), title, score, the full
       // component breakdown, the cluster members that earned the breadth, and rendered=true (this IS the
       // rendered Top Stories list). marketMode records the market-dominance state that fed the scores.
       const _now = Date.now();
-      ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).importance = cat; { const h = topStoryItems[0]; window.__dbg.__pageOf.heroInfo = cat; window.__dbg.heroInfo = h ? { title: (h.title || '').slice(0, 90), source: outletFamily(h.source, h.title) || h.source, outlets: storyBreadth(h).n, myTeamsLabel: false, myTeamsTeam: null } : null; } // R31
+      ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).importance = cat; { const h = topStoryItems[0]; window.__dbg.__pageOf.heroInfo = cat; window.__dbg.heroInfo = h ? { title: (h.title || '').slice(0, 90), source: outletFamily(h.source, h.title) || h.source, outlets: storyBreadth(h).n, outletCountSource: { from: 'stories loaded on this device this session', storiesLoaded: poolSize(arts), categoriesLoaded: Object.values(arts).filter(l => (l || []).length).length, why: 'phone and iPad run the same sources and the same count; they differ only when one has loaded more categories' }, myTeamsLabel: false, myTeamsTeam: null } : null; } // R31
       window.__dbg.importance = topStoryItems.map((a, i) => ({
         rank: i + 1,
         rendered: true,
@@ -4869,7 +4667,7 @@ function FeedPage({ cat, ctx }) {
     // R57: THREADS — angles of one topic (chip-export: vote / chip-stock selloff / markets wrap / EU backlash /
     // explainer) show ONCE per page as the lead Top Story + a "+N related" row; later angles are claimed here
     // so Top Headlines / Also Moving / Top now / Latest never repeat the thread. Breaking is never hidden.
-    const threadsT = useMemo(() => buildThreads(topStoryItems, activeFilteredItems, { keyOf: storyKey }), [topStoryItems, activeFilteredItems]);
+    const threadsT = useMemo(() => buildThreads(topStoryItems, pageItems, { keyOf: storyKey }), [topStoryItems, pageItems]);
     useEffect(() => { if (!DEBUG || typeof window === 'undefined') return; try { window.__dbg = window.__dbg || {}; (window.__dbg.__pageOf = window.__dbg.__pageOf || {}).threads = cat; window.__dbg.threads = threadsT.report; } catch {} }, [threadsT, cat]);
     const topStoryKeys = useMemo(() => { const k = new Set(topStoryItems.flatMap(a => [a, ...((a && a._members) || [])]).filter(x => x && x.title).map(storyKey)); for (const h of threadsT.hiddenKeys) k.add(h); return k; }, [topStoryItems, threadsT]);
     // AR4.1 / T1: cross-module dedupe. developingKeys / trendExcludeKeys moved below the breaking
@@ -4899,19 +4697,19 @@ function FeedPage({ cat, ctx }) {
     const liveTopHeadlines = useMemo(() => {
       const rejected = DEBUG ? [] : null;
       const opts = { lane: thLane, isCore, isKnown: isKnownOutlet, keyOf: storyKey, exclude: topStoryKeys, isClaimed: a => topStoryClaim.has(a), followedTeam: thFollowed, max: 8, rejected, fillTo: thLane === 'general' ? 0 : 3, celebNames }; // J2: thin category lanes fill to 3
-      let rows = selectTopHeadlines(activeFilteredItems.filter(a => !isAltSource(a.source)), opts);
+      let rows = selectTopHeadlines(pageItems.filter(a => !isAltSource(a.source)), opts);
       const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
       if (subActive && rows.length < 3) rows = selectTopHeadlines((arts[cat] || []).filter(a => !isAltSource(a.source)), opts);
       { const _c = collapseRendered(rows, { membersOf: r => expandMembers(r.item || r) }); if (_c.collapsed.length) { rows = _c.kept; if (DEBUG && typeof window !== 'undefined') (window.__dbg = window.__dbg || {}).collapsedHeadlines = _c.collapsed; } } // R14 (c)
       if (rejected && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.topHeadlinesDropped = rejected.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).headlineRejects = cat; window.__dbg.headlineRejects = rejected.filter(x => /^quality:|^obscure-outlet$|^ai-model-not-energy$/.test(x.reason)).map(x => ({ title: String(x.title || '').slice(0, 90), reason: x.reason, rule: x.rule || x.reason, outlet: x.outlet || null })); /* R42: outlet + rule on every entry */ } // R9
       return rows;
-    }, [activeFilteredItems, thLane, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
+    }, [pageItems, thLane, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
     const [thBump, setThBump] = useState(0);
     // AV.2 A3: Latest never ends early — "Load more" adds 20 rows; resets when the page changes.
     const [feedLimit, setFeedLimit] = useState(20);
     useEffect(() => { setFeedLimit(20); }, [cat]);
     const { items: topHeadlines } = useHeldList(liveTopHeadlines, {
-      keyOf: r => r.key, target: 5, done: !isLoading,
+      keyOf: r => r.key, target: 5, done: !pageLoading,
       refreshKey: lastUpdated[cat] ? `${lastUpdated[cat]}|${thBump}` : lastUpdated[cat],
     });
     const thPending = useMemo(() => { const held = new Set(topHeadlines.map(r => r.key)); return liveTopHeadlines.slice(0, topHeadlines.length).filter(r => !held.has(r.key)).length; }, [liveTopHeadlines, topHeadlines]);
@@ -4935,7 +4733,7 @@ function FeedPage({ cat, ctx }) {
       return () => { live = false; }; }, [cat, isHome, arts, topStoryItems, topHeadlines]);
     useEffect(() => { if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {};
       const MR = /\b(s&p|nasdaq|dow|fed|federal reserve|rate (?:hike|cut)|interest rate|inflation|cpi|tariff|oil price|gas price|recession|yields?|stocks?|wall street|jerome powell)\b/i;
-      ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).breakingRendered = cat; window.__dbg.breakingRendered = { cat, marketActive: !!mkt.active, rows: topHeadlines.filter(r => r.breaking).map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, why: r.why, macro: MR.test(r.title || '') })) };
+      ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).breakingRendered = cat; const _br = topHeadlines.filter(r => r.breaking), _bc = isHome ? (breakingItems || []) : catBreaking; const _placed = _bc.filter(b => topStoryKeys.has(storyKey(b)) || topStoryClaim.has(b)); window.__dbg.breakingRendered = { cat, marketActive: !!mkt.active, candidates: _bc.length, hiddenReason: _br.length ? null : !_bc.length ? 'no-candidates' : _placed.length === _bc.length ? 'same-as-top-stories' : _placed.length ? `same-as-top-stories:${_placed.length}, below-the-cut:${_bc.length - _placed.length}` : 'below-the-cut', rows: _br.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, why: r.why, macro: MR.test(r.title || '') })) };
       ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).topHeadlines = cat; window.__dbg.topHeadlines = { cat, lane: thLane, pending: thPending, rows: topHeadlines.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, outlets: r.outlets, core: r.core, ageMin: r.ageMin, breaking: r.breaking, developing: r.developing, myTeam: r.myTeam, why: r.why })) }; } catch {} } }, [topHeadlines, thPending, thLane, cat, mkt]);
     // T1: near-duplicate keys. The modules below dedupe by title-key (storyKey = first 60 chars);
     // a reworded headline of an already-placed story (Breaking / Top Stories) has a DIFFERENT key
@@ -4952,9 +4750,9 @@ function FeedPage({ cat, ctx }) {
       // Alt-source items are never suppressed here — their governance is to flow to the feed's
       // Latest carrying the "Alternative perspective" chip (never Top Stories / Breaking), so the
       // near-dup claim must not remove them.
-      for (const a of activeFilteredItems) { const k = storyKey(a); if (k && !topStoryKeys.has(k) && !catBreakingKeys.has(k) && !isAltSource(a.source) && claim.has(a)) s.add(k); }
+      for (const a of pageItems) { const k = storyKey(a); if (k && !topStoryKeys.has(k) && !catBreakingKeys.has(k) && !isAltSource(a.source) && claim.has(a)) s.add(k); }
       return s;
-    }, [isHome, catBreaking, topStoryItems, activeFilteredItems, topStoryKeys, catBreakingKeys]);
+    }, [isHome, catBreaking, topStoryItems, pageItems, topStoryKeys, catBreakingKeys]);
     // Moved from above (AR4.1): Developing excludes Top Stories + Breaking + near-dups; Trending
     // excludes all of those plus Developing — one story in the highest-priority module only.
     // A2: the Developing rail is retired (Top Headlines replaced it). Trending excludes Top Stories +
@@ -4993,17 +4791,18 @@ function FeedPage({ cat, ctx }) {
         .sort((a, b) => (followedBoost(b, localAreas) - followedBoost(a, localAreas)) || (new Date(b.pubDate) - new Date(a.pubDate)))
         .slice(0, 8); // R65: phone shows up to 8 (5 + Show more); iPad/desktop still render 6
     }, [isHome, arts, topStoryKeys, catBreakingKeys, localAreas]);
+    if (DEBUG && isHome && typeof window !== 'undefined') { const src = Object.values(arts || {}).flat().filter(a => HOUSTON_SOURCES.includes(a.source)), loc = src.filter(houstonLocalSignal); (window.__dbg = window.__dbg || {}).houstonPool = { fromHoustonSources: src.length, local: loc.length, items: houstonItems.length, inMainFeed: loc.filter(houstonGateOpen).length }; } // R70
     const houstonKeys = useMemo(() => new Set(houstonItems.map(storyKey)), [houstonItems]);
     // AV.2 A3: For Me (renamed from For You) — a RAIL module now, registered with the composer ahead of
     // Also Moving and Latest so a followed-topic story shows once. <=5 rows, fresh within 72 h.
     const forMeRows = useMemo(() => {
       // R6: the report says why For Me is hidden (it hides when empty by design, AV.2 A3).
       const diag = {};
-      const rows = (activeKw || activeSrc || search) ? [] : selectForMe(activeFilteredItems, { interests, excludeKeys: trendExcludeKeys, storyKey, diag });
+      const rows = (activeKw || activeSrc || search) ? [] : selectForMe(pageItems, { interests, excludeKeys: trendExcludeKeys, storyKey, diag });
       if (activeKw || activeSrc || search) Object.assign(diag, { rows: 0, hiddenReason: 'filter-active' });
       if (DEBUG && typeof window !== 'undefined') { window.__dbg = window.__dbg || {}; window.__dbg.forMe = { page: cat, ...diag }; }
       return rows;
-    }, [activeFilteredItems, interests, trendExcludeKeys, activeKw, activeSrc, search]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [pageItems, interests, trendExcludeKeys, activeKw, activeSrc, search]); // eslint-disable-line react-hooks/exhaustive-deps
     const forMeKeys = useMemo(() => new Set(forMeRows.flatMap(r => storyKeysOf(r.item, storyKey))), [forMeRows]);
     // The main feed excludes everything already placed above it (by title key, so
     // the same story from a different source can't slip back in).
@@ -5016,7 +4815,7 @@ function FeedPage({ cat, ctx }) {
       // rankV2 ordering stays here as the `rank` closure (keeps scoreStory/interleave/geo-mix in
       // scope) so the output is identical. `placed` is the feed column's precedence, highest first.
       () => composePage({
-        feedItems, storyKey, onePerCluster,
+        feedItems: pageFeed, storyKey, onePerCluster,
         placed: [topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, homeDupKeys],
         rank: (base) => {
         if (!rankV2) return base;
@@ -5039,7 +4838,7 @@ function FeedPage({ cat, ctx }) {
         return out;
         },
       }).dedupedFeed,
-      [feedItems, topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, homeDupKeys, rankV2, cat]);
+      [pageFeed, topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, homeDupKeys, rankV2, cat]);
     // R47: this page's toSpeech() — the rows it SHOWS, in order (Top Stories first, then the feed).
     // Each item: headline + "N outlets" + C2 ladder label + one-line why. Digest = top 5 (engine).
     const speakRowsRef = useRef([]);
@@ -5110,19 +4909,19 @@ function FeedPage({ cat, ctx }) {
     const newSince = useMemo(() => {
       const lv = lastVisitRef.current;
       if (!lv || activeKw || activeSrc || search) return { keys: new Set(appliedLinks), count: 0, label: '' };
-      const base = (orderedFeed && orderedFeed.length) ? orderedFeed : (feedItems || []);
+      const base = (orderedFeed && orderedFeed.length) ? orderedFeed : (pageFeed || []);
       const keys = new Set();
       for (const a of base) { const t = freshMs(a.pubDate); if (Number.isFinite(t) && t > lv) keys.add(a.link || a); }
       const count = keys.size; for (const l of appliedLinks) keys.add(l); // H3: just-applied rows are marked and are the scroll target
       return { keys, count, label: new Date(lv).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) };
-    }, [orderedFeed, feedItems, activeKw, activeSrc, search]);
+    }, [orderedFeed, pageFeed, activeKw, activeSrc, search]);
     // R49 H1 / R62: the same rows, newest first, for the Today card and Listen.
     const newPill = <NewStoriesPill n={(pendingNew[cat]||[]).length} onTap={()=>applyPending(cat)}/>;
-    const sinceInfo = useMemo(() => (newSince.count ? { count: newSince.count, label: newSince.label, items: (orderedFeed || []).filter(a => newSince.keys.has(a.link || a)).sort((x, y) => new Date(y.pubDate) - new Date(x.pubDate)).slice(0, 5) } : null), [newSince, orderedFeed]);
+    const sinceInfo = useMemo(() => (newSince.count ? { count: newSince.count, label: newSince.label, text: sinceText(lastVisitRef.current), items: (orderedFeed || []).filter(a => newSince.keys.has(a.link || a)).sort((x, y) => new Date(y.pubDate) - new Date(x.pubDate)).slice(0, 5) } : null), [newSince, orderedFeed]);
     const sinceRef = useRef(null); sinceRef.current = sinceInfo;
     useEffect(() => { registerSpeakable('module:since', 'Since you last looked', 'module', () => ({ items: ((sinceRef.current || {}).items || []).map(a => ({ id: a.link, kind: 'story', text: `${a.title}.` })) })); hook({ lastSeenSource: getSessionLastVisit() ? 'localStorage:lastVisit' : 'none' }); }, []);
     // R54 (1): ONE pill — the "↑ N new stories" pill wins while it is up.
-    const sinceChip = (short) => (newSince.count > 0 && !(pendingNew[cat] || []).length ? <><button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={scrollToFirstNew}>{short ? `↑ ${newSince.count} new` : pillLabel(newSince.count, newSince.label)}</button>{!phoneW && <ListenButton target="module:since" icon="what's new"/>}</> : null);
+    const sinceChip = (short) => (newSince.count > 0 && !(pendingNew[cat] || []).length ? <><button className="new-since-chip" data-count={newSince.count} title="Jump to the newest stories since your last visit" onClick={scrollToFirstNew}>{short ? pillShort(newSince.count, lastVisitRef.current) : pillLabel(newSince.count, newSince.label, lastVisitRef.current)}</button>{!phoneW && <ListenButton target="module:since" icon="what's new"/>}</> : null);
     // AG3: "Also moving" — behind-the-scenes stories that aren't in Top now or any outlet's glance
     // lead. Computed here (not in the component) so its keys can be excluded from Latest. Pool is the
     // score-ordered feed (already minus Top Stories / Breaking / SoP / Houston); we further exclude
@@ -5148,7 +4947,7 @@ function FeedPage({ cat, ctx }) {
     const filteredView = !!(activeKw || activeSrc || search);
     const layout = useMemo(() => {
       const ks = a => storyKeysOf(a, storyKey);
-      if (filteredView) return { slots: { forMe: [], alsoMoving: [], latest: feedItems }, dropped: [] };
+      if (filteredView) return { slots: { forMe: [], alsoMoving: [], latest: pageFeed }, dropped: [] };
       return composeLayout([
         { id: 'topStories', rows: topStoriesShown, keysOf: ks, keep: true },
         { id: 'topHeadlines', rows: topHeadlines, keysOf: r => r.memberKeys || [r.key], keep: true },
@@ -5156,7 +4955,7 @@ function FeedPage({ cat, ctx }) {
         { id: 'alsoMoving', rows: alsoMovingRows, keysOf: r => ks(r.item) },
         { id: 'latest', rows: orderedFeed, keysOf: ks },
       ]);
-    }, [filteredView, feedItems, topStoriesShown, topHeadlines, forMeRows, alsoMovingRows, orderedFeed]);
+    }, [filteredView, pageFeed, topStoriesShown, topHeadlines, forMeRows, alsoMovingRows, orderedFeed]);
     const forMeShown = layout.slots.forMe;
     const alsoMovingShown = layout.slots.alsoMoving;
     const latestAll = layout.slots.latest;
@@ -5181,11 +4980,11 @@ function FeedPage({ cat, ctx }) {
     // Sidebar) so the one-story-once used-keys set is built ONCE and shared across every
     // module. Home shows the top bridges overall; a category page shows bridges involving
     // that category. Promo-filtered (K3).
-    const railConnCandidates = useMemo(() => {
-      const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c }))).filter(a => !isPromoItem(a));
-      const all = findConnections(flat, { kw: DEFAULT_KW, max: 12, catLabel: c => (CATS[c]?.label) || c });
-      return isHome ? all : all.filter(x => x.categories.includes(cat));
-    }, [arts, cat, isHome]);
+    const railConnCandidates = useSlicedMemo(function* () {
+      const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c }))).filter(a => !isPromoItem(a) && !isAncient(a));
+      yield; const all = yield* findConnectionsGen(flat, { kw: DEFAULT_KW, max: 12, catLabel: c => (CATS[c]?.label) || c });
+      return all;
+    }, [arts], { label: 'connections', pending: NO_ROWS }).filter(x => isHome || x.categories.includes(cat));
     // L3 one-story-once: fill ONE shared used-keys set in priority order — the feed column
     // (Top Stories → State of Play → Houston → the numbered feed) first, then the rail
     // (Connections → Across). A story that qualifies for several lands in the top-priority
@@ -5251,7 +5050,7 @@ function FeedPage({ cat, ctx }) {
         )}
         {/* R63-1: zero-height anchor. On Home it sits under the page header row — below the scores strip and the Today rings. */}
         {!homeMain && newPill}
-        {homeMain && phoneW && <TodayStrip cats={CATS} onRead={onRead} onJumpNew={scrollToFirstNew} input={{ arts, cats: CATS, breaking: breakingItems, exclude: briefingExclude || BRIEFING_EXCLUDE_CATS, since: sinceInfo, nextAt: (lastUpdated[cat] || Date.now()) + RETURN_REFRESH_MS }}/>}
+        {homeMain && phoneW && <TodayStrip ready={!pageLoading} cats={CATS} onRead={onRead} onJumpNew={scrollToFirstNew} input={{ arts, cats: CATS, breaking: breakingItems, exclude: briefingExclude || BRIEFING_EXCLUDE_CATS, since: sinceInfo, nextAt: (lastUpdated[cat] || Date.now()) + RETURN_REFRESH_MS }}/>}
         {/* Following row relocated into the sidebar (Pass K item 3) — see
             `followingModule` passed to <Sidebar/> below. */}
         {/* Welcome/onboarding banner removed (Pass H item 1): it wasn't driving
@@ -5285,10 +5084,10 @@ function FeedPage({ cat, ctx }) {
           // A2: the main-column Breaking strip is gone — Top Headlines (rail on wide, after Top Stories on narrow).
           const topHeadlinesNarrow = <TopHeadlines rows={topHeadlines} onRead={onRead} compact pendingCount={thPending} onShowPending={() => setThBump(b => b + 1)}/>;
           const threadRelated = <ThreadRelated threads={threadsT} onRead={onRead}/>; // R57
-          const topStories = (topStoriesCommitted || !isLoading) && topStoriesShown.length
+          const topStories = (topStoriesCommitted || !pageLoading) && topStoriesShown.length
             ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoriesShown} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
-            : (isLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
-          const trending = <Suspense fallback={null}><TrendingV2Section onOpenTopic={(t) => { try { setSearch && setSearch(t.term); window.scrollTo({ top: 0 }); } catch {} }} articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>;
+            : (pageLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
+          const trending = <Suspense fallback={null}><TrendingV2Section onOpenTopic={(t) => { try { setSearch && setSearch(t.q || t.term); window.scrollTo({ top: 0 }); } catch {} }} articles={pageItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>;
           // AV.2 A3: For Me + Also Moving are RAIL modules (precomputed + composed above). On wide they
           // sit in railTop; on narrow they follow Latest in the stacked order.
           const forMe = forMeNode;
@@ -5313,8 +5112,8 @@ function FeedPage({ cat, ctx }) {
           // last thing on Home, after Load more, so on a phone it was never reached). iPad/desktop unchanged.
           const houston = <HoustonRow items={houstonItems} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate} phoneTop={phoneW}/>;
           const tail = <>{latestBlock}{loadMoreNode}{phoneW ? null : houston}</>;
-          const loadingFeed = isLoading && !feedItems.length;
-          const emptyFeed = !loadingFeed && feedItems.length === 0;
+          const loadingFeed = pageLoading && !pageFeed.length;
+          const emptyFeed = !loadingFeed && pageFeed.length === 0;
           const feedCore = loadingFeed
             ? <div className="snap-feed hs-skel" data-no-swipe aria-busy="true" aria-label={`Loading ${cc.label}`}>{Array.from({length: Math.min(10, Math.max(4, Math.ceil((typeof window!=='undefined'?window.innerHeight:800)/160)))}).map((_,i)=>(<div key={i} className="snap-card snap-skel" data-card-tier="row" aria-hidden="true"><div className="snap-accent"/><div className="snap-skel-main"><div className="snap-skel-line l1"/><div className="snap-skel-line l2"/><div className="snap-skel-line l3"/></div><div className="snap-skel-thumb"/></div>))}</div>
             : emptyFeed
@@ -5330,7 +5129,7 @@ function FeedPage({ cat, ctx }) {
           // (Connections follows in the stacked sidebar).
           return isWide
             ? <>{header}{topStories}{threadRelated}{topNowBlock}{tail}</>
-            : <>{header}{topStories}{threadRelated}{topHeadlinesNarrow}{phoneW ? houston : null}{topNowBlock}{tail}<div className="rail-stack">{pricesNode}{forMe}{alsoMovingBlock}{trending}</div></>;
+            : <>{header}{topStories}{threadRelated}{phoneW ? houston : null}{topHeadlinesNarrow}{topNowBlock}{tail}<div className="rail-stack">{pricesNode}{forMe}{alsoMovingBlock}{trending}</div></>;
         })()}
 
 
@@ -5364,9 +5163,9 @@ function FeedPage({ cat, ctx }) {
             consistency). Business, Energy, AI & Tech, Health, Pop Culture all route
             through here, so they unify together. */}
         {!activeKw && !activeSrc && !isHome && (
-          catLead && (topStoriesCommitted || !isLoading)
+          catLead && (topStoriesCommitted || !pageLoading)
             ? <TopOfHourStrip stories={topStoryItems} catLead={catLead} arts={arts} onRead={onRead} pageCat={cat} kwFor={kwMatch} onFull={setPerspArticle}/>
-            : (isLoading && <div className="toh-reserve" aria-hidden="true"/>)
+            : (pageLoading && <div className="toh-reserve" aria-hidden="true"/>)
         )}
         {/* A2: narrow (<1101) — Top Headlines directly after Top Stories (≤5, Show more). Wide = rail top. */}
         {!homeMain && !isWide && !activeKw && !activeSrc && !search && (
@@ -5414,7 +5213,7 @@ function FeedPage({ cat, ctx }) {
             {search && (
               <div className="search-results-banner">
                 <span className="search-results-text">
-                  {feedItems.length > 0
+                  {pageFeed.length > 0
                     ? <>Matching <em style={{fontStyle:'normal',fontWeight:700}}>"{search}"</em> — including web sources below</>
                     : <>No results for "<strong>{search}</strong>" — showing web results below</>}
                 </span>
@@ -5427,7 +5226,7 @@ function FeedPage({ cat, ctx }) {
                 {activeSrc&&<span className="active-filter-chip">{activeSrc}<button className="active-filter-x" onClick={()=>setActiveSrc(null)} aria-label="Clear source filter"><XIcon size={13} aria-hidden="true"/></button></span>}
               </div>
             )}
-            {!homeMain && (isLoading&&!feedItems.length
+            {!homeMain && (pageLoading&&!pageFeed.length
               ?<div className="snap-feed" data-no-swipe aria-busy="true" aria-label={`Loading ${cc.label}`}>
                   {/* Q4: skeleton count = the rows expected to fill the viewport (~160px each),
                       not a fixed 6, so the loading state covers the first screen and the
@@ -5446,7 +5245,7 @@ function FeedPage({ cat, ctx }) {
                     </div>
                   ))}
                  </div>
-              :feedItems.length===0
+              :pageFeed.length===0
                 ?<EmptyState
                    message={activeKw||activeSrc?'No stories match this filter.':search?`No results for "${search}".`:(lastUpdated&&lastUpdated[cat]?'Nothing new in the last 2 hours.':`Couldn't load ${cc.label}. Try refresh.`)}
                    actionLabel={activeKw?'Clear filter':activeSrc?'Clear filter':search?null:'Retry'}
@@ -5511,7 +5310,7 @@ function FeedPage({ cat, ctx }) {
                 {forMeNode}
                 {alsoMovingNode}
             <Suspense fallback={null}>
-              <TrendingV2Section onOpenTopic={(t) => { try { setSearch && setSearch(t.term); window.scrollTo({ top: 0 }); } catch {} }} articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/>
+              <TrendingV2Section onOpenTopic={(t) => { try { setSearch && setSearch(t.q || t.term); window.scrollTo({ top: 0 }); } catch {} }} articles={pageItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/>
             </Suspense>
               </div>
             )}
@@ -5609,7 +5408,7 @@ function FeedPage({ cat, ctx }) {
                 batch is often shorter, so the feed column shrinks on swap; rendering the chips
                 before that settles let them ride the shrink and shift. (They sit at the feed
                 tail, so waiting costs nothing the reader sees.) */}
-            {catKws.length > 0 && !activeKw && !isLoading && (
+            {catKws.length > 0 && !activeKw && !pageLoading && (
               <div className="bottom-topics">
                 <div className="bottom-topics-label">Filter by topic</div>
                 <div className="bottom-topics-chips">
@@ -5647,7 +5446,7 @@ function FeedPage({ cat, ctx }) {
                 {pricesNode}
                 {forMeNode}
                 {alsoMovingNode}
-                <Suspense fallback={null}><TrendingV2Section onOpenTopic={(t) => { try { setSearch && setSearch(t.term); window.scrollTo({ top: 0 }); } catch {} }} articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>
+                <Suspense fallback={null}><TrendingV2Section onOpenTopic={(t) => { try { setSearch && setSearch(t.q || t.term); window.scrollTo({ top: 0 }); } catch {} }} articles={pageItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>
               </>
             ) : null}
             formatDate={fmtDate}
@@ -6073,6 +5872,14 @@ export default function App() {
     import('./modules/voices/seeds').then(m => { if (alive) setSeedBase(m.SEED_VOICES || []); }).catch(() => {});
     return () => { alive = false; };
   }, [showPanel, tab, seedBase.length]);
+  // R69: the 23 AetherHub people CB confirmed ship in the repo but only became voices after a tap on "Import
+  // from AetherHub" in Customize, so a new device had 0 voices. Wired once the page is idle whenever no voice is
+  // confirmed; anyone CB removed (tombstoned) stays removed.
+  useEffect(() => {
+    if (voices.some(v => v.status === 'confirmed')) return undefined;
+    let alive = true; const id = setTimeout(() => import('./modules/voices/aether-import').then(m => { const gone = new Set(ld('voiceTombstones', [])); const rows = m.AETHER_PEOPLE.filter(p => !gone.has(voiceId(p.name, p.type))); if (alive && rows.length) importAetherVoices(rows); }).catch(() => {}), tab === 'voices' ? 0 : 2500);
+    return () => { alive = false; clearTimeout(id); };
+  }, [voices, tab, importAetherVoices]);
   // R48: Voices data loads once, 3 s after the feeds go quiet — never ahead of a news feed.
   useEffect(() => {
     if (!voices.length) return;
@@ -6181,21 +5988,21 @@ export default function App() {
   // term in the TITLE. Promos are excluded. This global pool is filtered to each
   // page by relevance (see catBreaking) and capped at 3. Previews/interviews/promos
   // never qualify because they are neither multi-outlet nor title-strong.
-  const breakingItems = useMemo(
-    () => {
+  const breakingItems = useSlicedMemo(
+    function* () {
       // I0.8: strip satire (The Onion, Babylon Bee, …) BEFORE breaking qualification, by
       // rule, so a joke "Hurricane…" headline can never surface as Breaking. Under
       // ?debug=1, log the before/after and name each held-back source — this is how we
       // tell which source a flagged headline (e.g. the hurricane one) came from.
-      const all = Object.values(arts).flat();
+      const all = Object.values(arts).flat(); if (!all.length) return BREAKING_PENDING;
       const { satire, rest } = partitionSatire(all);
       if (DEBUG && satire.length) {
         // eslint-disable-next-line no-console
         console.log(`[satire] before ${all.length} → after ${rest.length} (held back ${satire.length}):`);
         for (const s of satire) console.log(`[satire]   "${s.title}" — source: ${s.source || 'unknown'} (${s.link || ''})`);
       }
-      const _rej = [];
-      const q = qualifyBreaking(rest, { now: Date.now(), rejected: _rej });
+      yield; const _rej = [];
+      const q = yield* qualifyBreakingGen(rest, { now: Date.now(), rejected: _rej });
       unifyBreakingCounts(q); // R58: ONE count on every page (Briefing/Sports never mount FeedPage, which re-unifies after registering Top Stories)
       // AP6/S4 debug: the WHY behind every Breaking label, plus breaking.rejected (why each candidate
       // was NOT breaking) so the ?debug report can show the list is ≤5 and single-outlet-clean.
@@ -6205,7 +6012,7 @@ export default function App() {
         window.__dbg.breakingRaw = q.map(b => ({ title: (b.title || '').slice(0, 70), source: b.source, why: b._breakingWhy, outlets: Number.isFinite(b._breakingOutlets) ? b._breakingOutlets : countOutlets({ ...b, _members: b._clusterMembers }) })); /* R58: same authority as the row */ } catch {} }
       return q;
     },
-    [arts]
+    [arts], { label: 'breaking', now: prev => tab !== 'general' && !(prev && prev.length) && poolSize(arts) <= SYNC_POOL, pending: BREAKING_PENDING }
   );
 
   // D7: the page the chat is grounded on. ChatBot answers from THIS page's headlines
@@ -6285,13 +6092,13 @@ export default function App() {
       const lateItems=[], slowRep=[];
       for (const [f,r] of m) { const name=sourceLabel(f.name); slowRep.push({ name, cat, fetchMs: r.ms||0, ok: !!(r.items&&r.items.length), via: r.via||'' });
         if (r.items&&r.items.length) { lgcSet(f.name, r.items.map(i=>({...i,source:name}))); for (const i of r.items) if (i.title&&i.link) lateItems.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f)}); } }
-      const fresh=dropBadScript(lateItems.filter(a=>!isPromoItem(a)&&!isJunkTitle(a)), scriptLog()); // R12
+      const fresh=dropBadScript(gateAncient(lateItems, { log: ancientLog() }).filter(a=>!isPromoItem(a)&&!isJunkTitle(a)), scriptLog()); // R12
       const add=fresh.filter(x=>!have.has(x.link)); for (const x of add) have.add(x.link);
       if (add.length) setPendingNew(p=>({...p,[cat]:[...(p[cat]||[]),...add]}));
       if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.slowFeeds = [...(window.__dbg.slowFeeds||[]).filter(x=>x.cat!==cat), ...slowRep]; } catch {} }
     };
     const byFeed=await fetchFeedsBatched(on, cat, (m)=>{ if (committed) applyLate(m); else lateBuf=m; });
-    const ms=Date.now()-t0;
+    const ms=Date.now()-t0, _s0=performance.now();
     onAll.forEach(f=>{
       const name=sourceLabel(f.name);
       const pc=paced.get(f);
@@ -6321,14 +6128,17 @@ export default function App() {
     // the per-item rule missed (host blocked, GNews <source> differs) — strip it across the board.
     const repSfx = repeatedSuffixes(results.map(r=>r.title));
     if (repSfx.size) results.forEach(r=>{ r.title = stripSuffixes(r.title, repSfx); });
-    setHealth(h=>({...h,...hUpdates}));
-    setFeedHealth(h=>({...h,...fhUpdates}));
+    // R68: the page on screen commits at once; every other category waits for the shared gate and commits as
+    // a low-priority transition, together with whatever else landed meanwhile.
+    noteSlice(cat, performance.now()-_s0);
+    const bg = cat !== activeTabRef.current; if (bg) await commitGate(); const tx = bg ? startTransition : (f => f());
+    tx(()=>{ setHealth(h=>({...h,...hUpdates})); setFeedHealth(h=>({...h,...fhUpdates})); });
     // AQ2: publish the per-source table + reason histogram to the ?debug report (failing first).
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; const s = window.__dbg.sources = window.__dbg.sources || {}; s[cat] = srcDbg.slice().sort((a,b)=>(a.status==='ok'?1:0)-(b.status==='ok'?1:0)); } catch {} }
     results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
     // K3: strip promo/sponsored at the SOURCE so no surface (Top Stories, feed, Houston,
     // State of Play, Across, Briefing, Connections) can ever show them. ?debug=1 tallies.
-    const clean = dropBadScript(results.filter(a=>!isPromoItem(a) && !isJunkTitle(a)), scriptLog()); // R12: mixed-script titles
+    const clean = dropBadScript(gateAncient(results, { log: ancientLog() }).filter(a=>!isPromoItem(a) && !isJunkTitle(a)), scriptLog()); // R12: mixed-script titles
     if (DEBUG && typeof window !== 'undefined' && window.__dbg) window.__dbg.promo = (window.__dbg.promo||0) + (results.length - clean.length);
     // ADD-3.3: an image reused across >=3 items is a shared stock/placeholder → treat as missing.
     const rep = repeatedImageUrls(clean); if (rep.size) clean.forEach(a=>{ if(a.img && rep.has(a.img)) a.img=''; });
@@ -6336,16 +6146,16 @@ export default function App() {
     // stock-image blanking above), so the ?debug report can compare feed-images vs rendered slots
     // and prove images are not being dropped. hasUsableImage already imported for the image path.
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; (window.__dbg.imagesInFeed = window.__dbg.imagesInFeed || {})[cat] = { total: clean.length, withImage: clean.filter(a => hasUsableImage(a.img)).length }; } catch {} }
-    setArts(a=>({...a,[cat]:clean}));
-    setPendingNew(p=>({...p,[cat]:[]}));   // fresh load supersedes any staged items
-    setLastUpdated(prev => ({...prev, [cat]: Date.now()}));
+    tx(()=>{ setArts(a=>({...a,[cat]:clean}));
+      setPendingNew(p=>({...p,[cat]:[]}));   // fresh load supersedes any staged items
+      setLastUpdated(prev => ({...prev, [cat]: Date.now()}));
+      setLoading(l=>({...l,[cat]:false})); });
     have=new Set(clean.map(x=>x.link)); committed=true; if (lateBuf) applyLate(lateBuf);
     // R3: first paint of this category = when its fast feeds landed (slow lane excluded).
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; (window.__dbg.categoryFirstPaintMs = window.__dbg.categoryFirstPaintMs || {})[cat] = Date.now()-t0;
       // R64: where that time went. startMs = page load → this category's turn; queueMs = the slowest source's wait for a fetch slot; fetchMs = the slowest single fetch; parseMs = client work; renderMs = commit → next frame.
       const done=Date.now(), live=srcDbg.filter(x=>x.fetchMs>0), T=(window.__dbg.categoryTiming = window.__dbg.categoryTiming || {}), row=T[cat]={ startMs: Math.round(performance.now()-(done-t0)), queueMs: live.length?Math.max(...live.map(x=>x.queueMs)):0, fetchMs: live.length?Math.max(...live.map(x=>x.fetchMs)):0, batchMs: ms, parseMs: done-t0-ms, renderMs: null, totalMs: done-t0, sources: on.length };
       requestAnimationFrame(()=>setTimeout(()=>{ row.renderMs=Date.now()-done; },0)); } catch {} }
-    setLoading(l=>({...l,[cat]:false}));
     // AQ4: AFTER paint, enrich up to 10 image-less items with og:image (skip gnews redirect links).
     // Split the image-less items into "gnews-fallback" vs "feed had no image" for the ?debug report.
     const imgless = clean.filter(a => !hasUsableImage(a.img) && a.link);
@@ -6393,7 +6203,10 @@ export default function App() {
         }).catch(() => {});
       }
     };
-    if (cat === activeTabRef.current) enrichNow(); else setTimeout(enrichNow, 2500);
+    // R68: images are extra — the active page's start after it painted, the others only once every category's
+    // stories are in, each at idle (60 article fetches competed with startup before).
+    const idle = window.requestIdleCallback ? (f => window.requestIdleCallback(f, { timeout: 1500 })) : (f => setTimeout(f, 300));
+    if (cat === activeTabRef.current) requestAnimationFrame(() => idle(enrichNow)); else startupDone.p.then(() => setTimeout(() => idle(enrichNow), 600));
   },[feeds]);
 
   // v46: Lean read-only fetch used by the background poll — same feed logic as
@@ -6405,7 +6218,7 @@ export default function App() {
       items.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,sourceLabel(f.name)),source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
     }));
     results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
-    const clean = dropBadScript(results.filter(a=>!isPromoItem(a)), scriptLog()); // K3: background poll is promo-clean too; R12 script
+    const clean = dropBadScript(gateAncient(results, { log: ancientLog() }).filter(a=>!isPromoItem(a)), scriptLog()); // K3: background poll is promo-clean too; R12 script
     const rep = repeatedImageUrls(clean); if (rep.size) clean.forEach(a=>{ if(a.img && rep.has(a.img)) a.img=''; }); // ADD-3.3
     return clean;
   },[feeds]);
@@ -6524,12 +6337,16 @@ export default function App() {
     const ric = window.requestIdleCallback || (fn => setTimeout(fn, 250));
     const firstCat = (tab && DEFAULT_FEEDS[tab]) ? tab : 'general';
     const rest = Object.keys(DEFAULT_FEEDS).filter(c => c !== firstCat);
-    Promise.resolve(loadCat(firstCat)).then(() => {
+    const first = Promise.resolve(loadCat(firstCat)); first.then(() => {
       if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.firstStoryMs = Math.round(((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0); } catch {} }
     });
     let i = 0;
-    const pump = () => { const batch = rest.slice(i, i + 2); if (!batch.length) return; batch.forEach(c => loadCat(c)); i += 2; ric(pump); };
-    ric(pump);                                   // background categories after idle, 2 at a time
+    const loads = [first]; setTimeout(startupDone.done, 12000);
+    const pump = () => { const batch = rest.slice(i, i + 2); if (!batch.length) { Promise.allSettled(loads).then(startupDone.done); return; } batch.forEach(c => loads.push(loadCat(c))); i += 2; ric(pump); };
+    if (DEBUG) sampleFrameGaps();
+    // R68: the active page's feeds have the network (and /api/feed slots) to themselves first — sports/tech/
+    // energy waited 1.7–2.5 s in the queue behind general + business. Capped, so one slow feed can't hold the rest.
+    Promise.race([first.catch(() => {}), new Promise(r => setTimeout(r, 1500))]).then(() => ric(pump)); // then 2 at a time
     // AN6: batch the 9 podcast feeds into ONE /api/feed call at first load (was 9 separate GETs).
     ric(async () => {
       PODCAST_FEEDS.forEach(p => setPodLoading(l => ({ ...l, [p.name]: true })));
@@ -7297,7 +7114,7 @@ export default function App() {
                   <BriefingPage arts={arts} briefingExclude={briefingExclude} lastUpdated={lastUpdated}
                     briefingSourceList={briefingSourceList} loadCat={loadCat} handleTabChange={handleTabChange}
                     openCustomize={openCustomize} onRead={onRead} fetchAISummary={fetchAISummary} fmtDate={fmtDate}
-                    CoverImg={CoverImg} MorningBriefingInline={MorningBriefingInline} ExplainContent={ExplainContent}
+                    CoverImg={CoverImg} ld={ld} sv={sv} ExplainContent={ExplainContent}
                     CATS={CATS} DEFAULT_FEEDS={DEFAULT_FEEDS} BRIEFING_EXCLUDE_CATS={BRIEFING_EXCLUDE_CATS}
                     PREVIEW_LABEL={PREVIEW_LABEL} LastUpdated={LastUpdated}/>
                 </Suspense>
@@ -7356,7 +7173,7 @@ export default function App() {
                 </Suspense>
                 </div>
               )}
-              {tab==='voices'&&<Suspense fallback={<TrendRadarSkeleton/>}><VoicesPage voices={voices} artsByCat={arts} seeds={seedQueue} isTracked={isTopicFollowed} onTrack={toggleTopic} onResolve={resolveVoiceFlow} onRemove={removeVoiceById} onRadar={()=>setTab('radar')}/></Suspense>}
+              {tab==='voices'&&<Suspense fallback={<TrendRadarSkeleton/>}><VoicesPage voices={voices} artsByCat={arts} seeds={seedQueue} isTracked={isTopicFollowed} onTrack={toggleTopic} onResolve={resolveVoiceFlow} onImport={rows => rows.forEach(r => addOrUpdateVoice({ ...makeVoice(r), confirmedBy: 'import-box' }))} onRemove={removeVoiceById} onRadar={()=>setTab('radar')}/></Suspense>}
               {tab==='radar'&&(
                 <Suspense fallback={<TrendRadarSkeleton/>}>
                   <RadarPage articles={Object.values(arts).flat()} interests={interests} voices={voices}

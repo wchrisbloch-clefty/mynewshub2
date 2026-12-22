@@ -24,9 +24,9 @@ function derive() {
     .map(p => ({ link: p.link, voice: p.voice, title: p.title, cat: p.cat, why: `${p.alt ? 'Alt view · ' : ''}${p.news ? `On the news: ${p.news.outlets} ${p.news.outlets === 1 ? 'outlet' : 'outlets'}` : 'New on YouTube'}` }));
   const k = two.map(p => p.link).join(); if (k !== today) { today = k; window.dispatchEvent(new CustomEvent('mnh:voices', { detail: two })); }
 }
-export function radar() {
+export function radar(arts0 = arts) { // R69: the page passes the stories it is showing, so the cards and the report read one snapshot
   const kept = rd(KEPT, {}), dismissed = rd(DISMISS, []);
-  return { blind: blindPlatforms(state.voices, state.answers), gaps: topicGaps(state.posts, arts, { isTracked: opts.isTracked }), ...suggestVoices(arts, { voices: state.voices, dismissed }), quiet: quietVoices(state.voices, state.answers, { kept }) };
+  return { blind: blindPlatforms(state.voices, state.answers), gaps: topicGaps(state.posts, arts0, { isTracked: opts.isTracked }), ...suggestVoices(arts0, { voices: state.voices, dismissed }), quiet: quietVoices(state.voices, state.answers, { kept }) };
 }
 async function load(keys) {
   set({ status: 'loading' });
@@ -48,12 +48,12 @@ export function sync(next) {
 export const retry = () => { asked = ''; sync({ ...opts, arts, voices: state.voices }); };
 
 let shown = null;
-export function rendered(n, r) { shown = { n, r }; report(); }
+export function rendered(n, r, needs) { shown = { n, r, needs }; report(); }
 function report() {
   if (typeof window === 'undefined' || !window.__dbg) return;
   const ok = state.voices.filter(isConfirmed); const by = p => ok.filter(v => v.handles[p]).length;
   const r = shown && shown.r;
-  window.__dbg.voicesReport = { voicesTotal: state.voices.length, confirmed: ok.length, byPlatform: { x: by('x'), youtube: by('youtube'), linkedin: by('linkedin'), instagram: by('instagram') }, status: state.status, fetched: Object.values(state.answers).filter(a => a.ok).length,
+  window.__dbg.voicesReport = { voicesTotal: state.voices.length, confirmed: ok.length, byPlatform: { x: by('x'), youtube: by('youtube'), linkedin: by('linkedin'), instagram: by('instagram') }, needsHandle: (shown && shown.needs) || state.voices.filter(v => !isConfirmed(v)).map(v => v.name), status: state.status, fetched: Object.values(state.answers).filter(a => a.ok).length,
     failed: ok.filter(v => v.handles.youtube).map(v => [v, state.answers[ytKey(v.handles.youtube)]]).filter(([, a]) => (a ? !a.ok || a.stale : state.status === 'error')).map(([v, a]) => ({ voice: v.name, platform: 'youtube', reason: a ? (a.stale ? `stale copy (${a.reason})` : a.reason) : state.error })),
     postsLoaded: state.posts.length, postsRendered: shown ? shown.n : 0, qualifiedToTrending: state.trends.map(t => ({ term: t.term, voices: t.voices, why: t.rule })), xApiReads: 0,
     radar: r ? { blind: r.blind, gaps: r.gaps.map(g => ({ topic: g.topic, voices: g.voices, age: Math.round((Date.now() - new Date(g.pubDate)) / 3600e3) + 'h' })), suggested: r.suggested.map(({ name, outlets, stories, category, roleCue }) => ({ name, outlets, stories, category, roleCue })), excludedOfficeHolders: r.excludedOfficeHolders, quiet: r.quiet.map(q => q.name) } : 'open the Voices tab to compute' };
