@@ -1477,10 +1477,10 @@ async function fetchAISummary({type, title, content, mode='summary', url, signal
       if (Array.isArray(e.attempts)) console.warn('[summarize] cascade failed', e.attempts);
       if (r.status===500&&/API_KEY/i.test(detail)) return {summary:'',error:'No AI provider configured.'};
       if (r.status===504) return {summary:'',error:'Timed out — try again.'};
-      return {summary:'',error:`Unavailable (${detail.slice(0,100)})`, attempts:e.attempts, totalMs:e.totalMs};
+      return {summary:'',error:`Unavailable (${detail.slice(0,100)})`, attempts:e.attempts, totalMs:e.totalMs, retired:e.retired};
     }
     const data=await r.json();
-    return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview, excerptReason, excerptCopy, attempts:data.attempts, totalMs:data.totalMs};
+    return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview, excerptReason, excerptCopy, retired:data.retired, attempts:data.attempts, totalMs:data.totalMs};
   } catch(err) {
     if (signal && signal.aborted) return {summary:'',error:'',canceled:true};  // user Cancel — neutral
     return {summary:'',error:err.name==='TimeoutError'?'Timed out':'Network error'};
@@ -2184,6 +2184,7 @@ function MorningBriefingInline({arts, excludeCats}) {
 
   const generate = useCallback(async (trigger = 'manual') => {
     setLoading(true); setError('');
+    try { // R55: whatever throws, the page ends in an honest state, never a stuck spinner
     // R21 (c): an attempt row exists the moment generation STARTS (updated when it ends) — a browser that
     // gives up mid-request still leaves a record; briefingAi was null on a stale open.
     const _startedAt = Date.now();
@@ -2239,8 +2240,8 @@ OUTPUT FORMAT:
    - Reference Tier 1 priority briefings where relevant
 Output ONLY the paragraph followed by the bullets. No headers, no labels, no closing remarks.`;
 
-    const _t0 = Date.now();
-    const {summary, error:err, attempts, totalMs: serverMs, provider: winProvider, model: winModel} = await fetchAISummary({
+    const _t0 = Date.now(); const _prepMs = _t0 - _startedAt; // R55: client prep (lazy guard chunk + input build)
+    const {summary, error:err, attempts, totalMs: serverMs, provider: winProvider, model: winModel, retired: _retired} = await fetchAISummary({
       type:'article',
       title:`News Briefing — ${dateStr}`,
       content: prompt,
@@ -2266,14 +2267,18 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
       try { sv('briefingCache', { date: new Date().toDateString(), body: b, bullets: bs, ts: now }); } catch {}
       }
     } else {
-      setError(err||'Could not generate briefing');
+      // R55: honest one-line state when every provider failed — never a spinner or a blank
+      setError('AI summary unavailable — showing the five things.');
+      if (DEBUG && err) { try { console.warn('[briefing] all providers failed:', String(err).slice(0, 300)); } catch {} }
     }
+    const _requestMs = Date.now() - _t0;
     // R11: the report says WHY the AI briefing is unavailable — per-provider reason/status/model from
     // /api/summarize's cascade (no keys: the server never echoes them). 'no-key' everywhere = env var.
     // R40: the run is KEPT (memory + sessionStorage) — lazy module, so the initial chunk doesn't carry it
-    const _lr = await import('./modules/briefing/last-run.js'); const _lastRun = _lr.saveLastRun(_lr.makeLastRun({ at: _startedAt, trigger: typeof trigger === 'string' ? trigger : 'manual', ok: !!summary, totalMs: Date.now() - _startedAt, attempts: attempts || [] }));
+    const _lr = await import('./modules/briefing/last-run.js'); const _lastRun = _lr.saveLastRun(_lr.makeLastRun({ at: _startedAt, trigger: typeof trigger === 'string' ? trigger : 'manual', ok: !!summary, totalMs: Date.now() - _startedAt, timing: { prepMs: _prepMs, requestMs: _requestMs, serverMs: Number.isFinite(serverMs) ? serverMs : null }, retired: _retired || [], attempts: attempts || [] }));
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })), droppedSentences, lastRun: _lastRun, status: 'done', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), skipped: null }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
-    setLoading(false);
+    } catch (e) { setError('AI summary unavailable — showing the five things.'); if (DEBUG) { try { console.warn('[briefing] generate failed', e); } catch {} } }
+    finally { setLoading(false); }
   }, [arts, dateStr]);
 
   // AI1.7(a): auto-generate ONCE on the first open of the day when no briefing exists yet. Cost guard:
