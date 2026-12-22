@@ -1482,7 +1482,7 @@ async function fetchAISummary({type, title, content, mode='summary', url, signal
       return {summary:'',error:`Unavailable (${detail.slice(0,100)})`, attempts:e.attempts, totalMs:e.totalMs, retired:e.retired};
     }
     const data=await r.json();
-    return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview, excerptReason, excerptCopy, retired:data.retired, attempts:data.attempts, totalMs:data.totalMs};
+    return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview, excerptReason, excerptCopy, retired:data.retired, finishReason:data.finishReason||null, attempts:data.attempts, totalMs:data.totalMs};
   } catch(err) {
     if (signal && signal.aborted) return {summary:'',error:'',canceled:true};  // user Cancel — neutral
     return {summary:'',error:err.name==='TimeoutError'?'Timed out':'Network error'};
@@ -2243,7 +2243,7 @@ OUTPUT FORMAT:
 Output ONLY the paragraph followed by the bullets. No headers, no labels, no closing remarks.`;
 
     const _t0 = Date.now(); const _prepMs = _t0 - _startedAt; // R55: client prep (lazy guard chunk + input build)
-    const {summary, error:err, attempts, totalMs: serverMs, provider: winProvider, model: winModel, retired: _retired} = await fetchAISummary({
+    const {summary, error:err, attempts, totalMs: serverMs, provider: winProvider, model: winModel, retired: _retired, finishReason: _finish} = await fetchAISummary({
       type:'article',
       title:`News Briefing — ${dateStr}`,
       content: prompt,
@@ -2277,7 +2277,7 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
     // R11: the report says WHY the AI briefing is unavailable — per-provider reason/status/model from
     // /api/summarize's cascade (no keys: the server never echoes them). 'no-key' everywhere = env var.
     // R40: the run is KEPT (memory + sessionStorage) — lazy module, so the initial chunk doesn't carry it
-    const _lr = await import('./modules/briefing/last-run.js'); const _lastRun = _lr.saveLastRun(_lr.makeLastRun({ at: _startedAt, trigger: typeof trigger === 'string' ? trigger : 'manual', ok: !!summary, totalMs: Date.now() - _startedAt, timing: { prepMs: _prepMs, requestMs: _requestMs, serverMs: Number.isFinite(serverMs) ? serverMs : null }, retired: _retired || [], attempts: attempts || [] }));
+    const _lr = await import('./modules/briefing/last-run.js'); const _lastRun = _lr.saveLastRun(_lr.makeLastRun({ at: _startedAt, trigger: typeof trigger === 'string' ? trigger : 'manual', ok: !!summary, totalMs: Date.now() - _startedAt, timing: { prepMs: _prepMs, requestMs: _requestMs, serverMs: Number.isFinite(serverMs) ? serverMs : null }, retired: _retired || [], winner: summary ? { provider: winProvider, model: winModel, finishReason: _finish } : null, attempts: (summary && winProvider && !(attempts || []).some(a => a && a.model === winModel && (a.ok || Number(a.status) < 300))) ? [...(attempts || []), { provider: winProvider, model: winModel, status: 200, errorClass: 'ok', path: null }] : attempts || [] }));
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })), droppedSentences, lastRun: _lastRun, status: 'done', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), skipped: null }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
     } catch (e) { setError('AI summary unavailable — showing the five things.'); if (DEBUG) { try { console.warn('[briefing] generate failed', e); } catch {} } }
     finally { setLoading(false); }
@@ -2294,6 +2294,8 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
       // R21 (c): the page promises "regenerates when stale (90+ min) each time you open it" — keep it.
       // An auto attempt is rate-limited to one per 90 min (a failing provider can't re-spend on every
       // open); whenever no attempt starts, briefingAi.skipped says why.
+      // R61: the guard chunk is the first thing Generate awaits (part of timing.prepMs) — warm it on idle.
+      try { (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => { import('./modules/briefing/guard.js').catch(() => {}); }); } catch {}
       const plan = briefingAutoPlan({ cache: c, today, now: Date.now(), lastAutoAt: Number(ld('briefingAutoAt', 0)) || 0 });
       if (c && c.date === today) { setBody(c.body || ''); setBullets(c.bullets || []); setTs(c.ts || null); }
       if (plan.run) { sv('briefingAutoAt', Date.now()); generate('auto'); }
