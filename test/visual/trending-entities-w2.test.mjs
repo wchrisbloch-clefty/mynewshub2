@@ -1,8 +1,8 @@
-// W2 (AV): Sports Trending is a ranked ENTITY list, not a keyword cloud. rankTrendingEntities extracts
+// W2 (AV): Sports Trending is a ranked ENTITY list, not a keyword cloud. topicRows (R66) groups
 // the people/teams/events driving the day and drops the generic sport-word stoplist (league names,
 // sport names, college, playoff, betting, season, week, game, team, coach…). Each row carries a
 // proportional weight for a thin bar. Pure test over the entities module.
-import { rankTrendingEntities } from '../../src/modules/trending-v2/entities.js';
+import { topicRows } from '../../src/modules/threads/topics.js'; // R66: the word-count engine is retired
 
 let fail = 0; const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) fail++; };
 
@@ -25,21 +25,18 @@ const items = [
   { title: 'Minnesota Vikings defense ranks first in sacks' },
   { title: 'Kentucky climbs to No. 5 in the AP poll' },
 ];
-items.forEach((x, i) => { if (!x.source) x.source = ['ESPN', 'CBS Sports', 'On3', 'Yahoo Sports'][i % 4]; });
-const rows = rankTrendingEntities(items, { max: 6 });
+items.forEach((x, i) => { x.pubDate = new Date(Date.now() - i * 6e5).toISOString(); if (!x.source) x.source = ['ESPN', 'CBS Sports', 'On3', 'Yahoo Sports'][i % 4]; });
+const rows = topicRows(items, { max: 6 });
 const keys = rows.map(r => r.key);
 console.log('entities:', keys.join(', '));
 
-ok(rows.length > 0 && rows.length <= 6, `≤6 entity rows (${rows.length})`);
-ok(keys.includes('jake dickert') || keys.includes('dickert'), 'Dickert is an entity row');
-ok(keys.some(k => k.includes('michigan')), 'Michigan is an entity row');
-ok(keys.some(k => k.includes('vikings') || k.includes('minnesota')), 'the Vikings are an entity row');
-ok(keys.some(k => k.includes('kentucky')), 'Kentucky is an entity row');
+// Round 9 / R66: a row is a topic — bare "Michigan" / "Kentucky" over unrelated stories are no longer rows.
+ok(rows.length > 0 && rows.length <= 6, `1–6 topic rows (${rows.length})`);
+ok(rows.some(r => /dickert|wake forest/i.test(r.term)), 'the Dickert firing is a topic row');
+ok(!keys.some(k => /^(michigan|kentucky|minnesota)$/.test(k)), 'a bare school / state over unrelated stories is not a row');
 const generic = ['football', 'basketball', 'nba', 'nfl', 'college', 'playoff', 'playoffs', 'betting', 'season', 'week', 'game', 'team', 'coach', 'sports'];
 const leaked = keys.filter(k => generic.includes(k));
 ok(leaked.length === 0, `no generic sport words leak as entities (${leaked.join(', ') || 'none'})`);
-ok(rows.every(r => typeof r.weight === 'number' && r.weight > 0 && r.weight <= 1), 'every row carries a 0–1 proportional weight for the bar');
-ok(rows[0].weight === 1 || rows[0].count >= (rows[rows.length - 1].count || 0), 'rows are ranked by frequency (top first)');
-
+ok(rows.every(r => r.stories >= 3 && r.outlets >= 2), 'every row: ≥3 stories from ≥2 outlets');
 console.log(`\nTRENDING-ENTITIES-W2 — ${fail ? fail + ' FAIL' : 'ALL PASS'}`);
 process.exit(fail ? 1 : 0);

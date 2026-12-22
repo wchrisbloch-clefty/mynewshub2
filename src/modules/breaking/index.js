@@ -16,7 +16,8 @@
 // of Play ranking. Cap, 6h window and newest-first ordering are applied by qualifyBreaking.
 
 import { outletFamily } from '../ranking/family.js';
-import { clusterStories, clusterKey } from '../clustering/index.js';
+import { drain } from '../perf/sliced.js';
+import { clusterStoriesGen, clusterKey } from '../clustering/index.js';
 import { rankOf } from '../ranking/rank.js';
 import { clusterBreadth } from '../importance/index.js'; // R15: one breadth function
 import { isEvergreen } from '../evergreen/index.js'; // R41
@@ -184,13 +185,19 @@ const CASE_FOLLOWUP_RX = /\b(sentenced|trial|arraigned|plea\w*|lawsuit|verdict|c
 // Global significance pass. Returns the qualified pool (NOT yet filtered by page
 // relevance), newest-first, each item stamped with _breakingWhy and _breakingSig.
 // `now` is injectable for deterministic tests.
-export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = null, limit = 5, rejected = null } = {}) {
+export function qualifyBreaking(articles, opts) { return drain(qualifyBreakingGen(articles, opts)); }
+export function* qualifyBreakingGen(articles, { // R68: sliced
+  now = Date.now(), trendingKeys = null, limit = 5, rejected = null } = {}) {
   const sixHoursAgo = now - 6 * 60 * 60 * 1000;
   const twoHoursAgo = now - 2 * 60 * 60 * 1000;
-  const pool = (articles || []).filter(a => a && a.title && !isPromoItem(a) && !isJunkTitle(a) && !isLocalOnlySource(a.source) && new Date(a.pubDate).getTime() > sixHoursAgo);
+  const pool = []; let _k = 0;
+  for (const a of articles || []) { // cheapest test first; the title tests are the cost
+    if (++_k % 60 === 0) yield;
+    if (a && a.title && new Date(a.pubDate).getTime() > sixHoursAgo && !isPromoItem(a) && !isJunkTitle(a) && !isLocalOnlySource(a.source)) pool.push(a);
+  }
 
   // Step 1: bigram-cluster near-identical titles → representatives carrying _clusterSources/_clusterMembers.
-  const clusters = clusterStories(pool);
+  const clusters = yield* clusterStoriesGen(pool);
 
   // Step 2 (AI1.9): merge clusters that share an entity+verb-class breaking key but that bigram
   // clustering missed (differently-worded same-event titles → ONE row with a combined outlet count).
@@ -218,7 +225,9 @@ export function qualifyBreaking(articles, { now = Date.now(), trendingKeys = nul
   // multi-outlet qualifies ONLY if it has >= 2 distinct outlets OR a CORE outlet (so a lone
   // "Dispatch audio…" row from one non-core source is NOT Breaking).
   const out = [];
+  let _n = 0;
   for (const c of merged) {
+    if (++_n % 15 === 0) yield;
     const members = c._mem || [c];
     // R15: the ONE breadth function (importance/clusterBreadth) over ALL members — plus any source the
     // cluster lists without a member row — so breaking[].detail.outlets can't disagree with importance[].

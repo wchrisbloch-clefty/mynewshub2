@@ -33,3 +33,11 @@
 @media(pointer:coarse){.vp-text,.vp-news,.vp-sug li a{min-height:44px;}.vp-sug li a,.vp-news{display:flex;align-items:center;}}
 .vp-note .vp-btn{margin-left:8px;}
 @media(pointer:coarse){.vp-row{padding-bottom:4px;}.vp-voice-main .vp-text{display:inline-flex;align-items:center;}}
+
+/* R69: phone chip rows — a whole number of chips fits the width, so no chip is ever half cut */
+@media(max-width:640px){.vp-chips{scroll-snap-type:x mandatory;}.vp-chips .vp-filter{flex:0 0 calc((100% - 24px)/4);min-width:0;padding:0 4px;scroll-snap-align:start;white-space:nowrap;}}
+.vp-import{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:4px 0 8px;}
+.vp-textarea{width:100%;box-sizing:border-box;padding:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font:400 16px/1.4 var(--font-sans);resize:vertical;}
+.vp-preview{margin:0;padding-left:16px;font-size:var(--fs-meta);line-height:1.5;color:var(--text2);overflow-wrap:anywhere;}
+.vp-errs{color:var(--text3);}
+.vp-btn:disabled{opacity:.5;cursor:default;}

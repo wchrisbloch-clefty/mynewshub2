@@ -3,7 +3,7 @@
 // component; trendingRejected accumulates across renders/instances, and the in-your-world lane never ran
 // the context check — so "Going postal" (Wikipedia-only) rendered while another pass had rejected it.
 import { trendDropReason, finalStripRows, termKey, notePageReject, pageRejectedKeys, __resetPageRejects, isWikiOnlyNoTie } from '../../src/modules/trending-v2/index.js';
-import { rankTrendingEntities } from '../../src/modules/trending-v2/entities.js';
+import { topicRows } from '../../src/modules/threads/topics.js'; // R66: the word-count engine is retired
 let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
 const going = { term: 'Going postal', why: 'Wikipedia +364%', signals: ['wikipedia'], extCount: 1, cat: 'business' };
 for (const page of ['general', 'business', 'bloom']) {
@@ -43,10 +43,12 @@ const sports = [
   S('Steelers defense dominates in Baltimore', 'CBS Sports'),
   S('How the Steelers turned their season around', 'The Athletic'),
 ];
-const ents = rankTrendingEntities(sports, { max: 6 }).map(r => r.term);
+const ents = topicRows(sports, { max: 6 }).map(r => r.term);
 console.log('  sports entities:', JSON.stringify(ents));
 for (const bad of ['Apps', 'What', 'Chiefs', 'Kentucky']) ok(!ents.includes(bad), `Sports: "${bad}" absent`);
-ok(ents.includes('Steelers'), 'Sports: "Steelers" (3 stories, 3 outlets) still trends');
-const two = rankTrendingEntities([S('Lakers beat Celtics', 'ESPN'), S('Lakers win again', 'ESPN'), S('Lakers roll', 'ESPN')], {}).map(r => r.term);
-ok(!two.includes('Lakers'), 'one outlet only → not trending (≥2 outlets)');
+ok(!ents.includes('Steelers'), 'Sports: three unrelated Steelers angles are not one topic (R66: incoherent)');
+const st = topicRows([S('Steelers clinch playoff berth with win over Ravens', 'ESPN'), S('Steelers clinch playoff berth in Baltimore', 'CBS Sports'), S('Playoff berth: Steelers clinch after beating Ravens', 'The Athletic')], {});
+ok(st.length === 1 && /steelers/i.test(st[0].term), `one Steelers event, 3 outlets → a row (${st.map(r => r.term)})`);
+const two = topicRows([S('Lakers beat Celtics', 'ESPN'), S('Lakers win again', 'ESPN'), S('Lakers roll', 'ESPN')], {}).map(r => r.term);
+ok(!two.length, 'one outlet only → not trending (≥2 outlets)');
 console.log(`\nTRENDING-REJECTS-R51 — ${fail} failure(s)`); console.log(fail ? 'FAIL' : 'ALL PASS'); process.exit(fail ? 1 : 0);

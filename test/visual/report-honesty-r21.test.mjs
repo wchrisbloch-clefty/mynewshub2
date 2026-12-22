@@ -29,7 +29,7 @@ ok(!fresh.run && /^fresh:30m$/.test(fresh.reason), `30 min-old → skipped with 
 const tried = briefingAutoPlan({ cache: { date: today, body: 'x', ts: now - 3 * 3600e3 }, today, now, lastAutoAt: now - 20 * 60e3 });
 ok(!tried.run && /^auto-tried:20m-ago$/.test(tried.reason), `an auto attempt 20 min ago → skipped (${tried.reason})`);
 ok(briefingAutoPlan({ cache: null, today, now }).run, 'no briefing today → generate');
-const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
+const app = readFileSync(new URL('../../src/modules/briefing/MorningBriefingInline.jsx', import.meta.url), 'utf8'); // moved out of App.jsx in R68
 ok(/Briefing generated \{/.test(app), 'card says "Briefing generated …"');
 ok(/status: 'running'/.test(app) && /status: 'skipped', skipped: \{ reason: plan\.reason \}/.test(app), 'start row + skipped record are written');
 const bp = readFileSync(new URL('../../src/modules/briefing/BriefingPage.jsx', import.meta.url), 'utf8');

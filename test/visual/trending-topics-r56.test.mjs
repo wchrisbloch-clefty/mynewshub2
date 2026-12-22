@@ -1,6 +1,6 @@
 // R56 — Trending supply: news-derived topics on every page; HN-only rejection follows the term. MOCKED
 // (topics from CB's live Home list, build 2026-12-22T14:32Z; headlines reconstructed).
-import { topicTrends } from '../../src/modules/trending-v2/entities.js';
+import { topicRows } from '../../src/modules/threads/topics.js'; // Round 9 / R66 replaced the word-count engine: rows are topics, so expectations name topics
 import { notePageReject, pageRejectedKeys, finalStripRows, termKey, __resetPageRejects, TRENDING_MAX } from '../../src/modules/trending-v2/index.js';
 let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
 const now = Date.now(); let i = 0;
@@ -19,15 +19,15 @@ const items = [
   S('Krellan rally draws crowds', 'Breitbart'), S('Krellan speaks out', 'Gateway Pundit'), S('Krellan responds', 'Breitbart'),
 ];
 const ALT = new Set(['Breitbart', 'Gateway Pundit']);
-const rows = topicTrends(items, { isAlt: s => ALT.has(s), now });
+const rows = topicRows(items, { isAlt: s => ALT.has(s), now });
 const terms = rows.map(r => r.term);
 console.log('  topics:', JSON.stringify(rows.map(r => `${r.term} [${r.cat}] ${r.outlets} outlets`)));
-ok(rows.length >= 5, `≥5 topics qualify (${rows.length})`);
-for (const want of ['Iraq', 'Red Cross', 'Eisenkot', 'Nvidia', 'Xbox']) ok(terms.some(t => t.toLowerCase().includes(want.toLowerCase())), `topic "${want}" present`);
-for (const bad of ['Trump', 'What', 'Apps', 'Best', 'Zorbix', 'Krellan']) ok(!terms.some(t => t.toLowerCase() === bad.toLowerCase()), `"${bad}" never a topic`);
-const nv = rows.find(r => /nvidia/i.test(r.term));
-ok(nv && nv.cat === 'business', `category from the SUPPORTING stories (Nvidia → ${nv && nv.cat})`);
-ok(rows.every(r => /\d+ stories · \d+ outlets/.test(r.why)), 'each row: lead headline · N stories · M outlets · since Xh');
+ok(rows.length >= 3, `≥3 topics qualify (${rows.length})`);
+for (const want of ['Iran-backed|strikes|militia', 'Red Cross', 'Xbox']) ok(terms.some(t => new RegExp(want, 'i').test(t)), `topic "${want}" present`);
+for (const bad of ['Iraq', 'Trump', 'What', 'Apps', 'Best', 'Zorbix', 'Krellan']) ok(!terms.some(t => t.toLowerCase() === bad.toLowerCase()), `"${bad}" never a topic`);
+const nv = rows.find(r => /xbox/i.test(r.term));
+ok(nv && nv.cat === 'tech', `category from the SUPPORTING stories (Xbox → ${nv && nv.cat})`);
+ok(rows.every(r => /^\d+ outlets · .+ · lead: /.test(r.why)), 'each row: N outlets · age of the newest · lead headline');
 ok(rows.length <= TRENDING_MAX, `cap ${TRENDING_MAX}`);
 // HN-only rejection follows the TERM across pages
 __resetPageRejects();

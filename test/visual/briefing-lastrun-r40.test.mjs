@@ -15,8 +15,8 @@ ok(getLastRun() === run && JSON.parse(globalThis.sessionStorage.getItem('mnh_bri
 const leaky = makeLastRun({ attempts: [{ provider: 'x https://api.example.com/v1?key=sk-abcdef1234567890', model: 'token_ABCDEFGH12345678', status: 401, ms: 5 }] });
 ok(!/https?:\/\/|sk-[A-Za-z0-9]{8,}|token_[A-Za-z0-9]{8,}/.test(JSON.stringify(leaky)), 'no keys, tokens or URLs ever survive into lastRun');
 ok(errorClass({ status: 404 }) === 'not-found' && errorClass({ reason: 'timeout' }) === 'timeout' && errorClass({ reason: 'no-key' }) === 'no-key', 'error classes');
-const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
-ok(/status: 'skipped', skipped: \{ reason: plan\.reason \}, attempts: \[\], lastRun: null \}; import\('\.\/modules\/briefing\/last-run\.js'\)\.then\(m => \{ try \{ window\.__dbg\.briefingAi\.lastRun = m\.getLastRun\(\)/.test(app), 'a SKIPPED auto call still shows lastRun');
+const app = readFileSync(new URL('../../src/modules/briefing/MorningBriefingInline.jsx', import.meta.url), 'utf8'); // moved out of App.jsx in R68
+ok(/status: 'skipped', skipped: \{ reason: plan\.reason \}, attempts: \[\], lastRun: null \}; import\('\.\/last-run\.js'\)\.then\(m => \{ try \{ window\.__dbg\.briefingAi\.lastRun = m\.getLastRun\(\)/.test(app), 'a SKIPPED auto call still shows lastRun');
 // Playwright: manual refresh with mocked providers
 const BASE = (process.env.BASE || 'http://localhost:8137') + '/?debug=1';
 const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1366, height: 900 } }); await installRealFixtures(ctx);

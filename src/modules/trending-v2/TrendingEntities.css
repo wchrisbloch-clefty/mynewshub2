@@ -18,4 +18,4 @@
 /* R10: each row carries a one-line reason under the entity (the newest headline). */
 .trend-ent-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .trend-ent-main .trend-ent-term { flex: 0 0 auto; }
-.trend-ent-why { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trend-ent-why { font-family: var(--font-sans); font-size: var(--fs-meta); line-height: 1.35; color: var(--text2); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; } /* R66: same as Home — the headline is what gets cut, never the outlet count */

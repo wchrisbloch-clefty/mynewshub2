@@ -4,7 +4,8 @@
 // and Senate stories — because each section was first-N-by-recency per category with a per-category
 // title key. Here: (1) ONE cluster pass across every category → a story appears once; (2) ranked by the
 // same importance score as Top Stories (not recency); (3) "5 things" needs no AI at all.
-import { clusterStories, sameStory } from '../clustering/index.js';
+import { drain } from '../perf/sliced.js';
+import { clusterStoriesGen, sameStory } from '../clustering/index.js';
 import { importanceScore, storyBreadth } from '../importance/index.js';
 import { linkVia } from '../top-stories/event.js'; // R54 (6): distinct EVENTS, same matcher as merging
 import { isPromoItem, isJunkTitle } from '../breaking/index.js';
@@ -15,14 +16,18 @@ const fresh = (a, now, maxH) => { const t = new Date(a && a.pubDate).getTime(); 
 
 // Every story once, scored. opts.exclude: category ids left out (comedy …). Returns
 // [{ item, cat, score, members }] in importance order.
-export function rankBriefing(arts, { exclude = [], now = Date.now(), maxH = 24 } = {}) {
+export function rankBriefing(arts, opts) { return drain(rankBriefingGen(arts, opts)); }
+export function* rankBriefingGen(arts, { // R68/R70: sliced
+  exclude = [], now = Date.now(), maxH = 24 } = {}) {
   const flat = [];
   for (const [cat, list] of Object.entries(arts || {})) {
     if (exclude.includes(cat)) continue;
     for (const a of list || []) if (a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && fresh(a, now, maxH)) flat.push({ ...a, cat: a.cat || cat });
   }
   const out = [];
-  for (const c of clusterStories(flat)) {
+  yield; let _n = 0;
+  for (const c of yield* clusterStoriesGen(flat)) {
+    if (++_n % 15 === 0) yield;
     if (headlineQuality(c.title)) continue; // listicles / newsletters / advice never brief
     const members = c._clusterMembers || [c];
     const imp = importanceScore({ title: c.title, desc: c.desc, cat: c.cat, pubDate: c.pubDate, _clusterMembers: members }, { now, cat: c.cat });
@@ -31,13 +36,14 @@ export function rankBriefing(arts, { exclude = [], now = Date.now(), maxH = 24 }
   out.sort((x, y) => (y.score - x.score) || (new Date(y.item.pubDate) - new Date(x.item.pubDate)));
   // belt-and-braces: a near-identical headline that escaped clustering (6 h window) still shows once
   const kept = [];
-  for (const r of out) if (!kept.some(k => sameStory(k.item, r.item))) kept.push(r);
+  for (const r of out) { if (++_n % 25 === 0) yield; if (!kept.some(k => sameStory(k.item, r.item))) kept.push(r); }
   return kept;
 }
 
 // "The Briefing": the 5 most important stories across every category (≤2 per category so one beat
 // can't fill it). Deterministic — renders with no AI.
 export function fiveThings(arts, opts = {}) { return pickFive(rankBriefing(arts, opts)); }
+export function* fiveThingsGen(arts, opts = {}) { return pickFive(yield* rankBriefingGen(arts, opts)); }
 
 // R54 (6): the five must be the day's corroborated stories. Live they were Trump Accounts (8 outlets) +
 // four single-outlet items (ESPN NBA, BBC, Data Center Frontier, On3 Recruiting) while 3-outlet

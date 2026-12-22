@@ -12,21 +12,22 @@ import { teamMatchEvidence } from '../sports/team-match.js'; // R37
 import { rankOf } from '../ranking/rank.js';
 import { isAggregatorSource } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
+import { memo1 } from '../clustering/memo.js'; // R68
 
 // V2.3: significant title tokens (lowercased words ≥4 chars, minus a few fillers) for the breadth
 // cluster-purity check. A member counts toward breadth only if it shares ≥2 of these with the cluster
 // rep — so a loosely-related item that happens to share one name ("McLean") is not miscounted as
 // coverage. Kept tiny + local (no clustering-module coupling); case/punct-insensitive.
 const TOKEN_STOP = new Set(['this', 'that', 'with', 'from', 'have', 'will', 'your', 'about', 'after', 'over', 'into', 'what', 'when', 'they', 'them', 'than', 'then', 'says', 'said', 'amid', 'more', 'most', 'also', 'could', 'would', 'been', 'were', 'their']);
-function sigTokens(title) {
+const sigTokens = memo1((title) => {
   const out = new Set();
   // R15: a 5-char stem, so Serbia/Serbian and explosion/explosives agree (the same event, reworded).
   for (const w of String(title || '').toLowerCase().match(/[a-z0-9]{4,}/g) || []) if (!TOKEN_STOP.has(w)) out.add(w.slice(0, 5));
   return out;
-}
+});
 const laneOf = c => { c = String(c || 'general').toLowerCase(); return c === 'sports' ? 'sports' : CULTURE.test(c) ? 'soft' : 'hard'; };
+const bg = memo1((s) => { const w = String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(t => t.length > 2); const o = new Set(); for (let i = 0; i < w.length - 1; i++) o.add(w[i] + '_' + w[i + 1]); return o; });
 function bigramSim(x, y) {
-  const bg = s => { const w = String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(t => t.length > 2); const o = new Set(); for (let i = 0; i < w.length - 1; i++) o.add(w[i] + '_' + w[i + 1]); return o; };
   const a = bg(x), b = bg(y); if (!a.size || !b.size) return 0; let n = 0; for (const k of a) if (b.has(k)) n++; return n / (a.size + b.size - n);
 }
 function sharedCount(a, b) { let n = 0; for (const t of a) if (b.has(t)) n++; return n; }

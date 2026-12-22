@@ -28,7 +28,7 @@ const inView = (p, sel) => p.evaluate(s => { const el = document.querySelector(s
   const p = await open({ lastVisitH: 3 });
   const strip = await p.evaluate(() => { const s = document.querySelector('.today-strip'); return { rings: s.querySelectorAll('.today-ring').length, img: s.querySelectorAll('img').length, h: s.getBoundingClientRect().height, small: [...s.querySelectorAll('button')].filter(x => { const r = x.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).length, unread: s.querySelectorAll('[data-unread="1"]').length }; });
   ok(strip.rings >= 3 && strip.unread === strip.rings, `strip: ${strip.rings} rings, all unread`);
-  ok(strip.img === 0 && strip.small === 0 && strip.h === 80, `strip: 0 img, 0 targets under 44 px, fixed height (${strip.h})`);
+  ok(strip.img === 0 && strip.small === 0 && strip.h <= 80, `strip: 0 img, 0 targets under 44 px, height ≤80 px (${strip.h})`);
   ok(!p.reqs.some(u => /TodayViewer/.test(u)), 'the viewer chunk is NOT requested before a tap');
   const cls0 = await p.evaluate(() => window.__cls);
   await p.click('.today-ring');

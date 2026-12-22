@@ -18,6 +18,7 @@ export const CONNECTION_STOPLIST = new Set([
   'times', 'cup', 'nba', 'nfl', 'mlb', 'nhl', 'ncaa', 'energy', 'says', 'said',
 ]);
 
+import { drain } from '../perf/sliced.js';
 import { isSatire } from '../satire/index.js';
 import { CELEB_RE } from '../lanes/index.js';
 
@@ -56,14 +57,15 @@ export function canonEntity(e) {
 // Build the entity set for one article from: (1) known multi-word keyword phrases present,
 // (2) distinctive single-word keywords present, (3) multi-word Capitalised phrases (orgs/
 // places). Generic/stoplisted terms are dropped; bare generic single words never qualify.
-export function articleEntities(a, { kwMulti, kwSingle }) {
+export function articleEntities(a, { kwMulti, kwSingle, singles = null }) {
   const text = `${a.title || ''}. ${a.desc || ''}`;
   const lower = ' ' + norm(text) + ' ';
   const ents = new Set();
   // (1) known multi-word phrases (literal)
   for (const kw of kwMulti) { if (lower.includes(' ' + kw + ' ') || lower.includes(' ' + kw + ',') || lower.includes(' ' + kw + '.')) ents.add(kw); }
   // (2) distinctive single-word keywords (literal word match)
-  for (const kw of kwSingle) { const re = new RegExp('\\b' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i'); if (re.test(text)) ents.add(kw); }
+  if (singles) { for (const [kw, re] of singles) if (re.test(text)) ents.add(kw); }
+  else for (const kw of kwSingle) { const re = new RegExp('\\b' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i'); if (re.test(text)) ents.add(kw); }
   // (3) multi-word Capitalised phrases (proper nouns)
   const re2 = /\b([A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+)+)\b/g;
   let m;
@@ -82,19 +84,25 @@ export function articleEntities(a, { kwMulti, kwSingle }) {
 
 // items: flat array of articles, each { title, desc, source, pubDate, cat, link, _clusterSize? }.
 // kw: the DEFAULT_KW map (or any {cat:[phrases]}). Returns up to `max` connections.
-export function findConnections(items, { kw = {}, max = 3, catLabel = (c) => c } = {}) {
+export function findConnections(items, opts) { return drain(findConnectionsGen(items, opts)); }
+export function* findConnectionsGen(items, { // R68: sliced
+  kw = {}, max = 3, catLabel = (c) => c } = {}) {
   const flatKw = [...new Set(Object.values(kw).flat().map(norm).filter(Boolean))];
   const kwMulti = flatKw.filter(k => k.includes(' '));
   const kwSingle = flatKw.filter(k => !k.includes(' ') && k.length >= 2);
   const kwMultiSet = new Set(kwMulti);
 
   // Satire (The Onion, Babylon Bee, …) never bridges — excluded by rule (I0.8).
-  const arts = (items || []).filter(a => a && a.link && a.cat && !isSatire(a)).map(a => ({ ...a, _ents: articleEntities(a, { kwMulti, kwSingle }) }));
+  const src = (items || []).filter(a => a && a.link && a.cat && !isSatire(a));
+  const singles = kwSingle.map(kw => [kw, new RegExp('\\b' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i')]); // compiled once, not per article
+  const arts = []; for (const a of src) { arts.push({ ...a, _ents: articleEntities(a, { kwMulti, kwSingle, singles }) }); if (arts.length % 15 === 0) yield; }
 
   // Index articles by each unordered entity PAIR that co-occurs in an article. A shared
   // pair across articles guarantees the >= 2 shared-entities rule by construction.
   const byPair = new Map();
+  let _n = 0;
   for (const a of arts) {
+    if (++_n % 60 === 0) yield;
     const es = [...a._ents];
     for (let i = 0; i < es.length; i++) for (let j = i + 1; j < es.length; j++) {
       const key = [es[i], es[j]].sort().join(' + ');
@@ -106,6 +114,7 @@ export function findConnections(items, { kw = {}, max = 3, catLabel = (c) => c }
   const connections = [];
   const seen = new Set();
   for (const [pair, members] of byPair) {
+    if (++_n % 80 === 0) yield;
     // AV.2 B5: Business and Markets are ONE nav tab ("Business & Markets") — never a bridge between them.
     const cats = [...new Set(members.map(m => laneOf(m.cat)))];
     const outlets = [...new Set(members.map(m => m.source).filter(Boolean))];

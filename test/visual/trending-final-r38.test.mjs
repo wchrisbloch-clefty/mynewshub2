@@ -18,7 +18,7 @@ ok(energy.length === 0, 'Energy: seeded one-word "Energy" / "Oil" never render â
 ok(finalStripRows([{ term: 'Rejected thing', readmittedBy: 'lane-topic' }], { rejectedKeys: new Set([termKey('Rejected thing')]) }).length === 1, 'a rejected term renders only with readmittedBy');
 ok(franchiseKey('Avengers: Doomsday') === franchiseKey('Avengers: Secret Wars') && franchiseKey('Frankie Valli dies at 92') === 'frankie valli', 'franchise key = prefix before ":" or the leading proper name');
 const sec = readFileSync(new URL('../../src/modules/trending-v2/TrendingV2Section.jsx', import.meta.url), 'utf8');
-ok(/stripRows = finalStripRows\(stripRows, \{ rejectedKeys \}\)/.test(sec) && /if \(variant === 'strip' && status === 'ok' && stripShown\.length === 0\) return null;/.test(sec), 'the strip runs the final pass and hides when empty');
+ok(/stripRows = finalStripRows\(stripRows, \{ rejectedKeys \}\)/.test(sec) && /if \(variant === 'strip' && view === 'ok' && stripShown\.length === 0\) return null;/.test(sec), 'the strip runs the final pass and hides when empty');
 const ent = readFileSync(new URL('../../src/modules/trending-v2/TrendingEntities.jsx', import.meta.url), 'utf8');
 ok(/window\.__dbg\.trendingRendered = \{ laneCat: 'sports', variant: 'entities', rows:/.test(ent), 'Sports entity list publishes trendingRendered (rows = what it renders)');
 console.log(fail ? `\n${fail} FAILED` : '\nALL PASS'); process.exit(fail ? 1 : 0);

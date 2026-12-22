@@ -1,3 +1,4 @@
+import { isGenericTerm } from '../threads/topics.js'; // R66
 import { laneVerdict, isSportsContent } from '../lanes/index.js';
 import { isAiModelTitle } from '../lanes/ai-model.js'; // R42
 import { keepLite, keepTrend } from '../../../lib/trend-denylist.js';
@@ -268,10 +269,19 @@ export function finalStripRows(rows, { rejectedKeys = new Set(), keyOf = termKey
     if (!t || !t.term) continue;
     if (rejectedKeys.has(keyOf(t.term)) && !t.readmittedBy) continue;
     const one = String(t.term).trim().toLowerCase();
-    if (!/\s/.test(one) && GENERIC_ONE_WORD.has(one)) continue;
+    if (!/\s/.test(one) && (GENERIC_ONE_WORD.has(one) || (isGenericTerm(one) && !t.readmittedBy))) continue; // R66: one generic list for topics AND outside signals
     const fk = franchiseKey(t.term); if (fk && seenFr.has(fk)) continue; if (fk) seenFr.add(fk);
     out.push(t);
   }
   return out;
 }
 
+
+// R66: rank = topics + matched signals by outlets × recency. A Google Trends term in CB's own lanes ("kentucky
+// basketball") has no outlet count, so it is placed right after the top five topics — never over the cap.
+export function rankStrip(rows, { laneCat = null, scoreOf = t => t._score || t.outlets || 0 } = {}) {
+  const own = t => !t._topic && t.lane === 'in' && (t.signals || []).includes('gtrends');
+  const list = laneCat ? rows : rows.slice().sort((a, b) => scoreOf(b) - scoreOf(a));
+  const ls = list.filter(own); if (!ls.length) return list;
+  const rest = list.filter(t => !own(t)); return [...rest.slice(0, 5), ...ls, ...rest.slice(5)];
+}

@@ -26,7 +26,6 @@ export const STOP_WORDS = new Set([
 export const PROMO_TITLE_RE = /\b(promos?|bonus(es)?|betting|odds|sportsbooks?|parlays?|picks?|bet365|free bets?|wager\w*)\b/i;
 // R51: a LIST mention ("down to Florida, Kentucky and Tennessee") does not count for any entity in it.
 const LIST_RE = /\b[A-Z][\w.&'-]+(?:\s[A-Z][\w.&'-]+)?(?:,\s+[A-Z][\w.&'-]+(?:\s[A-Z][\w.&'-]+)?)+,?\s+(?:and|or)\s+[A-Z][\w.&'-]+(?:\s[A-Z][\w.&'-]+)?/g;
-export const ENTITY_MIN_STORIES = 3, ENTITY_MIN_OUTLETS = 2;
 
 const norm = s => String(s || '').toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
 
@@ -69,61 +68,6 @@ export function reasonLine(title, max = 64) {
   const cut = t.slice(0, max); const sp = cut.lastIndexOf(' ');
   return (sp > 24 ? cut.slice(0, sp) : cut).replace(/[,:;\s-]+$/, '') + '…';
 }
-export function rankTrendingEntities(items, { max = 6 } = {}) {
-  const freq = new Map();
-  const newest = new Map(); // entity → { t, title }
-  const outletsOf = new Map(); // R51: entity → Set(outlet)
-  const storySeen = new Set();
-  for (const a of items || []) {
-    const sk = String((a && a.title) || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 80);
-    if (!sk || storySeen.has(sk)) continue; storySeen.add(sk); // distinct stories only
-    const seen = new Set(); // one story contributes an entity at most once
-    const ts = new Date(a && a.pubDate).getTime() || 0;
-    for (const e of entitiesOf((a && a.title) || '')) {
-      if (seen.has(e)) continue; seen.add(e);
-      freq.set(e, (freq.get(e) || 0) + 1);
-      if (!outletsOf.has(e)) outletsOf.set(e, new Set()); outletsOf.get(e).add(String((a && a.source) || '?').toLowerCase());
-      const cur = newest.get(e); if (!cur || ts > cur.t) newest.set(e, { t: ts, title: a.title });
-    }
-  }
-  const ranked = [...freq.entries()]
-    .filter(([e, n]) => n >= ENTITY_MIN_STORIES && (outletsOf.get(e) || new Set()).size >= ENTITY_MIN_OUTLETS && e.length >= 4) // R51: ≥3 distinct stories from ≥2 outlets
-    .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length || a[0].localeCompare(b[0]))
-    // R56: overlapping keys are ONE topic — keep the stronger (more stories; tie → the longer phrase)
-    .filter(([e, n], i, arr) => !arr.some(([e2, n2], j) => j !== i && e2 !== e && (` ${e2} `.includes(` ${e} `) || ` ${e} `.includes(` ${e2} `)) && (n2 > n || (n2 === n && e2.length > e.length))))
-    .slice(0, max);
-  const top = ranked.length ? ranked[0][1] : 1;
-  // Title-case the display label from the normalized key.
-  const tc = s => s.replace(/\b\w/g, c => c.toUpperCase());
-  return ranked.map(([e, n]) => ({ term: tc(e), key: e, count: n, outlets: (outletsOf.get(e) || new Set()).size, weight: Math.max(0.12, n / top), reason: reasonLine((newest.get(e) || {}).title) }))
-    .filter((r) => r.reason && r.reason.toLowerCase() !== r.key); // R10: a bare word with no reason is dropped
-}
-
-// R56 — TOPIC rows for every page's Trending strip, from the page's own news window (the external
-// signal pool — Google Trends 10, Wikipedia 25, HN 2-3 — mostly died on the gates, so Home showed 0 rows
-// while ~1,850 clusters sat in the window). Same engine as Sports (R51 rules: ≥3 distinct stories from
-// ≥2 outlets, no promo/betting headlines, no list mentions, no openers/generic words). A lone famous name
-// ("Trump") is not a topic by itself; Alt-view outlets alone never create one; the category label comes
-// from the SUPPORTING stories, never from the page. Ordered by outlets × velocity.
+// R66: the word-count engines (rankTrendingEntities, topicTrends) are gone — a row is a TOPIC now, built in
+// threads/topics.js. This file keeps the shared vocabulary (stop words, name extraction, clipped reasons).
 export const SOLO_NAMES = new Set(['trump', 'biden', 'harris', 'vance', 'musk', 'putin', 'xi', 'netanyahu', 'zelensky', 'obama', 'pelosi', 'schumer']);
-export function topicTrends(items, { max = 10, isAlt = () => false, now = Date.now(), exclude = null, keyOf = null } = {}) {
-  const pool = (items || []).filter(a => a && a.title && !isAlt(a.source));
-  const H = 3600e3;
-  const rows = [];
-  for (const r of rankTrendingEntities(pool, { max: 40 })) {
-    if (!r.key.includes(' ') && SOLO_NAMES.has(r.key)) continue;
-    const re = new RegExp(`\\b${r.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-    const sup = pool.filter(a => re.test(a.title));
-    if (!sup.length) continue;
-    const cats = new Map(); for (const a of sup) cats.set(a.cat, (cats.get(a.cat) || 0) + 1);
-    const cat = [...cats.entries()].sort((x, y) => y[1] - x[1])[0][0] || null;
-    const times = sup.map(a => new Date(a.pubDate).getTime()).filter(Number.isFinite);
-    const since = times.length ? Math.max(1, Math.round((now - Math.min(...times)) / H)) : null;
-    const recent = times.filter(t => now - t <= 3 * H).length;
-    const velocity = sup.length ? recent / sup.length : 0;
-    if (exclude && keyOf && exclude.has(keyOf(r.term))) continue;
-    rows.push({ term: r.term, cat, outlets: r.outlets, _topic: true, signals: ['news'], extCount: 2, matchedKey: r.key, matchedTitle: r.reason,
-      why: `${r.reason} · ${r.count} stories · ${r.outlets} outlets${since ? ` · since ${since}h` : ''}`, _score: r.outlets * (1 + velocity), stories: r.count });
-  }
-  return rows.sort((a, b) => b._score - a._score).slice(0, max);
-}

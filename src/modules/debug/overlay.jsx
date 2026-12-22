@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { labelAgreement, slowFeedsReport, PAGE_KEYS } from './label-agree.js'; // R15, R21
 import { dbg } from './index';
+import { ancientReport } from '../freshness-gate.js'; // R71
 import { listSpeakables } from '../listen/registry.js'; // R61
 import { PAGE_COVERAGE, MODULE_COVERAGE, NOT_APPLICABLE } from '../listen/coverage.js';
 import { imagesNoteOf, imageRejectsOf, paintedHero, heroKindOf } from './imageReport.js'; // R5, R13
@@ -89,6 +90,9 @@ export function buildDeviceReport() {
       r.topStoriesDropped = W.topStoriesDropped || []; // R9: freshness floor (>24 h) drops
       r.headlineRejects = W.headlineRejects || []; // R9: Top Headlines quality gate + obscure outlets
       r.mergedEvents = W.mergedEvents || []; // R7: every same-event (R2c) merge — entity, topic key, member titles
+      // R67: threads is never null — [] + the reason when this page has none
+      { const own = (W.__pageOf || {}).threads === W.activePage && Array.isArray(W.threads); r.threads = own ? W.threads : [];
+        r.threadsReason = r.threads.length ? null : own ? 'no-related-angles-on-this-page' : 'this-page-has-no-thread-layer'; }
       r.collapsedRows = W.collapsedRows || []; r.collapsedHeadlines = W.collapsedHeadlines || []; // R14 (c): rendered rows collapsed as one story
       r.breakingRendered = W.breakingRendered || null;
       r.imagesRendered = W.imagesRendered || null;
@@ -101,6 +105,9 @@ export function buildDeviceReport() {
       r.mobileHook = W.mobileHook || null; // R49
       r.voicesReport = W.voicesReport || null; // R48
       r.categoryTiming = W.categoryTiming || null; // R64
+      // R68: startup work — ms per category / job in slices, the longest slice, the longest frame gap in the first 8 s
+      r.startupSlices = W.startupSlices || []; r.maxSliceMs = W.maxSliceMs ?? null; r.maxFrameGapMs = W.maxFrameGapMs ?? null; r.maxFrameGapAtMs = W.maxFrameGapAtMs ?? null;
+      r.longTasksNote = 'longTasks is Chromium-only (Safari has no Long Task API) — read maxFrameGapMs on iPad / iPhone';
     } catch (e) { r.reportTruthError = String(e); }
     // AQ1: the last 20 REAL events on the More toggle/menu (+ an open-geom snapshot) — copyable even
     // when the menu never shows, so an iPad failure is diagnosable from the report alone.
@@ -308,13 +315,18 @@ export function buildDeviceReport() {
     r.k3Hooks = Object.fromEntries(['rails', 'rivalDelta', 'contentMs', 'imageRejects', 'headerHeight', 'heroFamilies'].map(k => [k, r[k] !== undefined && r[k] !== null]));
     if (r.rivalDelta == null && !['general', 'business', 'finance', 'sports'].includes(page)) r.k3Hooks.notes = { rivalDelta: 'false by design — this page has no reference feed' }; // R44
     // R44: C3 — what the "since you last looked" layer shows right now
+    // R70: Houston Local on every viewport — on screen or not, how many rows, where, and why not
+    try { const H = Wd.houstonPool, el = document.querySelector('[data-houston-local="1"]'), rows = el ? el.querySelectorAll('.houston-card').length : 0; let position = null;
+      if (el) { const order = [['Top Stories', '.toh-strip'], ['Top Headlines', '.th-mod'], ['Latest', '.home-latest']].map(([n, q]) => [n, document.querySelector(q)]).filter(x => x[1] && !el.contains(x[1])); const y = e => e.getBoundingClientRect().top; const above = order.filter(x => y(x[1]) < y(el)).sort((a, b) => y(b[1]) - y(a[1]))[0]; const below = order.filter(x => y(x[1]) > y(el)).sort((a, b) => y(a[1]) - y(b[1]))[0]; position = `${above ? 'after ' + above[0] : 'first'}${below ? ', before ' + below[0] : ''}`; }
+      r.houstonLocal = page !== 'general' ? { rendered: false, rows: 0, hiddenReason: 'not-on-home', position: null } : { rendered: rows > 0, rows, position, hiddenReason: rows ? null : !H ? 'not-computed-yet' : !H.fromHoustonSources ? 'no-houston-source-loaded' : !H.local ? 'no-local-stories' : !H.items ? (H.inMainFeed === H.local ? 'local-stories-are-in-the-main-feed' : 'local-stories-already-in-top-stories') : 'needs-2-on-wide-screens', pool: H || null }; } catch (e) { r.houstonLocal = { rendered: false, rows: 0, hiddenReason: String(e), position: null }; }
+    r.ancientItems = ancientReport(Wd.ancient); // R71: stories >7 days old kept out of every pool, by source
     // R54 (1): report WHICHEVER pill is visible — the C3 header chip (.new-since-chip, "new since your last
     // visit") or the v46 floating pill (.new-stories-pill, "↑ N new stories" staged by the background poll);
     // App shows only one at a time. Dots = every new-dot drawn (C3 data-newsince rows + .snap-new-dot).
     try { const vis = e => e && e.offsetParent !== null; const c3 = document.querySelector('.new-since-chip'); const v46 = [...document.querySelectorAll('.new-stories-pill')].find(vis) || null;
       const chip = vis(c3) ? c3 : v46; const txt = chip ? (chip.textContent || '').trim() : ''; let storageOk = true; try { localStorage.setItem('__mnh_probe', '1'); localStorage.removeItem('__mnh_probe'); } catch { storageOk = false; }
       const dots = new Set([...document.querySelectorAll('[data-newsince="1"], .snap-new-dot')].filter(vis).map(e => e.closest('[data-newsince="1"]') || e));
-      r.sinceLastLooked = { pillShown: !!chip, component: chip ? (chip === c3 ? 'new-since-chip (C3)' : 'new-stories-pill (v46 poll)') : null, count: chip ? Number((txt.match(/\d+/) || [0])[0]) : 0, sinceLabel: (txt.match(/since\s+(.+)$/) || [null, null])[1], dotsRendered: dots.size, storageOk }; } catch (e) { r.sinceLastLooked = { error: String(e) }; }
+      r.sinceLastLooked = { pillShown: !!chip, component: chip ? (chip === c3 ? 'new-since-chip (C3)' : 'new-stories-pill (v46 poll)') : null, count: chip ? Number(chip.dataset.count || (txt.match(/\d+/) || [0])[0]) : 0, text: txt || null, sinceLabel: (txt.match(/since\s+(.+)$/) || [null, null])[1], dotsRendered: dots.size, storageOk }; } catch (e) { r.sinceLastLooked = { error: String(e) }; }
     // R61: the v46 background-poll pill, reported on its own (the C3 chip is sinceLastLooked)
     try { const pills = [...document.querySelectorAll('.new-stories-pill')].filter(e => e.offsetParent !== null); const t = pills[0] ? pills[0].textContent || '' : ''; r.refreshPill = { shown: pills.length > 0, count: pills[0] ? Number((t.match(/\d+/) || [0])[0]) : 0 }; } catch (e) { r.refreshPill = { error: String(e) }; }
     // R61: listenReport on EVERY page report — the engine's own report once Listen was used, else the idle

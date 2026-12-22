@@ -13,6 +13,7 @@ const COMMON = new Set(('the a an of to in on at for and or but with from by as 
   + 'wall street').split(/\s+/).filter(Boolean));
 // AV.2 J1c (B1): spelling variants of one name → one token (transliterations differ by outlet).
 const ALIAS = { zelenskyy: 'zelensky', zelenskiy: 'zelensky', zelenskyi: 'zelensky', zelenskii: 'zelensky', zelenski: 'zelensky' };
+import { memo1 } from './memo.js'; // R68
 const HONORIFICS = new Set(['sir', 'mr', 'mrs', 'ms', 'dr', 'sen', 'rep', 'gov', 'pres', 'president']);
 
 // Named-entity tokens: capitalised, length > 1, not a common word or honorific. "BAJA" (all-caps) and
@@ -72,16 +73,16 @@ function sharedCount(a, b) { let n = 0; for (const x of a) if (b.has(x)) n++; re
 // AV.2 J1c (B1): NON-NAME content words of a title — topic tokens minus named entities minus the
 // event-class verbs themselves. "Trump signs order on federal hiring freeze" → order/federal/hiring/freeze.
 const VERB_WORD = new RegExp(VERB_CLASSES.map(v => v.re.source).join('|'), 'i');
-export function contentTokens(title) {
+export const contentTokens = memo1((title) => {
   const ents = entityTokens(title);
   const out = new Set();
   for (const t of topicTokens(title)) if (!ents.has(t) && !VERB_WORD.test(t)) out.add(t);
   return out;
-}
+});
 // Two DIFFERENT subjects: each title carries ≥2 names the other lacks ("Lions place Penei Sewell on
 // IR" vs "Lions place Amon-Ra St. Brown on IR" — same team, same verb, different players).
 // A shared full two-word name ("Drew Mestemaker") means the same subject — never a conflict.
-function namePairs(title) {
+const namePairs = memo1((title) => {
   const words = String(title || '').split(/[\s—–:;,]+/);
   const out = new Set();
   for (let i = 0; i + 1 < words.length; i++) {
@@ -91,7 +92,7 @@ function namePairs(title) {
     if (ex.size && ey.size) out.add([...ex][0] + ' ' + [...ey][0]);
   }
   return out;
-}
+});
 export function entityConflict(a, b) {
   const pa = namePairs(a && a.title), pb = namePairs(b && b.title);
   for (const p of pa) if (pb.has(p)) return false;
@@ -105,7 +106,7 @@ export function entityConflict(a, b) {
 // R14 (b): source material — a transcript, full text/interview or Sunday-show page. Never joins a news
 // cluster (and a news story never joins it); two such pages may still cluster with each other.
 const SOURCE_MATERIAL_RE = /\b(transcript|full (?:text|interview|remarks|video)|face the nation|meet the press|fox news sunday|state of the union with|this week with)\b/i;
-export function isSourceMaterial(title) { return SOURCE_MATERIAL_RE.test(String(title || '')); }
+export const isSourceMaterial = memo1((title) => SOURCE_MATERIAL_RE.test(String(title || '')));
 
 // Are a and b the same event? (AV.2 J1c rewrite — a shared name + verb class is NOT enough.)
 //   1. ≥2 shared names and no subject conflict (Warren + Buffett; Trump + Zelensky + Moscow);

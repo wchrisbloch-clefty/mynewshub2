@@ -21,11 +21,11 @@ export function topicGaps(posts, arts, { now = Date.now(), days = 7, max = 8, is
   }
   return rows.filter(r => !rows.some(q => q !== r && ` ${q.key} `.includes(` ${r.key} `))).sort((a, b) => b.voices.length - a.voices.length || new Date(b.pubDate) - new Date(a.pubDate)).slice(0, max);
 }
-// Platforms that contributed no text this load. An empty panel must never read as "all clear".
+// Platforms that contributed no post this load — ALL of them, whether or not a voice is saved there. An empty
+// panel must never read as "all clear".
 export function blindPlatforms(voices, answers) {
-  const has = p => (voices || []).some(v => isConfirmed(v) && v.handles[p]);
   const yt = (voices || []).some(v => isConfirmed(v) && v.handles.youtube && ((answers || {})[ytKey(v.handles.youtube)] || {}).ok);
-  return ['x', 'linkedin', 'instagram'].filter(has).concat(has('youtube') && !yt ? ['youtube'] : []);
+  return yt ? ['x', 'linkedin', 'instagram'] : ['youtube', 'x', 'linkedin', 'instagram'];
 }
 
 // 2. People the news keeps quoting.
@@ -35,7 +35,10 @@ const OFFICE = '(?:vice[- ])?president|prime minister|premier|chancellor|king|qu
 const PRE_OFFICE = new RegExp(`\\b(?:${OFFICE})\\s+(${NAME}|[A-Z][\\w'’-]+)`, 'gi');
 const POST_OFFICE = new RegExp(`\\b(${NAME}),? (?:the |an? |[A-Z][\\w.]*(?:'s|’s)? )?(?:[\\w-]+ ){0,2}(?:prime minister|foreign minister|finance minister|\\w+ minister|senator|congress(?:man|woman)|governor|mayor|attorney general|secretary of|ambassador|head of state|(?:vice )?president of (?:the )?(?:United States|U\\.S\\.|republic|country))`, 'g');
 const QUOTE = [new RegExp(`\\b(${NAME})(?:, [^.;"”]{3,120},)? (?:said|says|told|warned|argued|argues|wrote|writes|noted)\\b`, 'g'), new RegExp(`\\b(?:[Ss]aid|says|[Aa]ccording to|told by|warned) (?:(?:[\\w-]+ ){0,4}(?:${ROLE}) )?(${NAME})`, 'g'), new RegExp(`\\b(?:${ROLE}) (${NAME})`, 'g'), new RegExp(`\\b(${NAME}), (?:an?|the|chief|senior|lead|former)? ?(?:[\\w&-]+ ){0,4}(?:${ROLE})\\b`, 'g')];
-const roleOf = (name, text) => { const n = esc(name); const m = new RegExp(`\\b${n}, ((?:an?|the|chief|senior|lead|former)? ?(?:[\\w&-]+ ){0,4}(?:${ROLE}))\\b`).exec(text) || new RegExp(`((?:[a-z][\\w-]* ){0,2}(?:${ROLE})) ${n}\\b`).exec(text); return m ? m[1].replace(/^(?:an?|the) /i, '').replace(/^(?:said|says|to|by|and|as|that|told|from|with) /i, '').trim() : null; };
+// whole words only ("Nvidia CEO", never "vidia CEO"); leading glue words and verbs are not part of a role
+const GLUE = /^(?:[a-z]+ly|said|says?|told|tells?|to|by|from|with|and|but|as|when|after|before|while|for|of|in|on|at|that|meets?|met|joins?|asks?|calls?|names?|according|warned|quoted|former|ex|the|an?|its?|his|her|their|new) /i;
+const trimRole = t => { let s = t; while (GLUE.test(s)) s = s.replace(GLUE, ''); return s; };
+const roleOf = (name, text) => { const n = esc(name); const m = new RegExp(`\\b${n}, ((?:an?|the|chief|senior|lead|former)? ?(?:[\\w&-]+ ){0,4}(?:${ROLE}))\\b`).exec(text) || new RegExp(`(?:^|[^\\w'’.&-])((?:[A-Za-z][\\w.&'’-]* ){0,2}(?:${ROLE})) ${n}\\b`).exec(text); return m ? trimRole(m[1]).replace(/^(?:an?|the) /i, '').replace(/^(?:said|says|to|by|and|as|that|told|from|with) /i, '').trim() : null; };
 const ORG = /\b(?:bank|institute|university|college|inc|corp|group|holdings|capital|partners|news|times|post|journal|street|house|department|agency|council|ministry|court|committee|party|union|association|foundation|center|centre|energy|oil|gas|services?|securities|research|network|radio|tv|press|reuters|bloomberg|associated|united|states|city|county|new york|north|south|west|east|january|february|march|april|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
 const nk = s => String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim();
 

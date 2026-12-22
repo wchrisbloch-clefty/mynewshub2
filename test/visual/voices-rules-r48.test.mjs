@@ -33,9 +33,9 @@ ok(!postEntities({ title: 'THIS CHANGES EVERYTHING TODAY', desc: '' }).length, '
 const gapPosts = P([A], { ada: [post('What the Zephyrline project means for Texas', 5), post('What ERCOT gets wrong', 6)] });
 const gaps = topicGaps(gapPosts, arts, { now });
 ok(gaps.some(g => /Zephyrline/.test(g.topic)) && !gaps.some(g => g.key === 'ercot'), `topic with no story → "Not on your radar" (${gaps.map(g => g.topic)}); a covered one is not listed`);
-ok(blindPlatforms([A, X1], { ada: { ok: true, posts: [] } }).join() === 'x', 'X voices with no loaded text → blind lists x');
+ok(blindPlatforms([A, X1], { ada: { ok: true, posts: [] } }).join() === 'x,linkedin,instagram', 'R69: every platform that contributed nothing is blind, saved voices or not');
 ok(!topicGaps(P([X1], {}), arts, { now }).length, 'and no rows are invented for X');
-ok(blindPlatforms([A], { ada: { ok: false, posts: [] } }).join() === 'youtube', 'a failed YouTube load is blind too, not "all clear"');
+ok(blindPlatforms([A], { ada: { ok: false, posts: [] } }).join() === 'youtube,x,linkedin,instagram', 'a failed YouTube load is blind too, not "all clear"');
 // ── recommendations ──
 const S = (title, source, h = 5, desc = '', cat = 'bloom') => ({ title, source, desc, cat, link: 'https://s.test/' + encodeURIComponent(title).slice(0, 30), pubDate: ago(h) });
 const news = [
