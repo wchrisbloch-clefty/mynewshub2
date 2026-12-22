@@ -437,13 +437,12 @@ export function SportsPage({ ctx }) {
 
         {/* ── SCORES — live scoreboard, anchored at the very top of the ribbon ── */}
         {!teamName && <SportsScoreStrip sportTab={sportTab} teams={[...teams, ...myTeams.map(t=>({match:t.name, league:t.league}))]}/>}
-        {/* R47: Listen sits BELOW the scores strip — the strip stays the page's first row (A5 chrome order). */}
-        <div className="sports-listen-row"><ListenButton target="page:sports"/></div>
 
         {/* ── LEAGUES (V1b) — the shared executive underline-TAB bar (ChipRow variant="tabs"), the
             same component as every category's sub-topic row. Counts are muted tabular numerals. A thin
             league (College Baseball, minCount) and 0-count leagues are hidden unless selected. ── */}
-        <div ref={sportTabsRef}>
+        {/* R47: Listen rides at the end of the leagues tab row — no extra chrome row (A5 order, V1b ≤230px). */}
+        <div ref={sportTabsRef} className="sports-tabs-wrap">
           <ChipRow
             variant="tabs"
             ariaLabel="Leagues"
@@ -461,6 +460,7 @@ export function SportsPage({ ctx }) {
               count: undefined, // W1: league tabs are label-only (counts removed; leagueCounts still gates thin/empty leagues above)
             }))}
           />
+          <ListenButton target="page:sports"/>
         </div>
 
         {/* ── MY TEAMS strip (V1b, Yahoo "My Teams" influence) — a fixed "MY TEAMS" label on the left
