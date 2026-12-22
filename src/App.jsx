@@ -97,7 +97,7 @@ import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stor
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
 import { registerSpeakable, listen as listenCmd } from './modules/listen/registry.js';
-import { setSessionLastVisit, pillLabel } from './modules/since/index.js'; // C3
+import { setSessionLastVisit, pillLabel, isNewSince, getSessionLastVisit, useSeenAfterView } from './modules/since/index.js'; // C3
 import { isEvergreen, subjectName } from './modules/evergreen/index.js'; // R41
 import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
@@ -4110,30 +4110,48 @@ function usePhoneWidth() {
   useEffect(() => { try { const m = window.matchMedia(PHONE_MQ); const on = () => setPh(m.matches); m.addEventListener('change', on); return () => m.removeEventListener('change', on); } catch { return undefined; } }, []);
   return ph;
 }
-function HoustonRow({ items, onRead, formatDate }) {
+function HoustonRow({ items, onRead, formatDate, phoneTop = false }) {
   const phone = usePhoneWidth();
+  const [more, setMore] = useState(false);
+  // R62/R65: Houston Local speaks through the shared Listen contract (registered while mounted).
+  const itemsRef = useRef(items); itemsRef.current = items;
+  useEffect(() => registerSpeakable('module:houston', 'Houston Local', 'module', () => ({ title: 'Houston Local', max: 8,
+    items: (itemsRef.current || []).slice(0, 8).map(a => ({ id: a.link || a.title, kind: 'story', text: `${a.title}.${a.source ? ` ${a.source}.` : ''}` })) })), []);
   // Items are computed by the caller (FeedPage) so they share the page's
   // cross-module dedup set (Pass I item 1).
-  if (!items || items.length < 2) return null;
+  // R65: on phone ONE item is enough (it used to need 2 and sat at the very bottom of Home); iPad/desktop
+  // keep the ≥2 rule and the 6-row strip unchanged.
+  if (!items || items.length < (phone ? 1 : 2)) return null;
+  const PHONE_FIRST = 5, PHONE_MAX = 8;
+  const shown = phone ? items.slice(0, more ? PHONE_MAX : PHONE_FIRST) : items.slice(0, 6);
+  const hiddenN = phone ? Math.min(items.length, PHONE_MAX) - shown.length : 0;
   return (
-    <section className="houston-row">
+    <section className={`houston-row${phoneTop ? ' houston-row--phone-top' : ''}`} data-houston-local="1">
       {/* ADD-8 (4e): Google-style Local panel — a "Local news" eyebrow with the location. On phone the
-          strip renders as a clean TEXT list (images hidden, stacked) via .houston-row CSS at <=640. */}
-      <div className="houston-head"><span className="section-label">Local news</span><span className="houston-loc">Houston · your areas</span></div>
+          strip renders as a clean TEXT list (no images at all, R46), Houston Local at the top (R65). */}
+      <div className="houston-head"><span className="section-label">{phone ? 'Houston Local' : 'Local news'}</span><span className="houston-loc">Houston · your areas</span>{phone && <ListenButton target="module:houston" className="houston-listen"/>}</div>
       <div className="houston-scroll" data-no-swipe>
-        {items.map((a, i) => (
-          <button key={a.link || i} data-card-tier="row" className="houston-card" onClick={() => onRead(a)}>
-            {!phone && <SourceImage src={a.img} variant="thumb" className="houston-img" alt="" source={a.source} cat={a.cat}/>}
-            <div className="houston-card-title">{a.title}</div>
-            <div className="houston-card-meta">
-              {/* ADD-8 (4c): area chip — which CB neighbourhood this story is in. */}
-              {!phone && areaOf(a) && <span className="houston-area-chip">{areaOf(a)}</span>}
-              <span>{a.source}</span><span>·</span><span>{formatDate(a.pubDate)}</span>
-            </div>
-          </button>
-        ))}
+        {shown.map((a, i) => <HoustonCard key={a.link || i} a={a} phone={phone} onRead={onRead} formatDate={formatDate}/>)}
       </div>
+      {hiddenN > 0 && <button type="button" className="houston-more" onClick={() => setMore(true)}>Show more ({hiddenN})</button>}
     </section>
+  );
+}
+// R65: one Houston row; carries the shared C3 new-since dot (same mechanism as Top Headlines).
+function HoustonCard({ a, phone, onRead, formatDate }) {
+  const isNew = isNewSince(a.pubDate, getSessionLastVisit());
+  const [ref, seen] = useSeenAfterView(isNew, a.link);
+  const show = isNew && !seen;
+  return (
+    <button ref={ref} data-card-tier="row" className="houston-card" onClick={() => onRead(a)} data-newsince={show ? '1' : undefined}>
+      {!phone && <SourceImage src={a.img} variant="thumb" className="houston-img" alt="" source={a.source} cat={a.cat}/>}
+      <div className="houston-card-title">{show && <span className="snap-new-dot houston-new-dot" aria-hidden="true" title="New since your last visit"/>}{a.title}</div>
+      <div className="houston-card-meta">
+        {/* ADD-8 (4c): area chip — which CB neighbourhood this story is in. */}
+        {!phone && areaOf(a) && <span className="houston-area-chip">{areaOf(a)}</span>}
+        <span>{a.source}</span><span>·</span><span>{formatDate(a.pubDate)}</span>
+      </div>
+    </button>
   );
 }
 
@@ -4391,6 +4409,7 @@ function FeedPage({ cat, ctx }) {
     // X3c (V6): FeedPage's SoP collapse state is gone with the SoP renders.
     // AQ2: source-health sheet (the "N unavailable" pill opens it). Rows built from live feedHealth.
     const [srcSheet, setSrcSheet] = useState(false);
+    const phoneW = usePhoneWidth(); // R65: phone-only placement of Houston Local
     const isWide = useIsWide(); // T1: ≥1101px → Developing+Trending render in the rail; narrow → in the main column
     // AR3: a retired (chronic-dead) feed that is failing shows as 'retired', not 'down', so the
     // "N unavailable" count (which counts only 'down') excludes it; a retired feed that is actually
@@ -4931,7 +4950,7 @@ function FeedPage({ cat, ctx }) {
         // ADD-8: the areas CB FOLLOWS (Customize > Local) lead the strip — Bellaire/West U/River
         // Oaks/Meyerland +3, Heights/Galleria/Memorial +2 — then most-recent first.
         .sort((a, b) => (followedBoost(b, localAreas) - followedBoost(a, localAreas)) || (new Date(b.pubDate) - new Date(a.pubDate)))
-        .slice(0, 6);
+        .slice(0, 8); // R65: phone shows up to 8 (5 + Show more); iPad/desktop still render 6
     }, [isHome, arts, topStoryKeys, catBreakingKeys, localAreas]);
     const houstonKeys = useMemo(() => new Set(houstonItems.map(storyKey)), [houstonItems]);
     // AV.2 A3: For Me (renamed from For You) — a RAIL module now, registered with the composer ahead of
@@ -5240,8 +5259,10 @@ function FeedPage({ cat, ctx }) {
             : null;
           // W5: AcrossOutlets ("Across MyNewsHub") retired — Connections (the locked cross-category
           // component, in the rail) is the single cross-category surface now.
-          const houston = <HoustonRow items={houstonItems} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate}/>;
-          const tail = <>{latestBlock}{loadMoreNode}{houston}</>;
+          // R65: on phone, Houston Local sits directly under Top Stories / Top Headlines (it used to be the
+          // last thing on Home, after Load more, so on a phone it was never reached). iPad/desktop unchanged.
+          const houston = <HoustonRow items={houstonItems} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate} phoneTop={phoneW}/>;
+          const tail = <>{latestBlock}{loadMoreNode}{phoneW ? null : houston}</>;
           const loadingFeed = isLoading && !feedItems.length;
           const emptyFeed = !loadingFeed && feedItems.length === 0;
           const feedCore = loadingFeed
@@ -5259,7 +5280,7 @@ function FeedPage({ cat, ctx }) {
           // (Connections follows in the stacked sidebar).
           return isWide
             ? <>{header}{topStories}{topNowBlock}{tail}</>
-            : <>{header}{topStories}{topHeadlinesNarrow}{topNowBlock}{tail}<div className="rail-stack">{pricesNode}{forMe}{alsoMovingBlock}{trending}</div></>;
+            : <>{header}{topStories}{topHeadlinesNarrow}{phoneW ? houston : null}{topNowBlock}{tail}<div className="rail-stack">{pricesNode}{forMe}{alsoMovingBlock}{trending}</div></>;
         })()}
 
 
