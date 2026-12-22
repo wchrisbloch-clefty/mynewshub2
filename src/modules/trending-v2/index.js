@@ -188,8 +188,22 @@ export function laneContent(laneCat, text) {
   if (laneCat === 'bloom' && isAiModelTitle(text)) return false; // R42
   const re = LANE_CONTENT[laneCat]; return re ? re.test(String(text || '')) : true;
 }
+// R51 (d): a Wikipedia-only term with no news tie never renders — in ANY lane (the in-your-world lane
+// skipped the context check, so "Going postal" (+364%) rendered while Beyond rejected it).
+export function isWikiOnlyNoTie(t) {
+  const sig = (t && t.signals) || [];
+  return !!t && sig.length > 0 && sig.every(x => x === 'wikipedia') && !t.matchedKey && !t.matchedTitle && !((t.outlets || 0) > 1);
+}
+// R51 (a): ONE page-level reject list shared by every strip instance and every render on a page. R38
+// filtered against a Set rebuilt per render inside one component, while trendingRejected accumulates
+// across renders/instances — so a term rejected in one pass rendered from another.
+const _pageRejects = new Map();
+export function notePageReject(page, key, reason) { if (!key) return; const m = _pageRejects.get(page) || new Map(); if (!m.has(key)) m.set(key, reason); _pageRejects.set(page, m); }
+export function pageRejectedKeys(page) { return new Set((_pageRejects.get(page) || new Map()).keys()); }
+export function __resetPageRejects() { _pageRejects.clear(); }
 export function trendDropReason(t, { exclude = null, keyOf = null, laneCat = null, strong = false } = {}) {
   if (!keepLite(t)) return 'hygiene';
+  if (isWikiOnlyNoTie(t)) return 'wiki-no-news-tie';
   if (!keepLite(t, { exclude, keyOf })) return 'already-on-page';
   if (strong && !keepTrend(t)) return 'no-trend-context';
   if (!(t && t.why)) return 'no-context-line';
@@ -202,7 +216,7 @@ export function trendDropReason(t, { exclude = null, keyOf = null, laneCat = nul
     // Secret Wars" — none of them lane content.
     if (!laneContent(laneCat, `${t.term} ${t.matchedTitle || ''}`)) return `off-lane-content:${laneCat}`;
   }
-  if ((t.extCount === 1) && (t.signals || []).includes('wikipedia') && !t.matchedKey) return 'wiki-no-news-tie';
+  if (isWikiOnlyNoTie(t)) return 'wiki-no-news-tie';
   const v = trendVerdict(t, laneCat);
   return v.ok ? null : v.reason;
 }

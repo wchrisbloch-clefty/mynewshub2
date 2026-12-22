@@ -15,7 +15,18 @@ const STOP = new Set([
   // AV.2 A6 (D9 Trending): broadcast / listing words are never a trending entity.
   'time', 'live', 'stream', 'live stream', 'tv', 'channel', 'tv channel', 'highlights', 'preview', 'recap',
   'watch', 'how to watch', 'kickoff', 'tipoff', 'final', 'halftime', 'weekend', 'tonight',
+  // R51: question words / sentence openers / listing words are never an entity ("What", "Apps", "Best").
+  'what', 'how', 'why', 'who', 'when', 'where', 'which', 'apps', 'app', 'best', 'top', 'new', 'latest', 'next',
+  'here', 'this', 'that', 'these', 'those', 'after', 'before', 'inside', 'sources', 'source', 'insider', 'report',
+  'every', 'year', 'years', 'classic', 'winners', 'winner', 'bonus', 'bonuses', 'promo', 'promos', 'code', 'codes',
+  'sportsbook', 'sportsbooks', 'parlay', 'parlays', 'pick', 'picks', 'prediction', 'predictions', 'bets', 'bet',
 ]);
+// R51: a sportsbook / betting promo or bonus ad is never an entity SOURCE (live: "Apps" from "Best AZ
+// Sportsbook Promos & Apps", "Chiefs" from "Week 15 NFL betting promos: Get almost $4,000 in bonuses").
+export const PROMO_TITLE_RE = /\b(promos?|bonus(es)?|betting|odds|sportsbooks?|parlays?|picks?|bet365|free bets?|wager\w*)\b/i;
+// R51: a LIST mention ("down to Florida, Kentucky and Tennessee") does not count for any entity in it.
+const LIST_RE = /\b[A-Z][\w.&'-]+(?:\s[A-Z][\w.&'-]+)?(?:,\s+[A-Z][\w.&'-]+(?:\s[A-Z][\w.&'-]+)?)+,?\s+(?:and|or)\s+[A-Z][\w.&'-]+(?:\s[A-Z][\w.&'-]+)?/g;
+export const ENTITY_MIN_STORIES = 3, ENTITY_MIN_OUTLETS = 2;
 
 const norm = s => String(s || '').toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
 
@@ -23,7 +34,8 @@ const norm = s => String(s || '').toLowerCase().replace(/[’']/g, "'").replace(
 // single Capitalised proper nouns ≥4 chars. Lowercased + stoplisted.
 function entitiesOf(title) {
   const out = [];
-  const text = String(title || '');
+  if (PROMO_TITLE_RE.test(String(title || ''))) return []; // R51: promo/betting ad contributes nothing
+  const text = String(title || '').replace(LIST_RE, ' '); // R51: list mentions removed before extraction
   const multi = /\b([A-Z][a-zA-Z0-9.&'-]+(?:\s+[A-Z][a-zA-Z0-9.&'-]+)+)\b/g;
   let m; const covered = [];
   // A6: a phrase made only of stop words ("Live Stream", "Tv Channel") is not an entity either.
@@ -50,22 +62,27 @@ export function reasonLine(title, max = 64) {
 export function rankTrendingEntities(items, { max = 6 } = {}) {
   const freq = new Map();
   const newest = new Map(); // entity → { t, title }
+  const outletsOf = new Map(); // R51: entity → Set(outlet)
+  const storySeen = new Set();
   for (const a of items || []) {
+    const sk = String((a && a.title) || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 80);
+    if (!sk || storySeen.has(sk)) continue; storySeen.add(sk); // distinct stories only
     const seen = new Set(); // one story contributes an entity at most once
     const ts = new Date(a && a.pubDate).getTime() || 0;
     for (const e of entitiesOf((a && a.title) || '')) {
       if (seen.has(e)) continue; seen.add(e);
       freq.set(e, (freq.get(e) || 0) + 1);
+      if (!outletsOf.has(e)) outletsOf.set(e, new Set()); outletsOf.get(e).add(String((a && a.source) || '?').toLowerCase());
       const cur = newest.get(e); if (!cur || ts > cur.t) newest.set(e, { t: ts, title: a.title });
     }
   }
   const ranked = [...freq.entries()]
-    .filter(([e, n]) => n >= 2 && e.length >= 4) // needs ≥2 stories to "trend"
+    .filter(([e, n]) => n >= ENTITY_MIN_STORIES && (outletsOf.get(e) || new Set()).size >= ENTITY_MIN_OUTLETS && e.length >= 4) // R51: ≥3 distinct stories from ≥2 outlets
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, max);
   const top = ranked.length ? ranked[0][1] : 1;
   // Title-case the display label from the normalized key.
   const tc = s => s.replace(/\b\w/g, c => c.toUpperCase());
-  return ranked.map(([e, n]) => ({ term: tc(e), key: e, count: n, weight: Math.max(0.12, n / top), reason: reasonLine((newest.get(e) || {}).title) }))
+  return ranked.map(([e, n]) => ({ term: tc(e), key: e, count: n, outlets: (outletsOf.get(e) || new Set()).size, weight: Math.max(0.12, n / top), reason: reasonLine((newest.get(e) || {}).title) }))
     .filter((r) => r.reason && r.reason.toLowerCase() !== r.key); // R10: a bare word with no reason is dropped
 }
