@@ -6,6 +6,8 @@
 // variant="strip" (Home) or "page" (the full Trending page). Fetches after first paint; no polling.
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { registerSpeakable } from '../listen/registry.js'; // R47
+import { topicTrends } from './entities.js'; // R56
+import { isAlt } from '../ranking';
 import { ListenButton } from '../listen/ListenStub.jsx';
 import './TrendingV2Section.css';
 import { buildTrends, termKey, trendDropReason, laneTopicRows, finalStripRows, TRENDING_MAX, TRENDING_PHONE_FIRST, notePageReject, pageRejectedKeys } from './index.js';
@@ -43,7 +45,7 @@ async function timed(fn) {
   catch { return { ok: false, count: 0, ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0), data: [] }; }
 }
 
-export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf: keyOfItem, cap = TRENDING_MAX, catLabel, laneCat = null }) {
+export function TrendingV2Section({ articles = [], interests = [], onFollow, onMute, onSeeAll, onSetInterests, variant = 'strip', exclude, keyOf: keyOfItem, cap = TRENDING_MAX, catLabel, laneCat = null, onOpenTopic = null }) {
   const [expanded, setExpanded] = useState(false); // R45: phone "+N more"
   // AV.2 J2 (D5): the page's used-set is keyed on ARTICLES (storyKey reads a.title), but trends were
   // checked with keyOf(term-string) → '' → the main↔rail dedupe never fired. Wrap the string as an item.
@@ -139,7 +141,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
     return (
     <div key={t.term} className={`tv2-row${open ? ' tv2-row-menu-open' : ''}`}>
       <span className="tv2-row-rank" aria-hidden="true">{rank}</span>
-      <button className="tv2-row-main" onClick={() => onFollow && onFollow(t)} title={t.why || t.label}>
+      <button className="tv2-row-main" onClick={() => (t._topic && onOpenTopic ? onOpenTopic(t) : onFollow && onFollow(t))} title={t.why || t.label}>
         <span className="tv2-row-term">{t.term}</span>
         <span className="tv2-row-ctx">{(() => { const ln = laneLabelOf(t); return ln ? `${ln} · ${t.why}` : t.why; })()}</span>
       </button>
@@ -173,7 +175,10 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // wiki spike) so a widely-covered serious story leads over a thin discovery item.
   const _seen = new Set();
   const outletsOf = (t) => (t && t.detail && typeof t.detail.velocity === 'number' ? t.detail.velocity : 0) + (/(\d+)\s*outlet/.exec(t && t.why || '') ? Number(/(\d+)\s*outlet/.exec(t.why)[1]) : 0);
-  let stripRows = [...inLane, ...beyondLane].filter((t) => { const k = termKey(t.term); /* J2: near-identical terms are one row */ if (_seen.has(k)) return false; _seen.add(k); return true; });
+  // R56: news-derived TOPIC rows (same engine as Sports) — every page gets real trending topics from its
+  // own window; they rank with the signal rows by outlets × velocity.
+  const topicRows = variant === 'strip' ? topicTrends(articles, { isAlt, exclude, keyOf: keyOfItem }) : [];
+  let stripRows = [...inLane, ...beyondLane, ...topicRows].filter((t) => { const k = termKey(t.term); /* J2: near-identical terms are one row */ if (_seen.has(k)) return false; _seen.add(k); return true; });
   if (!laneCat) stripRows = stripRows.slice().sort((a, b) => outletsOf(b) - outletsOf(a));
   // R19 (b): a category page whose lane stories are all on the page shows their TOPICS, not "Nothing".
   if (laneCat && !stripRows.length && onPage.length) stripRows = laneTopicRows(onPage, { laneCat, cap });

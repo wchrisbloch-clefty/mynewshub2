@@ -42,7 +42,7 @@ import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (
 import { clusterStories, laneMixDetail, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinion';
 import { ogBudgetTake, ogBudgetState, ogNoteCached, OG_BUDGET_MAX as OG_BUDGET_MAX_ } from './modules/og-budget';
-import { sourceStatus, unavailableCount } from './modules/source-health/status';
+import { sourceStatus, unavailableCount, noteSourceLoad } from './modules/source-health/status';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 // AV.2 B6: CoveragePips retired (plain "N sources" text — ≤2 chip styles)
 import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/wx.js'; // AL1/AN1: one weather fetch + header-band glyph
@@ -95,9 +95,10 @@ import { dropBadScript } from './modules/title-script/index.js'; // R12
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { mergeSameEvent, topicKeyOf, collapseRendered } from './modules/top-stories/event.js';
 import { confirmationRung } from './modules/ladder/index.js'; // C2
+import { buildThreads } from './modules/threads/index.js'; // R57
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
 import { registerSpeakable, listen as listenCmd } from './modules/listen/registry.js';
-import { setSessionLastVisit, pillLabel } from './modules/since/index.js'; // C3
+import { setSessionLastVisit, pillLabel, isNewSince, getSessionLastVisit, useSeenAfterView } from './modules/since/index.js'; // C3
 import { isEvergreen, subjectName } from './modules/evergreen/index.js'; // R41
 import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
@@ -521,7 +522,8 @@ const DEFAULT_FEEDS = {
     { name:'WSJ Business',           url:'https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness',       on:true, _ae:true },
     // ALT lane (AE1.3b) — shown, labelled "alternative perspective", never leads/breaks.
     { name:'ZeroHedge',              url:'https://feeds.feedburner.com/zerohedge/feed',                         on:true, _ae:true, _alt:true },
-    { name:'Watcher Guru',           url:'https://news.google.com/rss/search?q=when:2d%20site:watcherguru.com&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, _alt:true, note:'no-public-feed', blocked:'publisher', blockedReason:'no public feed' }, // R26: site is a web app now, no RSS advertised · AH2: own feed (watcher.guru/news/feed) now redirects to HTML, 0 items — GNews is the primary (name keeps alt rank)
+    // R60 (CB, 2026-12-22): Watcher Guru REMOVED from Business — no public feed; its Google News proxy was the
+    // failing step. It lives on as a Voices entry (seed, Alt view; CB-named handle confirmed via Accept).
   ],
   finance: [
     { name:'MarketWatch',   url:'https://feeds.marketwatch.com/marketwatch/topstories/',                        on:true },
@@ -1480,7 +1482,7 @@ async function fetchAISummary({type, title, content, mode='summary', url, signal
       return {summary:'',error:`Unavailable (${detail.slice(0,100)})`, attempts:e.attempts, totalMs:e.totalMs, retired:e.retired};
     }
     const data=await r.json();
-    return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview, excerptReason, excerptCopy, retired:data.retired, attempts:data.attempts, totalMs:data.totalMs};
+    return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview, excerptReason, excerptCopy, retired:data.retired, finishReason:data.finishReason||null, attempts:data.attempts, totalMs:data.totalMs};
   } catch(err) {
     if (signal && signal.aborted) return {summary:'',error:'',canceled:true};  // user Cancel — neutral
     return {summary:'',error:err.name==='TimeoutError'?'Timed out':'Network error'};
@@ -2241,7 +2243,7 @@ OUTPUT FORMAT:
 Output ONLY the paragraph followed by the bullets. No headers, no labels, no closing remarks.`;
 
     const _t0 = Date.now(); const _prepMs = _t0 - _startedAt; // R55: client prep (lazy guard chunk + input build)
-    const {summary, error:err, attempts, totalMs: serverMs, provider: winProvider, model: winModel, retired: _retired} = await fetchAISummary({
+    const {summary, error:err, attempts, totalMs: serverMs, provider: winProvider, model: winModel, retired: _retired, finishReason: _finish} = await fetchAISummary({
       type:'article',
       title:`News Briefing — ${dateStr}`,
       content: prompt,
@@ -2275,7 +2277,7 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
     // R11: the report says WHY the AI briefing is unavailable — per-provider reason/status/model from
     // /api/summarize's cascade (no keys: the server never echoes them). 'no-key' everywhere = env var.
     // R40: the run is KEPT (memory + sessionStorage) — lazy module, so the initial chunk doesn't carry it
-    const _lr = await import('./modules/briefing/last-run.js'); const _lastRun = _lr.saveLastRun(_lr.makeLastRun({ at: _startedAt, trigger: typeof trigger === 'string' ? trigger : 'manual', ok: !!summary, totalMs: Date.now() - _startedAt, timing: { prepMs: _prepMs, requestMs: _requestMs, serverMs: Number.isFinite(serverMs) ? serverMs : null }, retired: _retired || [], attempts: attempts || [] }));
+    const _lr = await import('./modules/briefing/last-run.js'); const _lastRun = _lr.saveLastRun(_lr.makeLastRun({ at: _startedAt, trigger: typeof trigger === 'string' ? trigger : 'manual', ok: !!summary, totalMs: Date.now() - _startedAt, timing: { prepMs: _prepMs, requestMs: _requestMs, serverMs: Number.isFinite(serverMs) ? serverMs : null }, retired: _retired || [], winner: summary ? { provider: winProvider, model: winModel, finishReason: _finish } : null, attempts: (summary && winProvider && !(attempts || []).some(a => a && a.model === winModel && (a.ok || Number(a.status) < 300))) ? [...(attempts || []), { provider: winProvider, model: winModel, status: 200, errorClass: 'ok', path: null }] : attempts || [] }));
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })), droppedSentences, lastRun: _lastRun, status: 'done', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), skipped: null }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
     } catch (e) { setError('AI summary unavailable — showing the five things.'); if (DEBUG) { try { console.warn('[briefing] generate failed', e); } catch {} } }
     finally { setLoading(false); }
@@ -2292,6 +2294,8 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
       // R21 (c): the page promises "regenerates when stale (90+ min) each time you open it" — keep it.
       // An auto attempt is rate-limited to one per 90 min (a failing provider can't re-spend on every
       // open); whenever no attempt starts, briefingAi.skipped says why.
+      // R61: the guard chunk is the first thing Generate awaits (part of timing.prepMs) — warm it on idle.
+      try { (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => { import('./modules/briefing/guard.js').catch(() => {}); }); } catch {}
       const plan = briefingAutoPlan({ cache: c, today, now: Date.now(), lastAutoAt: Number(ld('briefingAutoAt', 0)) || 0 });
       if (c && c.date === today) { setBody(c.body || ''); setBullets(c.bullets || []); setTs(c.ts || null); }
       if (plan.run) { sv('briefingAutoAt', Date.now()); generate('auto'); }
@@ -4068,6 +4072,10 @@ function isKnownOutlet(name) {
   // R42: an outlet in our OWN configured source list (incl. its display label) is never 'obscure-outlet'
   return isCore(name) || _knownOutlets.has(n) || _knownOutlets.has(String(outletFamily(name) || '').toLowerCase()) || _knownOutlets.has(String(sourceLabel(name) || '').toLowerCase());
 }
+// R60: feeds REMOVED from the product. A saved list that still holds one simply stops showing it (no crash,
+// no "down" entry); the saved copy is left as-is so nothing is destroyed.
+export const REMOVED_FEEDS = new Set(['Watcher Guru']);
+export function dropRemovedFeeds(feeds) { if (!feeds || typeof feeds !== 'object') return feeds; const out = {}; for (const [c, list] of Object.entries(feeds)) out[c] = Array.isArray(list) ? list.filter(f => !(f && REMOVED_FEEDS.has(f.name))) : list; return out; }
 const feedTier = f => { const t = (f && f.tier) || 'reported'; if (t === 'inferred') { const r = rankOf((f && f.name) || ''); if (r === 'core' || r === 'specialist') return 'reported'; } return t; };
 const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1) >= 2;
 // Cross-module dedup identity: a normalized title key (same convention as dedupe()),
@@ -4110,30 +4118,66 @@ function usePhoneWidth() {
   useEffect(() => { try { const m = window.matchMedia(PHONE_MQ); const on = () => setPh(m.matches); m.addEventListener('change', on); return () => m.removeEventListener('change', on); } catch { return undefined; } }, []);
   return ph;
 }
-function HoustonRow({ items, onRead, formatDate }) {
+function HoustonRow({ items, onRead, formatDate, phoneTop = false }) {
   const phone = usePhoneWidth();
+  const [more, setMore] = useState(false);
+  // R62/R65: Houston Local speaks through the shared Listen contract (registered while mounted).
+  const itemsRef = useRef(items); itemsRef.current = items;
+  useEffect(() => registerSpeakable('module:houston', 'Houston Local', 'module', () => ({ title: 'Houston Local', max: 8,
+    items: (itemsRef.current || []).slice(0, 8).map(a => ({ id: a.link || a.title, kind: 'story', text: `${a.title}.${a.source ? ` ${a.source}.` : ''}` })) })), []);
   // Items are computed by the caller (FeedPage) so they share the page's
   // cross-module dedup set (Pass I item 1).
-  if (!items || items.length < 2) return null;
+  // R65: on phone ONE item is enough (it used to need 2 and sat at the very bottom of Home); iPad/desktop
+  // keep the ≥2 rule and the 6-row strip unchanged.
+  if (!items || items.length < (phone ? 1 : 2)) return null;
+  const PHONE_FIRST = 5, PHONE_MAX = 8;
+  const shown = phone ? items.slice(0, more ? PHONE_MAX : PHONE_FIRST) : items.slice(0, 6);
+  const hiddenN = phone ? Math.min(items.length, PHONE_MAX) - shown.length : 0;
   return (
-    <section className="houston-row">
+    <section className={`houston-row${phoneTop ? ' houston-row--phone-top' : ''}`} data-houston-local="1">
       {/* ADD-8 (4e): Google-style Local panel — a "Local news" eyebrow with the location. On phone the
-          strip renders as a clean TEXT list (images hidden, stacked) via .houston-row CSS at <=640. */}
-      <div className="houston-head"><span className="section-label">Local news</span><span className="houston-loc">Houston · your areas</span></div>
+          strip renders as a clean TEXT list (no images at all, R46), Houston Local at the top (R65). */}
+      <div className="houston-head"><span className="section-label">{phone ? 'Houston Local' : 'Local news'}</span><span className="houston-loc">Houston · your areas</span>{phone && <ListenButton target="module:houston" className="houston-listen"/>}</div>
       <div className="houston-scroll" data-no-swipe>
-        {items.map((a, i) => (
-          <button key={a.link || i} data-card-tier="row" className="houston-card" onClick={() => onRead(a)}>
-            {!phone && <SourceImage src={a.img} variant="thumb" className="houston-img" alt="" source={a.source} cat={a.cat}/>}
-            <div className="houston-card-title">{a.title}</div>
-            <div className="houston-card-meta">
-              {/* ADD-8 (4c): area chip — which CB neighbourhood this story is in. */}
-              {!phone && areaOf(a) && <span className="houston-area-chip">{areaOf(a)}</span>}
-              <span>{a.source}</span><span>·</span><span>{formatDate(a.pubDate)}</span>
-            </div>
-          </button>
-        ))}
+        {shown.map((a, i) => <HoustonCard key={a.link || i} a={a} phone={phone} onRead={onRead} formatDate={formatDate}/>)}
       </div>
+      {hiddenN > 0 && <button type="button" className="houston-more" onClick={() => setMore(true)}>Show more ({hiddenN})</button>}
     </section>
+  );
+}
+// R57: the "+N related" row under Top Stories — collapsed by default (one 44px button), expands to the
+// other angles of the thread. Text only.
+function ThreadRelated({ threads, onRead }) {
+  const [open, setOpen] = useState(null);
+  const rows = threads ? [...threads.related.entries()].filter(([, v]) => v && v.length) : [];
+  if (!rows.length) return null;
+  return (
+    <div className="thread-related" data-threads={rows.length}>
+      {rows.map(([k, angles]) => (
+        <div key={k} className="thread-group">
+          <button type="button" className="thread-more" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>+{angles.length} related {angles.length === 1 ? 'angle' : 'angles'}</button>
+          {open === k && <ul className="thread-list">{angles.map(a => (
+            <li key={a.link || a.title}><button type="button" className="thread-row" onClick={() => onRead(a)}><span className="thread-title">{a.title}</span><span className="thread-src">{a.source}</span></button></li>))}</ul>}
+        </div>
+      ))}
+    </div>
+  );
+}
+// R65: one Houston row; carries the shared C3 new-since dot (same mechanism as Top Headlines).
+function HoustonCard({ a, phone, onRead, formatDate }) {
+  const isNew = isNewSince(a.pubDate, getSessionLastVisit());
+  const [ref, seen] = useSeenAfterView(isNew, a.link);
+  const show = isNew && !seen;
+  return (
+    <button ref={ref} data-card-tier="row" className="houston-card" onClick={() => onRead(a)} data-newsince={show ? '1' : undefined}>
+      {!phone && <SourceImage src={a.img} variant="thumb" className="houston-img" alt="" source={a.source} cat={a.cat}/>}
+      <div className="houston-card-title">{show && <span className="snap-new-dot houston-new-dot" aria-hidden="true" title="New since your last visit"/>}{a.title}</div>
+      <div className="houston-card-meta">
+        {/* ADD-8 (4c): area chip — which CB neighbourhood this story is in. */}
+        {!phone && areaOf(a) && <span className="houston-area-chip">{areaOf(a)}</span>}
+        <span>{a.source}</span><span>·</span><span>{formatDate(a.pubDate)}</span>
+      </div>
+    </button>
   );
 }
 
@@ -4391,6 +4435,7 @@ function FeedPage({ cat, ctx }) {
     // X3c (V6): FeedPage's SoP collapse state is gone with the SoP renders.
     // AQ2: source-health sheet (the "N unavailable" pill opens it). Rows built from live feedHealth.
     const [srcSheet, setSrcSheet] = useState(false);
+    const phoneW = usePhoneWidth(); // R65: phone-only placement of Houston Local
     const isWide = useIsWide(); // T1: ≥1101px → Developing+Trending render in the rail; narrow → in the main column
     // AR3: a retired (chronic-dead) feed that is failing shows as 'retired', not 'down', so the
     // "N unavailable" count (which counts only 'down') excludes it; a retired feed that is actually
@@ -4811,7 +4856,12 @@ function FeedPage({ cat, ctx }) {
     }, [breakingItems, topStoryItems]);
     // R53: one story, one place by MERGED EVENT — every member of a merged Top Story is claimed, so the same
     // event (7 outlets, 7 wordings) can't reappear in Top Headlines / Also Moving / Latest under another title.
-    const topStoryKeys = useMemo(() => new Set(topStoryItems.flatMap(a => [a, ...((a && a._members) || [])]).filter(x => x && x.title).map(storyKey)), [topStoryItems]);
+    // R57: THREADS — angles of one topic (chip-export: vote / chip-stock selloff / markets wrap / EU backlash /
+    // explainer) show ONCE per page as the lead Top Story + a "+N related" row; later angles are claimed here
+    // so Top Headlines / Also Moving / Top now / Latest never repeat the thread. Breaking is never hidden.
+    const threadsT = useMemo(() => buildThreads(topStoryItems, activeFilteredItems, { keyOf: storyKey }), [topStoryItems, activeFilteredItems]);
+    useEffect(() => { if (!DEBUG || typeof window === 'undefined') return; try { window.__dbg = window.__dbg || {}; (window.__dbg.__pageOf = window.__dbg.__pageOf || {}).threads = cat; window.__dbg.threads = threadsT.report; } catch {} }, [threadsT, cat]);
+    const topStoryKeys = useMemo(() => { const k = new Set(topStoryItems.flatMap(a => [a, ...((a && a._members) || [])]).filter(x => x && x.title).map(storyKey)); for (const h of threadsT.hiddenKeys) k.add(h); return k; }, [topStoryItems, threadsT]);
     // AR4.1 / T1: cross-module dedupe. developingKeys / trendExcludeKeys moved below the breaking
     // block so they can also fold in catBreaking + the near-duplicate keys (homeDupKeys), so one
     // story appears once across every Home module (Breaking → Top Stories → Developing → Trending →
@@ -4864,7 +4914,7 @@ function FeedPage({ cat, ctx }) {
     const catBreakingKeys = useMemo(() => new Set(topHeadlines.flatMap(r => r.memberKeys || [r.key])), [topHeadlines]);
     // AV.2 A2: Top Stories come FIRST (hero → secondary → Top Headlines); Top Headlines already excludes
     // them and their cluster siblings, so Top Stories render unfiltered.
-    const topStoriesShown = topStoryItems;
+    const topStoriesShown = threadsT.shown; // R57: later angles of a shown thread fold into "+N related"
     // V4: breakingRendered = exactly the rows this page shows in the Breaking strip (vs breakingRaw,
     // the global qualified pool). `macro` flags market stories so the booth can confirm a dominant day
     // actually surfaced one; marketActive echoes the dominance trigger that drove the V2.2 injection.
@@ -4931,7 +4981,7 @@ function FeedPage({ cat, ctx }) {
         // ADD-8: the areas CB FOLLOWS (Customize > Local) lead the strip — Bellaire/West U/River
         // Oaks/Meyerland +3, Heights/Galleria/Memorial +2 — then most-recent first.
         .sort((a, b) => (followedBoost(b, localAreas) - followedBoost(a, localAreas)) || (new Date(b.pubDate) - new Date(a.pubDate)))
-        .slice(0, 6);
+        .slice(0, 8); // R65: phone shows up to 8 (5 + Show more); iPad/desktop still render 6
     }, [isHome, arts, topStoryKeys, catBreakingKeys, localAreas]);
     const houstonKeys = useMemo(() => new Set(houstonItems.map(storyKey)), [houstonItems]);
     // AV.2 A3: For Me (renamed from For You) — a RAIL module now, registered with the composer ahead of
@@ -5216,10 +5266,11 @@ function FeedPage({ cat, ctx }) {
              shows the move, and the hero keeps its inline market chip. Breaking is just the strip. */
           // A2: the main-column Breaking strip is gone — Top Headlines (rail on wide, after Top Stories on narrow).
           const topHeadlinesNarrow = <TopHeadlines rows={topHeadlines} onRead={onRead} compact pendingCount={thPending} onShowPending={() => setThBump(b => b + 1)}/>;
+          const threadRelated = <ThreadRelated threads={threadsT} onRead={onRead}/>; // R57
           const topStories = (topStoriesCommitted || !isLoading) && topStoriesShown.length
             ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoriesShown} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (isLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
-          const trending = <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>;
+          const trending = <Suspense fallback={null}><TrendingV2Section onOpenTopic={(t) => { try { setSearch && setSearch(t.term); window.scrollTo({ top: 0 }); } catch {} }} articles={activeFilteredItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>;
           // AV.2 A3: For Me + Also Moving are RAIL modules (precomputed + composed above). On wide they
           // sit in railTop; on narrow they follow Latest in the stacked order.
           const forMe = forMeNode;
@@ -5240,8 +5291,10 @@ function FeedPage({ cat, ctx }) {
             : null;
           // W5: AcrossOutlets ("Across MyNewsHub") retired — Connections (the locked cross-category
           // component, in the rail) is the single cross-category surface now.
-          const houston = <HoustonRow items={houstonItems} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate}/>;
-          const tail = <>{latestBlock}{loadMoreNode}{houston}</>;
+          // R65: on phone, Houston Local sits directly under Top Stories / Top Headlines (it used to be the
+          // last thing on Home, after Load more, so on a phone it was never reached). iPad/desktop unchanged.
+          const houston = <HoustonRow items={houstonItems} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate} phoneTop={phoneW}/>;
+          const tail = <>{latestBlock}{loadMoreNode}{phoneW ? null : houston}</>;
           const loadingFeed = isLoading && !feedItems.length;
           const emptyFeed = !loadingFeed && feedItems.length === 0;
           const feedCore = loadingFeed
@@ -5252,14 +5305,14 @@ function FeedPage({ cat, ctx }) {
           // DOM order below IS the visual order at each width (no CSS order tricks). Desktop puts
           // Top now before For you; narrow puts For you first (after the inlined Developing/Trending).
           if (feedCore) return isWide
-            ? <>{header}{topStories}{feedCore}</>
-            : <>{header}{topStories}{topHeadlinesNarrow}{feedCore}</>;
+            ? <>{header}{topStories}{threadRelated}{feedCore}</>
+            : <>{header}{topStories}{threadRelated}{topHeadlinesNarrow}{feedCore}</>;
           // AV.2 A3: main column = header → Top Stories → Latest (Top now bucket first, then time
           // groups) → Load more. Narrow appends the stacked rail order: For Me → Also Moving → Trending
           // (Connections follows in the stacked sidebar).
           return isWide
-            ? <>{header}{topStories}{topNowBlock}{tail}</>
-            : <>{header}{topStories}{topHeadlinesNarrow}{topNowBlock}{tail}<div className="rail-stack">{pricesNode}{forMe}{alsoMovingBlock}{trending}</div></>;
+            ? <>{header}{topStories}{threadRelated}{topNowBlock}{tail}</>
+            : <>{header}{topStories}{threadRelated}{topHeadlinesNarrow}{phoneW ? houston : null}{topNowBlock}{tail}<div className="rail-stack">{pricesNode}{forMe}{alsoMovingBlock}{trending}</div></>;
         })()}
 
 
@@ -5438,7 +5491,7 @@ function FeedPage({ cat, ctx }) {
                 {forMeNode}
                 {alsoMovingNode}
             <Suspense fallback={null}>
-              <TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/>
+              <TrendingV2Section onOpenTopic={(t) => { try { setSearch && setSearch(t.term); window.scrollTo({ top: 0 }); } catch {} }} articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/>
             </Suspense>
               </div>
             )}
@@ -5574,7 +5627,7 @@ function FeedPage({ cat, ctx }) {
                 {pricesNode}
                 {forMeNode}
                 {alsoMovingNode}
-                <Suspense fallback={null}><TrendingV2Section articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>
+                <Suspense fallback={null}><TrendingV2Section onOpenTopic={(t) => { try { setSearch && setSearch(t.term); window.scrollTo({ top: 0 }); } catch {} }} articles={activeFilteredItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>
               </>
             ) : null}
             formatDate={fmtDate}
@@ -5645,13 +5698,13 @@ export default function App() {
   const [feeds, setFeeds]       = useState(()=>{
     const saved = ld('feeds', null);
     if (saved == null) return DEFAULT_FEEDS;              // fresh browser — already Z2-tagged
-    if (ld('feedsMigV', 0) >= FEEDS_MIG_V) return saved;  // migrated already; respect later user edits
+    if (ld('feedsMigV', 0) >= FEEDS_MIG_V) return dropRemovedFeeds(saved);  // migrated already; respect later user edits (R60: minus removed feeds)
     // AF1: Z2 (category moves) then AE (add-only new defaults + de-dup) — chained, both idempotent.
     const z2 = migrateFeedsZ2(saved);
     const ae = migrateFeedsAE(z2.feeds, DEFAULT_FEEDS);
     try { sv('feeds', ae.feeds); sv('feedsMigV', FEEDS_MIG_V); sv('feedsAEAdded', ae.added); } catch {}
     if (DEBUG && typeof console !== 'undefined') console.log('[feedsMigrationAE] applied; added:', ae.added, 'z2 moved:', z2.changed);
-    return ae.feeds;
+    return dropRemovedFeeds(ae.feeds);
   });
   // AH2: after first paint, lazily patch saved feeds with the dead-feed fallbacks (idempotent; the
   // patch module is in its own lazy chunk, out of the initial bundle). Applies the next refresh.
@@ -6116,12 +6169,13 @@ export default function App() {
       }
       const _rej = [];
       const q = qualifyBreaking(rest, { now: Date.now(), rejected: _rej });
+      unifyBreakingCounts(q); // R58: ONE count on every page (Briefing/Sports never mount FeedPage, which re-unifies after registering Top Stories)
       // AP6/S4 debug: the WHY behind every Breaking label, plus breaking.rejected (why each candidate
       // was NOT breaking) so the ?debug report can show the list is ≤5 and single-outlet-clean.
       if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.breaking = q.map(b => ({ title: b.title, source: b.source, why: b._breakingWhy, detail: b._breakingWhyDetail ? { ...b._breakingWhyDetail, outlets: countOutlets({ ...b, _members: b._clusterMembers }) } : null, /* R35: the ONE registered count */ sources: b._clusterSources || [] })); window.__dbg.breakingRejected = _rej.slice(0, 40);
         // V4: breakingRaw = the full qualified global pool before per-page relevance/dedupe filtering,
         // so the booth can see what was available vs. what each page actually rendered (breakingRendered).
-        window.__dbg.breakingRaw = q.map(b => ({ title: (b.title || '').slice(0, 70), source: b.source, why: b._breakingWhy, outlets: (b._clusterSources || []).length })); } catch {} }
+        window.__dbg.breakingRaw = q.map(b => ({ title: (b.title || '').slice(0, 70), source: b.source, why: b._breakingWhy, outlets: Number.isFinite(b._breakingOutlets) ? b._breakingOutlets : countOutlets({ ...b, _members: b._clusterMembers }) })); /* R58: same authority as the row */ } catch {} }
       return q;
     },
     [arts]
@@ -6231,6 +6285,7 @@ export default function App() {
       // stretches; conflating that with "down" made the health table cry wolf. Session quiet-tracking
       // accumulates the names so the report shows which sources were persistently quiet this session.
       const st = sourceStatus({ okFresh, stale, skipped, reason, status });
+      noteSourceLoad(f.name, st); // R60: consecutive-failure streak for the header chip
       srcDbg.push({ id:f.url, name, note:f.note||undefined, primarySkipped: (byFeed.get(f)||{}).primarySkipped||undefined, blockedReason: (byFeed.get(f)||{}).blockedReason||undefined, category:cat, status: st, reason: typeof (byFeed.get(f)||{}).primarySkipped === 'string' ? (byFeed.get(f)||{}).primarySkipped : (byFeed.get(f)||{}).primarySkipped ? `blocked-by-publisher: ${(byFeed.get(f)||{}).blockedReason}${okFresh?'':' (fallback failed)'}` : (stale?`stale(${lgcAge}m)`:rc), primaryError: (byFeed.get(f)||{}).primaryError || (usedFallback ? (status ? `http-${status}` : (reason || 'empty')) : undefined) /* R43 (c) */, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
       if (DEBUG && typeof window !== 'undefined' && (st === 'quiet' || st === 'down')) { try { window.__dbg = window.__dbg || {}; const q = (window.__dbg.quietSources = window.__dbg.quietSources || {}); const e = q[name] || { quiet: 0, down: 0, cat }; e[st]++; q[name] = e; } catch {} }
       used.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined,_feedName:f.name,_feedPos:ix,_lastGoodAt:stale&&lgcAge!=null?Date.now()-lgcAge*60000:undefined});}); // C1: feed ORDER (rivalDelta's reference top-10)

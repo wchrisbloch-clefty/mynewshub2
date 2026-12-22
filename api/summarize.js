@@ -246,7 +246,7 @@ async function callProvider(step, payload, timeoutOverride) {
     // A cut-off / empty / too-short answer is a FAILED attempt that falls through (errorClass "truncated").
     const cut = data ? truncationOf(entry, data, text, payload && payload.mode) : 'empty';
     if (cut) return { ...base, ok: false, reason: 'truncated', status: r.status, detail: cut, ms };
-    return { ...base, ok: true, text, ms };
+    return { ...base, ok: true, text, ms, finishReason: stopReasonOf(entry, data) || null }; // R61: winner's finish reason
   } catch (err) {
     const ms = Date.now() - started;
     const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
@@ -331,6 +331,7 @@ export default async function handler(req, res) {
       summary: r.text,
       provider: r.provider,
       model: r.model,
+      finishReason: r.finishReason || null, // R61
       promptVersion: PROMPT_VERSION,   // identifies which prompt produced a cached entry
       ms: r.ms,
       totalMs,

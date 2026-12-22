@@ -6,6 +6,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { labelAgreement, slowFeedsReport, PAGE_KEYS } from './label-agree.js'; // R15, R21
 import { dbg } from './index';
+import { listSpeakables } from '../listen/registry.js'; // R61
+import { PAGE_COVERAGE, MODULE_COVERAGE, NOT_APPLICABLE } from '../listen/coverage.js';
 import { imagesNoteOf, imageRejectsOf, paintedHero, heroKindOf } from './imageReport.js'; // R5, R13
 import { getArticleText, articleTextSessionSummary } from '../extractor';
 
@@ -310,6 +312,14 @@ export function buildDeviceReport() {
       const chip = vis(c3) ? c3 : v46; const txt = chip ? (chip.textContent || '').trim() : ''; let storageOk = true; try { localStorage.setItem('__mnh_probe', '1'); localStorage.removeItem('__mnh_probe'); } catch { storageOk = false; }
       const dots = new Set([...document.querySelectorAll('[data-newsince="1"], .snap-new-dot')].filter(vis).map(e => e.closest('[data-newsince="1"]') || e));
       r.sinceLastLooked = { pillShown: !!chip, component: chip ? (chip === c3 ? 'new-since-chip (C3)' : 'new-stories-pill (v46 poll)') : null, count: chip ? Number((txt.match(/\d+/) || [0])[0]) : 0, sinceLabel: (txt.match(/since\s+(.+)$/) || [null, null])[1], dotsRendered: dots.size, storageOk }; } catch (e) { r.sinceLastLooked = { error: String(e) }; }
+    // R61: the v46 background-poll pill, reported on its own (the C3 chip is sinceLastLooked)
+    try { const pills = [...document.querySelectorAll('.new-stories-pill')].filter(e => e.offsetParent !== null); const t = pills[0] ? pills[0].textContent || '' : ''; r.refreshPill = { shown: pills.length > 0, count: pills[0] ? Number((t.match(/\d+/) || [0])[0]) : 0 }; } catch (e) { r.refreshPill = { error: String(e) }; }
+    // R61: listenReport on EVERY page report — the engine's own report once Listen was used, else the idle
+    // state with the coverage this page registered (the engine is a lazy chunk until the first tap).
+    try { const regs = listSpeakables(); const live = Wd.listenReport;
+      r.listenReport = live ? { ...live, voice: live.voiceChosen ?? null, pageDigestChars: live.lastDigest ? live.lastDigest.chars : null, items: live.lastDigest ? live.lastDigest.items : null, neuralCharsToday: live.neural ? live.neural.charsToday : null }
+        : { engine: 'device', voice: null, state: 'idle', pageDigestChars: null, items: null, lastError: null, neuralCharsToday: null,
+            coverage: { pagesWithListen: PAGE_COVERAGE.filter(c => regs.some(x => x.key === c.key)).map(c => c.what), modulesWithListen: MODULE_COVERAGE.filter(c => c.key.startsWith('item:') || regs.some(x => x.key === c.key)).map(c => c.what), notApplicable: NOT_APPLICABLE } }; } catch (e) { r.listenReport = { error: String(e) }; }
     // R44: C4 — the Energy price tiles (published by the module itself; null off Energy)
     r.energyPrices = page === 'bloom' ? (Wd.energyPrices || { rendered: false, hiddenReason: 'module-not-mounted', tiles: [] }) : null;
   } catch (e) { r.reportPageError = String(e); }

@@ -15,9 +15,10 @@ export const MODULE_COVERAGE = [
   { what: 'Energy price tiles', key: 'module:energy-prices' }, 
   { what: 'Markets read-out', key: 'page:finance' },
   { what: 'Saved ("Play saved")', key: 'page:saved' },
+  { what: 'Houston Local', key: 'module:houston' }, // R65
 ];
 export const NOT_APPLICABLE = [
-  { what: 'Houston / Local page', why: 'There is no Houston page — Houston is a module on Home; its rows are in the Home digest when they rank top 5.' },
+  { what: 'Houston / Local page', why: 'There is no separate Houston page — the Houston Local module (Home) has its own Listen (R65).' },
   { what: 'Voices page', why: 'R48 (Voices page) was not built in this batch; no Voices posts are fetched, so there is nothing true to read.' },
   { what: 'Voices posts', why: 'Same as above — only text that was actually fetched may be spoken, and none is.' },
   { what: 'Podcasts', why: 'Already audio; playing the episode list in order is not trivial with the existing per-episode player.' },

@@ -1,6 +1,18 @@
 // R2 — Top Stories topic spread + same-event merge (booth live report Dec 20: all six Top Stories were
 // Capitol Hill, and three of them were angles of ONE event — the Lutnick Senate Banking hearing).
-import { entityTokens } from '../clustering/entity.js';
+import { entityTokens as entityTokensRaw } from '../clustering/entity.js';
+// R59: the merge pass is O(n²) over pair checks, and every check recomputed the same per-TITLE features
+// (content words, subject names, capitalised runs, entities, event classes) with regexes — on a 200-row
+// live pool that was ~0.7 s on desktop (≈1.6 s on iPad), long enough to block the first "More" tap.
+// Each feature is a pure function of the title string, so it is computed once and reused (read-only).
+const _memo = new Map();
+function memo(kind, title, fn) {
+  const k = kind + '\u0000' + String(title || '');
+  let v = _memo.get(k);
+  if (v === undefined) { if (_memo.size > 6000) _memo.clear(); v = fn(title); _memo.set(k, v); }
+  return v;
+}
+const entityTokens = t => memo('ent', t, entityTokensRaw);
 
 // (b) Topic key: a story's beat. Only beats that produce many distinct same-day headlines need a key;
 // everything else is null (no cap beyond the existing per-entity one).
@@ -36,7 +48,8 @@ function names(title) {
   if (!ws.length || caps / ws.length >= 0.6) return new Set();
   return new Set(ws.slice(1).filter(w => /^[A-Z]/.test(w)).map(w => stem(w.toLowerCase().replace(/[’']s$/, ''))));
 }
-export function contentWords(title) {
+export function contentWords(title) { return memo('cw', title, contentWordsRaw); }
+function contentWordsRaw(title) {
   const nm = names(title);
   return new Set((String(title || '').toLowerCase().replace(/[’']s\b/g, '').match(/[a-z]{4,}/g) || [])
     .map(stem).filter(w => !STOP.has(w) && !NAME_WORDS.has(w) && !nm.has(w)));
@@ -51,7 +64,8 @@ for (const [cls, ws] of Object.entries({
   strike: 'strike strikes airstrike airstrikes', ceasefire: 'ceasefire truce',
 })) for (const w of ws.split(' ')) EVENT_CLASS[w] = cls;
 const TOPIC_LINK_CLASSES = new Set(['export-controls', 'shutdown', 'impeachment', 'veto']); // R53
-const eventClasses = t => new Set((String(t || '').toLowerCase().match(/[a-z]+/g) || []).map(w => EVENT_CLASS[w] || EVENT_CLASS[stem(w)]).filter(Boolean));
+const eventClasses = t => memo('ev', t, eventClassesRaw);
+const eventClassesRaw = t => new Set((String(t || '').toLowerCase().match(/[a-z]+/g) || []).map(w => EVENT_CLASS[w] || EVENT_CLASS[stem(w)]).filter(Boolean));
 import { isSourceMaterial } from '../clustering/entity.js';
 import { isEvergreen } from '../evergreen/index.js'; // R41
 const OPINION_TITLE = /\b(needs to go|must go|op-ed|opinion|column|editorial|letters?:)\b|[|｜]\s*[A-Z][\p{L}.'’-]+(?:\s+[A-Z][\p{L}.'’-]+){1,3}\s*$/u;
@@ -74,7 +88,11 @@ export const GENERIC_WORDS = new Set(('face action month police shot killed kill
   // R53: adjectives / determiners are never evidence or an entity (live N1: longtime+anchor), and a
   // generic verb never completes a pair (live N2: venezuela+help). ('chip' is no longer generic: the
   // chip-export bill was split into 4 clusters; chip+stock stays blocked by 'stock'.)
-  + 'longtime former latest major last big help helps helped helping want wants wanted spark sparks sparked fight fights').split(' ').map(stem));
+  + 'longtime former latest major last big help helps helped helping want wants wanted spark sparks sparked fight fights '
+  // R57: 'account' alone is not evidence (live: Trump accounts vs a bank account)
+  + 'account accounts').split(' ').map(stem));
+// R57: a pronoun / determiner is NEVER an entity (live: entity:this+word:account).
+const PRONOUN_RE = /^(this|that|these|those|here|there|what|who|whom|whose|how|why|when|where|which|it|its|one|ones|they|them|their|we|our|you|your|he|she|his|her|i|my|me)$/;
 // R53: a PLACE name is never the linking entity on its own (Venezuela + one verb is not one event).
 const PLACE_RE = /^(venezuela|china|russia|ukraine|iran|israel|gaza|mexico|canada|cuba|india|japan|taiwan|korea|syria|iraq|yemen|lebanon|egypt|turkey|germany|france|britain|england|spain|italy|brazil|argentina|colombia|chile|peru|panama|greenland|texas|florida|california|ohio|georgia|virginia|houston|dallas|austin|chicago|york|london|paris|beijing|moscow|washington|europe|africa|asia|america)$/;
 // R29: capitalised COMMON nouns are never an "entity" (live: democrats, brands, assets, futures,
@@ -82,12 +100,14 @@ const PLACE_RE = /^(venezuela|china|russia|ukraine|iran|israel|gaza|mexico|canad
 // frequent AND it is never written lower-case in either title AND it is capitalised MID-sentence in a
 // sentence-case title, or sits inside a ≥2-word capitalised run.
 const COMMON_NOUN_ENT = new Set('democrat democrats republican republicans former exclusive christmas congress senate house court police watch scoop video breaking update live analysis opinion new'.split(' '));
-function capRuns(title) { return (String(title || '').match(/\b[A-Z][\w'’.&-]*(?:\s+[A-Z][\w'’.&-]*)+/g) || []).map(r => r.toLowerCase().replace(/[’']s\b/g, '')); }
-function isSentenceCase(title) { const ws = String(title || '').match(/[A-Za-z][A-Za-z'’-]{3,}/g) || []; const caps = ws.filter(w => /^[A-Z]/.test(w)).length; return ws.length && caps / ws.length < 0.6; }
+function capRuns(title) { return memo('cap', title, capRunsRaw); }
+function capRunsRaw(title) { return (String(title || '').match(/\b[A-Z][\w'’.&-]*(?:\s+[A-Z][\w'’.&-]*)+/g) || []).map(r => r.toLowerCase().replace(/[’']s\b/g, '')); }
+function isSentenceCase(title) { return memo('sc', title, isSentenceCaseRaw); }
+function isSentenceCaseRaw(title) { const ws = String(title || '').match(/[A-Za-z][A-Za-z'’-]{3,}/g) || []; const caps = ws.filter(w => /^[A-Z]/.test(w)).length; return ws.length && caps / ws.length < 0.6; }
 export function properName(ent, a, b, frequent) {
   const e = String(ent || '').toLowerCase(); if (!e || e.length < 3) return false;
   if (COMMON_NOUN_ENT.has(e) || GENERIC_WORDS.has(stem(e)) || (frequent && frequent.has(stem(e)))) return false;
-  const lowerUse = t => new RegExp(`(^|[^A-Za-z])${e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`).test(String(t || '')); // a lower-case use = a common word
+  const lowerUse = t => memo('lu:' + e, t, tt => new RegExp(`(^|[^A-Za-z])${e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`).test(String(tt || ''))); // a lower-case use = a common word (R59: memoized)
   if (lowerUse(a) || lowerUse(b)) return false;
   // inside a ≥2-word capitalised run in a SENTENCE-case title (Title Case capitalises everything, so there only KNOWN_NAMES count)
   const inRun = t => isSentenceCase(t) && capRuns(t).some(r => { const ws = r.split(/\s+/); return ws.length >= 2 && ws.includes(e); });
@@ -140,7 +160,8 @@ const HUB_RE = /^(ap|ap news|associated press|reuters|google news)\b/i;
 // position; Title Case can't tell names apart, so none) — plus tokens with internal caps/& (AT&T, OpenAI).
 const DEMONYM_RE = /^(american|americans|ukrainian|ukrainians|russian|russians|chinese|israeli|israelis|palestinian|palestinians|british|briton|britons|european|europeans|iranian|iranians|indian|indians|mexican|mexicans|canadian|canadians|german|germans|french|japanese|korean|koreans|saudi|saudis|syrian|syrians|venezuelan|venezuelans|cuban|cubans|turkish|african|africans|asian|asians|latino|latinos|arab|arabs|kurdish|afghan|afghans|polish|italian|italians|spanish|greek|swiss|dutch|irish|scottish|welsh|australian|australians)$/;
 const COMMON_ENTITY = new Set('power project energy grid service customer firm access high clean data market trade tariff season holiday strike city state plan deal report rule rules sector industry company group people world nation country region'.split(' ').map(stem));
-function subjectNames(title) {
+function subjectNames(title) { return memo('subj', title, subjectNamesRaw); }
+function subjectNamesRaw(title) {
   const t = String(title || '');
   const toks = t.match(/[A-Za-z][\w&'’.-]*/g) || [];
   const words = toks.filter(w => /[A-Za-z]{3,}/.test(w));
@@ -177,7 +198,7 @@ export function linkVia(a, b, { frequent = null } = {}) {
   const ea = [...entityTokens(a.title || '')].filter(e => e.length >= 4 && !COMMON.has(e) && !NAME_WORDS.has(e));
   const eb = new Set([...entityTokens(b.title || '')].filter(e => e.length >= 4 && !COMMON.has(e) && !NAME_WORDS.has(e)));
   const ent0 = ea.find(e => eb.has(e) && properName(e, a.title, b.title, frequent)) || null; // R29: a real proper name only
-  const ent = ent0 && !DEMONYM_RE.test(ent0) && !COMMON_ENTITY.has(stem(ent0)) && !PLACE_RE.test(ent0) && !GENERIC_WORDS.has(stem(ent0)) ? ent0 : null; // R35: demonyms / common nouns are never the entity; R53: nor a place or an adjective
+  const ent = ent0 && !DEMONYM_RE.test(ent0) && !COMMON_ENTITY.has(stem(ent0)) && !PLACE_RE.test(ent0) && !PRONOUN_RE.test(ent0) && !GENERIC_WORDS.has(stem(ent0)) ? ent0 : null; // R35: demonyms / common nouns are never the entity; R53: nor a place or an adjective
   // R35 (a): DIFFERENT SUBJECTS — both titles name someone/something specific and share none of it
   // (Coinbase vs AT&T breaches; NYC hospital vs HFD apartment fire; Spain's DGT vs Duke/CMU) → not one event.
   const na = subjectNames(a.title), nb = subjectNames(b.title);

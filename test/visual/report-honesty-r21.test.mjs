@@ -18,7 +18,8 @@ ok(!sf.some(x => x.cat === 'business' && x.kind === 'queue'), 'an 800 ms queue i
 const wg = sourceStatus({ reason: 'empty', status: 200 });
 ok(wg === 'quiet', `Watcher Guru (reachable, empty) is quiet, not down (${wg})`);
 ok(unavailableCount([{ status: wg }]) === 0, 'pill: a quiet source is not "unavailable"');
-ok(unavailableCount([{ status: 'down' }, { status: 'stale' }, { status: 'quiet' }, { status: 'retired' }]) === 2, 'pill counts down + stale only');
+// R60: a 'down' row counts only after 2 consecutive failing loads (no streak here) — stale still counts; quiet/retired/limited never.
+ok(unavailableCount([{ status: 'down' }, { status: 'stale' }, { status: 'quiet' }, { status: 'retired' }, { status: 'limited' }]) === 1, 'pill counts stale + down-on-2-loads only');
 // (c)
 const today = 'Sun Dec 20 2026'; const now = Date.parse('2026-12-20T18:00:00Z');
 const stale = briefingAutoPlan({ cache: { date: today, body: 'x', ts: now - 3 * 3600e3 }, today, now });
