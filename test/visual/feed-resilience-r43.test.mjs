@@ -27,7 +27,7 @@ ok(/^cooldown\(\d+m\)$/.test(res.get(VB).primarySkipped) && res.get(VB).usedFall
 __resetResilience();
 const batch429 = async urls => new Map(urls.map(u => [u, u.includes('venturebeat') ? { items: [], status: 429, error: 'http-429', ms: 50 } : { items: [{ title: 'ok', link: u }], status: 200 }]));
 const r2 = await loadFeeds([VB], { doFetch: async u => ({ items: [{ title: 'gn', link: u }] }), batch: batch429, gnews: gnewsFallback, section: 'tech' });
-ok(cooldownLeft(VB.url) > 0 && r2.get(VB).usedFallback && r2.get(VB).primaryError === 'http-429', `429 → cooldown started; fallback carries primaryError (${r2.get(VB).primaryError})`);
+ok(cooldownLeft(VB.url) > 0 && r2.get(VB).usedFallback && r2.get(VB).primaryError === '429' /* R54 (2): real class */, `429 → cooldown started; fallback carries primaryError (${r2.get(VB).primaryError})`);
 // second chance: 2 timeouts in 24 h → one late fetch after loadFeeds resolves, delivered through onLate
 __resetResilience();
 const AV = { name: 'AV Club', url: 'https://www.avclub.com/rss' };

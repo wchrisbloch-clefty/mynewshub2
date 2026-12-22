@@ -4226,7 +4226,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{outletFamily(hero.source, hero.title) || hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
                 {(() => { const L = rungOf(hero); return <> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'} title={`${L.n} outlet${L.n === 1 ? '' : 's'}`}>{L.label}</span></>; })()}{/* C2: the confirmation ladder replaces "N sources" (data-outlets keeps the count for the report) */}
-                {(() => { const w = impWhy(hero._impParts, hero); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
+                {(() => { const w = impWhy(hero._impParts, hero); /* R54 (7): no "Developing · DEVELOPING FAST" — the ladder already says it */ return w && !(w === 'Developing fast' && rungOf(hero).rung === 'developing') ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
               </div>
               {/* R18 (a): ONE meta line on the hero (outlet · age · count) — the coverage stack's two extra
                   lines ("NY Post · 58m ago", "2 outlets · Full coverage") are gone; Full coverage stays in the reader. */}
@@ -5206,7 +5206,7 @@ function FeedPage({ cat, ctx }) {
                 <span className="home-util-upd"><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => { loadCat(cat); refreshVoiceSignals(cat); }}/></span>
               </span>
               <div className="home-util-actions">
-                {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
+                {newSince.count>0 && !((pendingNew[cat]||[]).length) /* R54 (1): ONE pill — the v46 "↑ N new stories" pill wins while it is up */ && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
                 <ListenButton target={'page:' + cat}/>
                 <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
               </div>
@@ -5314,7 +5314,7 @@ function FeedPage({ cat, ctx }) {
                 <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => { loadCat(cat); refreshVoiceSignals(cat); }}/></span>
               </span>
               <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
-                {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
+                {newSince.count>0 && !((pendingNew[cat]||[]).length) /* R54 (1): ONE pill — the v46 "↑ N new stories" pill wins while it is up */ && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
                 {(() => {
                   // R21 (b): "unavailable" counts DOWN + STALE only — a quiet source (Watcher Guru) is not down.
                   const down = unavailableCount(srcRows);
@@ -5397,7 +5397,7 @@ function FeedPage({ cat, ctx }) {
                         <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => loadCat(cat)}/></span>
                       </span>
                       <div className="phr-actions">
-                      {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{`↑ ${newSince.count} new`}</button>}
+                      {newSince.count>0 && !((pendingNew[cat]||[]).length) /* R54 (1): ONE pill — the v46 "↑ N new stories" pill wins while it is up */ && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{`↑ ${newSince.count} new`}</button>}
                       <ListenButton target={'page:' + cat}/>
                       <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
                       </div>

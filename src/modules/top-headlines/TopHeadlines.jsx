@@ -51,7 +51,8 @@ export function TopHeadlines({ rows, onRead, compact = false, pendingCount = 0, 
               </span>
               <span className="th-meta">
                 <span className="th-src">{r.source} · <span className={`ladder ladder-${r.rung || (r.outlets > 1 ? 'developing' : 'single')}`} data-outlets={r.outlets} data-wire={r.rungWire ? '1' : '0'}>{r.rungLabel || (r.outlets > 1 ? 'Developing' : 'Single source')}</span></span>{/* C2 */}
-                {r.developing && <span className="th-tag">Developing</span>}
+                {/* R54 (7): one label — the ladder already reads "Developing" on a developing row */}
+                {r.developing && (r.rung || (r.outlets > 1 ? 'developing' : 'single')) !== 'developing' && <span className="th-tag">Developing</span>}
                 {r.myTeam && <span className="th-tag th-myteam">★ My Team</span>}
                 <span className="th-age tnum">{ageLabel(r.pubDate, now)}</span>
               </span>

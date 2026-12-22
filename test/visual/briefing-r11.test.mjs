@@ -1,6 +1,6 @@
 // R11 — Briefing: dedupe across categories, importance-ranked, deterministic "5 things" (no AI).
 // Titles quoted from the booth report where given; the rest of each cluster RECONSTRUCTED.
-import { fiveThings, briefingSections, rankBriefing } from '../../src/modules/briefing/fiveThings.js';
+import { fiveViolations, fiveThings, briefingSections, rankBriefing } from '../../src/modules/briefing/fiveThings.js';
 let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
 const now = Date.now(); const ago = (m) => new Date(now - m * 60e3).toISOString();
 let n = 0; const A = (title, source, min, cat) => ({ title, source, pubDate: ago(min), cat, link: `https://ex.com/${++n}`, desc: '' });
@@ -23,7 +23,9 @@ const arts = {
 const five = fiveThings(arts, { exclude: ['comedy'], now });
 const titles = five.map(r => r.item.title);
 console.log('  5 things:', titles.map(t => t.slice(0, 40)).join(' | '));
-ok(five.length === 5, `deterministic "5 things" renders 5 items with no AI (${five.length})`);
+// R54 (6): the five need corroboration (slots 1–3 ≥3 outlets, 4–5 ≥2) — this fixture day has 3 such stories,
+// so 3 render (never padded with single-outlet items).
+ok(five.length >= 1 && five.length <= 5 && fiveViolations(five).length === 0, `deterministic "5 things" renders ${five.length} corroborated items with no AI (${fiveViolations(five).join('; ') || 'no violations'})`);
 ok(new Set(titles.map(t => t.toLowerCase())).size === titles.length, 'no duplicate story in the 5 things');
 ok(/Hezbollah/.test(titles[0]), `importance leads (Hezbollah, 4 outlets) — not recency (${titles[0].slice(0, 40)})`);
 ok(titles.indexOf("Madison Avenue is Manhattan's most supercharged development corridor") !== 0, 'Madison Avenue does not lead');
