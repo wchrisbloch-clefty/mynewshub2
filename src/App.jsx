@@ -99,7 +99,7 @@ import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R
 import { registerSpeakable, listen as listenCmd } from './modules/listen/registry.js';
 import { setSessionLastVisit, pillLabel } from './modules/since/index.js'; // C3
 import { isEvergreen, subjectName } from './modules/evergreen/index.js'; // R41
-import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount } from './modules/importance';
+import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, outlets: storyBreadth(a).n } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
@@ -4795,6 +4795,15 @@ function FeedPage({ cat, ctx }) {
     const homeMain = isHome && !activeKw && !activeSrc && !search;
     // R35: register each Top Story's FINAL count so every surface (Breaking, cards, rows) shows the same number
     useMemo(() => { for (const a of topStoryItems) registerCount(a._members || [a], a._impParts && Number.isFinite(a._impParts.outlets) ? a._impParts.outlets : storyBreadth(a).n); }, [topStoryItems]);
+    // R52: AFTER Top Stories registered — Breaking text / detail / raw all read countOutlets(cluster).
+    useMemo(() => {
+      const ns = unifyBreakingCounts(breakingItems || []);
+      if (DEBUG && typeof window !== 'undefined' && window.__dbg) { try {
+        const byTitle = new Map((breakingItems || []).map((b, k) => [b.title, ns[k]]));
+        for (const r of window.__dbg.breaking || []) { const n = byTitle.get(r.title); if (n != null) { r.why = typeof r.why === 'string' ? r.why.replace(/^\d+ outlets/, `${n} outlets`) : r.why; if (r.detail) r.detail.outlets = n; } }
+        for (const r of window.__dbg.breakingRaw || []) { const b = (breakingItems || []).find(x => (x.title || '').slice(0, 70) === r.title); if (b) { r.outlets = b._breakingOutlets; r.why = b._breakingWhy; } }
+      } catch {} }
+    }, [breakingItems, topStoryItems]);
     const topStoryKeys = useMemo(() => new Set(topStoryItems.map(storyKey)), [topStoryItems]);
     // AR4.1 / T1: cross-module dedupe. developingKeys / trendExcludeKeys moved below the breaking
     // block so they can also fold in catBreaking + the near-duplicate keys (homeDupKeys), so one
