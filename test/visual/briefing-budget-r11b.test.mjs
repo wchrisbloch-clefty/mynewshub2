@@ -3,7 +3,7 @@
 // stubbed fetch for the real api/summarize.js handler. Env vars below are DUMMY values set only inside
 // this process (names only matter); no real key is read, printed or sent anywhere. Live proof
 // (`briefingAi.attempts[]` + `totalMs` on the deployed build) is NEEDS-BOOTH.
-import { runBudgeted } from '../../lib/ai-budget.js';
+import { runBudgeted, __resetRetired } from '../../lib/ai-budget.js'; // R55: retired models are remembered per instance — reset per scenario
 import { BRIEFING_BUDGET, CASCADE_ORDER, CASCADE_TIMEOUTS, MODELS } from '../../lib/ai-models.js';
 import { readFileSync } from 'node:fs';
 let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
@@ -23,26 +23,26 @@ const sim = (script) => { let t = 0; const seen = []; return { now: () => t, see
     return { step, ok: !!s.ok, reason: s.ok ? undefined : s.reason, status: s.status, text: s.ok ? 'x' : '', ms: took }; } }; };
 
 // (1) the diagnosed live shape: everything slow → old cascade ≈67 s; budgeted ≤20 s and ≤3 sent.
-{ const S = sim({}); const r = await runBudgeted(CASCADE_ORDER, { call: S.call, timeouts: CASCADE_TIMEOUTS, envOf, budget: BRIEFING_BUDGET, now: S.now });
+{ __resetRetired(); const S = sim({}); const r = await runBudgeted(CASCADE_ORDER, { call: S.call, timeouts: CASCADE_TIMEOUTS, envOf, budget: BRIEFING_BUDGET, now: S.now });
   const oldWorst = CASCADE_ORDER.reduce((a, s) => a + CASCADE_TIMEOUTS[s], 0);
   ok(oldWorst > 60000, `old worst case ${oldWorst} ms (the 67 s the client never waited for)`);
   ok(r.totalMs <= 20000, `all-timeout: totalMs ${r.totalMs} ≤ 20000`);
   ok(S.seen.length <= 3 && S.seen.every(x => x.timeoutMs <= 6000), `≤3 providers sent, each ≤6 s (${S.seen.map(x => x.step + ':' + x.timeoutMs).join(', ')})`);
   ok(r.attempts.length === CASCADE_ORDER.length && r.attempts.slice(3).every(a => a.reason === 'not-attempted'), 'the rest are listed as not-attempted (no silent truncation)'); }
 // (2) retired Groq ids (404) fall through fast; a later provider answers inside the budget.
-{ const S = sim({ groq: { reason: 'http-error', status: 404 }, groqFast: { reason: 'http-error', status: 404 }, gemini: { ok: true, ms: 2500 } });
+{ __resetRetired(); const S = sim({ groq: { reason: 'http-error', status: 404 }, groqFast: { reason: 'http-error', status: 404 }, gemini: { ok: true, ms: 2500 } });
   const r = await runBudgeted(CASCADE_ORDER, { call: S.call, timeouts: CASCADE_TIMEOUTS, envOf, budget: BRIEFING_BUDGET, now: S.now });
   ok(r.winner && r.winner.step === 'gemini' && r.attempts.map(a => a.status).join() === '404,404', `404,404 then Gemini answers in ${r.totalMs} ms`); }
 // (3) no-key steps cost nothing and do not count toward the 3.
-{ const S = sim({ groq: { reason: 'no-key' }, groqFast: { reason: 'no-key' }, gemini: { reason: 'http-error', status: 404 }, grok: { reason: 'timeout' }, perplexity: { ok: true, ms: 1800 } });
+{ __resetRetired(); const S = sim({ groq: { reason: 'no-key' }, groqFast: { reason: 'no-key' }, gemini: { reason: 'http-error', status: 404 }, grok: { reason: 'timeout' }, perplexity: { ok: true, ms: 1800 } });
   const r = await runBudgeted(CASCADE_ORDER, { call: S.call, timeouts: CASCADE_TIMEOUTS, envOf, budget: BRIEFING_BUDGET, now: S.now });
   ok(r.winner && r.winner.step === 'perplexity', `no-key Groq skipped free; Perplexity is the 3rd provider sent and answers (${r.totalMs} ms)`); }
 // (4) a rejected key (401) skips the other step on the same key.
-{ const S = sim({ groq: { reason: 'http-error', status: 401 }, gemini: { ok: true } });
+{ __resetRetired(); const S = sim({ groq: { reason: 'http-error', status: 401 }, gemini: { ok: true } });
   const r = await runBudgeted(CASCADE_ORDER, { call: S.call, timeouts: CASCADE_TIMEOUTS, envOf, budget: BRIEFING_BUDGET, now: S.now });
   ok(r.attempts[1].reason === 'skipped-same-key' && !S.seen.some(x => x.step === 'groqFast'), 'GROQ_API_KEY rejected → groqFast skipped, not sent'); }
 // (5) non-briefing modes keep the old unbounded walk (Infinity budget → own timeouts).
-{ const S = sim({}); await runBudgeted(CASCADE_ORDER, { call: (s, ms) => S.call(s, Number.isFinite(ms) ? ms : CASCADE_TIMEOUTS[s]), timeouts: CASCADE_TIMEOUTS, envOf, budget: { totalMs: Infinity, perStepMs: Infinity, maxAttempts: Infinity }, now: S.now });
+{ __resetRetired(); const S = sim({}); await runBudgeted(CASCADE_ORDER, { call: (s, ms) => S.call(s, Number.isFinite(ms) ? ms : CASCADE_TIMEOUTS[s]), timeouts: CASCADE_TIMEOUTS, envOf, budget: { totalMs: Infinity, perStepMs: Infinity, maxAttempts: Infinity }, now: S.now });
   ok(S.seen.length === 6, 'other modes: unchanged six-step cascade'); }
 
 // (6) the REAL handler, stubbed fetch: Groq 404 ×2, Gemini 200 → attempts[] (no keys) + totalMs.

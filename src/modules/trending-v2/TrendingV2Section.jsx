@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { registerSpeakable } from '../listen/registry.js'; // R47
 import { ListenButton } from '../listen/ListenStub.jsx';
 import './TrendingV2Section.css';
-import { buildTrends, termKey, trendDropReason, laneTopicRows, finalStripRows, TRENDING_MAX, TRENDING_PHONE_FIRST } from './index.js';
+import { buildTrends, termKey, trendDropReason, laneTopicRows, finalStripRows, TRENDING_MAX, TRENDING_PHONE_FIRST, notePageReject, pageRejectedKeys } from './index.js';
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
 import { outletFamily } from '../ranking/family.js';
@@ -62,6 +62,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   const rejectedKeys = new Set(); // R38: every term rejected on this page — it never renders
   const gate = (t, strong) => {
     const reason = trendDropReason(t, { exclude, keyOf, laneCat, strong });
+    if (reason) notePageReject(page, termKey(t.term), reason); // R51: page-level, every reason
     if (reason) { logRej(t, reason); rejectedKeys.add(termKey(t.term)); }
     if (reason === 'already-on-page' && !strong) onPage.push(t);
     return !reason;
@@ -178,6 +179,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   if (laneCat && !stripRows.length && onPage.length) stripRows = laneTopicRows(onPage, { laneCat, cap });
   // R38: lane topic rows are a deliberate re-admission; everything else that was rejected stays out
   stripRows = stripRows.map(t => (t && t.topic ? { ...t, readmittedBy: 'lane-topic' } : t));
+  for (const k of pageRejectedKeys(page)) rejectedKeys.add(k); // R51: the page's ONE reject list
   stripRows = finalStripRows(stripRows, { rejectedKeys });
   const stripShown = stripRows.slice(0, Math.min(cap, TRENDING_MAX)); // R45: cap ≤ TRENDING_MAX
   if (variant === 'strip') for (const t of stripRows.slice(cap)) logRej(t, 'over-cap');

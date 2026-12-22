@@ -20,7 +20,11 @@ const items = [
   { title: 'Miami advances to CFP quarterfinal vs. Ohio State', pubDate: at(60) },
   { title: 'Iowa lands Texas Tech transfer QB in portal splash', pubDate: at(20) },
   { title: 'Texas Tech loses starting QB to Iowa via transfer portal', pubDate: at(50) },
+  // R51 (c): an entity needs ≥3 distinct stories from ≥2 outlets — a third story per entity, real outlets
+  { title: 'Miami fans flood Arlington ahead of the quarterfinal', pubDate: at(70), source: 'The Athletic' },
+  { title: 'Iowa transfer haul ranks top 10 nationally', pubDate: at(80), source: 'The Athletic' },
 ];
+items.forEach((x, i) => { if (!x.source) x.source = ['ESPN', 'CBS Sports', 'On3', 'Yahoo Sports'][i % 4]; });
 const rows = rankTrendingEntities(items, { max: 5 });
 ok(rows.length >= 2 && rows.every(r => r.reason && r.reason.length > r.term.length), `every row has a reason (${rows.map(r => `${r.term}: ${r.reason}`).join(' | ')})`);
 ok(rows.find(r => r.term === 'Miami').reason === 'CFP: Miami outlasts Texas A&M in 2OT thriller', 'reason = newest headline, publisher tail stripped');

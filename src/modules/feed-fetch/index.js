@@ -188,7 +188,17 @@ export function noteTimeout(url, now = Date.now()) {
 export function timeoutsIn24h(url, now = Date.now()) { const h = hostOf(url); return ((_load(TO_KEY)[h]) || []).filter(t => now - t < 24 * 3600e3).length; }
 export function __resetResilience() { _mem[CD_KEY] = {}; _mem[TO_KEY] = {}; _save(CD_KEY); _save(TO_KEY); }
 export const SECOND_CHANCE_MS = 6000;
-export function primaryErrorOf(status, err) { const st = Number(status) || 0; if (st >= 400) return `http-${st}`; if (/timeout|abort/i.test(String(err || ''))) return 'timeout'; return err ? String(err).slice(0, 24) : (st ? `http-${st}` : 'empty'); }
+// R54 (2): a REAL class — never "http-200" (a 200 that fell back means the primary had nothing usable).
+// 403 / 429 / 5xx → their code; timeout; parse-error; a 200 with zero items → empty-200 (or no-items).
+export function primaryErrorOf(status, err) {
+  const st = Number(status) || 0; const e = String(err || '');
+  if (st === 403 || st === 429) return String(st);
+  if (st >= 400) return `http-${st}`;
+  if (/timeout|abort/i.test(e)) return 'timeout';
+  if (/parse|xml|json|syntax|unexpected token/i.test(e)) return 'parse-error';
+  if (st === 200 || st === 0 && !e) return st === 200 ? 'empty-200' : 'no-items';
+  return e ? e.slice(0, 24) : 'no-items';
+}
 
 export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCapMs = 1500, hnFallback = null, onLate = null } = {}) {
   // R28: publisher-blocked sources skip their primary entirely

@@ -303,8 +303,13 @@ export function buildDeviceReport() {
     r.k3Hooks = Object.fromEntries(['rails', 'rivalDelta', 'contentMs', 'imageRejects', 'headerHeight', 'heroFamilies'].map(k => [k, r[k] !== undefined && r[k] !== null]));
     if (r.rivalDelta == null && !['general', 'business', 'finance', 'sports'].includes(page)) r.k3Hooks.notes = { rivalDelta: 'false by design — this page has no reference feed' }; // R44
     // R44: C3 — what the "since you last looked" layer shows right now
-    try { const chip = document.querySelector('.new-since-chip'); const txt = chip ? (chip.textContent || '').trim() : ''; let storageOk = true; try { localStorage.setItem('__mnh_probe', '1'); localStorage.removeItem('__mnh_probe'); } catch { storageOk = false; }
-      r.sinceLastLooked = { pillShown: !!chip, count: chip ? Number((txt.match(/\d+/) || [0])[0]) : 0, sinceLabel: (txt.match(/since\s+(.+)$/) || [null, null])[1], dotsRendered: document.querySelectorAll('[data-newsince="1"]').length, storageOk }; } catch (e) { r.sinceLastLooked = { error: String(e) }; }
+    // R54 (1): report WHICHEVER pill is visible — the C3 header chip (.new-since-chip, "new since your last
+    // visit") or the v46 floating pill (.new-stories-pill, "↑ N new stories" staged by the background poll);
+    // App shows only one at a time. Dots = every new-dot drawn (C3 data-newsince rows + .snap-new-dot).
+    try { const vis = e => e && e.offsetParent !== null; const c3 = document.querySelector('.new-since-chip'); const v46 = [...document.querySelectorAll('.new-stories-pill')].find(vis) || null;
+      const chip = vis(c3) ? c3 : v46; const txt = chip ? (chip.textContent || '').trim() : ''; let storageOk = true; try { localStorage.setItem('__mnh_probe', '1'); localStorage.removeItem('__mnh_probe'); } catch { storageOk = false; }
+      const dots = new Set([...document.querySelectorAll('[data-newsince="1"], .snap-new-dot')].filter(vis).map(e => e.closest('[data-newsince="1"]') || e));
+      r.sinceLastLooked = { pillShown: !!chip, component: chip ? (chip === c3 ? 'new-since-chip (C3)' : 'new-stories-pill (v46 poll)') : null, count: chip ? Number((txt.match(/\d+/) || [0])[0]) : 0, sinceLabel: (txt.match(/since\s+(.+)$/) || [null, null])[1], dotsRendered: dots.size, storageOk }; } catch (e) { r.sinceLastLooked = { error: String(e) }; }
     // R44: C4 — the Energy price tiles (published by the module itself; null off Energy)
     r.energyPrices = page === 'bloom' ? (Wd.energyPrices || { rendered: false, hiddenReason: 'module-not-mounted', tiles: [] }) : null;
   } catch (e) { r.reportPageError = String(e); }

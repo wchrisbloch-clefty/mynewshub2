@@ -5,7 +5,8 @@
 // title key. Here: (1) ONE cluster pass across every category → a story appears once; (2) ranked by the
 // same importance score as Top Stories (not recency); (3) "5 things" needs no AI at all.
 import { clusterStories, sameStory } from '../clustering/index.js';
-import { importanceScore } from '../importance/index.js';
+import { importanceScore, storyBreadth } from '../importance/index.js';
+import { linkVia } from '../top-stories/event.js'; // R54 (6): distinct EVENTS, same matcher as merging
 import { isPromoItem, isJunkTitle } from '../breaking/index.js';
 import { headlineQuality } from '../top-headlines/select.js';
 
@@ -36,13 +37,42 @@ export function rankBriefing(arts, { exclude = [], now = Date.now(), maxH = 24 }
 
 // "The Briefing": the 5 most important stories across every category (≤2 per category so one beat
 // can't fill it). Deterministic — renders with no AI.
-export function fiveThings(arts, opts = {}) {
-  const ranked = rankBriefing(arts, opts);
-  const per = new Map(); const out = [];
-  for (const r of ranked) { const n = per.get(r.cat) || 0; if (n >= 2) continue; per.set(r.cat, n + 1); out.push(r); if (out.length >= 5) break; }
-  // few categories loaded → top up in importance order (still never a duplicate)
-  for (const r of ranked) { if (out.length >= 5) break; if (!out.includes(r)) out.push(r); }
-  return out.sort((x, y) => ranked.indexOf(x) - ranked.indexOf(y));
+export function fiveThings(arts, opts = {}) { return pickFive(rankBriefing(arts, opts)); }
+
+// R54 (6): the five must be the day's corroborated stories. Live they were Trump Accounts (8 outlets) +
+// four single-outlet items (ESPN NBA, BBC, Data Center Frontier, On3 Recruiting) while 3-outlet
+// Netanyahu/Hormuz and Starship stories were Breaking. Rule: slots 1–3 need ≥3 outlets, 4–5 need ≥2;
+// at most ONE sports item; never a single-outlet story; five DISTINCT events (linkVia); ≤2 per category.
+// Fewer than five qualify → fewer render (never padded with single-source items).
+export const FIVE_MIN_OUTLETS = [3, 3, 3, 2, 2];
+const outletsOfRow = r => (r && Number.isFinite(r.outlets)) ? r.outlets : storyBreadth({ ...(r && r.item), _members: (r && r.members) || [] }).n;
+const asEventRow = r => ({ title: r.item.title, cat: r.cat, source: r.item.source, pubDate: r.item.pubDate, members: (r.members || []).map(m => ({ link: m.link, title: m.title, source: m.source })) });
+export function pickFive(ranked) {
+  const out = []; const per = new Map(); let sports = 0;
+  const fits = (r, slot) => {
+    const n = outletsOfRow(r);
+    if (n < FIVE_MIN_OUTLETS[slot]) return false;
+    if (r.cat === 'sports' && sports >= 1) return false;
+    if ((per.get(r.cat) || 0) >= 2) return false;
+    if (out.some(o => o === r || linkVia(asEventRow(o), asEventRow(r)))) return false;
+    return true;
+  };
+  const take = r => { out.push(r); per.set(r.cat, (per.get(r.cat) || 0) + 1); if (r.cat === 'sports') sports++; };
+  for (const r of ranked || []) { if (out.length >= 3) break; if (!out.includes(r) && fits(r, 0)) take(r); }   // slots 1–3: ≥3 outlets
+  for (const r of ranked || []) { if (out.length >= 5) break; if (!out.includes(r) && fits(r, 3)) take(r); }   // slots 4–5: ≥2 outlets
+  return out;
+}
+// The violations an old five would have (for the report + tests).
+export function fiveViolations(list) {
+  const v = []; let sp = 0;
+  const L = list || [];
+  L.forEach((r, i) => {
+    const n = outletsOfRow(r);
+    if (n < 2) v.push(`slot ${i + 1}: ${n} outlet(s)`);
+    else if (i < 3 && n < 3 && L.slice(i + 1).some(x => outletsOfRow(x) >= 3)) v.push(`slot ${i + 1}: ${n} outlets ahead of a ≥3-outlet story`);
+    if (r.cat === 'sports' && ++sp > 1) v.push(`slot ${i + 1}: 2nd sports item`);
+  });
+  return v;
 }
 
 // Per-category sections built from the SAME ranking, each story in exactly one place (the first of

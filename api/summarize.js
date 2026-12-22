@@ -18,7 +18,7 @@
 //   ANTHROPIC_API_KEY   — paid fallback, console.anthropic.com
 
 import { MODELS, CASCADE_ORDER, CASCADE_TIMEOUTS, PROMPT_VERSION, BRIEFING_BUDGET } from '../lib/ai-models.js';
-import { runBudgeted } from '../lib/ai-budget.js';
+import { runBudgeted, retiredSteps } from '../lib/ai-budget.js';
 
 // Input caps, per mode class. The EXTRACT modes are summarized from article body text
 // that api/extract.js returns (up to MAX_CHARS=8000); capping those at 3000 threw away
@@ -238,6 +238,9 @@ function toAttempt(r) {
   const entry = MODELS[r.step] || {};
   const a = { provider: r.provider || entry.provider, model: r.model || entry.id, reason: r.reason, ms: r.ms };
   if (r.status) a.status = r.status;
+  // R55: the called host/path (never a key or query string) + a short class for the report
+  try { if (entry.endpoint) { const u = new URL(entry.endpoint); a.path = u.host + u.pathname; } } catch {}
+  a.errorClass = r.reason === 'retired-skip' ? 'retired-skip' : r.status === 404 ? 'model-not-found' : r.status === 401 || r.status === 403 ? 'auth' : r.status === 429 ? 'rate-limit' : r.status >= 500 ? 'server-5xx' : r.reason || 'error';
   if (r.detail) a.detail = r.detail;
   return a;
 }
@@ -304,6 +307,7 @@ export default async function handler(req, res) {
       ms: r.ms,
       totalMs,
       ...(attempts.length ? { attempts } : {}),
+      retired: retiredSteps().map(st => (MODELS[st] && MODELS[st].id) || st), // R55
     });
   }
 
@@ -321,7 +325,7 @@ export default async function handler(req, res) {
   const tried = attempts.map(a => `${a.provider} (${a.model}): ${a.reason}${a.status ? ' ' + a.status : ''}`).join('; ');
   return res.status(502).json({
     error: `All providers failed — ${tried}. Try again in a moment.`,
-    attempts, totalMs,
+    attempts, totalMs, retired: retiredSteps().map(st => (MODELS[st] && MODELS[st].id) || st), // R55
     promptVersion: PROMPT_VERSION,
     hint: attempts.some(a => a.reason === 'http-error' && [400, 404].includes(a.status))
       ? 'A 400/404 from a provider usually means a retired or renamed model — check lib/ai-models.js before rotating keys.'

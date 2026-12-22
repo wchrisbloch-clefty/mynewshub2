@@ -21,7 +21,11 @@ const items = [
   { title: 'Kentucky bracketology: Pope’s squad a 3-seed' },
   { title: 'College football playoff betting odds and NFL week 14 lines' },
   { title: 'NBA betting promo: best sportsbook apps for the NBA season' },
+  // R51 (c): ≥3 distinct stories from ≥2 outlets — a third Vikings / Kentucky story, and real outlets
+  { title: 'Minnesota Vikings defense ranks first in sacks' },
+  { title: 'Kentucky climbs to No. 5 in the AP poll' },
 ];
+items.forEach((x, i) => { if (!x.source) x.source = ['ESPN', 'CBS Sports', 'On3', 'Yahoo Sports'][i % 4]; });
 const rows = rankTrendingEntities(items, { max: 6 });
 const keys = rows.map(r => r.key);
 console.log('entities:', keys.join(', '));

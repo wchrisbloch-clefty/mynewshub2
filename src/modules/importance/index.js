@@ -362,4 +362,22 @@ export function registeredCount(itemOrLinks) {
 }
 export function countOutlets(a) { const r = registeredCount(a); return r != null ? r : storyBreadth(a).n; }
 export function __resetCounts() { COUNT_REG.clear(); }
+// R52: Breaking reads the ONE count authority. Breaking qualified at the app root BEFORE the page
+// registered its Top Stories counts, so its row text (its own outletCount), detail.outlets (breadth)
+// and breakingRaw.outlets (_clusterSources.length, capped at 8) were three different numbers. Call this
+// AFTER registration: every Breaking item gets n = countOutlets(cluster), its "N outlets" text is
+// rewritten to n, and a Breaking-only cluster registers n so every later label reads the same number.
+export function unifyBreakingCounts(items) {
+  const out = [];
+  for (const b of items || []) {
+    if (!b) continue;
+    const members = b._clusterMembers || b._members || [b];
+    const n = countOutlets({ ...b, _members: members });
+    if (registeredCount({ ...b, _members: members }) == null) registerCount(members.concat([b]), n);
+    b._breakingOutlets = n;
+    if (typeof b._breakingWhy === 'string') b._breakingWhy = b._breakingWhy.replace(/^\d+ outlets/, `${n} outlets`);
+    out.push(n);
+  }
+  return out;
+}
 

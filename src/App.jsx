@@ -99,7 +99,7 @@ import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R
 import { registerSpeakable, listen as listenCmd } from './modules/listen/registry.js';
 import { setSessionLastVisit, pillLabel } from './modules/since/index.js'; // C3
 import { isEvergreen, subjectName } from './modules/evergreen/index.js'; // R41
-import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount } from './modules/importance';
+import { importanceScore, whyItMatters as impWhyRaw, pickHero, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, outlets: storyBreadth(a).n } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
@@ -1477,10 +1477,10 @@ async function fetchAISummary({type, title, content, mode='summary', url, signal
       if (Array.isArray(e.attempts)) console.warn('[summarize] cascade failed', e.attempts);
       if (r.status===500&&/API_KEY/i.test(detail)) return {summary:'',error:'No AI provider configured.'};
       if (r.status===504) return {summary:'',error:'Timed out — try again.'};
-      return {summary:'',error:`Unavailable (${detail.slice(0,100)})`, attempts:e.attempts, totalMs:e.totalMs};
+      return {summary:'',error:`Unavailable (${detail.slice(0,100)})`, attempts:e.attempts, totalMs:e.totalMs, retired:e.retired};
     }
     const data=await r.json();
-    return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview, excerptReason, excerptCopy, attempts:data.attempts, totalMs:data.totalMs};
+    return {summary:data.summary||'', error:'', provider:data.provider||'', model:data.model||'', promptVersion:data.promptVersion||'', fromPreview, excerptReason, excerptCopy, retired:data.retired, attempts:data.attempts, totalMs:data.totalMs};
   } catch(err) {
     if (signal && signal.aborted) return {summary:'',error:'',canceled:true};  // user Cancel — neutral
     return {summary:'',error:err.name==='TimeoutError'?'Timed out':'Network error'};
@@ -2184,6 +2184,7 @@ function MorningBriefingInline({arts, excludeCats}) {
 
   const generate = useCallback(async (trigger = 'manual') => {
     setLoading(true); setError('');
+    try { // R55: whatever throws, the page ends in an honest state, never a stuck spinner
     // R21 (c): an attempt row exists the moment generation STARTS (updated when it ends) — a browser that
     // gives up mid-request still leaves a record; briefingAi was null on a stale open.
     const _startedAt = Date.now();
@@ -2239,8 +2240,8 @@ OUTPUT FORMAT:
    - Reference Tier 1 priority briefings where relevant
 Output ONLY the paragraph followed by the bullets. No headers, no labels, no closing remarks.`;
 
-    const _t0 = Date.now();
-    const {summary, error:err, attempts, totalMs: serverMs, provider: winProvider, model: winModel} = await fetchAISummary({
+    const _t0 = Date.now(); const _prepMs = _t0 - _startedAt; // R55: client prep (lazy guard chunk + input build)
+    const {summary, error:err, attempts, totalMs: serverMs, provider: winProvider, model: winModel, retired: _retired} = await fetchAISummary({
       type:'article',
       title:`News Briefing — ${dateStr}`,
       content: prompt,
@@ -2266,14 +2267,18 @@ Output ONLY the paragraph followed by the bullets. No headers, no labels, no clo
       try { sv('briefingCache', { date: new Date().toDateString(), body: b, bullets: bs, ts: now }); } catch {}
       }
     } else {
-      setError(err||'Could not generate briefing');
+      // R55: honest one-line state when every provider failed — never a spinner or a blank
+      setError('AI summary unavailable — showing the five things.');
+      if (DEBUG && err) { try { console.warn('[briefing] all providers failed:', String(err).slice(0, 300)); } catch {} }
     }
+    const _requestMs = Date.now() - _t0;
     // R11: the report says WHY the AI briefing is unavailable — per-provider reason/status/model from
     // /api/summarize's cascade (no keys: the server never echoes them). 'no-key' everywhere = env var.
     // R40: the run is KEPT (memory + sessionStorage) — lazy module, so the initial chunk doesn't carry it
-    const _lr = await import('./modules/briefing/last-run.js'); const _lastRun = _lr.saveLastRun(_lr.makeLastRun({ at: _startedAt, trigger: typeof trigger === 'string' ? trigger : 'manual', ok: !!summary, totalMs: Date.now() - _startedAt, attempts: attempts || [] }));
+    const _lr = await import('./modules/briefing/last-run.js'); const _lastRun = _lr.saveLastRun(_lr.makeLastRun({ at: _startedAt, trigger: typeof trigger === 'string' ? trigger : 'manual', ok: !!summary, totalMs: Date.now() - _startedAt, timing: { prepMs: _prepMs, requestMs: _requestMs, serverMs: Number.isFinite(serverMs) ? serverMs : null }, retired: _retired || [], attempts: attempts || [] }));
     if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.briefingAi = { ok: !!summary, error: summary ? null : (err || 'empty-summary'), winner: summary ? { provider: winProvider || null, model: winModel || null } : null, totalMs: Date.now() - _t0, serverMs: serverMs ?? null, attempts: (attempts || []).map(a => ({ provider: a.provider, model: a.model, reason: a.reason, status: a.status || null, ms: a.ms ?? null })), droppedSentences, lastRun: _lastRun, status: 'done', trigger: typeof trigger === 'string' ? trigger : 'manual', startedAt: new Date(_startedAt).toISOString(), skipped: null }; /* R11b: totalMs = client wall clock; serverMs = the budgeted cascade */ } catch {} }
-    setLoading(false);
+    } catch (e) { setError('AI summary unavailable — showing the five things.'); if (DEBUG) { try { console.warn('[briefing] generate failed', e); } catch {} } }
+    finally { setLoading(false); }
   }, [arts, dateStr]);
 
   // AI1.7(a): auto-generate ONCE on the first open of the day when no briefing exists yet. Cost guard:
@@ -4221,7 +4226,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!hero.img}/> · </>}{outletFamily(hero.source, hero.title) || hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
                 {(() => { const L = rungOf(hero); return <> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'} title={`${L.n} outlet${L.n === 1 ? '' : 's'}`}>{L.label}</span></>; })()}{/* C2: the confirmation ladder replaces "N sources" (data-outlets keeps the count for the report) */}
-                {(() => { const w = impWhy(hero._impParts, hero); return w ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
+                {(() => { const w = impWhy(hero._impParts, hero); /* R54 (7): no "Developing · DEVELOPING FAST" — the ladder already says it */ return w && !(w === 'Developing fast' && rungOf(hero).rung === 'developing') ? <> · <span className="toh-why-inline">{w}</span></> : null; })()}
               </div>
               {/* R18 (a): ONE meta line on the hero (outlet · age · count) — the coverage stack's two extra
                   lines ("NY Post · 58m ago", "2 outlets · Full coverage") are gone; Full coverage stays in the reader. */}
@@ -4782,7 +4787,7 @@ function FeedPage({ cat, ctx }) {
         score: a.importance,
         why: impWhy(a._impParts, a),
         components: a._impParts || null,
-        members: (a._members || []).filter((m, i, arr) => arr.findIndex(x => (outletFamily(x.source, x.title) || x.source) === (outletFamily(m.source, m.title) || m.source)) === i).map(m => ({ /* R29: a source counts once */ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat, opinion: !!m._opinion, stale: m._stale ? true : undefined })), // R8: last-good items from a failing source still count
+        members: (a._members || []).filter((m, i, arr) => arr.findIndex(x => (outletFamily(x.source, x.title) || x.source) === (outletFamily(m.source, m.title) || m.source)) === i).map(m => ({ /* R29: a source counts once */ title: String(m.title || '').slice(0, 90), /* R53: the booth sees what is inside a cluster */ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat, opinion: !!m._opinion, stale: m._stale ? true : undefined })), // R8: last-good items from a failing source still count
       }));
       window.__dbg.marketMode = { active: !!mkt.active, moving: !!mkt.moving, session: mkt.session || null, recap: !!mkt.recap, spx: mkt.spx ?? null, dow: mkt.dow ?? null, nasdaq: mkt.nasdaq ?? null, oil: mkt.oil ?? null, gas: mkt.gas ?? null };
       // V4: imagesRendered — what the eye actually sees up top. heroKind is 'image' only when slot 1
@@ -4795,7 +4800,18 @@ function FeedPage({ cat, ctx }) {
     const homeMain = isHome && !activeKw && !activeSrc && !search;
     // R35: register each Top Story's FINAL count so every surface (Breaking, cards, rows) shows the same number
     useMemo(() => { for (const a of topStoryItems) registerCount(a._members || [a], a._impParts && Number.isFinite(a._impParts.outlets) ? a._impParts.outlets : storyBreadth(a).n); }, [topStoryItems]);
-    const topStoryKeys = useMemo(() => new Set(topStoryItems.map(storyKey)), [topStoryItems]);
+    // R52: AFTER Top Stories registered — Breaking text / detail / raw all read countOutlets(cluster).
+    useMemo(() => {
+      const ns = unifyBreakingCounts(breakingItems || []);
+      if (DEBUG && typeof window !== 'undefined' && window.__dbg) { try {
+        const byTitle = new Map((breakingItems || []).map((b, k) => [b.title, ns[k]]));
+        for (const r of window.__dbg.breaking || []) { const n = byTitle.get(r.title); if (n != null) { r.why = typeof r.why === 'string' ? r.why.replace(/^\d+ outlets/, `${n} outlets`) : r.why; if (r.detail) r.detail.outlets = n; } }
+        for (const r of window.__dbg.breakingRaw || []) { const b = (breakingItems || []).find(x => (x.title || '').slice(0, 70) === r.title); if (b) { r.outlets = b._breakingOutlets; r.why = b._breakingWhy; } }
+      } catch {} }
+    }, [breakingItems, topStoryItems]);
+    // R53: one story, one place by MERGED EVENT — every member of a merged Top Story is claimed, so the same
+    // event (7 outlets, 7 wordings) can't reappear in Top Headlines / Also Moving / Latest under another title.
+    const topStoryKeys = useMemo(() => new Set(topStoryItems.flatMap(a => [a, ...((a && a._members) || [])]).filter(x => x && x.title).map(storyKey)), [topStoryItems]);
     // AR4.1 / T1: cross-module dedupe. developingKeys / trendExcludeKeys moved below the breaking
     // block so they can also fold in catBreaking + the near-duplicate keys (homeDupKeys), so one
     // story appears once across every Home module (Breaking → Top Stories → Developing → Trending →
@@ -5190,7 +5206,7 @@ function FeedPage({ cat, ctx }) {
                 <span className="home-util-upd"><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => { loadCat(cat); refreshVoiceSignals(cat); }}/></span>
               </span>
               <div className="home-util-actions">
-                {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
+                {newSince.count>0 && !((pendingNew[cat]||[]).length) /* R54 (1): ONE pill — the v46 "↑ N new stories" pill wins while it is up */ && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
                 <ListenButton target={'page:' + cat}/>
                 <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
               </div>
@@ -5298,7 +5314,7 @@ function FeedPage({ cat, ctx }) {
                 <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => { loadCat(cat); refreshVoiceSignals(cat); }}/></span>
               </span>
               <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
-                {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
+                {newSince.count>0 && !((pendingNew[cat]||[]).length) /* R54 (1): ONE pill — the v46 "↑ N new stories" pill wins while it is up */ && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{pillLabel(newSince.count, newSince.label)}</button>}
                 {(() => {
                   // R21 (b): "unavailable" counts DOWN + STALE only — a quiet source (Watcher Guru) is not down.
                   const down = unavailableCount(srcRows);
@@ -5381,7 +5397,7 @@ function FeedPage({ cat, ctx }) {
                         <span style={{marginLeft:'10px'}}><LastUpdated timestamp={lastUpdated[cat]} onRefresh={() => loadCat(cat)}/></span>
                       </span>
                       <div className="phr-actions">
-                      {newSince.count>0 && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{`↑ ${newSince.count} new`}</button>}
+                      {newSince.count>0 && !((pendingNew[cat]||[]).length) /* R54 (1): ONE pill — the v46 "↑ N new stories" pill wins while it is up */ && <button className="new-since-chip" title="Jump to the newest stories since your last visit" onClick={()=>{ const el=document.querySelector('[data-newsince="1"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); }}>{`↑ ${newSince.count} new`}</button>}
                       <ListenButton target={'page:' + cat}/>
                       <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
                       </div>
