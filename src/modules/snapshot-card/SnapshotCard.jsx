@@ -60,6 +60,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   // V2: category colour no longer painted on the source name / topic tag (meta.color/.bg unused).
   const [imgErr, setImgErr] = useState(false);
   const topKw = a.matchedKw?.[0] || null;
+  const ctx = useContext(FollowSourceContext) || {}; // H4: mute
   const nSrc = countOutlets(a); // R7 → R35: the ONE registered count every label uses
   const [newRef, newSeen] = useSeenAfterView(!!newSince, a && a.link); // C3
   const showNew = !!newSince && !newSeen;
@@ -99,7 +100,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
   const speakItem = () => { const n = countOutlets(a); const L = confirmationRung(n, a._members || a._clusterMembers || []); return { id: a.link || a.title, kind: 'story', title: a.title, outlets: n, ladder: L && L.rung !== 'single' ? L.rung[0].toUpperCase() + L.rung.slice(1) : '', page: '' }; };
   const quickAct = (fn) => (e) => { e.stopPropagation(); setQuick(false); fn(); };
   return (
-    <article data-card-tier={lead ? 'lead' : 'row'} className={`snap-card ${a.isAlert ? 'snap-breaking' : ''}${lead ? ' snap-lead' : ''}${lead && !hasImg ? ' snap-lead-noimg' : ''}${heroImg ? ' snap-lead-hero' : ''}${!heroImg ? ' snap-row' : ''}`} onClick={() => { if (lp.current.fired) { lp.current.fired = false; return; } onRead(a); }} onPointerDown={lpStart} onPointerUp={lpEnd} onPointerCancel={lpEnd} onPointerMove={lpMove} onContextMenu={(e) => { e.preventDefault(); setQuick(true); }}
+    <article data-card-tier={lead ? 'lead' : 'row'} className={`snap-card ${quick ? 'is-quick ' : ''}${a.isAlert ? 'snap-breaking' : ''}${lead ? ' snap-lead' : ''}${lead && !hasImg ? ' snap-lead-noimg' : ''}${heroImg ? ' snap-lead-hero' : ''}${!heroImg ? ' snap-row' : ''}`} onClick={() => { if (lp.current.fired) { lp.current.fired = false; return; } onRead(a); }} onPointerDown={lpStart} onPointerUp={lpEnd} onPointerCancel={lpEnd} onPointerMove={lpMove} onContextMenu={(e) => { e.preventDefault(); setQuick(true); }}
       data-img-src={cardImg || ''} data-img-state={imgState} data-img-replaced={pick.rejected ? pick.rejected.reason : undefined} data-img-orig={pick.replaced ? String(pick.rejected.src).slice(0, 120) : undefined} data-img-pattern={iv.pattern || ''} data-img-unverified={iv.unverified ? '1' : ''} data-newsince={showNew ? '1' : undefined} ref={newRef}>
       {/* K6: STANDARD row — the image is on the LEFT at a fixed 4:3 (112x84 / 88x66),
           its space reserved via aspect-ratio so nothing shifts; a text-only row keeps
@@ -210,6 +211,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
           {onSave && <button type="button" role="menuitem" onClick={quickAct(() => onSave(a))}>{isSaved ? 'Unsave' : 'Save'}</button>}
           <button type="button" role="menuitem" onClick={quickAct(() => listen({ type: 'item', mode: 'next', item: speakItem() }))}>Listen next</button>
           <button type="button" role="menuitem" onClick={quickAct(() => listen({ type: 'item', mode: 'add', item: speakItem() }))}>Add to queue</button>
+          {topKw && ctx.muteTopic && <button type="button" role="menuitem" onClick={quickAct(() => ctx.muteTopic(topKw))}>Mute “{topKw}”</button>}
           <button type="button" role="menuitem" onClick={quickAct(() => {})}>Close</button>
         </div>
       )}

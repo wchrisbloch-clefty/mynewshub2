@@ -25,6 +25,8 @@ const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL ' + m); }
   const list = getInterests({ myTopics: ['Oil', 'Gas'], meta: { 'topic:oil': { weight: 'love' }, 'topic:ghost': { muted: true } } });
   ok(list.length === 2 && list.find((i) => i.label === 'Oil').weight === 'love', 'old string topics + meta applied');
   ok(!list.find((i) => i.label === 'ghost'), 'meta for a non-existent interest is ignored (no phantom)');
+  const m = getInterests({ myTopics: ['Oil'], meta: { 'topic:tariffs': { muted: true, adhoc: true } } });
+  ok(m.length === 2 && m[1].muted && m[1].type === 'topic', 'R49 H4: a topic muted from a row counts even if it was never followed');
 }
 
 // ── weight cycle: Follow → Love → Mute → Follow ──

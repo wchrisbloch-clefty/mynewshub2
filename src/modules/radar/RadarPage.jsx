@@ -1,7 +1,9 @@
 // AI3: Radar tab, phase 1 (LAZY chunk; 0 bytes added to first paint). Three stacked, TEXT-ONLY blocks
 // (GLOBAL RULE A: Radar shows no images/logos). 0 network on open beyond cached trending; Rival check
 // and voice posts load on tap only.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { registerSpeakable } from '../listen/registry.js'; // R62
+import { ListenButton } from '../listen/ListenStub.jsx';
 import './RadarPage.css';
 import { buildTrends } from '../trending-v2/index.js';
 import { rivalGaps, RIVALS, rivalFeedUrl } from './rival.js';
@@ -29,6 +31,8 @@ export function RadarPage({ articles = [], interests = [], voices = [], onAddKey
   // ── Block B: Rival check (on-demand, 6h cache) ──
   const [rival, setRival] = useState(() => ssGet('radar_rival'));
   const [rivalLoading, setRivalLoading] = useState(false);
+  const rivalRef = useRef(null); rivalRef.current = rival;
+  useEffect(() => registerSpeakable('module:rival', 'Not on your radar', 'module', () => ({ items: ((rivalRef.current || {}).missing || []).map(m => ({ id: m.url, kind: 'story', text: `${m.title}. Carried by ${m.rivals.length} rivals.` })) })), []);
   const runRival = async () => {
     const cached = ssGet('radar_rival');
     if (cached && Date.now() - cached.at < 6 * 3600e3) { setRival(cached); return; }
@@ -70,6 +74,7 @@ export function RadarPage({ articles = [], interests = [], voices = [], onAddKey
       <section className="radar-block">
         <div className="radar-block-head">Rival check
           <button className="radar-run" onClick={runRival} disabled={rivalLoading}>{rivalLoading ? 'Checking…' : rival ? 'Re-check' : 'Run check'}</button>
+          {rival && rival.missing && rival.missing.length > 0 && <ListenButton target="module:rival" icon="rival stories you are missing"/>}
         </div>
         {!rival && !rivalLoading && <div className="radar-empty">Compare the hub against Reuters, AP, CNN, Fox, CNBC — on demand.</div>}
         {rival && (

@@ -75,7 +75,7 @@ const app = src('src/App.jsx');
 const feedCats = ['general', 'business', 'finance', 'bloom', 'tech', 'popculture', 'comedy', 'health'];
 const wired = new Set();
 if (/registerSpeakable\('page:' \+ cat/.test(app)) feedCats.forEach(c => wired.add('page:' + c));
-for (const f of ['src/App.jsx', 'src/modules/briefing/BriefingPage.jsx', 'src/modules/sports/SportsPage.jsx', 'src/modules/energy-prices/EnergyPrices.jsx', 'src/modules/trending-v2/TrendingV2Section.jsx'])
+for (const f of ['src/App.jsx', 'src/modules/briefing/BriefingPage.jsx', 'src/modules/sports/SportsPage.jsx', 'src/modules/energy-prices/EnergyPrices.jsx', 'src/modules/trending-v2/TrendingV2Section.jsx', 'src/modules/top-headlines/TopHeadlines.jsx', 'src/modules/radar/RadarPage.jsx'])
   for (const mm of src(f).matchAll(/registerSpeakable\('([a-z:-]+)'/g)) wired.add(mm[1]);
 const naSet = new Set(NOT_APPLICABLE.map(x => x.what));
 for (const c of [...PAGE_COVERAGE, ...MODULE_COVERAGE]) {

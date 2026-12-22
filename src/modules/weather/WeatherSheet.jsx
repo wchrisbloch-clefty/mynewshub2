@@ -3,6 +3,7 @@
 // Presentational: it renders the shared weather `data` the header already fetched (no 2nd fetch).
 import './weather-sheet.css';
 import { isSevere, localTime } from './wx.js';
+import { ListenButton } from '../listen/ListenStub.jsx'; // R62
 
 export default function WeatherSheet({ data = [], onClose }){
   const now = new Date();
@@ -11,6 +12,7 @@ export default function WeatherSheet({ data = [], onClose }){
       <div className="wxs-sheet" onClick={e => e.stopPropagation()}>
         <div className="wxs-head">
           <span className="wxs-title">Weather</span>
+          {data.length > 0 && <ListenButton target="module:weather"/>}
           <button className="wxs-close" onClick={onClose} aria-label="Close weather">✕</button>
         </div>
         {data.length === 0 && <div className="wxs-empty">Weather unavailable</div>}

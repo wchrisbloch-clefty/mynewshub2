@@ -5,7 +5,7 @@
 //
 // Row signals:
 //   • breaking (red dot)  — ≥4 core outlets, freshest ≤60 min, an event noun/strong term in a title.
-//   • developing (tag)    — the cluster gained ≥2 distinct outlets in the last 30 min.
+//   • developing          — ≥2 outlets, ≥2 of them in the last 30 min (label rule: label.js).
 //   • myTeam ("★ My Team") — a followed-team sports story admitted onto a non-Sports page.
 // Lane-aware: the module is scoped to the page (see LANE rules below). Rows >3h drop unless the
 // cluster has ≥6 core outlets.
@@ -125,7 +125,7 @@ export function selectTopHeadlines(items, opts = {}) {
       : laneVerdict(rep, lane, { myTeam, sportsBreaking, families: outlets, ageMin, celebNames });
     if (!lanePass.ok) { rej(lanePass.reason); continue; }
     const newOutlets = [...srcFirst.values()].filter(t => now - t <= 30 * 60e3).length;
-    const developing = !breaking && newOutlets >= 2;
+    const developing = !breaking && outlets >= 2 && newOutlets >= 2; // R63-2: growth alone never made a 1-outlet row "Developing"
     const imp = importanceScore({ ...rep, _clusterMembers: members }, { now, cat: lane === 'general' ? rep.cat : lane });
     const score = (imp && Number.isFinite(imp.score) ? imp.score : outlets * 5) + (breaking ? 15 : 0) + (developing ? 4 : 0) + (lanePass.myTeam ? 4 : 0);
     rows.push({

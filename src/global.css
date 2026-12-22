@@ -3107,7 +3107,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 
 /* ── TOP OF HOUR STRIP ─────────────────────────────────────────── */
 .toh-strip{margin-bottom:28px;}
-.snap-feed:not(:has(.snap-card, [data-card-tier])) + .bottom-topics{margin-top:0;} /* K1: on a thin page (Energy) an EMPTY Latest feed sits between Top Stories and Topics — its gap stacked to 64px, over the 48px rhythm cap (AQ9) */
+.snap-feed:not(:has(.snap-card, [data-card-tier])) + :is(.bottom-topics, .social-block){margin-top:0;} /* K1: on a thin page (Energy) an EMPTY Latest feed sits between Top Stories and Topics — its gap stacked to 64px, over the 48px rhythm cap (AQ9) */
 /* Q4: reserve the Top Stories band's FINAL height so it does not grow as the cross-category
    picks fill in (the dominant desktop/iPad shifter). The min-height is kept at/below the
    loaded height at each breakpoint so the loaded layout is unchanged: ~388px in the
@@ -3249,6 +3249,9 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 /* Q4: a fixed 3-line title box so a compact row is the SAME height whether the pick that
    streams in has a 1- or 3-line headline — the picks churning no longer shift the rows. */
 @media(min-width:900px){ .toh-compact-title{min-height:3.72em;} }
+/* R63-4: no thumbnail → the row is as tall as its text (≥44px tap), not the 84px picture slot. */
+.toh-compact-row[data-img-cand="0"]{min-height:44px;}
+.toh-compact-row[data-img-cand="0"] .toh-compact-title{min-height:0;}
 @media(hover:hover){ .toh-compact-row:hover{background:var(--surface2);} }
 .toh-compact-thumb{
   width:112px;height:84px;aspect-ratio:4/3;flex-shrink:0;object-fit:cover;
@@ -3478,10 +3481,11 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 }
 
 /* ═══════════ v46 — "N NEW STORIES" PILL ═══════════ */
+.nsp-anchor{position:sticky;top:calc(var(--sticky-h, 56px) + 8px + env(safe-area-inset-top,0px));height:0;z-index:200;} /* R63-1: below the scores strip; 0 height = no shift */
 .new-stories-pill{
-  /* AA5.2: FIXED (out of flow) so it appears during a staged refresh with 0 layout shift — on the
-     phone Home AND every iPad/desktop feed page. (.mh-nsp pins the phone variant to the bottom.) */
-  position:fixed;top:calc(72px + env(safe-area-inset-top,0));z-index:200;left:50%;
+  /* AA5.2 → R63-1: out of flow inside .nsp-anchor, so it appears with 0 layout shift and follows the
+     reader under the header, but starts below the scoreboard instead of floating over it. */
+  position:absolute;top:0;left:50%;
   display:flex;align-items:center;gap:7px;width:max-content;margin:0;
   transform:translateX(-50%);
   background:var(--accent);color:var(--on-accent);border:none;
@@ -3616,6 +3620,24 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .listen-btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;height:44px;min-width:44px;flex:0 0 auto;box-sizing:border-box;white-space:nowrap;padding:0 10px;background:none;
   border:1px solid var(--border2);border-radius:var(--radius-f, 999px);color:var(--text2);font:600 var(--fs-meta)/1 var(--font-sans);cursor:pointer;}
 .listen-btn:hover{border-color:var(--accent);color:var(--text);}
+/* R62: icon-only Listen — a real 44px box that adds no height to the line it sits on. */
+.listen-btn.listen-icon{width:44px;padding:0;justify-content:center;border:0;margin:-12px -8px -12px 0;position:relative;z-index:1;}
+.th-head .th-listen{margin-left:auto;}
+.topbar-scores .home-scores-head{flex-direction:column;align-items:center;gap:0;}
+.home-scores-head .listen-icon{margin:-4px 0 -12px;}
+.wxs-head .listen-btn{margin-left:auto;}
+/* R49 H1: phone "Today" strip — fixed height from first paint (CLS 0), text only. */
+.today-strip{display:flex;gap:6px;height:80px;margin:0 0 var(--s2);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;}
+.today-strip::-webkit-scrollbar{display:none;}
+.today-ring{flex:0 0 60px;height:80px;padding:4px 0 0;display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;color:var(--text2);font-family:var(--font-sans);cursor:pointer;}
+.today-glyph{width:44px;height:44px;box-sizing:border-box;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:var(--fs-body);font-weight:700;color:var(--text3);}
+.today-ring[data-unread="1"] .today-glyph{border-color:var(--ring);color:var(--ring);border-width:3px;}
+.today-name{max-width:60px;font-size:var(--fs-meta);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.today-ring:focus-visible .today-glyph{outline:2px solid var(--accent);outline-offset:2px;}
+/* R49 H2: the last-seen boundary. */
+.caught-up{padding:var(--s3) 0;border-top:1px solid var(--border);}
+.caught-up-line{margin:0;font-size:var(--fs-body);color:var(--text2);text-align:center;}
+.caught-up-more{display:block;width:100%;min-height:44px;margin-top:var(--s2);background:none;border:1px solid var(--border2);border-radius:var(--radius);color:var(--text2);font:600 var(--fs-body)/1.2 var(--font-sans);cursor:pointer;}
 .sports-tabs-wrap{display:flex;align-items:center;gap:8px;min-width:0;}
 .sports-tabs-wrap > :first-child{flex:1 1 auto;min-width:0;} /* R47: chips keep scrolling; Listen stays at the end */
 /* R65: Houston Local on phone — Listen in the head, "Show more" 44px, new-since dot inline. */

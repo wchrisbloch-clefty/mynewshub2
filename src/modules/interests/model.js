@@ -28,6 +28,10 @@ export function getInterests({ myTopics = [], teams = [], sources = [], voices =
   for (const s of sources) push('source', typeof s === 'string' ? s : (s && (s.name || s.label)));
   for (const v of voices) push('entity', v && (v.name || v.handle || v.label));
   for (const p of places) push('place', typeof p === 'string' ? p : (p && (p.label || p.name)));
+  // R49 H4: a topic muted straight from a story row or Trending need not be followed first — without
+  // this the mute was saved but never read, so it did nothing. `adhoc` marks that explicit mute; other
+  // meta for an interest that no longer exists stays ignored.
+  for (const id of Object.keys(meta)) if (meta[id] && meta[id].muted && meta[id].adhoc && id.startsWith('topic:')) push('topic', id.slice(6));
   return out;
 }
 

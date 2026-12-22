@@ -16,18 +16,18 @@ export const MODULE_COVERAGE = [
   { what: 'Markets read-out', key: 'page:finance' },
   { what: 'Saved ("Play saved")', key: 'page:saved' },
   { what: 'Houston Local', key: 'module:houston' }, // R65
+  // R62: Breaking and Developing are rows of Top Headlines (A2 retired the separate strip and rail)
+  { what: 'Breaking', key: 'module:top-headlines' }, { what: 'Developing', key: 'module:top-headlines' },
+  { what: 'Since you last looked', key: 'module:since' },
+  { what: 'Weather (Houston / Louisville)', key: 'module:weather' },
+  { what: 'Live scores strip', key: 'module:scores' },
+  { what: 'Rival Delta "Not on your radar"', key: 'module:rival' }, // Radar → Rival check, after a run
 ];
 export const NOT_APPLICABLE = [
   { what: 'Houston / Local page', why: 'There is no separate Houston page — the Houston Local module (Home) has its own Listen (R65).' },
   { what: 'Voices page', why: 'R48 (Voices page) was not built in this batch; no Voices posts are fetched, so there is nothing true to read.' },
   { what: 'Voices posts', why: 'Same as above — only text that was actually fetched may be spoken, and none is.' },
   { what: 'Podcasts', why: 'Already audio; playing the episode list in order is not trivial with the existing per-episode player.' },
-  { what: 'Breaking strip', why: 'Not wired this batch (time) — Breaking stories lead the page digest when they rank, and each row has Listen next.' },
-  { what: 'Since you last looked', why: 'Not wired this batch (time) — queued with the R49 phone hook, which owns that surface.' },
-  { what: 'Weather', why: 'Not wired this batch (time) — the weather card has no data provider in the speakable registry yet.' },
-  { what: 'Live scores', why: 'Not wired this batch (time) — the scores strip loads its own ESPN data; Sports digest reads the top stories instead.' },
-  { what: 'Developing rail', why: 'Not wired this batch (time) — its rows are story rows, each with item-level Listen next / Add to queue.' },
-  { what: 'Rival Delta "Not on your radar"', why: 'Not wired this batch (time) — a list of outlets you are missing, not stories; queued for the next batch.' },
 ];
 export function coverageGaps(registeredKeys) {
   const have = new Set(registeredKeys);

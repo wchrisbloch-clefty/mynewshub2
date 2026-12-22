@@ -8,7 +8,10 @@ import { registerSpeakable } from '../listen/registry.js'; // R47
 import { ListenButton } from '../listen/ListenStub.jsx';
 import { ExternalLink, Star, Trophy, X as XIcon } from 'lucide-react';
 import { SourceImage, hasUsableImage } from '../source-image';
-import { pickHero } from '../importance'; // V2.1b: Sports hero by importance, not image
+import { sportsHero } from './hero-rule.js'; // R63-3
+import { splitSeen, sinceLabel, appliedLinks, isNewSince, getSessionLastVisit } from '../since/index.js'; // R49
+import { NewStoriesPill, CaughtUp } from '../since/NewPill.jsx';
+import { pickHero, countOutlets } from '../importance'; // V2.1b: Sports hero by importance, not image
 import { rankSportsTop } from '../sports-rank/select'; // W4f: Top Stories by importance, ≤24h, ≤2 consecutive/source
 import { TrendingEntities } from '../trending-v2/TrendingEntities'; // W2: Sports Trending = ranked entity list
 import { SportsRail, MovesModule } from './SportsRail'; // W3/X1: Sports sidebar (Moves · Trending · Connections · My Teams)
@@ -58,7 +61,7 @@ const SPORT_KWS = {
 };
 
 export function SportsPage({ ctx }) {
-  const { tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, SportsScoreStrip, TEAM_CHIPS, TeamBadge, TrendingPills, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
+  const { tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, SportsScoreStrip, usePhoneWidth, TEAM_CHIPS, TeamBadge, TrendingPills, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
     dbgRender('SportsPage'); // D8: ?debug=1 render counter (no-op when off)
     useEffect(() => dbgMount('SportsPage'), []); // J1: remount counter (no-op when off)
     // I3: SportsPage no longer subscribes to the scores store — the live-score tile strip
@@ -161,6 +164,8 @@ export function SportsPage({ ctx }) {
     // AV.2 A2: Breaking-in-sports is retired — Top Headlines (sports lane) is computed below, after the
     // hero + grid are known, so it can exclude them (one story, one place).
     const [isWide, setIsWide] = useState(wideMQ);
+    const phoneW = usePhoneWidth(); // R49 H2
+    const [showOlder, setShowOlder] = useState(false);
     // AV.2 A6 (D9-1): the hero whose image FAILED (404/blank/logo) renders as the white text hero.
     const [heroImgFailedFor, setHeroImgFailedFor] = useState('');
     // AV.2 A3: Sports Latest never ends early — "Load more" adds 20 rows (resets on league/team change).
@@ -268,10 +273,12 @@ export function SportsPage({ ctx }) {
     // game threads never lead — they stay in Latest. Falls back to everything only if nothing is clean.
     const leadOk = a => laneVerdict(a, 'sports').ok;
     const leadPool = sportItems.filter(leadOk);
-    const _heroPick = pickHero(leadPool.length ? leadPool : sportItems,
-      { now: Date.now(), cat: 'sports', keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: false },
-      { storyKey, usableImage: hasUsableImage, now: Date.now() });
-    const lead = (_heroPick && _heroPick.hero) || leadPool.find(a => a.img) || leadPool[0] || sportItems[0] || null;
+    const heroPool = leadPool.length ? leadPool : sportItems;
+    const heroBy = (pool, o) => { const p = pickHero(pool, { now: Date.now(), cat: 'sports', keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: false }, { storyKey, usableImage: hasUsableImage, now: Date.now(), ...o }); return p && p.hero; };
+    const heroEvidence = a => { for (const tm of (teams || [])) { const e = teamMatchEvidence(a.title, tm); if (e) return e; } return null; }; // R37
+    // R63-3: the ranking picks, the rule confirms — a 1-outlet story leads only on a verified My Teams match.
+    const { hero: lead, why: heroWhy } = sportsHero(heroBy(heroPool) || leadPool.find(a => a.img) || leadPool[0] || sportItems[0] || null, heroPool,
+      { outletsOf: countOutlets, isMyTeam: heroEvidence, rank: pool => (pool.length ? heroBy(pool, { minCandidates: 1 }) : null) });
     const heroHasImg = !!lead && hasUsableImage(lead.img) && heroImgFailedFor !== (lead.link || lead.title);
     const setHeroImgFailed = () => lead && setHeroImgFailedFor(lead.link || lead.title);
     // AV.2 A6 (D9-3): a summary that repeats the headline (≥0.8 token overlap) is hidden, and a trailing
@@ -335,7 +342,7 @@ export function SportsPage({ ctx }) {
     // C1: Sports rivalDelta — ESPN / Yahoo Sports top 10 (feed order) vs the Sports hero + Top Headlines.
     if (DEBUG) import('../rival-delta/index.js').then(m => { try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).rivalDelta = 'sports'; (window.__dbg = window.__dbg || {}).rivalDelta = m.rivalDelta({ cat: 'sports', items: allItems, ours: [...(lead ? [lead] : []), ...thRows.map(r => ({ ...(r.item || {}), title: r.title }))] }); } catch { /* */ } }).catch(() => {});
     // R31: the Sports hero block — MY TEAMS label straight from what the hero renders
-    if (DEBUG && typeof window !== 'undefined') { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).heroInfo = 'sports'; window.__dbg.heroInfo = lead ? { title: (lead.title || '').slice(0, 90), source: lead.source, outlets: (lead._clusterSize || 1), myTeamsLabel: !!lead._favTeam, myTeamsTeam: lead._favTeam || null, matchEvidence: (() => { for (const tm of (teams || [])) { const e = teamMatchEvidence(lead.title, tm); if (e) return e; } return null; })() /* R37 */ } : null; }
+    if (DEBUG && typeof window !== 'undefined') { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).heroInfo = 'sports'; window.__dbg.heroInfo = lead ? { title: (lead.title || '').slice(0, 90), source: lead.source, outlets: countOutlets(lead), why: heroWhy, myTeamsLabel: !!lead._favTeam, myTeamsTeam: lead._favTeam || null, matchEvidence: heroEvidence(lead) } : null; }
     if (DEBUG) { window.__dbg = window.__dbg || {}; const rj = []; selectTopHeadlines(sportItems, { ...thOpts, rejected: rj }); ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).topHeadlines = 'sports'; window.__dbg.topHeadlines = { cat: 'sports', lane: 'sports', rows: thRows.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, outlets: r.outlets, core: r.core, ageMin: r.ageMin, breaking: r.breaking, myTeam: r.myTeam })) }; window.__dbg.topHeadlinesDropped = rj.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); }
     // AV.2 A3: the Sports page is composed in ONE precedence pass, like every other page:
     //   hero → grid → Top Headlines → For Me → Also Moving → Moves & injuries → Latest (remainder).
@@ -358,6 +365,8 @@ export function SportsPage({ ctx }) {
       { id: 'latest', rows: latestPool, keysOf: ks },
     ]);
     const listItems = spLayout.slots.latest.slice(0, sportsLimit);
+    // R49 H2 (phone): the last-seen boundary — older rows wait under "Earlier".
+    const cut = plain && phoneW ? splitSeen(listItems) : null;
     const sportsMoreN = spLayout.slots.latest.length - listItems.length;
     const forMeNode = spLayout.slots.forMe.length ? <ForYouLane rows={spLayout.slots.forMe} onRead={onRead} formatDate={fmtDate}/> : null;
     const alsoMovingNode = spLayout.slots.alsoMoving.length ? <AlsoMoving rows={spLayout.slots.alsoMoving} onRead={onRead} formatDate={fmtDate}/> : null;
@@ -428,15 +437,9 @@ export function SportsPage({ ctx }) {
     return (
       <div className="page sports-page">
 
-        {/* v46: "N new stories" pill */}
-        {(pendingNew.sports||[]).length > 0 && (
-          <button className="new-stories-pill" onClick={()=>applyPending('sports')}>
-            <span className="nsp-dot"/> ↑ {pendingNew.sports.length} new {pendingNew.sports.length===1?'story':'stories'}
-          </button>
-        )}
-
         {/* ── SCORES — live scoreboard, anchored at the very top of the ribbon ── */}
         {!teamName && <SportsScoreStrip sportTab={sportTab} teams={[...teams, ...myTeams.map(t=>({match:t.name, league:t.league}))]}/>}
+        <NewStoriesPill n={(pendingNew.sports||[]).length} onTap={()=>applyPending('sports')}/>{/* R63-1: below the scoreboard */}
 
         {/* ── LEAGUES (V1b) — the shared executive underline-TAB bar (ChipRow variant="tabs"), the
             same component as every category's sub-topic row. Counts are muted tabular numerals. A thin
@@ -666,10 +669,14 @@ export function SportsPage({ ctx }) {
                       </>
                     : <EmptyState message={activeTeam ? `No stories for ${activeTeam.team} yet.` : `Sports feeds are slow right now.`} actionLabel="Retry" onAction={()=>loadCat('sports')}/>)
                 : <>
-                    {listItems.map((a, i) => (
-                      <SnapshotCard key={a.link||i} a={a} meta={CATS.sports||{}} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} hideImage={i >= 6}/>
+                    {(cut ? (showOlder ? [...cut[0], ...cut[1]] : cut[0]) : listItems).map((a, i) => (
+                      <Fragment key={a.link||i}>
+                        {cut && showOlder && i === cut[0].length && <CaughtUp label={sinceLabel()} n={cut[1].length} open/>}
+                        <SnapshotCard a={a} meta={CATS.sports||{}} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} hideImage={i >= 6} newSince={phoneW && (appliedLinks.has(a.link) || isNewSince(a.pubDate, getSessionLastVisit()))}/>
+                      </Fragment>
                     ))}
-                    {sportsMoreN > 0 && <button className="feed-load-more" onClick={() => setSportsLimit(n => n + 20)}>Load more</button>}
+                    {cut && !showOlder && <CaughtUp label={sinceLabel()} n={cut[1].length} onOpen={() => setShowOlder(true)}/>}
+                    {sportsMoreN > 0 && (!cut || showOlder) && <button className="feed-load-more" onClick={() => setSportsLimit(n => n + 20)}>Load more</button>}
                   </>
             }
 

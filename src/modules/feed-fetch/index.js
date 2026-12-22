@@ -212,14 +212,16 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCap
   const cooled = (feeds || []).filter(f => cooldownLeft(f.url) > 0);
   if (cooled.length) {
     const rest = (feeds || []).filter(f => !cooled.includes(f));
-    const cdRes = new Map(); await Promise.all(cooled.map(async f => {
+    // R64: in PARALLEL with the healthy sources — these fallbacks used to finish before the category's own
+    // batch even started, so every new cooldown pushed that page's first paint back by a full fetch.
+    const cdRes = new Map(); const cdP = Promise.all(cooled.map(async f => {
       const m = cooldownLeft(f.url); const fb = f.fallbackUrl || f.mergeFallbackUrl || (gnews ? gnews(f.url) : '');
       const base = { primarySkipped: `cooldown(${m}m)`, primaryError: `cooldown-after-http-${(_load(CD_KEY)[f.url] || {}).status || ''}`, ms: 0 };
       if (!fb || fb === f.url) { cdRes.set(f, { ...base, items: [], status: 0, usedFallback: false, reason: `cooldown(${m}m)` }); return; }
       let items = []; try { const r = await doFetch(fb); items = (r && r.items) || []; } catch { items = []; }
       cdRes.set(f, { ...base, items, status: items.length ? 200 : 0, usedFallback: true, via: 'Google News', reason: items.length ? '' : `cooldown(${m}m)` });
     }));
-    const r = rest.length ? await loadFeeds(rest, { doFetch, batch, gnews, section, slowCapMs, hnFallback, onLate }) : new Map();
+    const [r] = await Promise.all([rest.length ? loadFeeds(rest, { doFetch, batch, gnews, section, slowCapMs, hnFallback, onLate }) : new Map(), cdP]);
     return new Map([...r, ...cdRes]);
   }
   const out = new Map();
