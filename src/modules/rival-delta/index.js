@@ -5,6 +5,7 @@
 // by CLUSTER — same link, a shared cluster member, or a strong same-story title match), and which are
 // missing ("not on your radar"). Pure + node-tested; the report field is `rivalDelta`.
 import { sameStoryStrong } from '../clustering/index.js';
+import { linkVia } from '../top-stories/event.js'; // R53: parity uses the SAME matcher as clustering
 
 // Reference feeds per page (exact feed NAMES from DEFAULT_FEEDS — nothing guessed).
 export const RIVAL_REF = {
@@ -59,7 +60,13 @@ export function rivalDelta({ cat, items = [], ours = [], top = 10, now = Date.no
   for (const a of ref) { const k = String(a.title || '').toLowerCase().slice(0, 60); if (seen.has(k)) continue; seen.add(k); topRef.push(a); if (topRef.length >= top) break; }
   const ourMembers = (ours || []).map(o => ({ o, mem: membersOf(o) }));
   const rows = topRef.map((a, i) => {
-    const hit = ourMembers.find(({ mem }) => mem.some(m => sameStoryStrong(a, m)));
+    // R53: same matcher as clustering (linkVia), against our story's lead and only those members that
+    // themselves link to the lead — a stray member inside a polluted cluster can't claim the match
+    // (live: "Buffalo supermarket shooter convicted…" matched our "Feds shut down New York adult daycare…").
+    const asRow = x => ({ title: x.title, cat: x.cat, source: x.source, pubDate: x.pubDate, members: x.link ? [{ link: x.link, title: x.title, source: x.source }] : [] });
+    const hit = ourMembers.find(({ o, mem }) => { const lead = asRow(o); const A = asRow(a);
+      if (linkVia(A, lead)) return true;
+      return mem.some(m => m && m.title && m.title !== o.title && linkVia(asRow(m), lead) && linkVia(A, asRow(m))); });
     return { pos: i + 1, feed: a._feedName, title: String(a.title || '').slice(0, 90), onPage: !!hit, ourTitle: hit ? String(hit.o.title || '').slice(0, 70) : null };
   });
   const missing = rows.filter(r => !r.onPage).map(r => { const a = topRef[r.pos - 1]; return { pos: r.pos, title: r.title, why: whyMissing(a, { now, pageItems: items, dropped, merged, laneOk }) }; });

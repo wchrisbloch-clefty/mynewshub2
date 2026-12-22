@@ -4782,7 +4782,7 @@ function FeedPage({ cat, ctx }) {
         score: a.importance,
         why: impWhy(a._impParts, a),
         components: a._impParts || null,
-        members: (a._members || []).filter((m, i, arr) => arr.findIndex(x => (outletFamily(x.source, x.title) || x.source) === (outletFamily(m.source, m.title) || m.source)) === i).map(m => ({ /* R29: a source counts once */ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat, opinion: !!m._opinion, stale: m._stale ? true : undefined })), // R8: last-good items from a failing source still count
+        members: (a._members || []).filter((m, i, arr) => arr.findIndex(x => (outletFamily(x.source, x.title) || x.source) === (outletFamily(m.source, m.title) || m.source)) === i).map(m => ({ /* R29: a source counts once */ title: String(m.title || '').slice(0, 90), /* R53: the booth sees what is inside a cluster */ source: m.source, ageMin: m.pubDate ? Math.round((_now - new Date(m.pubDate).getTime()) / 60000) : null, cat: m.cat, opinion: !!m._opinion, stale: m._stale ? true : undefined })), // R8: last-good items from a failing source still count
       }));
       window.__dbg.marketMode = { active: !!mkt.active, moving: !!mkt.moving, session: mkt.session || null, recap: !!mkt.recap, spx: mkt.spx ?? null, dow: mkt.dow ?? null, nasdaq: mkt.nasdaq ?? null, oil: mkt.oil ?? null, gas: mkt.gas ?? null };
       // V4: imagesRendered — what the eye actually sees up top. heroKind is 'image' only when slot 1
@@ -4804,7 +4804,9 @@ function FeedPage({ cat, ctx }) {
         for (const r of window.__dbg.breakingRaw || []) { const b = (breakingItems || []).find(x => (x.title || '').slice(0, 70) === r.title); if (b) { r.outlets = b._breakingOutlets; r.why = b._breakingWhy; } }
       } catch {} }
     }, [breakingItems, topStoryItems]);
-    const topStoryKeys = useMemo(() => new Set(topStoryItems.map(storyKey)), [topStoryItems]);
+    // R53: one story, one place by MERGED EVENT — every member of a merged Top Story is claimed, so the same
+    // event (7 outlets, 7 wordings) can't reappear in Top Headlines / Also Moving / Latest under another title.
+    const topStoryKeys = useMemo(() => new Set(topStoryItems.flatMap(a => [a, ...((a && a._members) || [])]).filter(x => x && x.title).map(storyKey)), [topStoryItems]);
     // AR4.1 / T1: cross-module dedupe. developingKeys / trendExcludeKeys moved below the breaking
     // block so they can also fold in catBreaking + the near-duplicate keys (homeDupKeys), so one
     // story appears once across every Home module (Breaking → Top Stories → Developing → Trending →

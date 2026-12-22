@@ -45,11 +45,12 @@ export function contentWords(title) {
 const EVENT_CLASS = {};
 for (const [cls, ws] of Object.entries({
   hearing: 'hearing testimony testify testifie testified dodging dodge dodged grilled grill grilling questioned questioning confirmation',
-  'export-controls': 'export exports control controls',
+  'export-controls': 'export exports control controls restrict restricts restricted restriction restrictions crackdown crackdowns curb curbs', // R53: one event, many words
   veto: 'veto vetoe vetoed', sanctions: 'sanction sanctions', tariffs: 'tariff tariffs', indictment: 'indicted indictment charged arraigned',
   shutdown: 'shutdown', impeachment: 'impeach impeachment impeached', subpoena: 'subpoena subpoenaed', resignation: 'resign resigns resigned resignation',
   strike: 'strike strikes airstrike airstrikes', ceasefire: 'ceasefire truce',
 })) for (const w of ws.split(' ')) EVENT_CLASS[w] = cls;
+const TOPIC_LINK_CLASSES = new Set(['export-controls', 'shutdown', 'impeachment', 'veto']); // R53
 const eventClasses = t => new Set((String(t || '').toLowerCase().match(/[a-z]+/g) || []).map(w => EVENT_CLASS[w] || EVENT_CLASS[stem(w)]).filter(Boolean));
 import { isSourceMaterial } from '../clustering/entity.js';
 import { isEvergreen } from '../evergreen/index.js'; // R41
@@ -58,7 +59,7 @@ const sideOf = t => isSourceMaterial(t) || OPINION_TITLE.test(String(t || ''));
 // R22: generic words never make a pair (live false merges rested on face+action, police+shot, student+
 // school, killed+before, star+during, chip+stock, stock+market, name+change …). Plus, per feed, the top 3%
 // most frequent content words (document frequency across the current rows) are treated as generic.
-export const GENERIC_WORDS = new Set(('face action month police shot killed kill before star during student school stock market chip '
+export const GENERIC_WORDS = new Set(('face action month police shot killed kill before star during student school stock market '
   + 'hundred annual change name death dead mother former federal launching launch online year arrest arrested charged charge home '
   + 'found woman man people new says amid area city county state officials report people million billion '
   // R29: generic news verbs / nouns — evidence of NOTHING on their own (live: down+wedding, tell+court,
@@ -69,7 +70,13 @@ export const GENERIC_WORDS = new Set(('face action month police shot killed kill
   + 'group company companies brand brands asset assets future futures earning earnings unit units share shares price prices '
   + 'deal record life live video watch look biggest best top most still again first second third world global national local '
   + 'government industry official officials agency head leader leaders member members '
-  + 'against within without across toward towards upon over under about around between among during amid despite').split(' ').map(stem));
+  + 'against within without across toward towards upon over under about around between among during amid despite '
+  // R53: adjectives / determiners are never evidence or an entity (live N1: longtime+anchor), and a
+  // generic verb never completes a pair (live N2: venezuela+help). ('chip' is no longer generic: the
+  // chip-export bill was split into 4 clusters; chip+stock stays blocked by 'stock'.)
+  + 'longtime former latest major last big help helps helped helping want wants wanted spark sparks sparked fight fights').split(' ').map(stem));
+// R53: a PLACE name is never the linking entity on its own (Venezuela + one verb is not one event).
+const PLACE_RE = /^(venezuela|china|russia|ukraine|iran|israel|gaza|mexico|canada|cuba|india|japan|taiwan|korea|syria|iraq|yemen|lebanon|egypt|turkey|germany|france|britain|england|spain|italy|brazil|argentina|colombia|chile|peru|panama|greenland|texas|florida|california|ohio|georgia|virginia|houston|dallas|austin|chicago|york|london|paris|beijing|moscow|washington|europe|africa|asia|america)$/;
 // R29: capitalised COMMON nouns are never an "entity" (live: democrats, brands, assets, futures,
 // companies, earnings, stock, units, former …). A token is a proper NAME only if it isn't generic/
 // frequent AND it is never written lower-case in either title AND it is capitalised MID-sentence in a
@@ -97,9 +104,29 @@ function sharedFullName(a, b) {
   for (const r of ra) { const ws = r.split(/\s+/); for (let i = 0; i + 1 < ws.length; i++) { const pair = ws[i] + ' ' + ws[i + 1]; if (!GENERIC_WORDS.has(stem(ws[i])) && !GENERIC_WORDS.has(stem(ws[i + 1])) && !/^(a|the|watch|look)$/.test(ws[i]) && rb.includes(pair)) return pair; } }
   return null;
 }
-export function frequentWords(rows, { share = 0.03 } = {}) {
+export function frequentWordsByEvent(rows, { hours = 6, share = 0.03 } = {}) {
+  const pre = mergeSameEvent(rows, { hours, frequent: new Set() });
+  const groups = [...((pre && pre.kept) || []).map(g => g.rows || [g]), ...(((pre && pre.collapsed) || []).filter(g => g && g.rows).map(g => g.rows))];
   const df = new Map();
-  for (const r of rows || []) for (const w of contentWords(r && r.title)) df.set(w, (df.get(w) || 0) + 1);
+  for (const g of groups) { const ws = new Set(); for (const r of g) for (const w of contentWords(r && r.title)) ws.add(w); for (const w of ws) df.set(w, (df.get(w) || 0) + 1); }
+  const ranked = [...df.entries()].filter(([, n]) => n > 1).sort((x, y) => y[1] - x[1]);
+  return new Set(ranked.slice(0, Math.ceil(ranked.length * share)).map(([w]) => w));
+}
+export function frequentWords(rows, { share = 0.03 } = {}) {
+  // R53: document frequency per EVENT, not per title. A hot story covered by 30 outlets repeats its own
+  // vocabulary (chip, export, control) 30 times — counted per title that made the story's words
+  // "generic" and split it into 7 clusters. Rows that share ≥2 other content words with an earlier row
+  // carrying the word are the SAME context and count once.
+  const df = new Map(); const ctx = new Map(); // word → [context word-sets]
+  for (const r of rows || []) {
+    const ws = contentWords(r && r.title);
+    for (const w of ws) {
+      const others = [...ws].filter(x => x !== w);
+      const list = ctx.get(w) || []; ctx.set(w, list);
+      if (list.some(c => others.filter(x => c.has(x)).length >= 2)) continue;
+      list.push(new Set(others)); df.set(w, (df.get(w) || 0) + 1);
+    }
+  }
   const ranked = [...df.entries()].filter(([, n]) => n > 1).sort((x, y) => y[1] - x[1]);
   return new Set(ranked.slice(0, Math.ceil(ranked.length * share)).map(([w]) => w));
 }
@@ -150,7 +177,7 @@ export function linkVia(a, b, { frequent = null } = {}) {
   const ea = [...entityTokens(a.title || '')].filter(e => e.length >= 4 && !COMMON.has(e) && !NAME_WORDS.has(e));
   const eb = new Set([...entityTokens(b.title || '')].filter(e => e.length >= 4 && !COMMON.has(e) && !NAME_WORDS.has(e)));
   const ent0 = ea.find(e => eb.has(e) && properName(e, a.title, b.title, frequent)) || null; // R29: a real proper name only
-  const ent = ent0 && !DEMONYM_RE.test(ent0) && !COMMON_ENTITY.has(stem(ent0)) ? ent0 : null; // R35: demonyms / common nouns are never the entity
+  const ent = ent0 && !DEMONYM_RE.test(ent0) && !COMMON_ENTITY.has(stem(ent0)) && !PLACE_RE.test(ent0) && !GENERIC_WORDS.has(stem(ent0)) ? ent0 : null; // R35: demonyms / common nouns are never the entity; R53: nor a place or an adjective
   // R35 (a): DIFFERENT SUBJECTS — both titles name someone/something specific and share none of it
   // (Coinbase vs AT&T breaches; NYC hospital vs HFD apartment fire; Spain's DGT vs Duke/CMU) → not one event.
   const na = subjectNames(a.title), nb = subjectNames(b.title);
@@ -167,6 +194,13 @@ export function linkVia(a, b, { frequent = null } = {}) {
   if (sharedNG.length >= 2 && sharedAll.length >= 3) return { entity: ent, via: `words:${sharedAll.slice(0, 3).join('+')}` };
   if (sharedNG.length >= 2 && ratio >= 0.5) return { entity: ent, via: `words:${sharedNG[0]}+${sharedNG[1]}` };
   if (ent) { const ca = eventClasses(a.title), cb = eventClasses(b.title); const cls = [...ca].find(c => cb.has(c)); if (cls) return { entity: ent, via: `entity:${ent}+event:${cls}` }; }
+  // R53: a LEGISLATIVE-ACTION event (export controls, shutdown, impeachment, veto) in both titles + ≥1 shared
+  // distinctive word is one event — outlets describe it in different words ("chip crackdown" / "export
+  // restrictions on A.I. chips" / "export-control bill"). Scoped to these classes on purpose.
+  { const ca = eventClasses(a.title), cb = eventClasses(b.title); const cls = [...ca].find(c => cb.has(c) && TOPIC_LINK_CLASSES.has(c));
+    const evw = w => EVENT_CLASS[w] === cls;
+    const w1 = cls && sharedNG.find(w => !evw(w));
+    if (cls && w1) return { entity: ent, via: `topic:${cls}+word:${w1}` }; }
   // R22 (d): a shared named entity counts as one of the two
   { const w2 = sharedW.find(w => w !== stem(ent || '') && w !== ent); if (ent && w2) return { entity: ent, via: `entity:${ent}+word:${w2}` }; } // R29: the word can't be the entity again (brands+brand)
   return null;
@@ -183,7 +217,9 @@ export function mergeSameEvent(rowsIn, { hours = 6, frequent: freqIn = null } = 
   // joins a group only if it links to the group's lead or to ≥2 of its members.
   // document frequency over the pool's STORIES (one row per cluster, so a story's own repeated words
   // aren't 'common'); a small row set can't tell the two apart, so it is skipped under 40 rows.
-  const frequent = freqIn || (n >= 40 ? frequentWords(rows) : null);
+  // R53: frequency is counted per EVENT — a first pass with no frequency filter groups the pool, then each
+  // word counts once per event (a story covered by 30 outlets no longer makes its own words "generic").
+  const frequent = freqIn || (n >= 40 ? frequentWordsByEvent(rowsIn, { hours }) : null);
   const pair = new Map(); const key = (i, j) => i < j ? `${i}|${j}` : `${j}|${i}`;
   const lk = (i, j) => { const k = key(i, j); if (!pair.has(k)) { const within = !(Number.isFinite(ts[i]) && Number.isFinite(ts[j]) && Math.abs(ts[i] - ts[j]) > hours * 3600e3); pair.set(k, within ? linkVia(rows[i], rows[j], { frequent }) : null); } return pair.get(k); };
   const groupsL = []; // [{lead, members:[idx]}]
@@ -195,6 +231,21 @@ export function mergeSameEvent(rowsIn, { hours = 6, frequent: freqIn = null } = 
       if (viaLead || hits.length >= 2) { joined = g; for (const m of hits) { const l = lk(m, i); links.push({ i: m, j: i, entity: l.entity, via: l.via }); } break; }
     }
     if (joined) { joined.members.push(i); parent[i] = joined.lead; } else groupsL.push({ lead: i, members: [i] });
+  }
+  // R53: second pass, order-independent — a later group whose lead links to an earlier group's lead or to
+  // ≥2 of its (now complete) members is the same event (live: "US House unanimously passes export-control
+  // bill…" linked 4 of the 6 chip-export rows but not the lead, and became a 2nd cluster). Same ≥2 rule.
+  for (let gi = groupsL.length - 1; gi > 0; gi--) {
+    const g = groupsL[gi];
+    for (let hi = 0; hi < gi; hi++) {
+      const h = groupsL[hi]; if (!h.members.length) continue;
+      const hits = h.members.filter(m => lk(m, g.lead));
+      if (lk(h.lead, g.lead) || hits.length >= 2) {
+        for (const m of hits) { const l = lk(m, g.lead); links.push({ i: m, j: g.lead, entity: l.entity, via: l.via + '+pass2' }); }
+        for (const m of g.members) { h.members.push(m); parent[m] = h.lead; }
+        g.members = []; break;
+      }
+    }
   }
   const groups = new Map();
   rows.forEach((r, i) => { const g = find(i); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); });
