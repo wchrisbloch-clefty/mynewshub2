@@ -21,7 +21,8 @@
 .vp-voice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
 .vp-voice-main{flex:1 1 200px;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:var(--fs-body);color:var(--text3);}
 .vp-voice-main .vp-text{margin:0;}
-.vp-acts{display:flex;flex-wrap:wrap;gap:8px;}
+.vp-org{margin:0;padding:8px 0;border-bottom:1px solid var(--border);font-size:var(--fs-body);color:var(--text2);}
+.vp-acts{align-items:center;display:flex;flex-wrap:wrap;gap:8px;}
 .vp-acts:has(.vp-embed){flex-basis:100%;}
 .vp-sug{display:block;}
 .vp-sug ul{margin:0 0 8px;padding-left:16px;font-size:var(--fs-meta);}

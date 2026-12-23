@@ -1,0 +1,104 @@
+{
+ "live": {
+  "clusters": {
+   "n": 1188,
+   "sha": "0ec59f277bfd982a91415942"
+  },
+  "importance": {
+   "n": 1188,
+   "sha": "86c1759784a051bd030b8e82"
+  },
+  "merges": {
+   "n": 631,
+   "sha": "670628d5b31cb23f40facaff"
+  },
+  "top": {
+   "n": 6,
+   "sha": "4fd4b5243bc7fa864b8eb3c9"
+  },
+  "connections": {
+   "n": 2,
+   "sha": "7370742632ecf60d383d2ce7"
+  },
+  "breaking": {
+   "n": 5,
+   "sha": "cbedbe068fa46b5d968ad324"
+  },
+  "trending": {
+   "n": 10,
+   "sha": "09dc211aaa1e8f10427f5ec7"
+  },
+  "headlines": {
+   "n": 8,
+   "sha": "fcfbb62a9b1e424fb921880a"
+  }
+ },
+ "dec12": {
+  "clusters": {
+   "n": 21,
+   "sha": "471acb3c4e2f9239b7c2e988"
+  },
+  "importance": {
+   "n": 21,
+   "sha": "2bc7e2dbdfcc7bdf067bef2a"
+  },
+  "merges": {
+   "n": 21,
+   "sha": "9f15f917ba20a2e33e0237cd"
+  },
+  "top": {
+   "n": 6,
+   "sha": "948d5af13e8445f08580b949"
+  },
+  "connections": {
+   "n": 0,
+   "sha": "e3b0c44298fc1c149afbf4c8"
+  },
+  "breaking": {
+   "n": 0,
+   "sha": "e3b0c44298fc1c149afbf4c8"
+  },
+  "trending": {
+   "n": 0,
+   "sha": "e3b0c44298fc1c149afbf4c8"
+  },
+  "headlines": {
+   "n": 0,
+   "sha": "e3b0c44298fc1c149afbf4c8"
+  }
+ },
+ "fixtures": {
+  "clusters": {
+   "n": 42,
+   "sha": "ddb159844b9154cc2bea2f9b"
+  },
+  "importance": {
+   "n": 42,
+   "sha": "9186570322adc2e253c9ebac"
+  },
+  "merges": {
+   "n": 42,
+   "sha": "be70220a00e6f548bd4ef1dc"
+  },
+  "top": {
+   "n": 6,
+   "sha": "fe9f40f9ea830fff500d751d"
+  },
+  "connections": {
+   "n": 4,
+   "sha": "2a82ba9f65be697d7b793305"
+  },
+  "breaking": {
+   "n": 5,
+   "sha": "a853e38c815b5eeb4d26cab6"
+  },
+  "trending": {
+   "n": 10,
+   "sha": "aadca727d194f9e211cb7c92"
+  },
+  "headlines": {
+   "n": 8,
+   "sha": "74b0cc8555267124c6983045"
+  }
+ }
+}

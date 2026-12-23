@@ -16,8 +16,9 @@
 // of Play ranking. Cap, 6h window and newest-first ordering are applied by qualifyBreaking.
 
 import { outletFamily } from '../ranking/family.js';
-import { drain } from '../perf/sliced.js';
+import { drain, phase } from '../perf/sliced.js';
 import { clusterStoriesGen, clusterKey } from '../clustering/index.js';
+import { memo1, memoStory } from '../clustering/memo.js';
 import { rankOf } from '../ranking/rank.js';
 import { clusterBreadth } from '../importance/index.js'; // R15: one breadth function
 import { isEvergreen } from '../evergreen/index.js'; // R41
@@ -33,12 +34,14 @@ const FIRST_PERSON_RE = /^\s*(my |i |i'|we |our |dear |as a |how i |why i |shoul
 // and service "how to …" pieces. A real wire flash ("Explosion rocks …") matches none of these.
 const OPINION_KICKER_RE = /^\s*(opinion|analysis|commentary|editorial|column|op-?ed|perspective|viewpoint|review|explainer)\s*[:\-–—|]/i;
 const ANALYSIS_PHRASE_RE = /\b(can'?t|cannot)\s+\w+(\s+\w+)?\s+(its|their|his|her|your|our|the)\s+way\s+(out|through|around|in)\b|\bhere'?s\s+(why|how|what)\b|\bthe\s+case\s+(for|against)\b|\bwhy\s+.+\s+(matters|won'?t|can'?t|isn'?t|aren'?t|should|needs?|is\s+wrong)\b|\bwhat\s+.+\s+means\s+(for|to)\b|\bis\s+not\s+the\s+answer\b|\bhow\s+to\s+\w+/i;
-export function isOpinionOrAnalysis(title) {
+export const isOpinionOrAnalysis = memo1(isOpinionRaw);
+function isOpinionRaw(title) {
   const t = String(title || '');
   if (!t) return false;
   return OPINION_KICKER_RE.test(t) || ANALYSIS_PHRASE_RE.test(t);
 }
-export function isHardNewsTitle(a) {
+export const isHardNewsTitle = memoStory(isHardRaw);
+function isHardRaw(a) {
   const title = (a && a.title) || '';
   if (/\?\s*$/.test(title)) return false;
   if (FIRST_PERSON_RE.test(title)) return false;
@@ -69,7 +72,8 @@ export function isLocalOnlySource(name) {
   return LOCAL_ONLY_SOURCES.has(String(name || '').trim().toLowerCase());
 }
 
-export function isJunkTitle(a) {
+export const isJunkTitle = memoStory(isJunkRaw);
+function isJunkRaw(a) {
   const title = String((a && a.title) || '').trim();
   if (!title) return true;
   if (JUNK_RE.test(title)) return true;
@@ -126,7 +130,8 @@ function hostOf(link) {
   try { return new URL(link).hostname.toLowerCase(); } catch { return (link || '').toLowerCase(); }
 }
 
-export function isPromoItem(a) {
+export const isPromoItem = memoStory(isPromoRaw); // R76: ~45 patterns, asked for every story by ten surfaces
+function isPromoRaw(a) {
   if (!a) return false;
   const txt = ((a.title || '') + ' ' + (a.desc || '')).toLowerCase();
   if (PROMO_PATTERNS.title.some(re => re.test(txt))) return true;
@@ -147,7 +152,8 @@ const STRONG_RX = BREAKING_STRONG_TERMS.map(t => new RegExp(`\\b${esc(t)}\\b`, '
 const SPORTS_RX = BREAKING_STRONG_SPORTS.map(t => new RegExp(`\\b${esc(t)}\\b`, 'i'));
 
 // Does a single item's TITLE carry a strong event term? (sports terms only for sports cat)
-export function hasStrongTerm(item) {
+export const hasStrongTerm = memoStory(hasStrongRaw);
+function hasStrongRaw(item) {
   const title = (item && item.title) || '';
   if (STRONG_RX.some(rx => rx.test(title))) return true;
   if (item && item.cat === 'sports' && SPORTS_RX.some(rx => rx.test(title))) return true;
@@ -158,7 +164,8 @@ export function hasStrongTerm(item) {
 // gate (resolve the real publisher from the item's source instead). "Google News — Sports" and
 // "Billboard" must not read as two outlets of one story.
 const AGGREGATOR_RX = /^(google news|news\.google|techmeme|reddit|hacker ?news|y ?combinator|flipboard|smartnews|apple news|microsoft start|msn|yahoo news|bing news|feedly|ground news|memeorandum)\b/i;
-export function isAggregatorSource(name) { return AGGREGATOR_RX.test(String(name || '').trim()); }
+const aggregatorOf = memo1(n => AGGREGATOR_RX.test(n), 1000);
+export function isAggregatorSource(name) { return aggregatorOf(String(name || '').trim()); }
 // AV.2 J1a: distinct OUTLET FAMILIES (ESPN NFL + ESPN NBA = ESPN; an aggregator never counts).
 // S4: obituaries, game recaps/trivia and entertainment/lifestyle are NOT breaking unless genuinely
 // multi-outlet (≥2 real publishers).
@@ -192,7 +199,7 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
   const twoHoursAgo = now - 2 * 60 * 60 * 1000;
   const pool = []; let _k = 0;
   for (const a of articles || []) { // cheapest test first; the title tests are the cost
-    if (++_k % 60 === 0) yield;
+    if (++_k % 25 === 0) yield;
     if (a && a.title && new Date(a.pubDate).getTime() > sixHoursAgo && !isPromoItem(a) && !isJunkTitle(a) && !isLocalOnlySource(a.source)) pool.push(a);
   }
 
@@ -202,8 +209,9 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
   // Step 2 (AI1.9): merge clusters that share an entity+verb-class breaking key but that bigram
   // clustering missed (differently-worded same-event titles → ONE row with a combined outlet count).
   const byBK = new Map();
-  const merged = [];
+  const merged = []; let _m = 0;
   for (const c of clusters) {
+    if (++_m % 40 === 0) yield;
     const members = c._clusterMembers || [c];
     const sources = new Set([...(c._clusterSources || []), ...members.map(m => m && m.source)].filter(Boolean));
     const bk = breakingClusterKey(c) || members.map(breakingClusterKey).find(Boolean) || '';
@@ -226,8 +234,8 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
   // "Dispatch audio…" row from one non-core source is NOT Breaking).
   const out = [];
   let _n = 0;
-  for (const c of merged) {
-    if (++_n % 15 === 0) yield;
+  phase('importance'); for (const c of merged) {
+    if (++_n % 3 === 0) yield;
     const members = c._mem || [c];
     // R15: the ONE breadth function (importance/clusterBreadth) over ALL members — plus any source the
     // cluster lists without a member row — so breaking[].detail.outlets can't disagree with importance[].

@@ -80,10 +80,10 @@ export function labelOf(titles) {
   const low = w => (/^[A-Z]{2,}$|[a-z][A-Z]/.test(w) ? w : w.toLowerCase());
   if (names.length) {
     const a = names[0];
-    if (head === 'meeting' && !names[1]) { const w = [...NAME_WORDS].find(x => titles.filter(t => new RegExp(`\\b${x}\\b`, 'i').test(t)).length >= min); if (w) return { label: `${cap(w)}-${a.f} meeting`, q: a.f }; } // a head of state names a meeting, never a topic alone
-    if (names[1] && (head === 'meeting' || (!head && !mods.length))) return { label: head ? `${a.f}-${names[1].f} ${head}` : `${a.f} ${names[1].f}`, q: a.f };
+    if (head === 'meeting' && !names[1]) { const w = [...NAME_WORDS].find(x => titles.filter(t => new RegExp(`\\b${x}\\b`, 'i').test(t)).length >= min); if (w) return { label: `${cap(w)}-${a.f} meeting`, q: a.f, clean: true }; } // a head of state names a meeting, never a topic alone
+    if (names[1] && (head === 'meeting' || (!head && !mods.length))) return { label: head ? `${a.f}-${names[1].f} ${head}` : `${a.f} ${names[1].f}`, q: a.f, clean: !!head };
     const mod = mods.find(m => m.n >= Math.max(min, a.n * 0.4)); const parts = [a.f]; if (mod && a.f.split(' ').length + (head ? 2 : 1) <= 4) parts.push(lowM(mod)); if (head) parts.push(head); else if (names[1] && parts.length < 2) parts.push(names[1].f);
-    return { label: parts.join(' '), q: a.f };
+    return { label: parts.join(' '), q: a.f, clean: !!head, head, mod: parts.length > 2 ? parts[1] : null }; // R80: a name + what happened reads; a name + a loose word does not
   }
   // no name: the most repeated word pair ("winter storms"), plus a second one or the head noun
   const pairs = count(titles.map(t => { const w = lower(t).map(x => x.toLowerCase()); const o = []; for (let i = 0; i + 1 < w.length; i++) if (w[i].length > 3 && w[i + 1].length > 3 && !STOP_WORDS.has(w[i]) && !STOP_WORDS.has(w[i + 1]) && !VERBISH.test(w[i]) && !VERBISH.test(w[i + 1]) && !NOT_NOUN.has(stemWord(w[i])) && !NOT_NOUN.has(stemWord(w[i + 1])) && !OPENERS.has(w[i])) o.push(`${w[i]} ${w[i + 1]}`); return o; }), x => x.split(' ').map(stemWord).join(' '));
@@ -91,7 +91,7 @@ export function labelOf(titles) {
   if (!pr.length) { if (mods.length >= 2) return { label: `${cap(low(mods[0].f))} ${head || low(mods[1].f)}`, q: low(mods[0].f) }; return null; }
   const second = pr.slice(1).find(p => !p.k.split(' ').some(w => pr[0].k.split(' ').includes(w)));
   const hd = head && !pr[0].k.includes(stemWord(head)) ? ` ${head}` : '';
-  return { label: cap(pr[0].f + (second ? ` ${second.f}` : hd)), q: pr[0].f };
+  return { label: cap(pr[0].f + (second ? ` ${second.f}` : hd)), q: pr[0].f, clean: !second && !!hd };
 }
 // a Title Case headline (its capitals say nothing about which words are names)
 const allCaps = t => { const w = (String(t).match(/[A-Za-z]{4,}/g) || []).filter(x => !STOP_WORDS.has(x.toLowerCase())); return w.length > 0 && w.filter(x => /^[A-Z]/.test(x)).length / w.length >= 0.8; };
@@ -101,15 +101,55 @@ const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const VERBISH = /^(says?|said|with|from|over|after|before|into|amid|that|this|their|will|have|has|been|could|would|should|than|what|when|where|here|your|about|more|most|across|against|threat\w*|warns?|makes?|takes?|gets?|goes|keeps?|leaves?|without|begins?|continues?|\w+ing|\w+ed)$/;
 const WEAK_MOD = new Set('near says said year week report time thing people story detail way latest warn threaten need want ahead amid against first last next more than what will have with from over into your this that their official leader record deal'.split(' ').map(stemWord));
 
+// ── R80: what the reader SEES. The compact noun phrase stays only when it reads cleanly (one name or one
+// phrase, plus what happened). Otherwise the lead headline, cut at a natural boundary, ≤6 words, sentence case.
+const TAIL = new Set('a an the of to in on at by for from with as and or but nor after before over under into amid against near is are was were be been has have had will would could should may might can its his her their this that than who which what when where why how not no more up out off about between during while since if so says say said new next toward towards'.split(' '));
+const JOIN = new Set('to of in on at by for from with as and or but after before over under into amid against near toward towards during while since if because without through'.split(' '));
+const ABBR = /^(U\.?S\.?A?|U\.?K\.?|U\.?N\.?|E\.?U\.?|D\.?C\.?|[A-Z]{2}\.?|Calif|Fla|Tex|Va|Pa|Ga|Mass|Ill|Mich|Wash|Ky)\.?$/;
+const KICKER = /^(breaking( news)?|exclusive|report|reports?|live|live updates?|updates?|watch|video|analysis|opinion|explainer|in pictures|photos?|sources?|just in|developing|fact check|what to know)\s*[:|–—-]\s*/i;
+const bare = w => w.replace(/^[^\p{L}\p{N}$]+|[^\p{L}\p{N}.%]+$/gu, '');
+// → { text, whole } — whole = it ends where the headline itself has a boundary
+function clip(title, max) {
+  let t = titleText(title); for (let i = 0; i < 2; i++) t = t.replace(KICKER, ''); t = t.replace(/^[‘'“"]+|[’'”"]+$/g, '');
+  const segs = t.split(/(?::|;|,| [–—|-]|[—–])\s+/).map(s => s.trim()).filter(Boolean); let s = segs[0] || t;
+  if (s.split(/\s+/).length < 3 && segs[1]) s = t; // "LeBron James: …" — a bare name is not a label
+  // "Flood-Control" is two words: counted as one, a six-word label could be a whole headline, seen twice on the page
+  const full = s.split(/\s+/); let room = 0, used = 0; while (room < full.length && (used += bare(full[room]).split('-').filter(Boolean).length || 1) <= max) room++;
+  let k = full.length, whole = k <= room; max = Math.max(3, room);
+  if (!whole) { k = max; while (k >= 3 && !JOIN.has(bare(full[k]).toLowerCase())) k--; if (k >= 3) whole = true; else k = max; }
+  const dangling = () => { const w = bare(full[k - 1]); return !w || TAIL.has(w.toLowerCase()) || (k < full.length && (ABBR.test(w) || /[’']s$/.test(w) || (!whole && /^[A-Z][a-z]/.test(w) && /^[A-Z][a-z]/.test(bare(full[k])) && !allCaps(t)))); }; // …nor half a name
+  while (k > 2 && dangling()) k--;
+  const out = full.slice(0, k).join(' ').replace(/[\s,:;–—-]+$/, '').replace(/^["“‘']|["”]$/g, '');
+  return { text: out.charAt(0).toUpperCase() + out.slice(1), whole };
+}
+// The lead's headline is the label. Another headline of the same topic is used only when the lead's says
+// nothing once cut (names only), breaks mid-phrase, asks a question, or is in Title Case and a plain one exists.
+// Words are never re-cased, so a name can never lose its capital.
+export function clipHeadline(title, others = [], max = 6) {
+  const rate = (t) => { const c = clip(t, max), ws = c.text.split(/\s+/).map(bare); return { ...c, n: (c.whole ? 2 : 0) + (ws.slice(1).some(w => /^[a-z]{3,}/.test(w) && !TAIL.has(w)) || allCaps(t) ? 2 : 0) + (allCaps(t) ? 0 : 1) + (/^(why|how|what|who|when|where|is|are|can|will|did|does|should)\b/i.test(c.text) ? -2 : 0) + (ws.length < 3 ? -1 : 0) }; };
+  let best = rate(title); for (const t of others.slice(0, 12)) { const r = rate(t); if (r.n > best.n) best = r; }
+  return best.text;
+}
+export function isCleanLabel(lb, titles) {
+  const ws = String(lb.label).split(/\s+/); const last = ws[ws.length - 1];
+  if (ws.length < 2 || ws.length > 5 || ABBR.test(last) || PLACE_RE.test(last.toLowerCase()) || !lb.clean) return false;
+  // the loose word must sit beside the name or the event in a headline ("measles plan", never "sprain injury")
+  const flat = titles.map(t => titleText(t).replace(/\bheadquarters\b/gi, 'HQ').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).map(stemWord).join(' '));
+  if (lb.mod && !flat.some(t => [[lb.mod, lb.head], [lb.q.split(' ').pop(), lb.mod]].some(([x, y]) => ` ${t} `.includes(` ${stemWord(x)} ${stemWord(y)} `)))) return false;
+  // every capitalised run in the label must stand like that in a headline ("LeBron James Durant" never does)
+  const text = titles.map(titleText).join(' | '); return (lb.label.match(/\b[A-Z][\w'’.&]*(?:\s+[A-Z][\w'’.&]*)+/g) || []).every(r => text.includes(r) || (/\bHQ$/.test(r) && text.includes(r.replace(/ HQ$/, ''))));
+}
+export const displayLabel = (lb, lead, titles) => (isCleanLabel(lb, titles) ? lb.label.charAt(0).toUpperCase() + lb.label.slice(1) : clipHeadline(lead, titles));
+
 const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 // items: cluster reps. opts: isAlt(source), now, max, boost(topic) → factor (CB's lanes / My Teams), rejected[]
 export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), max = 10, boost = null, rejected = null } = {}) {
   // 1. stories: every member of every cluster, once per headline + outlet
-  const units = []; const seen = new Set(); let stale = 0;
+  const units = []; const seen = new Set(); let stale = 0, looked = 0;
   for (const a of items || []) {
     if (!a || !a.title) continue;
     const mem = [a, ...(a._clusterMembers || a._members || []), ...(a._dups || [])]; const st = []; // _dups = the same headline from other outlets, folded into this row
-    for (const m of mem) {
+    for (const m of mem) { if (++looked % 12 === 0) yield; // R76: by story, not by cluster (one cluster holds up to 60)
       if (!m || !m.title || isAlt(m.source) || PROMO_TITLE_RE.test(m.title)) continue;
       const fam = outletFamily(m.source, m.title); if (!fam) continue;
       const age = (now - new Date(m.pubDate).getTime()) / H;
@@ -119,7 +159,6 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
       st.push({ title: m.title, fam, ageH: Math.max(0, age), cat: m.cat || a.cat, src: m });
     }
     if (st.length) { units.push({ title: st[0].title, cat: a.cat, source: a.source, st, sp: specific(st[0].title), nm: nameToks(st[0].title), hd: headsOf(st[0].title), th: threadOf(st[0].title), rep: a }); }
-    if (units.length % 25 === 0) yield;
   }
   // 2. group: bigger clusters lead; join on the lead or on ≥2 members (never by a chain)
   units.sort((x, y) => y.st.length - x.st.length || x.st[0].ageH - y.st[0].ageH);
@@ -139,11 +178,11 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
     const cand = new Map(); const keys = [...u.sp, ...[...u.nm].filter(x => x[0] === '@')]; if (u.th) keys.push('#' + u.th);
     for (const w of keys) for (const g of ix.get(w) || []) cand.set(g, (cand.get(g) || 0) + 1);
     let g = null;
-    for (const [x] of [...cand.entries()].sort((p, q) => q[1] - p[1]).slice(0, 12)) if (linked(x.us[0], u) || x.us.slice(1, 20).filter(v => linked(v, u)).length >= 2) { g = x; break; }
+    for (const [x] of [...cand.entries()].sort((p, q) => q[1] - p[1]).slice(0, 12)) { yield; if (linked(x.us[0], u) || x.us.slice(1, 20).filter(v => linked(v, u)).length >= 2) { g = x; break; } }
     if (!g) { g = { us: [] }; groups.push(g); }
     g.us.push(u);
     for (const w of keys) { let l = ix.get(w); if (!l) ix.set(w, l = new Set()); l.add(g); }
-    if (++c % 12 === 0) yield;
+    if (++c % 4 === 0) yield;
   }
   // 3. label, gate, collapse
   const rows = []; const rej = (term, reason) => { if (rejected && !rejected.some(r => r.term === term)) rejected.push({ term, reason }); };
@@ -151,18 +190,18 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
     const st = g.us.flatMap(u => u.st); if (st.length < TOPIC_MIN_STORIES) continue;
     const fams = new Set(st.map(s => s.fam)); if (fams.size < TOPIC_MIN_OUTLETS) continue;
     const th = g.us.map(u => u.th).find(Boolean) || null; const reg = th && THREAD_TOPICS.find(t => t.id === th);
-    const lb = reg ? { label: reg.label, q: reg.q || reg.label.split(' ')[0] } : labelOf(st.map(s => s.title));
+    const lb = reg ? { label: reg.label, q: reg.q || reg.label.split(' ')[0], reg: true } : labelOf(st.map(s => s.title)); yield;
     const short = reasonLine(titleText(st[0].title), 48);
     if (!lb) { rej(short, 'incoherent'); continue; }
     if (isGenericTerm(lb.label)) { rej(lb.label, 'generic'); continue; }
     const newest = Math.min(...st.map(s => s.ageH)); if (newest > TOPIC_NEWEST_H) { rej(lb.label, 'stale'); continue; }
     const words = lb.label.toLowerCase().split(/[\s-]+/).map(stemWord); const q = lb.q.toLowerCase();
     const has = t => { const l = t.toLowerCase(); return words.filter(w => l.includes(w)).length + (l.includes(q) ? 2 : 0); };
-    const ranked = [...st].sort((x, y) => has(y.title) - has(x.title) || x.ageH - y.ageH); const lead = ranked[0];
+    const pts = new Map(st.map(s => [s, has(s.title)])); const ranked = [...st].sort((x, y) => pts.get(y) - pts.get(x) || x.ageH - y.ageH); yield; const lead = ranked[0];
     if (!reg && !words.some(w => lead.title.toLowerCase().includes(w))) { rej(lb.label, 'incoherent'); continue; }
-    if (!reg && st.filter(s => has(s.title) > 0).length < st.length * 0.6) { rej(lb.label, 'incoherent'); continue; }
+    if (!reg && st.filter(s => pts.get(s) > 0).length < st.length * 0.6) { rej(lb.label, 'incoherent'); continue; }
     const cats = new Map(); for (const s of st) cats.set(s.cat, (cats.get(s.cat) || 0) + 1);
-    rows.push({ term: lb.label, q: lb.q, st, lead: lead.title, outlets: fams.size, stories: st.length, newestAgeH: Math.round(newest * 10) / 10, cat: [...cats.entries()].sort((x, y) => y[1] - x[1])[0][0] || null, threadId: th || `t:${slug(lb.label)}`, words });
+    rows.push({ term: lb.label, show: lb.reg ? lb.label : displayLabel(lb, lead.title, st.map(s => s.title)), q: lb.q, st, lead: lead.title, outlets: fams.size, stories: st.length, newestAgeH: Math.round(newest * 10) / 10, cat: [...cats.entries()].sort((x, y) => y[1] - x[1])[0][0] || null, threadId: th || `t:${slug(lb.label)}`, words });
     yield;
   }
   const score = r => r.outlets * (r.newestAgeH <= 3 ? 1.5 : r.newestAgeH <= 12 ? 1.2 : 1) * (boost ? boost(r) : 1);
@@ -185,7 +224,7 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
     }
     if (stale) rejected.staleStories = stale;
   }
-  return out.slice(0, max).map(r => ({ term: r.term, key: r.q.toLowerCase(), q: r.q, cat: r.cat, stories: r.stories, outlets: r.outlets, newestAgeH: r.newestAgeH, threadId: r.threadId, lead: r.lead, words: r.words, titles: new Set(r.st.map(s => titleText(s.title).toLowerCase())),
+  return out.slice(0, max).map(r => ({ term: r.show, compact: r.term, key: r.q.toLowerCase(), q: r.q, cat: r.cat, stories: r.stories, outlets: r.outlets, newestAgeH: r.newestAgeH, threadId: r.threadId, lead: r.lead, words: r.words, titles: new Set(r.st.map(s => titleText(s.title).toLowerCase())),
     _topic: true, signals: ['news'], extCount: 2, matchedKey: r.threadId, matchedTitle: r.lead, _score: score(r), why: topicWhy(r), reason: topicWhy(r) }));
 }
 export const ageText = h => h < 1 ? 'just now' : `${Math.round(h)}h`;

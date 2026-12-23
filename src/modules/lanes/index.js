@@ -3,6 +3,8 @@
 // relegation story, an ESPN feed carries "(Dec 13, 2026) Live Score" auto pages, a TV feed carries
 // "Daily Listings". Nothing here deletes an item — a rejected item stays in Latest. Pure.
 
+import { memo1 } from '../clustering/memo.js';
+
 // Entertainment / celebrity (Pop Culture ALLOWS it).
 export const CELEB_RE = /\b(strictly|dancing with the stars|love island|bake off|x factor|american idol|the voice|bachelor(?:ette)?|kardashians?|charlie sheen|denise richards|taylor swift|travis kelce|beyonc[eé]|red carpet|celebrit(?:y|ies)|reality (?:tv|star|show)|soap star|eastenders|coronation street|emmerdale)\b/i;
 // High-school / club game threads (game pages live in Sports' Latest only).
@@ -54,8 +56,12 @@ export function celebNamesFrom(popTitles = [], minHits = 2) {
 // "X and Y recall … plane / marriage / divorce" — a celebrity memoir framing, not hard news.
 export const RECALL_RE = /\brecalls?\b.{0,60}\b(plane|flight|marriage|divorce|romance|wedding|split|affair|feud)\b/i;
 
+// R76: the title half of the rule, once per headline (a dozen patterns, asked again on every render).
+const everyLane = memo1(t => BETTING_RE.test(t) ? 'betting' : PODCAST_RE.test(t) ? 'podcast' : AUTOPAGE_RE.test(t) ? 'auto-page' : LISTINGS_RE.test(t) ? 'listings' : MEME_RE.test(t) ? 'meme' : GAMETHREAD_RE.test(t) ? 'gamethread' : null);
+const celebTitle = memo1(t => CELEB_RE.test(t) || RECALL_RE.test(t));
+const sportsTitle = memo1(t => SPORTS_RE.test(t));
 export function isSportsContent(a) {
-  return lc(a && a.cat) === 'sports' || SPORTS_RE.test(String((a && a.title) || ''));
+  return lc(a && a.cat) === 'sports' || sportsTitle(String((a && a.title) || ''));
 }
 
 // Why an item may NOT lead (hero / Top Stories / Top Headlines) on `lane`, or null when it may.
@@ -64,16 +70,10 @@ export function isSportsContent(a) {
 // Returns { ok:true, myTeam? } | { ok:false, reason }.
 export function laneVerdict(a, lane = 'general', ctx = {}) {
   const t = String((a && a.title) || '');
-  if (BETTING_RE.test(t)) return { ok: false, reason: 'betting' };
-  if (PODCAST_RE.test(t)) return { ok: false, reason: 'podcast' };
-  if (AUTOPAGE_RE.test(t)) return { ok: false, reason: 'auto-page' };
-  if (LISTINGS_RE.test(t)) return { ok: false, reason: 'listings' };
-  if (MEME_RE.test(t)) return { ok: false, reason: 'meme' };
-  if (GAMETHREAD_RE.test(t)) return { ok: false, reason: 'gamethread' };
+  const every = everyLane(t); if (every) return { ok: false, reason: every };
   if (lane === 'sports') return { ok: true };
   if (lane === 'popculture') return { ok: true };
-  if (CELEB_RE.test(t)) return { ok: false, reason: 'celebrity' };
-  if (RECALL_RE.test(t)) return { ok: false, reason: 'celebrity' };
+  if (celebTitle(t)) return { ok: false, reason: 'celebrity' };
   // B3: a name the Pop Culture feeds are talking about is celebrity on a hard-news page — unless the
   // story is genuinely wide (≥5 outlet families: a famous actor's death is news).
   if (ctx.celebNames && ctx.celebNames.size && (ctx.families || 0) < 5 && namePairs(t).some(p => ctx.celebNames.has(p))) return { ok: false, reason: 'celebrity' };

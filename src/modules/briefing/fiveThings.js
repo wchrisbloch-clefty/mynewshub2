@@ -5,7 +5,7 @@
 // title key. Here: (1) ONE cluster pass across every category → a story appears once; (2) ranked by the
 // same importance score as Top Stories (not recency); (3) "5 things" needs no AI at all.
 import { drain } from '../perf/sliced.js';
-import { clusterStoriesGen, sameStory } from '../clustering/index.js';
+import { clusterStoriesGen, onePerClusterGen } from '../clustering/index.js';
 import { importanceScore, storyBreadth } from '../importance/index.js';
 import { linkVia } from '../top-stories/event.js'; // R54 (6): distinct EVENTS, same matcher as merging
 import { isPromoItem, isJunkTitle } from '../breaking/index.js';
@@ -19,10 +19,10 @@ const fresh = (a, now, maxH) => { const t = new Date(a && a.pubDate).getTime(); 
 export function rankBriefing(arts, opts) { return drain(rankBriefingGen(arts, opts)); }
 export function* rankBriefingGen(arts, { // R68/R70: sliced
   exclude = [], now = Date.now(), maxH = 24 } = {}) {
-  const flat = [];
+  const flat = []; let _f = 0;
   for (const [cat, list] of Object.entries(arts || {})) {
     if (exclude.includes(cat)) continue;
-    for (const a of list || []) if (a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && fresh(a, now, maxH)) flat.push({ ...a, cat: a.cat || cat });
+    for (const a of list || []) if ((++_f % 40 === 0 && (yield), true) && a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && fresh(a, now, maxH)) flat.push({ ...a, cat: a.cat || cat });
   }
   const out = [];
   yield; let _n = 0;
@@ -35,15 +35,14 @@ export function* rankBriefingGen(arts, { // R68/R70: sliced
   }
   out.sort((x, y) => (y.score - x.score) || (new Date(y.item.pubDate) - new Date(x.item.pubDate)));
   // belt-and-braces: a near-identical headline that escaped clustering (6 h window) still shows once
-  const kept = [];
-  for (const r of out) { if (++_n % 25 === 0) yield; if (!kept.some(k => sameStory(k.item, r.item))) kept.push(r); }
-  return kept;
+  const kept = new Set(yield* onePerClusterGen(out.map(r => r.item)));
+  return out.filter(r => kept.has(r.item));
 }
 
 // "The Briefing": the 5 most important stories across every category (≤2 per category so one beat
 // can't fill it). Deterministic — renders with no AI.
 export function fiveThings(arts, opts = {}) { return pickFive(rankBriefing(arts, opts)); }
-export function* fiveThingsGen(arts, opts = {}) { return pickFive(yield* rankBriefingGen(arts, opts)); }
+export function* fiveThingsGen(arts, opts = {}) { return yield* pickFiveGen(yield* rankBriefingGen(arts, opts)); }
 
 // R54 (6): the five must be the day's corroborated stories. Live they were Trump Accounts (8 outlets) +
 // four single-outlet items (ESPN NBA, BBC, Data Center Frontier, On3 Recruiting) while 3-outlet
@@ -53,7 +52,9 @@ export function* fiveThingsGen(arts, opts = {}) { return pickFive(yield* rankBri
 export const FIVE_MIN_OUTLETS = [3, 3, 3, 2, 2];
 const outletsOfRow = r => (r && Number.isFinite(r.outlets)) ? r.outlets : storyBreadth({ ...(r && r.item), _members: (r && r.members) || [] }).n;
 const asEventRow = r => ({ title: r.item.title, cat: r.cat, source: r.item.source, pubDate: r.item.pubDate, members: (r.members || []).map(m => ({ link: m.link, title: m.title, source: m.source })) });
-export function pickFive(ranked) {
+export function pickFive(ranked) { return drain(pickFiveGen(ranked)); }
+function* pickFiveGen(ranked) {
+  let _n = 0;
   const out = []; const per = new Map(); let sports = 0;
   const fits = (r, slot) => {
     const n = outletsOfRow(r);
@@ -64,8 +65,8 @@ export function pickFive(ranked) {
     return true;
   };
   const take = r => { out.push(r); per.set(r.cat, (per.get(r.cat) || 0) + 1); if (r.cat === 'sports') sports++; };
-  for (const r of ranked || []) { if (out.length >= 3) break; if (!out.includes(r) && fits(r, 0)) take(r); }   // slots 1–3: ≥3 outlets
-  for (const r of ranked || []) { if (out.length >= 5) break; if (!out.includes(r) && fits(r, 3)) take(r); }   // slots 4–5: ≥2 outlets
+  for (const r of ranked || []) { if (++_n % 20 === 0) yield; if (out.length >= 3) break; if (!out.includes(r) && fits(r, 0)) take(r); }   // slots 1–3: ≥3 outlets
+  for (const r of ranked || []) { if (++_n % 20 === 0) yield; if (out.length >= 5) break; if (!out.includes(r) && fits(r, 3)) take(r); }   // slots 4–5: ≥2 outlets
   return out;
 }
 // The violations an old five would have (for the report + tests).

@@ -21,17 +21,8 @@ const HONORIFICS = new Set(['sir', 'mr', 'mrs', 'ms', 'dr', 'sen', 'rep', 'gov',
 // AV.2 J1b: per-title memo (bounded) — clustering compares every pair, and these regex passes were
 // recomputed for each pair. Pure functions of the title, so caching is safe. Callers must not mutate
 // the returned Sets.
-const _CAP = 6000;
-const _entityTokensCache = new Map(), _topicTokensCache = new Map(), _eventClassCache = new Map();
-function _memo(cache, title, fn) {
-  const k = String(title || '');
-  if (cache.has(k)) return cache.get(k);
-  const v = fn(title);
-  if (cache.size >= _CAP) cache.clear();
-  cache.set(k, v);
-  return v;
-}
-export function entityTokens(title) { return _memo(_entityTokensCache, title, _entityTokensRaw); }
+const _memo = fn => { const f = memo1(fn); return title => f(String(title || '')); };
+export const entityTokens = _memo(_entityTokensRaw);
 function _entityTokensRaw(title) {
   const caps = (String(title || '').match(/\b[A-Z][a-zA-Z.'’-]*\b/g) || [])
     .map(w => w.replace(/[.'’-]+$/, '').toLowerCase().replace(/['’]s$/, '')) // AV.2 J1c: "Trump's" = "trump"
@@ -44,7 +35,7 @@ function _entityTokensRaw(title) {
 // bills/votes where named entities differ (BAJA vs Trump vs House). length >= 4 + a tiny stop; the
 // required shared event class keeps this from merging unrelated stories.
 const TOPIC_STOP = new Set(['that', 'this', 'with', 'from', 'over', 'after', 'their', 'there', 'would', 'could', 'will', 'have', 'into', 'amid', 'says', 'said', 'more', 'most', 'than', 'what', 'when', 'where']);
-export function topicTokens(title) { return _memo(_topicTokensCache, title, _topicTokensRaw); }
+export const topicTokens = _memo(_topicTokensRaw);
 function _topicTokensRaw(title) {
   return new Set(String(title || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length >= 4 && !TOPIC_STOP.has(w)));
 }
@@ -59,7 +50,7 @@ export const VERB_CLASSES = [
   { tag: 'disaster', re: /\b(earthquake|explosion|evacuat\w+|wildfire|tornado|hurricane|flood\w*)\b/i },
   { tag: 'hospital', re: /\b(hospitalized|hospitalised)\b/i },
 ];
-export function eventClass(title) { return _memo(_eventClassCache, title, _eventClassRaw); }
+export const eventClass = _memo(_eventClassRaw);
 function _eventClassRaw(title) {
   for (const v of VERB_CLASSES) { if (v.re.test(title)) return v.tag; }
   return '';
@@ -93,9 +84,9 @@ const namePairs = memo1((title) => {
   }
   return out;
 });
+export const sharesFullName = (ta, tb) => { const pb = namePairs(tb); for (const p of namePairs(ta)) if (pb.has(p)) return true; return false; };
 export function entityConflict(a, b) {
-  const pa = namePairs(a && a.title), pb = namePairs(b && b.title);
-  for (const p of pa) if (pb.has(p)) return false;
+  if (sharesFullName(a && a.title, b && b.title)) return false;
   const ea = entityTokens(a && a.title), eb = entityTokens(b && b.title);
   let ua = 0, ub = 0;
   for (const x of ea) if (!eb.has(x)) ua++;
@@ -107,6 +98,14 @@ export function entityConflict(a, b) {
 // cluster (and a news story never joins it); two such pages may still cluster with each other.
 const SOURCE_MATERIAL_RE = /\b(transcript|full (?:text|interview|remarks|video)|face the nation|meet the press|fox news sunday|state of the union with|this week with)\b/i;
 export const isSourceMaterial = memo1((title) => SOURCE_MATERIAL_RE.test(String(title || '')));
+
+// R76: the word half of rules 2 + 3 below, on per-title sets computed once.
+const distinctTokens = memo1(title => distinct(contentTokens(title)));
+const legisTokens = memo1(title => [...contentTokens(title)].filter(x => LEGIS.test(x)));
+export function sameEventWords(ta, tb) {
+  const d = sharedCount(distinctTokens(ta), distinctTokens(tb));
+  return d >= 2 || (d >= 1 && legisTokens(ta).some(x => contentTokens(tb).has(x)));
+}
 
 // Are a and b the same event? (AV.2 J1c rewrite — a shared name + verb class is NOT enough.)
 //   1. ≥2 shared names and no subject conflict (Warren + Buffett; Trump + Zelensky + Moscow);
@@ -129,10 +128,8 @@ export function strongEntityMatch(a, b, { hours = 12, timeChecked = false } = {}
   // R1: institutional words ("Senate", "bill", "vote") are shared by every story from one chamber on
   // one day — they are not evidence of the SAME event, so they don't count toward the 2 shared tokens.
   if (sameEv) { // rules 2 + 3
-    const ca = contentTokens(a.title), cb = contentTokens(b.title);
-    const d = sharedCount(distinct(ca), distinct(cb));
     // a shared legislative noun ("bill"/"act") counts only beside a distinctive shared token ("energy bill")
-    if (d >= 2 || (d >= 1 && [...ca].some(x => LEGIS.test(x) && cb.has(x)))) return true;
+    if (sameEventWords(a.title, b.title)) return true;
   }
   // R14 (b): rule 4 (transcript + quote piece) is RETIRED — a transcript / Sunday-show page is source
   // material and never joins a news cluster (live: "Transcript: Sen. John Kennedy on Face the Nation"

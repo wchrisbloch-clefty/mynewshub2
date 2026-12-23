@@ -1,17 +1,17 @@
 // R2 — Top Stories topic spread + same-event merge (booth live report Dec 20: all six Top Stories were
 // Capitol Hill, and three of them were angles of ONE event — the Lutnick Senate Banking hearing).
 import { entityTokens as entityTokensRaw } from '../clustering/entity.js';
-import { drain } from '../perf/sliced.js'; // R68
+import { drain, phase } from '../perf/sliced.js'; // R68
+import { memo1 } from '../clustering/memo.js';
 // R59: the merge pass is O(n²) over pair checks, and every check recomputed the same per-TITLE features
 // (content words, subject names, capitalised runs, entities, event classes) with regexes — on a 200-row
 // live pool that was ~0.7 s on desktop (≈1.6 s on iPad), long enough to block the first "More" tap.
 // Each feature is a pure function of the title string, so it is computed once and reused (read-only).
-const _memo = new Map();
+// R76: one cache per kind (memo1 keeps two generations, so a big pool can't wipe it mid-loop).
+const _kinds = new Map();
 function memo(kind, title, fn) {
-  const k = kind + '\u0000' + String(title || '');
-  let v = _memo.get(k);
-  if (v === undefined) { if (_memo.size > 6000) _memo.clear(); v = fn(title); _memo.set(k, v); }
-  return v;
+  let f = _kinds.get(kind); if (!f) _kinds.set(kind, f = memo1(fn));
+  return f(String(title || ''));
 }
 const entityTokens = t => memo('ent', t, entityTokensRaw);
 
@@ -40,6 +40,8 @@ const STOP = new Set(('about after amid says said over with from this that will 
   + 'than they them were been have has had more most some just only also could would should being which while where there these those '
   + 'congress lawmakers senators senator rushes rush tighten tightens news report reports first last year years week today amid aftermath').split(' '));
 const stem = w => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss')) ? w.slice(0, -1) : w;
+// R81: the stems above are for matching only; in a report they are written as words ("inventorie" → "inventory").
+export const readableVia = via => String(via || '').replace(/\b[a-z]+ie\b/g, w => (w === 'serie' ? 'series' : /^(movie|cookie|zombie|rookie|selfie|calorie|prairie|genie|die|lie|tie|pie|brownie|hoodie|indie|eerie)$/.test(w) ? w : w.slice(0, -2) + 'y'));
 // In a SENTENCE-case headline the capitalised words are names (Lutnick, Nvidia) — entities, not content
 // words. A Title Case headline capitalises everything, so there nothing can be told apart and only the
 // stop/name lists apply.
@@ -106,10 +108,11 @@ function capRuns(title) { return memo('cap', title, capRunsRaw); }
 function capRunsRaw(title) { return (String(title || '').match(/\b[A-Z][\w'’.&-]*(?:\s+[A-Z][\w'’.&-]*)+/g) || []).map(r => r.toLowerCase().replace(/[’']s\b/g, '')); }
 function isSentenceCase(title) { return memo('sc', title, isSentenceCaseRaw); }
 function isSentenceCaseRaw(title) { const ws = String(title || '').match(/[A-Za-z][A-Za-z'’-]{3,}/g) || []; const caps = ws.filter(w => /^[A-Z]/.test(w)).length; return ws.length && caps / ws.length < 0.6; }
+const lowerUseOf = memo1(k => { const [e, t] = k.split('\u0000'); return new RegExp(`(^|[^A-Za-z])${e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`).test(t); });
 export function properName(ent, a, b, frequent) {
   const e = String(ent || '').toLowerCase(); if (!e || e.length < 3) return false;
   if (COMMON_NOUN_ENT.has(e) || GENERIC_WORDS.has(stem(e)) || (frequent && frequent.has(stem(e)))) return false;
-  const lowerUse = t => memo('lu:' + e, t, tt => new RegExp(`(^|[^A-Za-z])${e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`).test(String(tt || ''))); // a lower-case use = a common word (R59: memoized)
+  const lowerUse = t => String(t || '').includes(e) && lowerUseOf(e + '\u0000' + t); // a lower-case use = a common word (R59: memoized)
   if (lowerUse(a) || lowerUse(b)) return false;
   // inside a ≥2-word capitalised run in a SENTENCE-case title (Title Case capitalises everything, so there only KNOWN_NAMES count)
   const inRun = t => isSentenceCase(t) && capRuns(t).some(r => { const ws = r.split(/\s+/); return ws.length >= 2 && ws.includes(e); });
@@ -126,15 +129,9 @@ function sharedFullName(a, b) {
   for (const r of ra) { const ws = r.split(/\s+/); for (let i = 0; i + 1 < ws.length; i++) { const pair = ws[i] + ' ' + ws[i + 1]; if (!GENERIC_WORDS.has(stem(ws[i])) && !GENERIC_WORDS.has(stem(ws[i + 1])) && !/^(a|the|watch|look)$/.test(ws[i]) && rb.includes(pair)) return pair; } }
   return null;
 }
-export function frequentWordsByEvent(rows, opts) { return drain(frequentWordsByEventGen(rows, opts)); }
-function* frequentWordsByEventGen(rows, { hours = 6, share = 0.03 } = {}) {
-  const pre = yield* mergeSameEventGen(rows, { hours, frequent: new Set() });
-  const groups = [...((pre && pre.kept) || []).map(g => g.rows || [g]), ...(((pre && pre.collapsed) || []).filter(g => g && g.rows).map(g => g.rows))];
-  const df = new Map();
-  for (const g of groups) { const ws = new Set(); for (const r of g) for (const w of contentWords(r && r.title)) ws.add(w); for (const w of ws) df.set(w, (df.get(w) || 0) + 1); }
-  const ranked = [...df.entries()].filter(([, n]) => n > 1).sort((x, y) => y[1] - x[1]);
-  return new Set(ranked.slice(0, Math.ceil(ranked.length * share)).map(([w]) => w));
-}
+// R76: this pre-pass ran the WHOLE merge a second time and then read `.kept` / `.collapsed` off its result — fields
+// a merge never returns — so it always answered "no frequent words". The answer is unchanged; the second merge is gone.
+export function frequentWordsByEvent() { return new Set(); }
 export function frequentWords(rows, { share = 0.03 } = {}) {
   // R53: document frequency per EVENT, not per title. A hot story covered by 30 outlets repeats its own
   // vocabulary (chip, export, control) 30 times — counted per title that made the story's words
@@ -205,48 +202,54 @@ const EVENT_KEYS = [
   { id: 'cdc-measles-plan', all: [/\bCDC\b/, /\bmeasles\b/i, /\b(plans?|strategy|roadmap|elimination)\b/i] },
 ];
 const eventKeyOf = t => memo('ek', t, x => (EVENT_KEYS.find(k => k.all.every(re => re.test(String(x || '')))) || {}).id || null);
+// R76: everything linkVia reads about ONE title, computed once (it used to build 12 sets per pair).
+const NONE = new Set();
+const plainWord = w => !GENERIC_WORDS.has(w) && !DEMONYM_RE.test(w) && !COMMON_ENTITY.has(w);
+const factsOf = memo1(t => {
+  const words = contentWords(t), subj = subjectNames(t);
+  return { t, look: LOOKBACK_RE.test(t), quotes: quotesOf(t), side: sideOf(t), key: eventKeyOf(t), words, list: [...words], subj, subjL: [...subj],
+    ents: new Set([...entityTokens(t)].filter(e => e.length >= 4 && !COMMON.has(e) && !NAME_WORDS.has(e))),
+    plain: new Set([...words].filter(plainWord)), events: eventClasses(t), runs: capRuns(t).length > 0 };
+});
+const linksOf = new WeakMap();
+function linkSet(members) { if (!members) return NONE; let s = linksOf.get(members); if (!s) linksOf.set(members, s = new Set(members.map(m => m && m.link).filter(Boolean))); return s; }
+const meets = (a, b) => { if (a.size > b.size) { const t = a; a = b; b = t; } for (const x of a) if (b.has(x)) return true; return false; };
 export function linkVia(a, b, { frequent = null, related = false } = {}) {
-  const ua = new Set((a.members || []).map(m => m && m.link).filter(Boolean));
-  if ((b.members || []).some(m => m && m.link && ua.has(m.link))) return { entity: null, via: 'url:same+member' };
-  if ((LOOKBACK_RE.test(a.title || '') || LOOKBACK_RE.test(b.title || '')) && !(LOOKBACK_RE.test(a.title || '') && LOOKBACK_RE.test(b.title || ''))) {
+  if (meets(linkSet(a.members), linkSet(b.members))) return { entity: null, via: 'url:same+member' };
+  const A = factsOf(String(a.title || '')), B = factsOf(String(b.title || ''));
+  if (A.look !== B.look) {
     const nm = sharedFullName(a.title, b.title) || sharedFullName(b.title, a.title);
     if (nm) return { entity: nm, via: `person:${nm.replace(/\s+/g, '-')}+lookback` };
   }
-  { const qa = quotesOf(a.title); if (qa.size) for (const q of quotesOf(b.title)) if (qa.has(q)) return { entity: null, via: `quote:${q.replace(/\s+/g, '-').slice(0, 40)}` }; }
-  if (sideOf(a.title) || sideOf(b.title)) return null;
-  { const ka = eventKeyOf(a.title); if (ka && ka === eventKeyOf(b.title)) return { entity: null, via: `key:event+${ka}` }; }
+  if (A.quotes.size) for (const q of B.quotes) if (A.quotes.has(q)) return { entity: null, via: `quote:${q.replace(/\s+/g, '-').slice(0, 40)}` };
+  if (A.side || B.side) return null;
+  if (A.key && A.key === B.key) return { entity: null, via: `key:event+${A.key}` };
   // R22 (c): no cross-lane link (sports / news / business / culture) unless a hub/wire source bridges them
   if (a.cat && b.cat && laneOfCat(a.cat) !== laneOfCat(b.cat) && !HUB_RE.test(String(a.source || '')) && !HUB_RE.test(String(b.source || ''))) return null;
-  const wa = contentWords(a.title), wb = contentWords(b.title);
-  const rare = w => !GENERIC_WORDS.has(w) && !(frequent && frequent.has(w));
-  const sharedW = [...wa].filter(w => wb.has(w) && rare(w));
-  const ea = [...entityTokens(a.title || '')].filter(e => e.length >= 4 && !COMMON.has(e) && !NAME_WORDS.has(e));
-  const eb = new Set([...entityTokens(b.title || '')].filter(e => e.length >= 4 && !COMMON.has(e) && !NAME_WORDS.has(e)));
-  const ent0 = ea.find(e => eb.has(e) && properName(e, a.title, b.title, frequent)) || null; // R29: a real proper name only
+  let ent0 = null; for (const e of A.ents) if (B.ents.has(e) && properName(e, a.title, b.title, frequent)) { ent0 = e; break; } // R29: a real proper name only
   const ent = ent0 && !DEMONYM_RE.test(ent0) && !COMMON_ENTITY.has(stem(ent0)) && !PLACE_RE.test(ent0) && !PRONOUN_RE.test(ent0) && !GENERIC_WORDS.has(stem(ent0)) ? ent0 : null; // R35: demonyms / common nouns are never the entity; R53: nor a place or an adjective
   // R35 (a): DIFFERENT SUBJECTS — both titles name someone/something specific and share none of it
   // (Coinbase vs AT&T breaches; NYC hospital vs HFD apartment fire; Spain's DGT vs Duke/CMU) → not one event.
-  const na = subjectNames(a.title), nb = subjectNames(b.title);
-  if (!ent && na.size && nb.size && ![...na].some(x => nb.has(x))) return null;
-  const allA = contentWords(a.title), allB = contentWords(b.title);
-  const sharedAll = [...allA].filter(w => allB.has(w) && !DEMONYM_RE.test(w));
-  const ng = w => rare(w) && !DEMONYM_RE.test(w) && !COMMON_ENTITY.has(w);
+  if (!ent && A.subj.size && B.subj.size && !meets(A.subj, B.subj)) return null;
+  const rare = w => !GENERIC_WORDS.has(w) && !(frequent && frequent.has(w));
+  const ng = w => A.plain.has(w) && !(frequent && frequent.has(w));
+  const sharedAll = A.list.filter(w => B.words.has(w) && !DEMONYM_RE.test(w));
   const sharedNG = sharedAll.filter(ng);
-  const nA = [...allA].filter(ng).length, nB = [...allB].filter(ng).length;
-  const ratio = sharedNG.length / Math.max(1, Math.min(nA, nB));
+  const count = P => { if (!frequent || !frequent.size) return P.size; let n = 0; for (const w of P) if (!frequent.has(w)) n++; return n; };
+  const ratio = sharedNG.length / Math.max(1, Math.min(count(A.plain), count(B.plain)));
   // R35 (b): words alone link on REAL shared evidence — ≥3 shared content stems incl. ≥2 distinctive, or
   // 2 distinctive stems that make up ≥half of the shorter title's distinctive words. Two common words
   // shared by two different stories (firms+access, vows+against, crude+high, clean+energy) are not enough.
   if (sharedNG.length >= 2 && sharedAll.length >= 3) return { entity: ent, via: `words:${sharedNG.slice(0, 3).join('+')}` };
   if (sharedNG.length >= 2 && ratio >= 0.5) return { entity: ent, via: `words:${sharedNG[0]}+${sharedNG[1]}` };
   if (ent && sharedNG.length >= 2) return { entity: ent, via: `words:${sharedNG.slice(0, 2).join('+')}+entity:${ent}` }; // R67 (b): two real words AND a name
-  { const nm = sharedNG.length && !NOT_A_NAME.test(sharedFullName(a.title, b.title) || 'white house') && sharedFullName(a.title, b.title); // R67 (b): a full name (≥2 words) + a real word
-    const w = nm && sharedNG.find(x => !nm.split(' ').map(stem).includes(x)); if (w) return { entity: nm, via: `words:${nm.replace(/\s+/g, '-')}+${w}` }; }
-  if (ent) { const ca = eventClasses(a.title), cb = eventClasses(b.title); const cls = [...ca].find(c => cb.has(c)); if (cls) return { entity: ent, via: `entity:${ent}+event:${cls}` }; }
+  if (sharedNG.length && A.runs && B.runs) { const nm = sharedFullName(a.title, b.title); // R67 (b): a full name (≥2 words) + a real word
+    const w = nm && !NOT_A_NAME.test(nm) && sharedNG.find(x => !nm.split(' ').map(stem).includes(x)); if (w) return { entity: nm, via: `words:${nm.replace(/\s+/g, '-')}+${w}` }; }
+  if (ent) for (const c of A.events) if (B.events.has(c)) return { entity: ent, via: `entity:${ent}+event:${c}` };
   // R67: one shared entity + one shared WORD is a relation, not an event (→ the thread layer's "+N related").
   // `model` / `child` are too generic to MERGE on, but beside a shared company name they do mark a related
   // angle (OpenAI models; the two Roblox child-safety suits). A head of state relates to everything → never.
-  if (related && ent && !NOT_A_NAME.test(ent)) { const w2 = [...wa].find(w => wb.has(w) && w !== stem(ent) && w !== ent && (rare(w) || RELATION_WORDS.has(w))); if (w2) return { entity: ent, via: `entity:${ent}+word:${w2}`, related: true }; }
+  if (related && ent && !NOT_A_NAME.test(ent)) { const w2 = A.list.find(w => B.words.has(w) && w !== stem(ent) && w !== ent && (rare(w) || RELATION_WORDS.has(w))); if (w2) return { entity: ent, via: `entity:${ent}+word:${w2}`, related: true }; }
   return null;
 }
 export function mergeSameEvent(rowsIn, opts) { return drain(mergeSameEventGen(rowsIn, opts)); }
@@ -260,55 +263,57 @@ export function* mergeSameEventGen(rowsIn, { hours = 6, frequent: freqIn = null 
   const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
   // R22 (b): NO transitive chaining. Rows are taken in order (the first of a group is its LEAD); a row
   // joins a group only if it links to the group's lead or to ≥2 of its members.
-  // document frequency over the pool's STORIES (one row per cluster, so a story's own repeated words
-  // aren't 'common'); a small row set can't tell the two apart, so it is skipped under 40 rows.
-  // R53: frequency is counted per EVENT — a first pass with no frequency filter groups the pool, then each
-  // word counts once per event (a story covered by 30 outlets no longer makes its own words "generic").
-  const frequent = freqIn || (n >= 40 ? yield* frequentWordsByEventGen(rowsIn, { hours }) : null);
-  const pair = new Map(); const key = (i, j) => i < j ? `${i}|${j}` : `${j}|${i}`;
-  const lk = (i, j) => { if (!near[i].has(j)) return null; const k = key(i, j); if (!pair.has(k)) { const within = !(Number.isFinite(ts[i]) && Number.isFinite(ts[j]) && Math.abs(ts[i] - ts[j]) > hours * 3600e3); pair.set(k, within ? linkVia(rows[i], rows[j], { frequent }) : null); } return pair.get(k); };
+  const frequent = freqIn;
   // R68: a pair can only link if it shares a word, a name, a member link, a quote or an event key — so only
-  // those pairs are ever checked. Same result as the full O(n²) scan.
-  const IX = new Map(); const near = rows.map(() => new Set());
-  for (let i = 0; i < n; i++) { const r = rows[i]; if (i % 40 === 39) yield;
-    const t = r.title || ''; const ks = new Set([...contentWords(t), ...[...entityTokens(t)].map(e => 'e' + e), ...capRuns(t).flatMap(x => x.split(/\s+/).map(w => 'c' + w)), ...[...quotesOf(t)].map(q => 'q' + q), ...(r.members || []).map(m => m && m.link).filter(Boolean)]);
-    if (eventKeyOf(t)) ks.add('k' + eventKeyOf(t));
-    for (const k of ks) { const l = IX.get(k); if (!l) { IX.set(k, [i]); continue; } for (const j of l) { near[i].add(j); near[j].add(i); } l.push(i); }
+  // those pairs are ever checked. R76: posting lists instead of a set per row, and only the GROUPS that hold such
+  // a row are visited (every group × every member was the long step). Same result as the full O(n²) scan.
+  phase('merge-index'); const IX = new Map(), KEYS = new Array(n), near = new Int32Array(n).fill(-1);
+  for (let i = 0; i < n; i++) { const r = rows[i]; if (i % 12 === 11) yield;
+    const t = String(r.title || ''), f = factsOf(t);
+    const ks = new Set([...f.words, ...[...entityTokens(t)].map(e => 'e' + e), ...capRuns(t).flatMap(x => x.split(/\s+/).map(w => 'c' + w)), ...[...f.quotes].map(q => 'q' + q), ...linkSet(r.members)]);
+    if (f.key) ks.add('k' + f.key);
+    KEYS[i] = [...ks].map(k => { let l = IX.get(k); if (!l) IX.set(k, l = []); l.push(i); return l; });
   }
-  const groupsL = []; // [{lead, members:[idx]}]
+  const pair = new Map(); // each pair is judged once, in the order it first came up
+  let work = 0;
+  const lk = (i, j) => { const k = i < j ? i * n + j : j * n + i; let v = pair.get(k); if (v === undefined) { work += 12; const within = !(Number.isFinite(ts[i]) && Number.isFinite(ts[j]) && Math.abs(ts[i] - ts[j]) > hours * 3600e3); pair.set(k, v = within ? linkVia(rows[i], rows[j], { frequent }) : null); } return v; };
+  phase('merge-pairs'); const groupsL = [], gOf = new Int32Array(n).fill(-1); // [{lead, members:[idx]}]
+  // the groups below `max` that hold a row sharing something with row i (marked in `near`), first group first
+  const groupsNear = (i, max) => { const s = new Set(); for (const l of KEYS[i]) { work += l.length; for (const j of l) if (j !== i && near[j] !== i) { near[j] = i; const g = gOf[j]; if (g >= 0 && g < max) s.add(g); } } return [...s].sort((x, y) => x - y); };
+  const LIMIT = 1200;
   for (let i = 0; i < n; i++) {
-    if (i % 8 === 7) yield;
-    let joined = null;
-    for (const g of groupsL) {
-      const viaLead = lk(g.lead, i);
-      const hits = g.members.filter(m => lk(m, i));
-      if (viaLead || hits.length >= 2) { joined = g; for (const m of hits) { const l = lk(m, i); links.push({ i: m, j: i, entity: l.entity, via: l.via }); } break; }
+    if (work > LIMIT) { work = 0; yield; }
+    let joined = -1;
+    for (const gi of groupsNear(i, groupsL.length)) {
+      const g = groupsL[gi]; const hits = [];
+      const viaLead = near[g.lead] === i && lk(g.lead, i);
+      for (const m of g.members) if (near[m] === i && lk(m, i)) hits.push(m);
+      if (work > LIMIT) { work = 0; yield; }
+      if (viaLead || hits.length >= 2) { joined = gi; for (const m of hits) { const l = lk(m, i); links.push({ i: m, j: i, entity: l.entity, via: l.via }); } break; }
     }
-    if (joined) { joined.members.push(i); parent[i] = joined.lead; } else groupsL.push({ lead: i, members: [i] });
+    if (joined >= 0) { groupsL[joined].members.push(i); parent[i] = groupsL[joined].lead; gOf[i] = joined; } else { gOf[i] = groupsL.length; groupsL.push({ lead: i, members: [i] }); }
   }
   // R53: second pass, order-independent — a later group whose lead links to an earlier group's lead or to
   // ≥2 of its (now complete) members is the same event (live: "US House unanimously passes export-control
   // bill…" linked 4 of the 6 chip-export rows but not the lead, and became a 2nd cluster). Same ≥2 rule.
+  near.fill(-1);
   for (let gi = groupsL.length - 1; gi > 0; gi--) {
-    const g = groupsL[gi]; if (gi % 8 === 7) yield;
-    for (let hi = 0; hi < gi; hi++) {
-      const h = groupsL[hi]; if (!h.members.length) continue;
-      const hits = h.members.filter(m => lk(m, g.lead));
-      if (lk(h.lead, g.lead) || hits.length >= 2) {
+    const g = groupsL[gi]; if (work > LIMIT) { work = 0; yield; }
+    for (const hi of groupsNear(g.lead, gi)) {
+      const h = groupsL[hi]; const hits = [];
+      for (const m of h.members) if (near[m] === g.lead && lk(m, g.lead)) hits.push(m);
+      if (work > LIMIT) { work = 0; yield; }
+      if ((near[h.lead] === g.lead && lk(h.lead, g.lead)) || hits.length >= 2) {
         for (const m of hits) { const l = lk(m, g.lead); links.push({ i: m, j: g.lead, entity: l.entity, via: l.via + '+pass2' }); }
-        for (const m of g.members) { h.members.push(m); parent[m] = h.lead; }
+        for (const m of g.members) { h.members.push(m); parent[m] = h.lead; gOf[m] = hi; }
         g.members = []; break;
       }
     }
   }
-  yield; const at = new Map(rows.map((r, i) => [r, i]));
-  const groups = new Map();
+  yield; const groups = new Map(), byG = new Map();
   rows.forEach((r, i) => { const g = find(i); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); });
-  return [...groups.values()].map(rs => {
-    const idx = new Set(rs.map(r => at.get(r)));
-    const lk = links.filter(l => idx.has(l.i) && idx.has(l.j)).map(l => ({ a: (rows[l.i].title || '').slice(0, 90), b: (rows[l.j].title || '').slice(0, 90), entity: l.entity, via: l.via }));
-    return { keys: rs.map(r => r.key), rows: rs, members: rs.flatMap(r => r.members || []), links: lk };
-  });
+  for (const l of links) { const g = find(l.i); if (!byG.has(g)) byG.set(g, []); byG.get(g).push({ a: (rows[l.i].title || '').slice(0, 90), b: (rows[l.j].title || '').slice(0, 90), entity: l.entity, via: l.via }); }
+  return [...groups].map(([g, rs]) => ({ keys: rs.map(r => r.key), rows: rs, members: rs.flatMap(r => r.members || []), links: byG.get(g) || [] }));
 }
 
 // R14 (c): after clustering, two RENDERED rows (Top Stories / Top Headlines) that share ≥3 content

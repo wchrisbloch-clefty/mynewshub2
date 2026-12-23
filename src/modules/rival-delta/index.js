@@ -5,6 +5,7 @@
 // by CLUSTER — same link, a shared cluster member, or a strong same-story title match), and which are
 // missing ("not on your radar"). Pure + node-tested; the report field is `rivalDelta`.
 import { sameStoryStrong } from '../clustering/index.js';
+import { drain } from '../perf/sliced.js'; // R76: the debug-only comparison runs in slices too
 import { linkVia } from '../top-stories/event.js'; // R53: parity uses the SAME matcher as clustering
 
 // Reference feeds per page (exact feed NAMES from DEFAULT_FEEDS — nothing guessed).
@@ -24,14 +25,16 @@ const membersOf = a => [a, ...((a && a._members) || []), ...((a && a._clusterMem
 //   merged-into:<t>    — it was merged into another story (mergedEvents);
 //   other-lane         — it belongs to another lane (laneOk says no);
 //   ranked-below-slot  — eligible, just ranked below the visible slots.
-export function whyMissing(a, { now = Date.now(), windowH = 24, pageItems = [], dropped = [], merged = [], laneOk = null } = {}) {
+export const whyMissing = (a, o) => drain(whyMissingGen(a, o));
+export function* whyMissingGen(a, { now = Date.now(), windowH = 24, pageItems = [], dropped = [], merged = [], laneOk = null } = {}) {
   const t = new Date(a && a.pubDate).getTime();
   const others = (pageItems || []).filter(x => x && x !== a && x._feedName !== a._feedName);
-  if (!others.some(x => sameStoryStrong(a, x))) return 'not-ingested';
+  let n = 0, ours = false; for (const x of others) { if (++n % 8 === 0) yield; if (sameStoryStrong(a, x)) { ours = true; break; } }
+  if (!ours) return 'not-ingested';
   if (Number.isFinite(t) && now - t > windowH * 3600e3) return 'older-than-window';
-  const d = (dropped || []).find(x => x && x.title && sameStoryStrong(a, { title: x.title, pubDate: a.pubDate }));
+  let d = null; for (const x of dropped || []) { if (++n % 8 === 0) yield; if (x && x.title && sameStoryStrong(a, { title: x.title, pubDate: a.pubDate })) { d = x; break; } }
   if (d) return `dropped:${d.reason || 'rule'}`;
-  const m = (merged || []).find(g => (g.memberTitles || []).some(mt => sameStoryStrong(a, { title: mt, pubDate: a.pubDate })) && !sameStoryStrong(a, { title: g.lead, pubDate: a.pubDate }));
+  yield; const m = (merged || []).find(g => (g.memberTitles || []).some(mt => sameStoryStrong(a, { title: mt, pubDate: a.pubDate })) && !sameStoryStrong(a, { title: g.lead, pubDate: a.pubDate }));
   if (m) return `merged-into:${String(m.lead || '').slice(0, 70)}`;
   if (laneOk && !laneOk(a)) return 'other-lane';
   return 'ranked-below-slot';
@@ -41,7 +44,8 @@ export function whyMissing(a, { now = Date.now(), windowH = 24, pageItems = [], 
 // NPR News, The New York Times — top 5 each, feed order). `refSource` says which: live | lastGood | secondary.
 export const RIVAL_SECONDARY = { general: ['BBC News', 'NPR News', 'The New York Times'] };
 export const LASTGOOD_MAX_MS = 90 * 60e3;
-export function rivalDelta({ cat, items = [], ours = [], top = 10, now = Date.now(), dropped = [], merged = [], laneOk = null } = {}) {
+export const rivalDelta = o => drain(rivalDeltaGen(o));
+export function* rivalDeltaGen({ cat, items = [], ours = [], top = 10, now = Date.now(), dropped = [], merged = [], laneOk = null } = {}) {
   let refs = RIVAL_REF[cat]; if (!refs) return null;
   const pick = names => (items || []).filter(a => a && names.includes(a._feedName) && Number.isFinite(a._feedPos));
   let refSource = 'live', why = '';
@@ -54,21 +58,21 @@ export function rivalDelta({ cat, items = [], ours = [], top = 10, now = Date.no
       refs = sec; refSource = 'secondary'; why = 'reference empty and no last-good copy ≤90 min — secondary Home set (top 5 each)';
     }
   }
-  const ref = cand
+  yield; const ref = cand
     .sort((a, b) => a._feedPos - b._feedPos || String(a._feedName).localeCompare(String(b._feedName)));
-  const seen = new Set(); const topRef = [];
+  yield; const seen = new Set(); const topRef = [];
   for (const a of ref) { const k = String(a.title || '').toLowerCase().slice(0, 60); if (seen.has(k)) continue; seen.add(k); topRef.push(a); if (topRef.length >= top) break; }
   const ourMembers = (ours || []).map(o => ({ o, mem: membersOf(o) }));
-  const rows = topRef.map((a, i) => {
+  const rows = []; for (let i = 0; i < topRef.length; i++) { const a = topRef[i];
     // R53: same matcher as clustering (linkVia), against our story's lead and only those members that
     // themselves link to the lead — a stray member inside a polluted cluster can't claim the match
     // (live: "Buffalo supermarket shooter convicted…" matched our "Feds shut down New York adult daycare…").
     const asRow = x => ({ title: x.title, cat: x.cat, source: x.source, pubDate: x.pubDate, members: x.link ? [{ link: x.link, title: x.title, source: x.source }] : [] });
-    const hit = ourMembers.find(({ o, mem }) => { const lead = asRow(o); const A = asRow(a);
-      if (linkVia(A, lead)) return true;
-      return mem.some(m => m && m.title && m.title !== o.title && linkVia(asRow(m), lead) && linkVia(A, asRow(m))); });
-    return { pos: i + 1, feed: a._feedName, title: String(a.title || '').slice(0, 90), onPage: !!hit, ourTitle: hit ? String(hit.o.title || '').slice(0, 70) : null };
-  });
-  const missing = rows.filter(r => !r.onPage).map(r => { const a = topRef[r.pos - 1]; return { pos: r.pos, title: r.title, why: whyMissing(a, { now, pageItems: items, dropped, merged, laneOk }) }; });
+    let hit = null; const A = asRow(a);
+    for (const x of ourMembers) { const { o, mem } = x, lead = asRow(o); yield;
+      if (linkVia(A, lead) || mem.some(m => m && m.title && m.title !== o.title && linkVia(asRow(m), lead) && linkVia(A, asRow(m)))) { hit = x; break; } }
+    rows.push({ pos: i + 1, feed: a._feedName, title: String(a.title || '').slice(0, 90), onPage: !!hit, ourTitle: hit ? String(hit.o.title || '').slice(0, 70) : null });
+  }
+  const missing = []; for (const r of rows) if (!r.onPage) { yield; missing.push({ pos: r.pos, title: r.title, why: yield* whyMissingGen(topRef[r.pos - 1], { now, pageItems: items, dropped, merged, laneOk }) }); }
   return { cat, ref: refs, refSource, why, refEmpty: topRef.length === 0, top: rows, missing, coverage: rows.length ? `${rows.filter(r => r.onPage).length}/${rows.length}` : '0/0' };
 }

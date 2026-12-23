@@ -4,6 +4,7 @@
 // "N sources", hero choice and Trending. An aggregator feed ("Google News — Top stories") is never an
 // outlet itself: it counts as the publisher named in the item's " - Publisher" title suffix, or not
 // at all. Pure; the family name is a display/dedupe key only — RANK is still read from the raw source.
+import { memo1 } from '../clustering/memo.js';
 const AGGREGATOR = /^(google news|news\.google|techmeme|reddit|hacker ?news|y ?combinator|flipboard|smartnews|apple news|microsoft start|msn|yahoo news|bing news|feedly|ground news|memeorandum)\b/i;
 
 // Ordered prefix rules → family. Read from the feed names in DEFAULT_FEEDS (App.jsx).
@@ -31,7 +32,8 @@ const RULES = [
   [/^(the )?washington post\b/i, 'The Washington Post'],
 ];
 
-export function isAggregator(source) { return AGGREGATOR.test(String(source || '').trim()); }
+const aggregator = memo1(s => AGGREGATOR.test(s), 1000);
+export function isAggregator(source) { return aggregator(String(source || '').trim()); }
 
 // " - Reuters" / " — The Hill" / " | AP News" at the end of an aggregator item's title.
 export function titlePublisher(title) {
@@ -40,14 +42,18 @@ export function titlePublisher(title) {
 }
 
 // source → family name, or null when the source is an aggregator with no recoverable publisher.
+// R76: ~25 regexes per call and it is asked for every member of every story — but there are only ~150 sources.
 export function outletFamily(source, title) {
   let s = String(source || '').trim();
   if (!s) return null;
   if (isAggregator(s)) { s = titlePublisher(title) || ''; if (!s || isAggregator(s)) return null; }
+  return ruleOf(s);
+}
+const ruleOf = memo1(s => {
   s = s.replace(/\s*\((google news|via [^)]*)\)\s*$/i, '').trim();
   for (const [re, fam] of RULES) if (re.test(s)) return fam;
   return s;
-}
+}, 1000);
 
 // Distinct families across a list of items (members of a cluster).
 export function familySet(items) {

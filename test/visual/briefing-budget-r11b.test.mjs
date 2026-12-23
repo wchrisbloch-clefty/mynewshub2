@@ -10,7 +10,7 @@ let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); i
 const envOf = s => MODELS[s].env;
 
 ok(BRIEFING_BUDGET.totalMs <= 20000 && BRIEFING_BUDGET.perStepMs <= 6000 && BRIEFING_BUDGET.maxAttempts <= 3, 'budget constants: ≤20 s total, ≤6 s per provider, ≤3 providers');
-const appSrc = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
+/* moved out of App.jsx in R76 */ const appSrc = readFileSync(new URL('../../src/modules/analyze/summary-client.js', import.meta.url), 'utf8');
 const wait = Number((appSrc.match(/const BRIEFING_CLIENT_WAIT_MS = (\d+)/) || [])[1]);
 ok(wait >= BRIEFING_BUDGET.totalMs + 2000, `client waits ${wait} ms ≥ budget + 2 s`);
 ok(/mode==='briefing-gen'\?BRIEFING_CLIENT_WAIT_MS/.test(appSrc), 'the briefing-gen request uses that wait');

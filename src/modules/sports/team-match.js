@@ -28,11 +28,18 @@ export function aliasesOf(team) {
   if (name && /^(uk|clemson)/.test(name)) { if (match === 'kentucky') out.add('kentucky wildcats'); if (/^clemson/.test(name)) { out.add('clemson'); out.add('clemson tigers'); } }
   return [...out].filter(a => a.length >= 4);
 }
+// R76: a team's names and their patterns are built once per team, not once per story × team
+const PATTERNS = new Map();
+function patternsOf(team) {
+  const k = `${team && team.match}|${team && team.team}|${team && team.name}`; let v = PATTERNS.get(k);
+  if (!v) { if (PATTERNS.size > 300) PATTERNS.clear(); PATTERNS.set(k, v = aliasesOf(team).sort((a, b) => b.length - a.length).map(alias => [alias, new RegExp(`(^|[^a-z0-9])(${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=$|[^a-z0-9])`, 'g')])); }
+  return v;
+}
 export function teamMatchEvidence(title, team) {
   const t = String(title || ''); const low = lc(t);
-  for (const alias of aliasesOf(team).sort((a, b) => b.length - a.length)) {
-    const re = new RegExp(`(^|[^a-z0-9])(${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=$|[^a-z0-9])`, 'g');
-    let m;
+  for (const [alias, re] of patternsOf(team)) {
+    if (!low.includes(alias)) continue;
+    let m; re.lastIndex = 0;
     while ((m = re.exec(low))) {
       const start = m.index + m[1].length, end = start + alias.length;
       const key = alias.split(/\s+/)[0];

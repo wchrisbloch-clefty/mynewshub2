@@ -9,6 +9,7 @@
 //   3) the editable OPINION_SOURCES list below (always-opinion outlets → "Opinion").
 // Edit THIS ONE constant to add/remove always-opinion sources.
 
+import { memoStory } from '../clustering/memo.js';
 export const OPINION_SOURCES = new Set([
   'The Atlantic', 'Vox', 'Slate', 'National Review', 'The Nation', 'Jacobin',
   'Project Syndicate', 'The American Conservative', 'The Bulwark',
@@ -24,7 +25,8 @@ const TITLE_ANALYSIS_RE = /^\s*analysis\s*[:–—-]/i;
 // contentClass: 'opinion' | 'analysis' | 'lifestyle' | null. The classifier the label AND the
 // ranking downrank both read (AI1.5 intentionally lets ranking read this, unlike the old invariant —
 // opinion/lifestyle must not lead Top now; analysis is kept but mildly downranked).
-export function contentClass(a) {
+export const contentClass = memoStory(contentClassRaw); // R76
+function contentClassRaw(a) {
   if (!a) return null;
   const url = a.link || a.url || '';
   let path = '';
@@ -60,7 +62,8 @@ export function hasPipeByline(a) {
 // breadth count when it is classed opinion (path incl. /commentisfree/, section, or an OPINION_SOURCES
 // outlet) OR carries a pipe-byline. Purely subtractive: it only ever removes a positively-identified
 // opinion member, so a member without a URL/title (which cannot be classified) always still counts.
-export function excludeFromBreadth(a) {
+export const excludeFromBreadth = memoStory(excludeRaw);
+function excludeRaw(a) {
   if (!a) return false;
   return contentClass(a) === 'opinion' || hasPipeByline(a);
 }

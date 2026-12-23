@@ -18,8 +18,9 @@ export function sourceStatus({ okFresh, stale, skipped, reason, status } = {}) {
 }
 // R60: the header chip counts a REAL feed only after it fails on 2 consecutive loads (one blip is noise).
 const STREAK_KEY = 'mnh_src_downstreak_v1';
-const _rd = () => { try { return JSON.parse(localStorage.getItem(STREAK_KEY) || '{}') || {}; } catch { return {}; } };
-export function noteSourceLoad(name, st) { if (!name) return; try { const m = _rd(); m[name] = st === 'down' ? (m[name] || 0) + 1 : 0; localStorage.setItem(STREAK_KEY, JSON.stringify(m)); } catch { /* storage blocked */ } }
+let _raw = null, _val = {}; // R76: ~90 sources report in at startup; parse again only when the stored text changed
+const _rd = () => { try { const t = localStorage.getItem(STREAK_KEY) || '{}'; if (t !== _raw) { _val = JSON.parse(t) || {}; _raw = t; } return _val; } catch { return {}; } };
+export function noteSourceLoad(name, st) { if (!name) return; try { const m = _rd(); m[name] = st === 'down' ? (m[name] || 0) + 1 : 0; const t = JSON.stringify(m); if (t !== _raw) { localStorage.setItem(STREAK_KEY, t); _raw = t; } } catch { /* storage blocked */ } }
 export function downStreak(name) { return _rd()[name] || 0; }
 
 // R21 (b): the "N sources unavailable" pill counts DOWN + STALE rows only (quiet/retired/skipped are not).

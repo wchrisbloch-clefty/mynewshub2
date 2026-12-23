@@ -9,7 +9,9 @@
 //   • myTeam ("★ My Team") — a followed-team sports story admitted onto a non-Sports page.
 // Lane-aware: the module is scoped to the page (see LANE rules below). Rows >3h drop unless the
 // cluster has ≥6 core outlets.
-import { clusterStories } from '../clustering/index.js';
+import { memo1 } from '../clustering/memo.js';
+import { drain } from '../perf/sliced.js';
+import { clusterStoriesGen } from '../clustering/index.js';
 import { isHardNewsTitle, isOpinionOrAnalysis, hasStrongTerm, isPromoItem, isJunkTitle } from '../breaking/index.js';
 import { importanceScore, clusterBreadth, registeredCount, LISTICLE_RE, BUY_RE, ADVICE_RE } from '../importance/index.js';
 import { outletFamily } from '../ranking/family.js';
@@ -43,7 +45,8 @@ const CLICKBAIT_RE = new RegExp([
   "\\bhere(?:'|’)s why\\b",
   "\\bworth owning\\b",
 ].join('|'), 'i');
-export function headlineQuality(title) {
+export const headlineQuality = memo1(qualityRaw); // R76
+function qualityRaw(title) {
   const t = String(title || '');
   if (NEWSLETTER_RE.test(t)) return 'newsletter';
   if (LISTICLE_RE.test(t) || BUY_RE.test(t)) return 'listicle';
@@ -60,16 +63,18 @@ const HARD_NEWS_SINGLE = new Set(['Reuters', 'AP', 'Bloomberg', 'CNBC', 'WSJ', '
 const lc = s => String(s || '').trim().toLowerCase();
 const tsOf = a => { const t = new Date(a && a.pubDate).getTime(); return Number.isFinite(t) ? t : NaN; };
 
-export function selectTopHeadlines(items, opts = {}) {
+export function selectTopHeadlines(items, opts) { return drain(selectTopHeadlinesGen(items, opts)); }
+export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause between stories
   const {
     now = Date.now(), lane = 'general', isCore = () => false, keyOf = a => lc(a && a.title).slice(0, 60),
     exclude = null, isClaimed = null, followedTeam = null, max = 8, rejected = null, fillTo = 0, celebNames = null,
     isKnown = () => true, // R9: outlet quality tier — an outlet not in our registry needs ≥3 families
   } = opts;
   const pool = (items || []).filter(a => a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && Number.isFinite(tsOf(a)) && now - tsOf(a) <= 12 * H && tsOf(a) - now <= 10 * 60e3);
-  const clusters = clusterStories(pool);
-  const rows = [];
+  yield; const clusters = yield* clusterStoriesGen(pool);
+  const rows = []; let _n = 0;
   for (const c of clusters) {
+    if (++_n % 6 === 0) yield;
     // FeedPage passes pre-clustered representatives (each with its own _clusterMembers) — flatten so
     // the outlet / core counts see every real article, not one per representative.
     // App's title-dedupe keeps identical-title copies from other outlets as _dups — they count too.

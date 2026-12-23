@@ -26,6 +26,8 @@ const inView = (p, sel) => p.evaluate(s => { const el = document.querySelector(s
 
 { // ── H1 strip + viewer, with a stored last visit
   const p = await open({ lastVisitH: 3 });
+  // R80: cards of one kind share a ring, and the first second has breaking stories only (one ring, "3") — wait for the other feeds
+  await p.waitForFunction(() => document.querySelectorAll('.today-ring').length >= 3, null, { timeout: 10000 }).catch(() => {});
   const strip = await p.evaluate(() => { const s = document.querySelector('.today-strip'); return { rings: s.querySelectorAll('.today-ring').length, img: s.querySelectorAll('img').length, h: s.getBoundingClientRect().height, small: [...s.querySelectorAll('button')].filter(x => { const r = x.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).length, unread: s.querySelectorAll('[data-unread="1"]').length }; });
   ok(strip.rings >= 3 && strip.unread === strip.rings, `strip: ${strip.rings} rings, all unread`);
   ok(strip.img === 0 && strip.small === 0 && strip.h <= 80, `strip: 0 img, 0 targets under 44 px, height ≤80 px (${strip.h})`);
@@ -36,7 +38,7 @@ const inView = (p, sel) => p.evaluate(s => { const el = document.querySelector(s
   ok(p.reqs.some(u => /TodayViewer/.test(u)), 'the viewer chunk loads on the first tap');
   const cards = [];
   for (let i = 0; i < 12; i++) {
-    cards.push(await p.evaluate(() => { const v = document.querySelector('.tv'), t = v.querySelector('.tv-title'); const lh = parseFloat(getComputedStyle(t).lineHeight); return { kind: v.dataset.card, lines: Math.round(t.getBoundingClientRect().height / lh), cut: t.scrollHeight > t.clientHeight + lh / 2, img: v.querySelectorAll('img').length, small: [...v.querySelectorAll('button')].filter(x => { const r = x.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).length, wide: v.scrollWidth > innerWidth, pos: v.querySelector('.tv-pos').textContent, why: (v.querySelector('.tv-why') || {}).textContent || '', meta: (v.querySelector('.tv-meta') || {}).textContent || '', title: t.textContent, segs: v.querySelectorAll('.tv-seg').length }; }));
+    cards.push(await p.evaluate(() => { const v = document.querySelector('.tv'), t = v.querySelector('.tv-title'); const lh = parseFloat(getComputedStyle(t).lineHeight); return { kind: v.dataset.card, label: v.querySelector('.tv-label').textContent, lines: Math.round(t.getBoundingClientRect().height / lh), cut: t.scrollHeight > t.clientHeight + lh / 2, img: v.querySelectorAll('img').length, small: [...v.querySelectorAll('button')].filter(x => { const r = x.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).length, wide: v.scrollWidth > innerWidth, pos: v.querySelector('.tv-pos').textContent, why: (v.querySelector('.tv-why') || {}).textContent || '', meta: (v.querySelector('.tv-meta') || {}).textContent || '', title: t.textContent, segs: v.querySelectorAll('.tv-seg').length }; }));
     if (cards.at(-1).kind === 'end') break;
     await p.touchscreen.tap(330, 420); await p.waitForTimeout(120);
   }
@@ -47,7 +49,8 @@ const inView = (p, sel) => p.evaluate(s => { const el = document.querySelector(s
   ok(cards.every(c => c.img === 0 && c.small === 0 && !c.wide), 'viewer: 0 img, 0 targets under 44 px, no horizontal overflow');
   ok(cards.filter(c => c.kind === 'five' || c.kind === 'breaking').every(c => c.why && /\d+ outlets? · \S/.test(c.meta)), 'story cards carry a one-line why, "N outlets" and the ladder label');
   ok(cards.some(c => c.kind === 'since'), '"Since you last looked" card present with a stored last visit');
-  const order = cards.map(c => c.kind); const rank = { five: 0, breaking: 1, since: 2, voice: 3, end: 4 };
+  // R80: everything breaking comes first (a briefing story that is also breaking says so in its label)
+  const order = cards.map(c => (/^Breaking/.test(c.label) ? 'breaking' : c.kind)); const rank = { breaking: 0, five: 1, since: 2, voice: 3, end: 4 };
   ok(order.every((k, i) => !i || rank[k] >= rank[order[i - 1]]), `order: ${order.join(' → ')}`);
   await p.touchscreen.tap(330, 420); await p.waitForTimeout(100);
   ok(await p.evaluate(() => document.querySelector('.tv').dataset.card) === 'end', 'tapping past END stays on END (the feed ends)');

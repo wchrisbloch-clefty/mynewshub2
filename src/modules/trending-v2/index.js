@@ -1,3 +1,4 @@
+import { drain } from '../perf/sliced.js'; // R76
 import { isGenericTerm } from '../threads/topics.js'; // R66
 import { laneVerdict, isSportsContent } from '../lanes/index.js';
 import { isAiModelTitle } from '../lanes/ai-model.js'; // R42
@@ -18,7 +19,8 @@ export { GEOS } from './signals.js';
  * returns { in:[trend], beyond:[trend] } where trend = { term, tier, label, why, lane, matchedKey,
  *   matchedTitle, velocity, signals }.
  */
-export function buildTrends({ signals = {}, clusters = [], interests = [], ring = [], now = Date.now(), caps = {} } = {}) {
+export const buildTrends = o => drain(buildTrendsGen(o));
+export function* buildTrendsGen({ signals = {}, clusters = [], interests = [], ring = [], now = Date.now(), caps = {} } = {}) {
   // term → { signals:Set, detail:{} }
   const terms = new Map();
   const add = (term, sig, detailPatch) => {
@@ -45,7 +47,7 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
 
   const EXT = new Set(['gtrends', 'wikipedia', 'hn', 'gdelt']);
   const out = [];
-  for (const t of terms.values()) {
+  for (const t of terms.values()) { yield;
     if (isFilingNoise(t.term)) continue; // X5.5g: SEC/EDGAR filing notices are never trends
     // match to a feed cluster (best = most entity overlap, here first match is fine for ranking)
     let matched = null;
@@ -96,8 +98,8 @@ export function buildTrends({ signals = {}, clusters = [], interests = [], ring 
   // Follow/Love interests), so a SINGLE outlet is enough — his focus does not need 2-outlet external
   // corroboration (that gate is for "Beyond"/discovery). Each seed carries WHY it qualified.
   const olOf = (c) => (typeof c.outlets === 'number' ? c.outlets : (c.outlets ? c.outlets.size : 0));
-  const inFocusClusters = (clusters || []).filter((c) => c && c.title && !isFilingNoise(c.title) && inFocus(c.title));
-  const interestClusters = (clusters || []).filter((c) => c && c.title && !isFilingNoise(c.title) && !inFocus(c.title) && matchesInterests(c.title, interests));
+  const inFocusClusters = [], interestClusters = [];
+  for (const c of clusters || []) { yield; if (!c || !c.title || isFilingNoise(c.title)) continue; if (inFocus(c.title)) inFocusClusters.push(c); else if (matchesInterests(c.title, interests)) interestClusters.push(c); }
   const target = (caps && caps.in) || 3;
   if (inLane.length < target) {
     const have = new Set(inLane.map((t) => String(t.term).toLowerCase()));

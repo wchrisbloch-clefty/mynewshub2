@@ -42,6 +42,7 @@ const BUILD_ID = typeof __BUILD_ID__ !== 'undefined' ? __BUILD_ID__ : 'dev';
 export function buildDeviceReport() {
   const r = { build: BUILD_ID, t: new Date().toISOString() };
   try {
+    r.phoneReport = window.innerWidth < 768; // R81: this report came from a phone layout
     r.viewport = { w: window.innerWidth, h: window.innerHeight, dpr: +(window.devicePixelRatio || 1).toFixed(2) };
     r.ua = navigator.userAgent;
     r.appRenders = dbg.renders.App || 0;
@@ -106,6 +107,8 @@ export function buildDeviceReport() {
       r.voicesReport = W.voicesReport || null; // R48
       r.categoryTiming = W.categoryTiming || null; // R64
       // R68: startup work — ms per category / job in slices, the longest slice, the longest frame gap in the first 8 s
+      // R76: startupPhases — which PART of each job the time went to, slowest first (the culprit has a name)
+      r.startupPhases = (W.startupPhases || []).slice().sort((a, b) => b.maxMs - a.maxMs || b.ms - a.ms).slice(0, 40);
       r.startupSlices = W.startupSlices || []; r.maxSliceMs = W.maxSliceMs ?? null; r.maxFrameGapMs = W.maxFrameGapMs ?? null; r.maxFrameGapAtMs = W.maxFrameGapAtMs ?? null;
       r.longTasksNote = 'longTasks is Chromium-only (Safari has no Long Task API) — read maxFrameGapMs on iPad / iPhone';
     } catch (e) { r.reportTruthError = String(e); }
@@ -307,7 +310,7 @@ export function buildDeviceReport() {
     r.reportPage = page;
     for (const k of PAGE_KEYS) if (k in r && of[k] && of[k] !== page) r[k] = null;
     const hi = of.heroInfo === page ? Wd.heroInfo : null;
-    r.hero = hi ? { ...hi, heroKind: (r.imagesRendered && r.imagesRendered.heroKind) || r.heroKind || null } : null;
+    r.hero = hi ? { ...hi, heroKind: (r.imagesRendered && r.imagesRendered.heroKind) || r.heroKind || null } : null; r.heroInfo = r.hero; // R79: `why` it leads and what was `skipped`
     // K3: real-data check hooks at the top level, so the booth can verify live data without screenshots
     r.heroFamilies = r.hero && Number.isFinite(r.hero.outlets) ? r.hero.outlets : null; // distinct outlet families of the hero
     const cfp = Wd.categoryFirstPaintMs || {};
@@ -318,7 +321,9 @@ export function buildDeviceReport() {
     // R70: Houston Local on every viewport — on screen or not, how many rows, where, and why not
     try { const H = Wd.houstonPool, el = document.querySelector('[data-houston-local="1"]'), rows = el ? el.querySelectorAll('.houston-card').length : 0; let position = null;
       if (el) { const order = [['Top Stories', '.toh-strip'], ['Top Headlines', '.th-mod'], ['Latest', '.home-latest']].map(([n, q]) => [n, document.querySelector(q)]).filter(x => x[1] && !el.contains(x[1])); const y = e => e.getBoundingClientRect().top; const above = order.filter(x => y(x[1]) < y(el)).sort((a, b) => y(b[1]) - y(a[1]))[0]; const below = order.filter(x => y(x[1]) > y(el)).sort((a, b) => y(a[1]) - y(b[1]))[0]; position = `${above ? 'after ' + above[0] : 'first'}${below ? ', before ' + below[0] : ''}`; }
-      r.houstonLocal = page !== 'general' ? { rendered: false, rows: 0, hiddenReason: 'not-on-home', position: null } : { rendered: rows > 0, rows, position, hiddenReason: rows ? null : !H ? 'not-computed-yet' : !H.fromHoustonSources ? 'no-houston-source-loaded' : !H.local ? 'no-local-stories' : !H.items ? (H.inMainFeed === H.local ? 'local-stories-are-in-the-main-feed' : 'local-stories-already-in-top-stories') : 'needs-2-on-wide-screens', pool: H || null }; } catch (e) { r.houstonLocal = { rendered: false, rows: 0, hiddenReason: String(e), position: null }; }
+      r.houstonLocal = page !== 'general' ? { rendered: false, rows: 0, hiddenReason: 'not-on-home', position: null } : { rendered: rows > 0, rows, position, hiddenReason: rows ? null : !H ? 'not-computed-yet' : !H.fromHoustonSources ? 'no-houston-source-loaded' : !H.local ? 'no-local-stories' : !H.items ? (H.inMainFeed === H.local ? 'local-stories-are-in-the-main-feed' : 'local-stories-already-in-top-stories') : 'needs-2-on-wide-screens', pool: H || null };
+      // R82: where it really is on this viewport, and where R70 put it
+      if (position) { const at = /^after Top Stories/.test(position) ? 'under-top-stories' : /^after Latest/.test(position) ? 'after-latest' : position; const ph = window.innerWidth < 768; r.houstonLocal.placement = { [ph ? 'phone' : 'ipad']: at, asDesigned: at === (ph ? 'under-top-stories' : 'after-latest') }; } } catch (e) { r.houstonLocal = { rendered: false, rows: 0, hiddenReason: String(e), position: null }; }
     r.ancientItems = ancientReport(Wd.ancient); // R71: stories >7 days old kept out of every pool, by source
     // R54 (1): report WHICHEVER pill is visible — the C3 header chip (.new-since-chip, "new since your last
     // visit") or the v46 floating pill (.new-stories-pill, "↑ N new stories" staged by the background poll);
@@ -350,7 +355,8 @@ export default function DebugOverlayInner() {
   const prevRenders = useRef({});
   const perSec = useRef({});
   const touchingUntil = useRef(0);
-  const lastScrollY = useRef(typeof window !== 'undefined' ? window.scrollY : 0);
+  const lastScrollY = useRef(0); // R76: reading scrollY here laid out the whole page on every overlay render
+  useEffect(() => { lastScrollY.current = window.scrollY; }, []);
 
   useEffect(() => {
     // Layout shift (CLS) — the real "things jump around" signal.
@@ -441,7 +447,7 @@ export default function DebugOverlayInner() {
     // the page the booth started on (Home), not wherever the last More-menu pick navigated to.
     const startRoute = (typeof window !== 'undefined' && window.__dbg && window.__dbg.route) || 'general';
     const findMore = () => document.querySelector('.nav-more-btn') || document.querySelector('.menu-trigger,.chip-more,[aria-label="More"],[aria-label="Menu"]');
-    const findItems = () => [...document.querySelectorAll('.nav-more-menu .nav-more-item, .menu-sheet-item')];
+    const findItems = () => [...document.querySelectorAll('.nav-more-menu .nav-more-item, .menu-sheet-overlay .menu-sheet-item')];
     const coarse = (typeof matchMedia === 'function') && matchMedia('(pointer: coarse)').matches;
     const moreBtn = findMore();
     if (!moreBtn) { result.error = 'More trigger not found at this width'; }
@@ -484,6 +490,29 @@ export default function DebugOverlayInner() {
     try { window.__dbg = window.__dbg || {}; (window.__dbg.interaction = window.__dbg.interaction || {}).more = result; window.__dbg.interactionLongTasks = (window.__dbg.interactionLongTasks || []).concat(longTasks); } catch {}
     setItRun(result); setItTesting(false);
   };
+
+  // R81: one automatic first tap on More per load, so a Home report always has the number. It opens the menu for two
+  // frames and closes it. Skipped when the reader has already touched the page, and for test browsers (they drive More
+  // themselves) unless the URL says automore=1. Kept apart from real taps: `auto: true`, and 'more.open' stays the reader's.
+  useEffect(() => {
+    if (navigator.webdriver && !/[?&]automore=1/.test(window.location.search)) return undefined;
+    let touched = false, id = 0; const t0 = performance.now(); const mark = () => { touched = true; }; const evs = ['pointerdown', 'keydown'];
+    evs.forEach(e => window.addEventListener(e, mark, { capture: true, passive: true }));
+    const stop = () => { clearTimeout(id); evs.forEach(e => window.removeEventListener(e, mark, { capture: true })); };
+    const go = async () => {
+      const I = () => (window.__dbg = window.__dbg || {}).interaction || (window.__dbg.interaction = {});
+      if (touched || I().more) return stop();
+      const btn = document.querySelector('.nav-more-btn') || document.querySelector('.menu-trigger,.chip-more,[aria-label="More"]');
+      if (!btn || (!document.querySelector('.toh-strip') && performance.now() - t0 < 15000)) { id = setTimeout(go, 500); return undefined; }
+      stop(); const real = I()['more.open'], s0 = performance.now(); const back = document.activeElement; btn.click();
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      I().more = { auto: true, open: Math.round(performance.now() - s0), atMs: Math.round(s0), route: window.__dbg.route || null };
+      const cover = document.querySelector('.menu-sheet-overlay,.more-sheet-overlay,.more-sheet-backdrop'); if (cover) cover.click(); else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      if (back && back.focus && back !== document.body) back.focus({ preventScroll: true }); else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      setTimeout(() => { if (real == null) delete I()['more.open']; else I()['more.open'] = real; }, 100); return undefined;
+    };
+    id = setTimeout(go, 3000); return stop;
+  }, []);
 
   // AI2.2: run the 8 sample URLs through the ONE shared getArticleText and show PASS/FAIL+reason.
   const [testing, setTesting] = useState(false);
