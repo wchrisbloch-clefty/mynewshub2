@@ -41,21 +41,32 @@ export function sameEntry(a, b) {
   }
   return hit >= need ? `headlines:${hit}/${A.size}` : null;
 }
+// What is known about an entry (its words, and its answer against every other entry) is a pure function of its
+// headlines, so it is worked out once: the hero, Top Stories and every page rebuild ask about the same entries.
+const known = memo1(() => ({ vs: new Map() }), 400);
+const recOf = e => {
+  return known(JSON.stringify([e.title, e.cat, (e.members || []).map(m => m && [m.title, m.source, m.cat])]));
+};
 // entries, best first → groups [{ idx: [i, …], via: [reason, …] }]; only the first `top` are compared.
 export const joinEntries = (...a) => drain(joinEntriesGen(...a));
 export function* joinEntriesGen(entries, { top = 40 } = {}) {
-  phase('entries'); const groups = [], words = []; let n = 0;
+  phase('entries'); const groups = [], recs = []; let n = 0;
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i]; let g = null, via = null;
     if (i < top) {
-      const w = words[i] = new Set(); for (const t of titlesOf([e, ...(e.members || [])]).values()) for (const k of contentWords(t.title)) w.add(k);
-      yield;
+      const r = recs[i] = recOf(e);
+      if (!r.words) {
+        const w = new Set(); for (const t of titlesOf([e, ...(e.members || [])]).values()) for (const k of contentWords(t.title)) w.add(k);
+        r.words = w; yield;
+      }
       for (const h of groups) {
         for (const j of h.idx) {
-          const f = entries[j]; let c = deathOf(String(e.title)) || deathOf(String(f.title)) || threadOf(e.title) ? 2 : 0;
-          if (!c) for (const k of w) if (words[j].has(k) && ++c > 1) break;
-          if (c < 2) continue;
-          if ((via = sameEntry(f, e))) { g = h; break; } if (++n % 2 === 0) yield;
+          const q = recs[j]; via = q.vs.get(r);
+          if (via === undefined) {
+            let c = deathOf(String(e.title)) || deathOf(String(entries[j].title)) || threadOf(e.title) ? 2 : 0; if (!c) for (const k of r.words) if (q.words.has(k) && ++c > 1) break;
+            q.vs.set(r, via = c < 2 ? null : sameEntry(entries[j], e)); if (c > 1 && ++n % 2 === 0) yield;
+          }
+          if (via) { g = h; break; }
         }
         if (g) break;
       }
@@ -82,8 +93,13 @@ export function bestHeadline(members, { ok = () => true } = {}) {
 export function unionMembers(lists) { const seen = new Set(), out = []; for (const l of lists) for (const m of l || []) { const k = `${m.source}|${m.title}`; if (!seen.has(k)) { seen.add(k); out.push(m); } } return out; }
 // A joined group (or one entry led by a retrospective) settled: every member once, the news headline that leads it
 // (null = no better one), and the headlines passed over, each with its reason.
+export const needsSettle = xs => xs.length > 1 || !!softForm(String(xs[0].title || ''));
+const bestAt = memo1(() => ({}), 200); // which member leads: the same members give the same answer
+const leadOf = ms => {
+  const e = bestAt(JSON.stringify(ms.map(m => [m.title, m.source, m.pubDate, m._opinion]))); if (e.i == null) e.i = ms.indexOf(bestHeadline(ms)); return ms[e.i] || null;
+};
 export function settle(xs) {
-  const members = unionMembers(xs.map(x => x.members)), b = xs.length > 1 || softForm(xs[0].title) ? bestHeadline(members) : null, lead = b && !softForm(b.title) ? b : null;
+  const members = unionMembers(xs.map(x => x.members)), b = needsSettle(xs) ? leadOf(members) : null, lead = b && !softForm(b.title) ? b : null;
   const passed = lead ? xs.filter(x => x.title !== lead.title).map(x => { const f = softForm(x.title); return { title: x.title.slice(0, 90), reason: `${f ? `format:${f}, ` : ''}merged-into:${lead.title.slice(0, 90)}` }; }) : [];
   return { members, lead, passed, hard: !!lead && !!deathOf(lead.title) }; // a joined death story is hard news, not a celebrity item
 }

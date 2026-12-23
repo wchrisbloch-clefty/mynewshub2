@@ -104,7 +104,7 @@ import { dropBadScript } from './modules/title-script/index.js'; // R12
 const turn = f => yieldToBrowser(f).then(afterTap); // R76: feed loading lets a tap be answered first
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { mergeSameEventGen, topicKeyOf, collapseRendered, readableVia } from './modules/top-stories/event.js';
-import { joinEntriesGen, settle } from './modules/top-stories/entries.js'; // R83
+import { joinEntriesGen, needsSettle, settle } from './modules/top-stories/entries.js'; // R83
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { buildThreadsGen } from './modules/threads/index.js'; // R57
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
@@ -3992,6 +3992,7 @@ function FeedPage({ cat, ctx }) {
           if (hero0) es.unshift({ hero: 1, key: storyKey(hero0), title: hero0.title, cat: hero0.cat, importance: 0, _members: [...expandMembers(hero0).map(toMember), ...heroMems] });
           const all = es.map(e => ({ title: e.title, cat: e.cat, members: e._members }));
           for (const g of yield* joinEntriesGen(all)) {
+            if (!needsSettle(g.idx.map(i => all[i])) && !(es[g.idx[0]].hero && heroMems.length)) continue;
             const xs = g.idx.map(i => es[i]), x = xs[0], many = xs.length > 1, { members, lead, passed, hard } = settle(g.idx.map(i => all[i]));
             if (!many && !lead && !(x.hero && heroMems.length)) continue;
             yield; const was = x.hero ? hero0 : byKey.get(x.key), a = lead ? orig.get(lead) : was;

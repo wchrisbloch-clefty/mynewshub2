@@ -15,7 +15,7 @@ import { isAggregatorSource } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 import { drain } from '../perf/sliced.js';
 import { memo1 } from '../clustering/memo.js'; // R68
-import { joinEntriesGen, settle, softForm } from '../top-stories/entries.js'; // R83
+import { joinEntriesGen, needsSettle, settle, softForm } from '../top-stories/entries.js'; // R83
 
 // V2.3: significant title tokens (lowercased words ≥4 chars, minus a few fillers) for the breadth
 // cluster-purity check. A member counts toward breadth only if it shares ≥2 of these with the cluster
@@ -240,6 +240,7 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
   // R83: entries about ONE event are joined before anything is chosen; the group's best news headline leads it.
   const skipped = [], all = pool.map(x => ({ title: String(x.c.rep.title || ''), cat: x.c.rep.cat, members: x.c.members }));
   for (const g of yield* joinEntriesGen(all, { top: 30 })) {
+    if (!needsSettle(g.idx.map(i => all[i]))) continue; // nothing to join, nothing to re-lead
     const xs = g.idx.map(i => pool[i]), x = xs[0], was = x.c.rep, many = xs.length > 1, st = settle(g.idx.map(i => all[i]));
     if (!many && !st.lead) continue;
     yield; const { members } = st, lead = st.lead ? st.lead.o : was, gal = xs.map(y => y.c.rep).find(r => r !== lead && formatOf(r.title));
