@@ -2386,6 +2386,8 @@ body{overscroll-behavior-y:contain;}
   .topbar-wrap.hidden{transform:none;}
   .topbar-wrap.hidden .mobile-header,
   .topbar-wrap.hidden .mobile-search{display:none;}
+  /* R95: the 40px title row leaves the bar, not the page — without this everything below jumped up 40px mid-scroll */
+  .topbar-wrap.hidden{margin-bottom:40px;}
 
   body{padding-bottom:calc(62px + env(safe-area-inset-bottom, 0));}
   .page{padding:14px 14px 24px;}
@@ -3641,7 +3643,6 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .topbar-scores .home-scores-head{flex-direction:column;align-items:center;gap:0;}
 .home-scores-head .listen-icon{margin:-4px 0 -12px;}
 .wxs-head .listen-btn{margin-left:auto;}
-/* R49 H1: phone "Today" strip — fixed height from first paint (CLS 0), text only. */
 /* R49 H2: the last-seen boundary. */
 .caught-up{padding:var(--s3) 0;border-top:1px solid var(--border);}
 .caught-up-line{margin:0;font-size:var(--fs-body);color:var(--text2);text-align:center;}

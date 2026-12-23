@@ -34,7 +34,7 @@
 .vp-wait{min-height:100vh;padding-top:24px;}
 .vp-wait div{height:72px;margin-bottom:12px;border-radius:var(--radius);background:var(--surface2);}
 .vp-out{margin-top:24px;}
-@media(pointer:coarse){.vp-text,.vp-news,.vp-sug li a{min-height:44px;}.vp-sug li a,.vp-news{display:flex;align-items:center;}}
+@media(pointer:coarse){.vp-text{min-width:44px;}.vp-text,.vp-news,.vp-sug li a{min-height:44px;}.vp-sug li a,.vp-news{display:flex;align-items:center;}}
 .vp-note .vp-btn{margin-left:8px;}
 @media(pointer:coarse){.vp-row{padding-bottom:4px;}.vp-voice-main .vp-text{display:inline-flex;align-items:center;}}
 

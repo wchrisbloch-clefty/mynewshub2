@@ -98,7 +98,7 @@ export function unionMembers(lists) { const seen = new Set(), out = []; for (con
 // (null = no better one), and the headlines passed over, each with its reason.
 export const needsSettle = xs => xs.length > 1 || !!softForm(String(xs[0].title || ''));
 const bestAt = memo1(() => ({}), 200); // which member leads: the same members give the same answer
-const leadOf = ms => {
+export const leadOf = ms => {
   const e = bestAt(JSON.stringify(ms.map(m => [m.title, m.source, m.pubDate, m._opinion]))); if (e.i == null) e.i = ms.indexOf(bestHeadline(ms)); return ms[e.i] || null;
 };
 export function settle(xs) {

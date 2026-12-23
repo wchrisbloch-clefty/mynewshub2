@@ -11,6 +11,10 @@ import { listSpeakables } from '../listen/registry.js'; // R61
 import { PAGE_COVERAGE, MODULE_COVERAGE, NOT_APPLICABLE } from '../listen/coverage.js';
 import { imagesNoteOf, imageRejectsOf, paintedHero, heroKindOf } from './imageReport.js'; // R5, R13
 import './menuGeom.js'; // R86
+import { watchMoves } from './moved.js'; // R95
+import { visibleMore, visibleItems, openSettled, closeMenu } from './menuTest.js'; // R95
+// Safari has no layout-shift entries: "CLS 0" there was never measured.
+const CLS_OK = typeof PerformanceObserver !== 'undefined' && (PerformanceObserver.supportedEntryTypes || []).includes('layout-shift');
 import { getArticleText, articleTextSessionSummary } from '../extractor';
 
 // AI2.2: 8 fixed sample URLs — one per major source family — for the "Test article text"
@@ -49,8 +53,8 @@ export function buildDeviceReport() {
     r.appRenders = dbg.renders.App || 0;
     r.pageRenders = { ...dbg.renders }; delete r.pageRenders.App;
     r.pageMounts = { ...dbg.mounts };
-    r.cls = +(dbg.cls || 0).toFixed(4);
-    r.scrollJumps = dbg.scrollJumps;
+    r.cls = CLS_OK ? +(dbg.cls || 0).toFixed(4) : null; r.clsSupported = CLS_OK;
+    r.scrollJumps = dbg.scrollJumps; r.lastShift = dbg.lastShift || null; // R95: times the content moved by 8 px or more
     r.longFrames = dbg.longFrames;
     r.swipe = { navs: dbg.swipeNavs, ignored: dbg.swipeIgnored, reasons: { ...dbg.swipeReasons } };
     r.coverage = (typeof window !== 'undefined' && window.__dbg && window.__dbg.coverage) || null;
@@ -357,9 +361,6 @@ export default function DebugOverlayInner() {
   const [, force] = useState(0);
   const prevRenders = useRef({});
   const perSec = useRef({});
-  const touchingUntil = useRef(0);
-  const lastScrollY = useRef(0); // R76: reading scrollY here laid out the whole page on every overlay render
-  useEffect(() => { lastScrollY.current = window.scrollY; }, []);
 
   useEffect(() => {
     // Layout shift (CLS) — the real "things jump around" signal.
@@ -377,21 +378,7 @@ export default function DebugOverlayInner() {
       po.observe({ type: 'layout-shift', buffered: true });
     } catch { /* layout-shift unsupported */ }
 
-    // A scrollY jump >40px that did NOT happen during/just-after a touch is the twitch.
-    const onTouch = () => { touchingUntil.current = Date.now() + 350; };
-    const onScroll = () => {
-      const y = window.scrollY;
-      const dy = Math.abs(y - lastScrollY.current);
-      if (dy > 40 && Date.now() > touchingUntil.current) {
-        dbg.scrollJumps++; dbg.lastJump = Math.round(dy);
-        // eslint-disable-next-line no-console
-        console.log(`[debug] scrollY JUMP ${Math.round(dy)}px (not touch-driven) — total ${dbg.scrollJumps}`);
-      }
-      lastScrollY.current = y;
-    };
-    window.addEventListener('touchstart', onTouch, { passive: true });
-    window.addEventListener('touchmove', onTouch, { passive: true });
-    window.addEventListener('scroll', onScroll, { passive: true });
+    const stopMoves = watchMoves(dbg); // R95: content that moved, not a page that coasts
 
     // N6: main-thread long frames (>50ms) — jank the reader feels.
     let lpo;
@@ -410,9 +397,7 @@ export default function DebugOverlayInner() {
     return () => {
       try { po && po.disconnect(); } catch { /* noop */ }
       try { lpo && lpo.disconnect(); } catch { /* noop */ }
-      window.removeEventListener('touchstart', onTouch);
-      window.removeEventListener('touchmove', onTouch);
-      window.removeEventListener('scroll', onScroll);
+      stopMoves();
       clearInterval(iv);
     };
   }, []);
@@ -449,14 +434,12 @@ export default function DebugOverlayInner() {
     // X6: remember the starting route so we return to it at the end — imagesRendered then describes
     // the page the booth started on (Home), not wherever the last More-menu pick navigated to.
     const startRoute = (typeof window !== 'undefined' && window.__dbg && window.__dbg.route) || 'general';
-    const findMore = () => document.querySelector('.nav-more-btn') || document.querySelector('.menu-trigger,.chip-more,[aria-label="More"],[aria-label="Menu"]');
-    const findItems = () => [...document.querySelectorAll('.nav-more-menu .nav-more-item, .menu-sheet-overlay .menu-sheet-item')];
+    const findMore = visibleMore, findItems = visibleItems, startY = window.scrollY; // R95: only what is on the screen
     const coarse = (typeof matchMedia === 'function') && matchMedia('(pointer: coarse)').matches;
     const moreBtn = findMore();
     if (!moreBtn) { result.error = 'More trigger not found at this width'; }
     else {
-      let t0 = performance.now(); moreBtn.click(); await twoFrames();
-      result.open = Math.round(performance.now() - t0);
+      const first = await openSettled(moreBtn); let t0 = 0; result.open = first.open; result.menu = first.menu; result.settled = first.settled;
       result.shellMs = result.open; // X6: time to the menu SHELL (target ≤150ms). Per-pick `ms` = shell; `contentMs` = content painted (B7). Per-pick `ms` below
       // is the CONTENT time (menu item → navigated view settled); ~370ms on device is the lazy page
       // chunk + first feed paint (sandbox MOCKED; real split is NEEDS-DEVICE).
@@ -478,7 +461,7 @@ export default function DebugOverlayInner() {
       }
     }
     // X6: return to the starting page so the report's DOM-scoped blocks describe it, not the last pick.
-    try { if (window.__nav) { window.__nav(startRoute); await twoFrames(); } } catch {}
+    try { if (window.__nav) { window.__nav(startRoute); await twoFrames(); window.scrollTo(0, startY); } } catch {}
     try { po && po.disconnect(); } catch {}
     try { eo && eo.disconnect(); } catch {}
     result.returnedTo = startRoute;
@@ -494,8 +477,8 @@ export default function DebugOverlayInner() {
     setItRun(result); setItTesting(false);
   };
 
-  // R81: one automatic first tap on More per load, so a Home report always has the number. It opens the menu for two
-  // frames and closes it. Skipped when the reader has already touched the page, and for test browsers (they drive More
+  // R81: one automatic first tap on More per load, so a Home report always has the number. It opens the menu, waits
+  // until it has settled and closes it. Skipped when the reader has already touched the page, and for test browsers (they drive More
   // themselves) unless the URL says automore=1. Kept apart from real taps: `auto: true`, and 'more.open' stays the reader's.
   useEffect(() => {
     if (navigator.webdriver && !/[?&]automore=1/.test(window.location.search)) return undefined;
@@ -505,12 +488,12 @@ export default function DebugOverlayInner() {
     const go = async () => {
       const I = () => (window.__dbg = window.__dbg || {}).interaction || (window.__dbg.interaction = {});
       if (touched || I().more) return stop();
-      const btn = document.querySelector('.nav-more-btn') || document.querySelector('.menu-trigger,.chip-more,[aria-label="More"]');
+      const btn = visibleMore();
       if (!btn || (!document.querySelector('.toh-strip') && performance.now() - t0 < 15000)) { id = setTimeout(go, 500); return undefined; }
-      stop(); const real = I()['more.open'], s0 = performance.now(); const back = document.activeElement; btn.click();
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      I().more = { auto: true, open: Math.round(performance.now() - s0), atMs: Math.round(s0), route: window.__dbg.route || null };
-      const cover = document.querySelector('.menu-sheet-overlay,.more-sheet-overlay,.more-sheet-backdrop'); if (cover) cover.click(); else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      stop(); const real = I()['more.open'], s0 = performance.now(), y0 = window.scrollY; const back = document.activeElement;
+      const m = await openSettled(btn); // R95: the menu the reader uses, measured after it has settled
+      I().more = { auto: true, ...m, atMs: Math.round(s0), route: window.__dbg.route || null };
+      closeMenu(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); if (Math.abs(window.scrollY - y0) > 1) window.scrollTo(0, y0);
       if (back && back.focus && back !== document.body) back.focus({ preventScroll: true }); else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       setTimeout(() => { if (real == null) delete I()['more.open']; else I()['more.open'] = real; }, 100); return undefined;
     };
@@ -574,8 +557,8 @@ export default function DebugOverlayInner() {
       {row('SportsPage', `${dbg.renders.SportsPage || 0} (${perSec.current.SportsPage || 0}/s)`)}
       {row('SportsPage mounts', `${dbg.mounts.SportsPage || 0}`)}
       {row('poll fires', dbg.pollFires)}
-      {row('CLS', dbg.cls.toFixed(4))}
-      {row('scroll jumps', `${dbg.scrollJumps}${dbg.lastJump ? ` (last ${dbg.lastJump}px)` : ''}`)}
+      {row('CLS', CLS_OK ? dbg.cls.toFixed(4) : 'not measured (Safari)')}
+      {row('content jumps', `${dbg.scrollJumps}${dbg.lastShift ? ` (last ${dbg.lastShift.px}px)` : ''}`)}
       {row('swipe navs', dbg.swipeNavs)}
       {row('swipe ignored', `${dbg.swipeIgnored}${Object.keys(dbg.swipeReasons).length ? ' (' + Object.entries(dbg.swipeReasons).map(([k, v]) => `${k}:${v}`).join(' ') + ')' : ''}`)}
       {row('long frames', dbg.longFrames)}
