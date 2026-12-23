@@ -240,7 +240,7 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
   // R83: entries about ONE event are joined before anything is chosen; the group's best news headline leads it.
   const skipped = [], all = pool.map(x => ({ title: String(x.c.rep.title || ''), cat: x.c.rep.cat, members: x.c.members }));
   for (const g of yield* joinEntriesGen(all, { top: 30 })) {
-    if (!needsSettle(g.idx.map(i => all[i]))) continue; // nothing to join, nothing to re-lead
+    if (g.idx[0] >= 30) break; yield; if (!needsSettle(g.idx.map(i => all[i]))) continue; // nothing to join, nothing to re-lead
     const xs = g.idx.map(i => pool[i]), x = xs[0], was = x.c.rep, many = xs.length > 1, st = settle(g.idx.map(i => all[i]));
     if (!many && !st.lead) continue;
     yield; const { members } = st, lead = st.lead ? st.lead.o : was, gal = xs.map(y => y.c.rep).find(r => r !== lead && formatOf(r.title));

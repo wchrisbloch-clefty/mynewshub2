@@ -72,9 +72,9 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
   } = opts;
   const pool = (items || []).filter(a => a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && Number.isFinite(tsOf(a)) && now - tsOf(a) <= 12 * H && tsOf(a) - now <= 10 * 60e3);
   yield; const clusters = yield* clusterStoriesGen(pool);
-  const rows = []; let _n = 0;
+  const rows = [];
   for (const c of clusters) {
-    if (++_n % 6 === 0) yield;
+    yield;
     // FeedPage passes pre-clustered representatives (each with its own _clusterMembers) — flatten so
     // the outlet / core counts see every real article, not one per representative.
     // App's title-dedupe keeps identical-title copies from other outlets as _dups — they count too.

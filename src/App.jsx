@@ -3662,7 +3662,7 @@ function FeedPage({ cat, ctx }) {
       yield; const last = prepRef.current;
       if (last && last.cat === cat && sameRows(last.raw, raw)) return last;
       const items = yield* clusterStoriesGen(raw);
-      phase('hero'); let n = 0; for (const a of items) { if (++n % 8 === 0) yield; warmStory(a); }
+      phase('hero'); let n = 0; for (const a of items) { if (++n % 3 === 0) yield; warmStory(a); }
       return (prepRef.current = { cat, raw, items });
     }, [isMergedBiz, bizFilter, sortedGen, cat, showAlt], { label: `page-list:${cat}`, resetKey: cat, now: prev => cat !== 'general' || !!(search || activeKw || activeSrc) || poolSize(arts) <= (prev ? 250 : SYNC_POOL), pending: PREP_PENDING, pause: keep.pause });
     const items = prep.items;
@@ -3992,7 +3992,7 @@ function FeedPage({ cat, ctx }) {
           if (hero0) es.unshift({ hero: 1, key: storyKey(hero0), title: hero0.title, cat: hero0.cat, importance: 0, _members: [...expandMembers(hero0).map(toMember), ...heroMems] });
           const all = es.map(e => ({ title: e.title, cat: e.cat, members: e._members }));
           for (const g of yield* joinEntriesGen(all)) {
-            if (!needsSettle(g.idx.map(i => all[i])) && !(es[g.idx[0]].hero && heroMems.length)) continue;
+            yield; if (!needsSettle(g.idx.map(i => all[i])) && !(es[g.idx[0]].hero && heroMems.length)) continue;
             const xs = g.idx.map(i => es[i]), x = xs[0], many = xs.length > 1, { members, lead, passed, hard } = settle(g.idx.map(i => all[i]));
             if (!many && !lead && !(x.hero && heroMems.length)) continue;
             yield; const was = x.hero ? hero0 : byKey.get(x.key), a = lead ? orig.get(lead) : was;
