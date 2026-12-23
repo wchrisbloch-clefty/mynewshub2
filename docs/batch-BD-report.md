@@ -13,8 +13,8 @@ Labels: PASS = checked by node tests. MOCKED = passes against fixtures in a real
 |---|---|
 | Startup, paired (R93) | **FAIL**, 3 of 8 numbers in the deciding run |
 | Non-browser suites | PASS, 169 of 169 |
-| Browser suites | @@BROWSER@@ |
-| Consistency sweep | @@SWEEP@@ |
+| Browser suites | PASS, 88 of 92: only alt-governance, images-ap3, metric-images-t5, top-stories-images-s1 fail. The full run read 87: `voices-page-r48` failed on the new cap of 8 (see R90), its test was corrected and passes on the same app build |
+| Consistency sweep | PASS, 410 cells |
 | Initial JS | PASS, 176,976 B (limit 177,500, base 177,418) |
 | `ls api` | PASS, 12 |
 | First paint | PASS, new minus old: Home 0, Sports -12, Tech +4, Pop Culture +12 ms (limit +50) |
@@ -62,6 +62,8 @@ Ring assertions changed: `today-r49` (strip, viewer, Play all and their CLS bloc
 | Phone rows on the acceptance fixture | "Harrow Guild HQ sale" · "Marlow Quist dies at 96" · "Trump-Oskarin meeting" · "Russian missiles slam Ukraine hours before Christmas ceasefire" · "Houston severe storm" |
 | Live-shaped pool | Iran row 27 → 20 outlets; rows that held two events are split. Other changes are in its synthetic filler. |
 
+**Side effect of the cap:** a topic that only the confirmed voices are talking about competes for the same 8 rows. On a busy news day it can now be cut where it used to be row 9 or 10; it is logged as `over-cap`. On a quieter day it shows with its Voices chip. `voices-page-r48` tests both.
+
 Three tests changed for the cap of 8: `trending-ten-r45`, `density-a4b`, `voices-page-r48`. `fixtures/ranking-r9.json` was re-recorded for the live pool only.
 
 ## R95
@@ -82,16 +84,16 @@ p95 and median tap = median over loads. Slice and gap = the worst single load.
 **Deciding run, 14 counted loads each (Round 10: 5)**
 | | tap p95 | median tap | longest slice | longest frame gap | voided |
 |---|---|---|---|---|---|
-| iPad old | 56.5 | 27 | 31 | 200 | @@V@@
-| iPad new | **67.5 FAIL (+19%)** | 25 | **40 FAIL (+29%)** | 150 | |
-| iPad Round 10 | 71 | 29 | 32 | 133 | |
-| phone old | 74.5 | 43 | 43 | 133 | |
-| phone new | 75.5 | 41 | 38 | **283 FAIL (+113%)** | |
-| phone Round 10 | 68 | 36 | 34 | 150 | |
+| iPad old | 56.5 | 27 | 31 | 200 | 0 |
+| iPad new | **67.5 FAIL (+19%)** | 25 | **40 FAIL (+29%)** | 150 | 1 |
+| iPad Round 10 | 71 | 29 | 32 | 133 | 0 |
+| phone old | 74.5 | 43 | 43 | 133 | 3 |
+| phone new | 75.5 | 41 | 38 | **283 FAIL (+113%)** | 1 |
+| phone Round 10 | 68 | 36 | 34 | 150 | 0 |
 
 Drift flags (report only): iPad longest slice is 25% above Round 10; phone longest frame gap is 89% above.
 
-**First run, 7 counted loads each, on the build BEFORE the slicing fix**
+**First run, 7 counted loads each, none voided, on the build BEFORE the slicing fix**
 | | tap p95 | median tap | longest slice | longest frame gap |
 |---|---|---|---|---|
 | iPad old | 73 | 26 | 59 | 150 |
