@@ -1,11 +1,19 @@
-// R93 — the pass/fail rule of the startup race, on made-up numbers. Pure.
-import { summary, verdict, drift } from './startup-rule.mjs';
+// R97 (was R93) — the pass/fail rule of the startup race, on made-up loads. Pure.
+import { summary, verdict, drift, p95, LOADS } from './startup-rule.mjs';
 let fail = 0; const ok = (c, m) => { if (!c) fail++; console.log((c ? 'PASS ' : 'FAIL ') + m); };
-const all = v => ({ p95: v, med: v, slice: v, gap: v }), passes = (o, n) => verdict(all(o), all(n)).every(v => v.pass), fails = (o, n) => verdict(all(o), all(n)).every(v => !v.pass);
-ok(passes(100, 100), 'equal passes'); ok(passes(100, 80), 'faster passes'); ok(passes(100, 109), '9% worse passes');
-ok(fails(67, 75), '12% and 8 ms worse fails'); ok(passes(25, 28), '12% but 3 ms worse passes'); ok(passes(100, 110), 'exactly 10% passes');
-const one = verdict(all(100), { ...all(100), gap: 130 }); ok(one.filter(v => !v.pass).map(v => v.name).join() === 'longest frame gap', 'one bad number fails alone');
-const s = summary([{ p95: 90, med: 40, slice: 30, gap: 150 }, { p95: 120, med: 50, slice: 44, gap: 100 }, { p95: 100, med: 60, slice: 20, gap: 250 }]);
-ok(s.p95 === 100 && s.med === 50 && s.slice === 44 && s.gap === 250, 'p95 and median tap: median of loads; slice and gap: the longest of all loads');
-ok(!drift(all(100), all(119)).length && drift(all(100), { ...all(100), med: 125 })[0].pct === 25, 'drift: only above 20% over Round 10');
-console.log(fail ? `\nFAIL (${fail})` : '\nSTARTUP RULE R93: ALL PASS'); process.exit(fail ? 1 : 0);
+const load = (o = {}) => ({ taps: Array.from({ length: 36 }, (_, i) => 20 + i), slice: 27, gap: 100, ...o }), run = f => Array.from({ length: LOADS }, (_, i) => load(f ? f(i) : {}));
+const race = (o, n) => verdict(summary(o), summary(n)), bad = (o, n) => race(o, n).filter(v => !v.pass).map(v => v.id).join();
+const scale = k => () => ({ taps: load().taps.map(t => t * k), slice: 60 * k, gap: 100 * k }), at = v => run(() => ({ taps: [v], slice: v, gap: v }));
+ok(LOADS === 14, 'one run of 14 loads'); ok(bad(run(), run()) === '', 'equal passes'); ok(bad(run(scale(1)), run(scale(0.8))) === '', 'faster passes');
+ok(bad(run(), run(i => (i === 5 ? { slice: 90, gap: 900 } : {}))) === '', 'one bad load of 14 passes'); ok(summary(run(i => (i === 5 ? { gap: 900 } : {}))).worst.gap === 900, '… and its worst load is printed');
+// Round 12's first phone run: 34-52 ms against 23-31 ms on every load
+const o12 = [23, 25, 27, 28, 29, 30, 31], n12 = [34, 38, 41, 43, 45, 48, 52]; ok(bad(run(i => ({ slice: o12[i % 7] })), run(i => ({ slice: n12[i % 7] }))) === 'slice', 'Round 12, first phone run: 34-52 against 23-31 ms fails on slice');
+ok(bad(run(), run(i => (i < 4 ? { gap: 300 } : {}))) === 'stutter', '4 stutters against 0 fails'); ok(bad(run(), run(i => (i < 3 ? { gap: 300 } : {}))) === '', '3 stutters against 0 passes');
+ok(bad(run(i => (i < 2 ? { gap: 300 } : {})), run(i => (i < 4 ? { gap: 300 } : {}))) === '', '4 against 2 passes: the old build stutters too');
+ok(bad(at(67), at(75)) === 'p95,med,slice,gap', '12% and 8 ms worse fails'); ok(bad(at(25), at(28)) === '', '12% but 3 ms worse passes'); ok(bad(at(100), at(110)) === '', 'exactly 10% passes');
+// pooled: one load whose second-slowest tap is slow no longer moves p95; slow taps in every load do
+ok(p95(Array.from({ length: 100 }, (_, i) => i + 1)) === 95, 'p95 of 1..100 is 95');
+ok(bad(run(), run(i => (i % 2 ? { taps: load().taps.map((t, j) => (j > 33 ? t * 3 : t)) } : {}))) === '', 'taps are pooled: two slow taps in half of the loads (each such load would read p95 = 162) do not decide p95');
+ok(bad(run(), run(() => ({ taps: load().taps.map((t, i) => (i > 30 ? t * 2 : t)) }))) === 'p95', 'slow taps in every load fail p95');
+ok(!drift(summary(at(100)), summary(at(119))).length && drift(summary(at(100)), summary(run(() => ({ taps: [125], slice: 100, gap: 100 })))).length === 2, 'drift: only above 20% over Round 10');
+console.log(fail ? `\nFAIL (${fail})` : '\nSTARTUP RULE R97: ALL PASS'); process.exit(fail ? 1 : 0);

@@ -20,7 +20,7 @@ ok(rows.some(r => /Hyundai/.test(r.title)), 'the hydrogen-bus trade story stays 
 ok(rej.every(r => 'outlet' in r && 'rule' in r && r.rule), `every reject entry carries outlet + rule (${JSON.stringify(rej[0])})`);
 const am = selectAlsoMoving([{ title: AI[0], source: 'The Verge', link: 'x', cat: 'bloom', _wide: true }], { kwMatch: a => /hydrogen/i.test(a.title) ? ['hydrogen'] : [], cat: 'bloom', rejected: [] });
 ok(am.length === 0, 'Also Moving: "Introducing Gemini 4 Hydrogen" is not an energy keyword hit');
-const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
+const app = ['App.jsx', 'modules/debug/app-log.js'].map(f => readFileSync(new URL('../../src/' + f, import.meta.url), 'utf8')).join('\n'); // R101: the report's writers moved to app-log.js
 ok(/rule: x\.rule \|\| x\.reason, outlet: x\.outlet \|\| null/.test(app), 'report: headlineRejects[] entries carry outlet + rule');
 ok(/_knownOutlets\.add\(String\(sourceLabel\(f\.name\)\)\.toLowerCase\(\)\)/.test(app), 'an outlet in our configured source list (name or display label) is never obscure-outlet');
 console.log(fail ? `\n${fail} FAILED` : '\nALL PASS'); process.exit(fail ? 1 : 0);

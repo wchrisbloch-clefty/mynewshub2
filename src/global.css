@@ -3223,6 +3223,14 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .toh-card-lead.toh-card-noimg .toh-why-inline{color:var(--accent);}
 /* G7f item 2: no-image lead — typographic (D5 style), NOT a giant watermark. Surface
    card, small-caps source kicker + oversized serif headline in ink. */
+/* R101: the picture failed after the card was on screen: the white text look, every measure unchanged, so nothing moves. */
+.toh-card-lead.toh-card-late{background:var(--surface);}
+.toh-card-late .toh-grad,.toh-card-lead.toh-card-late .toh-img-ph{display:none;}
+.toh-card-lead.toh-card-late .toh-body{background:none;}
+.toh-card-lead.toh-card-late .toh-title{color:var(--text);text-shadow:none;}
+.toh-card-lead.toh-card-late .toh-dek{color:var(--text2);text-shadow:none;}
+.toh-card-lead.toh-card-late .toh-meta{color:var(--text3);}
+.toh-card-lead.toh-card-late .toh-why-inline{color:var(--accent);}
 .toh-card-noimg{background:var(--surface);border:none;border-bottom:1px solid var(--border2);border-radius:0;} /* AV.2 B6: the white text hero — no border box on the white page (Energy = Home) */
 .toh-card-noimg .toh-img,.toh-card-noimg .toh-img-ph,.toh-card-noimg .toh-grad{display:none;}
 .toh-card-noimg .toh-body{position:relative;justify-content:center;padding:14px 0 18px;}
@@ -3264,10 +3272,9 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .toh-compact-row:first-child{border-top:1px solid var(--border2);}
 /* Q4: a fixed 3-line title box so a compact row is the SAME height whether the pick that
    streams in has a 1- or 3-line headline — the picks churning no longer shift the rows. */
-@media(min-width:900px){ .toh-compact-title{min-height:3.72em;} }
+/* R101: the row's own min-height does that; the title box left a gap above the source line of a row without a picture. */
 /* R63-4: no thumbnail → the row is as tall as its text (≥44px tap), not the 84px picture slot. */
 .toh-compact-row[data-img-cand="0"]{min-height:44px;}
-.toh-compact-row[data-img-cand="0"] .toh-compact-title{min-height:0;}
 @media(hover:hover){ .toh-compact-row:hover{background:var(--surface2);} }
 .toh-compact-thumb{
   width:112px;height:84px;aspect-ratio:4/3;flex-shrink:0;object-fit:cover;

@@ -1,0 +1,10 @@
+// R98 — the ONE weather word list, shared by Trending (lazy) and the entry join (first load). Pure.
+import { memo1 } from '../clustering/memo.js';
+export const WEATHER = /\b(storms?|snow\w*|blizzard|winds?|cold(?:er)?|temperatures?|freez\w+|ic[ey]|tornado(?:es)?|wintry)\b/i;
+export const AREA = /\b(midwest|northeast|new england|plains|gulf coast|great lakes|rockies|travel\w*|texas|oklahoma|kansas|missouri|iowa|illinois|indiana|ohio|michigan|wisconsin|minnesota|nebraska|dakota|colorado|louisiana|arkansas|tennessee|kentucky|georgia|florida|carolina|virginia|pennsylvania|new york|california|oregon|washington|montana|wyoming)\b/g;
+export const CITIES = /^(Boston|Denver|Seattle|Atlanta|Miami|Phoenix|Philadelphia|Detroit|Nashville|Louisville|Lexington|Memphis|Cleveland|Pittsburgh|Buffalo|Minneapolis|Milwaukee|Omaha|Tulsa|Galveston|Charlotte|Orlando|Tampa|Portland|Baltimore|Cincinnati|San Antonio|San Diego|San Francisco|Los Angeles|Las Vegas|New Orleans|New Mexico|New Jersey|St\. Louis|Fort Worth)$/;
+// weather words that are not weather: an ICE agent, a political storm, a storm over the budget, a hiring freeze, a cold case
+const FIGURE = /\b(?:politic\w+|media|perfect|legal|diplomatic|partisan|seattle) storms?\b|\bstorms? (?:over|around|about) (?!the (?:midwest|north|south|east|west|plains|rockies|gulf|great|u\.?s|country|nation|region|coast))|\bstorms? (?:the|off|out|into|clouds?)\b|\bcold (?:war|case|shoulder|feet|call|brew|plunge)s?\b|\b\w+ing freeze\b|\bfreez\w+ (?:funds?|hiring|assets|aid|spending|rents?|prices?|pay)\b|\bwinds? (?:down|up|farms?|power|energy|turbines?)\b|\b(?:off|on)shore winds?\b|\bice (?:cream|hockey|skat\w+)\b|\bsnow(?:den|board\w*|flake)\b/gi;
+export const isWeather = memo1(t => WEATHER.test(t.replace(/\bICE\b/g, '').replace(FIGURE, ' ')));
+// a weather SYSTEM, not only a temperature: "cold snap lifts power demand" is a grid story
+export const isStorm = t => isWeather(t) && /\b(storms?|snow\w*|blizzard|tornado(?:es)?|wintry|ice|winds)\b/i.test(t);

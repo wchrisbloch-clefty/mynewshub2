@@ -287,3 +287,21 @@ export function rankStrip(rows, { laneCat = null, scoreOf = t => t._score || t.o
   const ls = list.filter(own); if (!ls.length) return list;
   const rest = list.filter(t => !own(t)); return [...rest.slice(0, 5), ...ls, ...rest.slice(5)];
 }
+
+// R100: one of the strip's rows is always a voice's, inside the rows a phone shows first. `post` stands in when no
+// topic was earned by a voice. Never more than `cap` rows.
+export function keepVoice(rows, post, { cap = TRENDING_MAX, first = TRENDING_PHONE_FIRST } = {}) {
+  const at = rows.findIndex(t => t.via === 'voices'), v = at < 0 ? post : rows[at]; if (!v) return rows.slice(0, cap);
+  const out = rows.filter(t => t !== v).slice(0, cap - 1); out.splice(Math.min(at < 0 ? first - 1 : at, first - 1), 0, v); return out;
+}
+// R100: the Trending page = the topics Home shows + the other topics of every category + outside signals that passed
+// the gates, split by what CB follows. One row per topic; a voice's row is always "In your world".
+export function pageLanes({ home = [], topics = [], voiced = new Map(), voiceRows = [], inside = [], outside = [], post = null, laneOf, cap = TRENDING_MAX }) {
+  const list = [], names = new Set(), titles = new Set();
+  const add = t => { const k = termKey(t.term); if (names.has(k) || (t.titles && [...t.titles].some(x => titles.has(x)))) return; names.add(k); for (const x of t.titles || []) titles.add(x); list.push(t); };
+  const v = t => { const x = voiced.get(termKey(t.term)); return x ? { ...t, via: 'voices', voices: x.voices, alt: x.alt, why: `${x.voices[0]} · ${t.why}` } : t; };
+  for (const t of home) add(v(t)); for (const t of topics) if (t.cat !== 'sports' || laneVerdict({ title: t.lead, cat: t.cat }, 'general', { families: t.outlets }).ok || laneOf(t) === 'in') add(v(t));
+  for (const t of voiceRows) add(t); const near = t => t.via === 'voices' || laneOf(t) === 'in';
+  const a = list.filter(near), b = list.filter(t => !near(t)); for (const t of inside) { const n = list.length; add(t); if (list.length > n) a.push(t); } for (const t of outside) { const n = list.length; add(t); if (list.length > n) b.push(t); }
+  return { in: keepVoice(a, post, { cap }), beyond: b.slice(0, cap) };
+}

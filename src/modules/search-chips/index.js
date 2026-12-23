@@ -8,7 +8,7 @@ import { runSliced, phase } from '../perf/sliced.js';
 export const CHIPS_MAX = 6;
 const plain = s => ` ${String(s || '').toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9.'&]+/g, ' ').replace(/'s\b|\.(?=\s|$)/g, '').replace(/\s+/g, ' ').trim()} `;
 const STOP = new Set('a an the and or but of to in on at by for from with as is are was were be been his her its their our your this that these those after before over under into amid near who what when where why how says say said new more most first last year week day today live here there will would could can may might has have had not no up down out off about than then now one two three set sets plan plans planned plans story video photos report reports sources breaking'.split(' '));
-const ACT = /^(enter|make|take|get|give|find|keep|leave|leaves|meet|meets|tell|tells|told|hit|hits|cut|cuts|win|wins|dies|dead|brings?|snarls?|moves?|leans?|threatens?|faces?|draws?|warns?|orders?|buys?|buying|sells?|signs?|strikes?|kills?|killed|opens?|closes?|ends?|fires?|visits?|follows?|calls?|wants?|seeks?|backs?|joins?|vows?|approves?|receives?|illegally|\w{4,}(?:ing|ed))$/;
+const ACT = /^(enter|make|take|get|give|find|keep|leave|leaves|meet|meets|tell|tells|told|hit|hits|cut|cuts|win|wins|dies|dead|brings?|snarls?|moves?|leans?|threatens?|faces?|draws?|warns?|orders?|buys?|buying|sells?|signs?|strikes?|kills?|killed|opens?|closes?|ends?|fires?|visits?|follows?|calls?|wants?|seeks?|backs?|joins?|vows?|approves?|receives?|extends?|pulls?|shot|fatally|illegally|\w{4,}(?:ing|ed))$/;
 const KEEP = new Set(['trading', 'housing', 'shipping', 'building', 'spring', 'united', 'red']);
 const word = w => w.length > 1 && !STOP.has(w) && (!ACT.test(w) || KEEP.has(w));
 function phrases(text) {
@@ -17,7 +17,8 @@ function phrases(text) {
   return out;
 }
 const HOLIDAY = /^(christmas|thanksgiving|easter|halloween|hanukkah)$/; // too broad for a topic, a fine thing to search
-const usable = p => !!p && (HOLIDAY.test(p) || !isGenericTerm(p)) && !dangles(p);
+const COMMON = /^(chips?|crypto|stocks?|shares?|storms?|snow|talks|truce|deal|bill|vote|court|judge|police|agents?|investors?|stake|company|bank|banks|rates?|tariffs?|oil|gas|power|crash|fire|shooting|strikes?|ceasefire|mayor|governor|study|patients?|drugs?|ai)$/; // R99: one common word is never a chip
+const usable = p => !!p && (HOLIDAY.test(p) || (!isGenericTerm(p) && !COMMON.test(p))) && !dangles(p);
 // the phrase most of the row's headlines print; a longer one wins while it keeps 60% of the best count
 export function chipOf(row) {
   const titles = [...(row.titles || [row.lead || row.term])].map(plain); let best = null;

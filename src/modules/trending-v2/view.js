@@ -26,8 +26,7 @@ export function heatingUp(clusters, max = 8) {
 // Copy strings (one place, so the component and tests agree).
 export const TRENDING_COPY = {
   errorRetry: 'Couldn’t reach trend sources',
-  beyondEmpty: 'Nothing outside your interests is trending right now',
-  inEmpty: 'Nothing trending in your interests yet',
+  pageEmpty: 'No topic has enough outlets behind it right now', // R100
   stripEmpty: 'Nothing trending in your lanes right now', // R10: a Trending module never renders a blank body
 };
 

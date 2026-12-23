@@ -34,7 +34,7 @@ ok(cacheAgeMin(Date.now() + 99999, Date.now()) === 0, 'future clamps to 0');
 
 // copy present
 ok(/reach trend sources/i.test(TRENDING_COPY.errorRetry), 'error copy present');
-ok(/Nothing outside your interests/i.test(TRENDING_COPY.beyondEmpty), 'beyond-empty copy present');
+ok(!!TRENDING_COPY.pageEmpty && !TRENDING_COPY.beyondEmpty && !TRENDING_COPY.inEmpty, 'R100: one honest empty line for the page, none per lane');
 
 console.log(`\nTRENDING-VIEW — ${fail} failures, ${pass} passed`);
 console.log(fail ? 'FAIL' : 'ALL PASS');

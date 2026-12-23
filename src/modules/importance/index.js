@@ -287,6 +287,20 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
   return { hero: { ...win.c.rep, img: win.c.img || win.c.rep.img }, key: win.c.key, score: win.score, hasImage: usable(win.c.img), why, skipped };
 }
 
+// R101: slot 1 is the highest SHOWN score, judged after same-event entries are joined (the hero used to be picked
+// before, so an entry under it could grow past it). The rules that already guard slot 1 still hold; a higher score
+// they pass over is named in _heroSkipped with its score.
+export function leadFirst(rows, now = Date.now()) {
+  const h = rows[0], up = rows.filter(x => Math.round(x.importance) > Math.round(h.importance)).sort((a, b) => b.importance - a.importance); if (!up.length) return rows;
+  const ms = x => x._members || [x], age = x => Math.min(...ms(x).map(m => (now - new Date(m.pubDate)) / 36e5 || 0)), wide = x => (x._impParts || {}).outlets || 1, _heroSkipped = [];
+  for (const x of up) {
+    const f = softForm(x.title), no = f ? `format:${f}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? 'one outlet, 5+ core outlets have the lead' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? 'over 12 h old, the lead is fresh' : '';
+    if (!no) return [{ ...x, _heroSkipped }, ...rows.filter(r => r !== x)];
+    _heroSkipped.push({ title: x.title.slice(0, 90), reason: `score ${Math.round(x.importance)}, ${no}` });
+  }
+  return [{ ...h, _heroSkipped: [...(h._heroSkipped || []), ..._heroSkipped] }, ...rows.slice(1)];
+}
+
 // U4c: "why it matters" — turn a score's `parts` into ONE short reason, for the chip on a Top
 // Story. Picks the single most salient driver; returns null when nothing is strong enough (never a
 // weak/filler chip). Pure, unit-tested (importance-u1.test.mjs).

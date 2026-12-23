@@ -9,6 +9,7 @@ import { outletFamily } from '../ranking/family.js';
 import { rankOf } from '../ranking/rank.js';
 import { memo1 } from '../clustering/memo.js';
 import { drain, phase } from '../perf/sliced.js';
+import { AREA, CITIES, isWeather, isStorm } from '../weather/words.js'; // R98
 
 const SOFT = [
   ['retrospective', /^(never forget|remember(ing| when)?|looking back|a look back|throwback|flashback)\b|\b(life and career|life and legacy|through the years|over the years)\b/i],
@@ -44,6 +45,36 @@ export function sameEntry(a, b) {
   }
   return hit >= need ? `headlines:${hit}/${A.size}` : null;
 }
+// ── R98: ONE WEATHER SYSTEM, ONE ENTRY. A storm is written up as snow, as wind and as travel, so its entries share few
+// words. Two entries (each at least half weather headlines, newest stories ≤24 h apart) are one system when a headline of
+// one links to at least half of the other's, or when both name the same region. "Nationwide / across the US / holiday
+// travel" is a region too, unless the two also name different ones. An entry about ONE city or county stays on its own.
+const WIDE = /\b(nationwide|coast[ -]to[ -]coast|cross-country|(?:across|much of|most of) (?:the )?(?:U\.?S|country|nation)|(?:holiday|christmas) travel\w*)\b/i;
+const placesOf = t => [...t.matchAll(/\b([A-Z][\w'’.-]+ (?:County|Parish))\b|\b((?:(?:San|Los|Las|New|Fort|St\.) )?[A-Z][a-z]+)\b/g)].filter(m => m[1] || (CITIES.test(m[2]) && !/^New [MJ]/.test(m[2])) || /^(Houston|Dallas|Austin|Chicago)$/.test(m[2])).map(m => m[0]);
+const often = (ts, of, share) => { const n = new Map(); for (const t of ts) for (const x of new Set(of(t))) n.set(x, (n.get(x) || 0) + 1); return new Set([...n].filter(([, c]) => c >= ts.length * share).map(([x]) => x)); };
+export function weatherOf(e) {
+  const m = titlesOf([e, ...(e.members || [])]), ts = [...m.values()].map(x => String(x.title)); if (!ts.length || ts.filter(isWeather).length < ts.length / 2 || !ts.some(isStorm)) return null;
+  const area = often(ts, t => (t.toLowerCase().match(AREA) || []).filter(x => !/^travel/.test(x)), 0.3), wide = often(ts, t => (WIDE.test(t) ? [1] : []), 0.3).size > 0, spot = often(ts, placesOf, 0.5);
+  return { ms: [...m.values()], area, wide, local: spot.size > 0 && !(ts.length < 2 && (wide || area.size)), both: spot.size > 0, at: Math.max(...[e, ...(e.members || [])].map(x => new Date(x.pubDate).getTime() || 0)) };
+}
+const pairLinks = (x, y) => !!linkVia({ title: x.title, cat: x.cat, source: x.source }, { title: y.title, cat: y.cat, source: y.source });
+const reaches = (a, b) => a.ms.some(x => b.ms.filter(y => pairLinks(x, y)).length >= b.ms.length / 2);
+export function sameWeather(a, b) {
+  if (!a || !b || a.local || b.local || Math.abs(a.at - b.at) > 864e5) return null;
+  for (const x of a.area) if (b.area.has(x)) return `weather:${x.replace(/ /g, '-')}`;
+  if (a.wide && b.wide && !(a.area.size && b.area.size)) return 'weather:nationwide';
+  return reaches(a, b) || reaches(b, a) ? 'weather:linked' : null;
+}
+// how much of b's wording a headline shares: one that names a town AND the storm goes with the entry it matches best
+const kin = (a, b) => { let n = 0; for (const x of a.ms) { const w = contentWords(x.title); for (const y of b.ms) for (const k of contentWords(y.title)) if (w.has(k)) n++; } return n / b.ms.length; };
+// [weather or null, …] → groups of indexes, best entry first; the order of the entries never changes who belongs together
+export function weatherGroups(ws) {
+  const of = ws.map((_, i) => i), root = i => { while (of[i] !== i) i = of[i]; return i; }, out = [];
+  ws.forEach((b, j) => { if (b) for (let i = 0; i < j; i++) { const a = ws[i], via = root(i) !== root(j) && sameWeather(a, b); if (!via) continue;
+    const town = a.both ? a : b.both ? b : null, sys = town === a ? b : a; if (town && ws.some(c => c && c.local && kin(town, c) > kin(town, sys))) continue;
+    const p = Math.min(root(i), root(j)), q = Math.max(root(i), root(j)); of[q] = p; out.push([p, q, via]); } });
+  return out;
+}
 // What is known about an entry (its words, and its answer against every other entry) is a pure function of its
 // headlines, so it is worked out once: the hero, Top Stories and every page rebuild ask about the same entries.
 const known = memo1(() => ({ vs: new Map() }), 400);
@@ -76,7 +107,9 @@ export function* joinEntriesGen(entries, { top = 40 } = {}) {
     }
     if (g) { g.idx.push(i); g.via.push(via); } else groups.push({ idx: [i], via: [] });
   }
-  return groups;
+  const ws = []; for (const g of groups) { if (ws.length % 8 === 0) yield; ws.push(weatherOf({ members: g.idx.flatMap(i => [entries[i], ...(entries[i].members || [])]) })); } // R98
+  if (ws.filter(Boolean).length > 1) { yield; for (const [p, q, via] of weatherGroups(ws)) { groups[p].idx.push(...groups[q].idx); groups[p].via.push(via, ...groups[q].via); groups[q] = null; } }
+  return groups.filter(Boolean);
 }
 // The best NEWS headline among an entry's members: event verb + wire/core tier + how many outlets word it the
 // same way − a retrospective / reaction / service form. Recency only breaks a tie. Alt view and opinion never lead.
