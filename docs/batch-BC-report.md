@@ -4,7 +4,7 @@ Base `main` @ `bd54505` (#302). Baseline: initial JS **176,404 B** gz9 · `ls ap
 
 **Built:** R83, R84, R85, R86, R87, R88. Nothing was cut.
 
-@@STATUS@@
+**One gate misses: iPad tap p95 reads 120 ms, the limit is 103 ms.** Round 10's own code reads 124 ms in the same run on the same machine, so this round did not make it slower, but the number CB set is not met. Every other gate passes. Not merged without CB's decision.
 
 Labels: PASS = checked by node tests. MOCKED = passes against fixtures in a real Chromium. NEEDS-DEVICE = only CB's phone/iPad can confirm.
 
@@ -70,7 +70,25 @@ A source without a fallback is always asked. One page load counts once, however 
 ## R88
 Search is a plain "contains" match, so a chip is always a phrase that stands in the headlines: "red cross", not the label "Red Cross HQ sale", which would find nothing. Report: `searchChips: [{text, from}]`.
 
-@@STARTUP@@
+## Startup guard
+Live-shaped pool (1,744 stories), 6x slower CPU, a tap on More every 250 ms. Old and new code in alternating loads, 7 counted loads each, nothing else running. A load counts only if the machine benchmark read <= 230 before and after (the test's own default is 220); 29 loads were thrown out by that rule, 12 old and 17 new.
+
+| | Round 10 code, same run | Round 11 | limit | |
+|---|---|---|---|---|
+| iPad tap p95 (median of loads) | 124 ms | **120 ms** | 103 ms | **misses** |
+| iPad longest slice | 52 ms | 44 ms | 50 ms | passes |
+| iPad longest frame gap | 283 ms | 250 ms | 250 ms | passes, at the limit |
+| phone tap p95 (median of loads) | 107 ms | 109 ms | 122 ms | passes |
+| phone longest slice | 46 ms | 41 ms | 50 ms | passes |
+| phone longest frame gap | 167 ms | 200 ms | 250 ms | passes |
+
+- The iPad's median tap (not p95) is slower: 59 ms vs 49 ms.
+- Single loads swing widely: iPad p95 107-166 ms new, 95-162 ms old. The 103 ms in the spec was measured on another day.
+- Earlier builds of this round were really slower (phone p95 132 vs 104 ms; iPad slices to 61 ms, a 317 ms gap). Two causes, both fixed: event joining repeated all its work on every page rebuild, and the hero pick checked about 1,190 headlines without a pause.
+- `startup-live-r76` still fails its own 100 ms limit, on the old code as well.
+- New phases in `startupPhases`: `entries`, `search-chips`.
+
+First paint in the mock, phone, median of 3, old vs new: General 184 vs 140 ms, Sports 132 vs 120, Tech 156 vs 164, Pop Culture 172 vs 148.
 
 ## Moved out of the first load
 Page footers (social follows, source list) and the two AI text layouts. The footers now appear about 5 s after opening. Same code and look.
@@ -79,7 +97,6 @@ Page footers (social follows, source list) and the two AI text layouts. The foot
 - `formats`: two expected reason texts, because the spec renamed them (`format:…`).
 - `ranking-snapshot-r76`: the recorded trending rows (above).
 - `voices-rules-r48`, `voices-page-r48`: the 7-day rule replaces "a slow voice stays in Also moving".
-@@TESTS@@
 - New: `one-event-r83`, `home-events-r83`, `trending-events-r84`, `more-sheets-r86`, `feed-dead-r87`, `search-chips-r88`.
 
 ## Known, not changed
@@ -89,4 +106,8 @@ Page footers (social follows, source list) and the two AI text layouts. The foot
 - Not financial advice.
 
 ## Gates
-@@GATES@@
+- Non-browser: 166 of 166.
+- Browser: 85 of 89 on the final code; the 4 known failures only (alt-governance, images-ap3, metric-images-t5, top-stories-images-s1). `startup-live-r76` is not in that count: it measures time, so it ran alone, and it fails (above).
+- Consistency sweep: 410 cells pass.
+- Initial JS: **177,424 B** gz9 (+1,020 B; limit 177,500).
+- `ls api` = 12. No env, secret, SQL, Supabase or Vercel change. No feed URL changed. No X API code.
