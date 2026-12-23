@@ -6,7 +6,19 @@ Base `main` @ `794bcf0` (#303). Baseline, measured in the environment that built
 
 Labels: PASS = checked by node tests. MOCKED = passes against fixtures in a real Chromium. NEEDS-DEVICE = only CB's phone/iPad can confirm.
 
-@@GATES@@
+## Gates
+**The paired startup gate FAILS, in both runs. Under the round's rules this PR may only be merged if CB waives that gate in chat.**
+
+| gate | result |
+|---|---|
+| Startup, paired (R93) | **FAIL**, 3 of 8 numbers in the deciding run |
+| Non-browser suites | PASS, 169 of 169 |
+| Browser suites | @@BROWSER@@ |
+| Consistency sweep | @@SWEEP@@ |
+| Initial JS | PASS, 176,976 B (limit 177,500, base 177,418) |
+| `ls api` | PASS, 12 |
+| First paint | PASS, new minus old: Home 0, Sports -12, Tech +4, Pop Culture +12 ms (limit +50) |
+
 
 | unit | label | proof |
 |---|---|---|
@@ -14,7 +26,7 @@ Labels: PASS = checked by node tests. MOCKED = passes against fixtures in a real
 | R90 One event per Trending label | PASS · MOCKED | At most 8 rows. A row that held two events is split, a label only says "meeting" when two outlets say they met. |
 | R91 "+N more on: ..." | MOCKED | 6-angle and 1-angle threads at 375, 393 and 1024: each button names a lead that is on the screen. One line, 44 px. |
 | R92 Wire slugs, age never cut | PASS · MOCKED | Ten title cases. Age and ladder label in full at 375, 393 and 1024. |
-| R93 Paired startup gate | see below | Old and new build alternate in one run. |
+| R93 Paired startup gate | gate built · **this build FAILS it** | Old and new build alternate in one run. See below. |
 | R94 Bytes | PASS | See the table. |
 | R95 Voices page, honest numbers | PASS · MOCKED · NEEDS-DEVICE | The page did move, on phone: 40 px. Fixed. |
 | R96 One event, one Top Story | PASS | In all 40,320 orders of the Red Cross-shaped fixture: 0 fused clusters. |
@@ -25,7 +37,8 @@ Labels: PASS = checked by node tests. MOCKED = passes against fixtures in a real
 | base | 177,418 | 12 |
 | after R89 | 176,325 | 12 |
 | before the clean-up below | 177,547 | 12 |
-| **final** | **176,880** | 12 |
+| after the clean-up | 176,880 | 12 |
+| **final** (with the slicing fix under R93) | **176,976** | 12 |
 
 R96 and R95 item 4 sit in the first load; R90 and the rest of R95 do not. With every unit in, the total was 47 B over the 177,500 limit. What went: the Top Stories strip's own fallback story-picker (both callers always pass the list, so it could never run) and an unused variable. The text row and the compact row now share one meta-line function. Nothing was moved to a lazy chunk.
 
@@ -63,7 +76,41 @@ Three tests changed for the cap of 8: `trending-ten-r45`, `density-a4b`, `voices
 ## R92
 The slug is stripped where a feed title enters the app. Saved items and read marks go by link, so they keep working. `ladder-c2` changed: it counted three copies of the ladder markup in the source, and two rows now share one.
 
-@@STARTUP@@
+## R93 — startup race (6x throttle, 1,744 stories, loads alternate)
+p95 and median tap = median over loads. Slice and gap = the worst single load.
+
+**Deciding run, 14 counted loads each (Round 10: 5)**
+| | tap p95 | median tap | longest slice | longest frame gap | voided |
+|---|---|---|---|---|---|
+| iPad old | 56.5 | 27 | 31 | 200 | @@V@@
+| iPad new | **67.5 FAIL (+19%)** | 25 | **40 FAIL (+29%)** | 150 | |
+| iPad Round 10 | 71 | 29 | 32 | 133 | |
+| phone old | 74.5 | 43 | 43 | 133 | |
+| phone new | 75.5 | 41 | 38 | **283 FAIL (+113%)** | |
+| phone Round 10 | 68 | 36 | 34 | 150 | |
+
+Drift flags (report only): iPad longest slice is 25% above Round 10; phone longest frame gap is 89% above.
+
+**First run, 7 counted loads each, on the build BEFORE the slicing fix**
+| | tap p95 | median tap | longest slice | longest frame gap |
+|---|---|---|---|---|
+| iPad old | 73 | 26 | 59 | 150 |
+| iPad new | 66 | 25 | 48 | **167 FAIL (+11%)** |
+| iPad Round 10 | 60 | 26 | 28 | 117 |
+| phone old | 85 | 40 | 31 | 200 |
+| phone new | 83 | 43 | **52 FAIL (+68%)** | 133 |
+| phone Round 10 | 71 | 40 | 31 | 133 |
+
+**The two runs did not measure the same code.** The first run's phone slice was a real regression, higher in all 7 loads (34-52 against 23-31 ms): the new two-event checks (R96, R90) ran without pausing. They now pause like the code around them, with identical results on every ranking and Trending fixture. The 14-load run measured the fixed build. No third run was made.
+
+**How to read the deciding run**
+- iPad longest slice looks like a small real cost. Median of the 14 loads: 27.5 ms new, 23.5 old; the four longest are 33-40 new, 27-31 old. It stays under the old 50 ms line.
+- iPad tap p95 is unclear. The two sets of loads overlap almost fully (46-102 new, 49-103 old), and the first run had it the other way round (66 new, 73 old).
+- Phone frame gap comes from two loads, 283 and 183 ms. The other 12 are 83-117, and the median is 100 in both builds. Not explained.
+- The median tap is not slower: 25 against 27 ms on iPad, 41 against 43 on phone.
+
+**The gate itself is noisy.** A simulation on earlier samples of the SAME code failed 50-63% of 7-load runs and 15-28% after the 14-load rerun, mostly on slice and gap, because those take the single worst load. That does not turn this result into a pass. A median-of-loads rule for slice and gap would be steadier; it is CB's rule to change.
+
 
 ## Waiting on CB, not started
 Supabase audio-cache bucket · F1-F4 · the "Official" ladder rung · Brent and ERCOT tiles · the deploy-disable rule for `wip/*` and `claude/*` · X API polling · ancient feed items (counted, not hidden) · two storm entries that may be one weather system · Jocko Willink "Fix handle" · the Watcher Guru handle · Refresh back on the bottom bar.
