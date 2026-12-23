@@ -2,7 +2,18 @@
 
 Base `main` @ `54bc19f` (#301). Baseline: initial JS **174,623 B** gz9 · `ls api` 12 · non-browser 158 of 158 · browser 80 of 84 (alt-governance, images-ap3, metric-images-t5, top-stories-images-s1) · sweep 410 cells.
 
-**Built:** R76, R77, R78, R79, R80, R81, R82. Nothing was cut. **One acceptance limit is missed: R76 tap p95 (103 ms iPad, 122 ms phone; limit 100).** Every other gate passes.
+**Built:** R76, R77, R78, R79, R80, R81, R82. Nothing was cut. **R76 misses its tap limit (103 ms iPad, 122 ms phone; limit 100), and one iPad slice read 51 ms (limit 50).** Every other gate passes.
+
+## Waiver (CB, for this merge only)
+CB explicitly waived the R76 100 ms startup tap gate for the merge of #302, because the miss is small at 6x throttle and production is far worse. All other gates stay as written, and the limits in the test did not change.
+
+| measured at 6x throttle | iPad | phone | limit |
+|---|---|---|---|
+| tap p95 | 103 ms | 122 ms | 100 ms |
+| longest slice | 51 ms | 50 ms | 50 ms |
+| longest frame gap | 150 ms | 150 ms | 250 ms |
+
+The waiver does not carry over: the next round is held to 100 ms again.
 
 Labels: PASS = checked by node tests. MOCKED = passes against fixtures in a real Chromium. NEEDS-DEVICE = only CB's phone/iPad can confirm.
 
