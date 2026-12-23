@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { ChevronDown, X as XIcon, CheckSquare, Square } from 'lucide-react';
 import { VOICE_PLATFORMS } from '../voices/model';
 import './CustomizePanel.css'; // DIET: the .cp-/.cz- rules moved out of App.jsx GLOBAL_CSS load here (lazy chunk)
+import { SOCIAL_META } from '../page-footer/index.jsx'; // R83
 import { rankOf } from '../ranking'; // AG1.3: source rank for the Test-all report
 import { ALL_AREAS, NEIGHBOURHOODS } from '../houston'; // ADD-8 (4b): Local "Your areas" setting
 import { interestId } from '../interests/model'; // AJ3: Interests tab
@@ -58,7 +59,7 @@ const PLAT_LABELS = { twitter: '𝕏', linkedin: 'in', instagram: 'IG', youtube:
 export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, teams, health, arts, weatherCities, hiddenIndices, briefingExclude, briefingSources, initialTab, initialCat, onClose, onSave,
   voices, onAddVoice, removeVoiceById, reorderVoice, onResolveVoice, onTestVoices, voicesTest, searchKeyPresent,
   seedQueue, onAcceptSeed, onSkipSeed, onFindVoices, onImportAether, onSetVoices, aeAdded = 0, showAlt = true, onToggleAlt, fetchRSS,
-  CATS, INDICES, DEFAULT_WEATHER_CITIES, DEFAULT_SOCIAL, BRIEFING_PRIORITY_SOURCES, SOCIAL_META,
+  CATS, INDICES, DEFAULT_WEATHER_CITIES, DEFAULT_SOCIAL, BRIEFING_PRIORITY_SOURCES,
   localAreas = ALL_AREAS, onToggleArea,
   interests = [], onCycleInterest, onAddInterest}) {
   const [lf, setLf] = useState(JSON.parse(JSON.stringify(feeds)));

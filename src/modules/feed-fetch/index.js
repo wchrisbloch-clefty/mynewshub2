@@ -181,12 +181,25 @@ export function startCooldown(url, status, now = Date.now()) {
   if (!COOLDOWN_STATUSES.has(Number(status))) return null;
   const m = cooldownMinutes(url); const cd = _load(CD_KEY); cd[url] = { until: now + m * 60e3, status: Number(status) }; _save(CD_KEY); return cd[url];
 }
+// R87: a primary that fails with `network` on 3 page loads in a row is not asked again for 24 h (one try after
+// that). Only a source with a fallback, counted once per page load; any other answer resets the count.
+const NET_KEY = 'mnh_feed_netfail_v1', NET_LOADS = 3, NET_SKIP_MS = 24 * 3600e3;
+let LOAD_ID = String(typeof performance !== 'undefined' ? Math.round(performance.timeOrigin) : Date.now());
+export function __newLoad(id) { LOAD_ID = String(id); }
+export function noteNetwork(url, failed, now = Date.now()) {
+  const m = _load(NET_KEY), e = m[url];
+  if (!failed) { if (e) { delete m[url]; _save(NET_KEY); } return 0; }
+  if (e && e.load === LOAD_ID) return e.n;
+  const n = ((e && e.n) || 0) + 1; m[url] = { n, load: LOAD_ID }; _save(NET_KEY);
+  if (n >= NET_LOADS) { const cd = _load(CD_KEY); cd[url] = { until: now + NET_SKIP_MS, status: 'network' }; _save(CD_KEY); }
+  return n;
+}
 export function cooldownLeft(url, now = Date.now()) { const e = _load(CD_KEY)[url]; if (!e) return 0; const left = e.until - now; if (left <= 0) { delete _load(CD_KEY)[url]; _save(CD_KEY); return 0; } return Math.ceil(left / 60e3); }
 export function noteTimeout(url, now = Date.now()) {
   const h = hostOf(url); if (!h) return 0; const to = _load(TO_KEY); const list = (to[h] || []).filter(t => now - t < 24 * 3600e3); list.push(now); to[h] = list; _save(TO_KEY); return list.length;
 }
 export function timeoutsIn24h(url, now = Date.now()) { const h = hostOf(url); return ((_load(TO_KEY)[h]) || []).filter(t => now - t < 24 * 3600e3).length; }
-export function __resetResilience() { _mem[CD_KEY] = {}; _mem[TO_KEY] = {}; _save(CD_KEY); _save(TO_KEY); }
+export function __resetResilience() { for (const k of [CD_KEY, TO_KEY, NET_KEY]) { _mem[k] = {}; _save(k); } }
 export const SECOND_CHANCE_MS = 6000;
 // R54 (2): a REAL class — never "http-200" (a 200 that fell back means the primary had nothing usable).
 // 403 / 429 / 5xx → their code; timeout; parse-error; a 200 with zero items → empty-200 (or no-items).
@@ -199,6 +212,19 @@ export function primaryErrorOf(status, err) {
   if (st === 200 || st === 0 && !e) return st === 200 ? 'empty-200' : 'no-items';
   return e ? e.slice(0, 24) : 'no-items';
 }
+
+// R87: a fallback that answers with nothing newer than 30 days is a dead feed. Its items are not used, so it
+// never counts as an outlet; the source stays in the list and the report names it. An item without a date is not proof.
+const DEAD_MS = 30 * 864e5;
+export function markDead(res, now = Date.now()) {
+  for (const [f, r] of res) {
+    if (!r || !r.usedFallback || !(r.items || []).length) continue;
+    const newest = Math.max(...r.items.map(i => { const t = new Date(i.pubDate).getTime(); return Number.isFinite(t) ? t : Infinity; }));
+    if (now - newest > DEAD_MS) res.set(f, { ...r, items: [], reason: 'dead-feed', newestAgeH: Math.round((now - newest) / 3600e3) });
+  }
+  return res;
+}
+export async function loadCategory(feeds, opts = {}) { const { onLate } = opts; return markDead(await loadFeeds(feeds, { ...opts, ...(onLate ? { onLate: m => onLate(markDead(m)) } : {}) })); }
 
 export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCapMs = 1500, hnFallback = null, onLate = null } = {}) {
   // R28: publisher-blocked sources skip their primary entirely
@@ -216,7 +242,7 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCap
     // batch even started, so every new cooldown pushed that page's first paint back by a full fetch.
     const cdRes = new Map(); const cdP = Promise.all(cooled.map(async f => {
       const m = cooldownLeft(f.url); const fb = f.fallbackUrl || f.mergeFallbackUrl || (gnews ? gnews(f.url) : '');
-      const base = { primarySkipped: `cooldown(${m}m)`, primaryError: `cooldown-after-http-${(_load(CD_KEY)[f.url] || {}).status || ''}`, ms: 0 };
+      const base = { primarySkipped: `cooldown(${m}m)`, primaryError: (s => s === 'network' ? 'network-3-loads' : `cooldown-after-http-${s || ''}`)((_load(CD_KEY)[f.url] || {}).status), ms: 0 };
       if (!fb || fb === f.url) { cdRes.set(f, { ...base, items: [], status: 0, usedFallback: false, reason: `cooldown(${m}m)` }); return; }
       let items = []; try { const r = await doFetch(fb); items = (r && r.items) || []; } catch { items = []; }
       cdRes.set(f, { ...base, items, status: items.length ? 200 : 0, usedFallback: true, via: 'Google News', reason: items.length ? '' : `cooldown(${m}m)` });
@@ -251,6 +277,7 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCap
     chunk.forEach(f => {
       const r = res && res.get(f.url);
       if (r && r.ms) learnSlowHost(f.url, r.ms);
+      noteNetwork(f.url, !!r && r.error === 'network' && !!(f.fallbackUrl || (gnews && gnews(f.url)))); // R87
       if (r && r.items && r.items.length) out.set(f, { items: r.items, status: r.status || 200, usedFallback: false, reason: '', ms: (r && r.ms) || 0 });
       else {
         empties.push({ f, primaryStatus: (r && r.status) || 0, primaryErr: (r && r.error) || '', primaryMs: (r && r.ms) || 0 });

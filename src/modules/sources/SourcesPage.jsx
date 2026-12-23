@@ -1,12 +1,13 @@
 // ─── SOURCES DIRECTORY PAGE ───────────────────────────────────────────────────
 // Extracted verbatim from App.jsx (I2). Pure module — every app dependency (arts, feeds,
-// the openCustomize/handleTabChange handlers, and the CATS / SOURCE_URLS / IconGear
+// the openCustomize/handleTabChange handlers, and the CATS / IconGear
 // references) is passed in as a prop, so it never reaches into App's closure. Styles are
 // the global .sources-* / .source-* rules. Lazy-loaded + idle/hover-prefetched by App.
 import { useState, useMemo } from 'react';
 import { ExternalLink } from 'lucide-react';
+import { SOURCE_URLS } from '../page-footer/index.jsx'; // R83
 
-export function SourcesPage({ arts, feeds, openCustomize, handleTabChange, CATS, SOURCE_URLS, IconGear }) {
+export function SourcesPage({ arts, feeds, openCustomize, handleTabChange, CATS, IconGear }) {
   const [q, setQ] = useState('');
   const counts = useMemo(() => {
     const m = {};

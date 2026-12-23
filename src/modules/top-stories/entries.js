@@ -1,0 +1,105 @@
+// R83 — ONE EVENT, ONE ENTRY, and the news headline leads. `mergeSameEvent` compares two LEAD headlines, so a
+// retrospective ("Never forget the time …") and the obituary it belongs to stayed two entries, and the
+// retrospective took slot 1. This pass runs AFTER it and BEFORE slots are given out; `linkVia` is unchanged.
+// Pure, node-tested (test/visual/one-event-r83.test.mjs).
+import { linkVia, contentWords, NOT_A_NAME } from './event.js';
+import { threadOf } from '../threads/index.js';
+import { formatOf } from '../importance/formats.js';
+import { outletFamily } from '../ranking/family.js';
+import { rankOf } from '../ranking/rank.js';
+import { memo1 } from '../clustering/memo.js';
+import { drain, phase } from '../perf/sliced.js';
+
+const SOFT = [
+  ['retrospective', /^(never forget|remember(ing| when)?|looking back|a look back|throwback|flashback)\b|\b(life and career|life and legacy|through the years|over the years)\b/i],
+  ['reaction', /\btributes?\b|\b(reacts?|mourns?|remembers?)\b|\blive chat\b|\bfans (say|are|share|react)\b/i],
+  ['service', /^(where|how|why|what|who|when)\b(?!.{0,80}\b(dies|died|dead|killed)\b)|\b(what|things|everything) (you need )?to know\b|\bhow to (watch|stream)\b|\bexplained\b|\bexplainer\b/i],
+];
+// 'retrospective' | 'reaction' | 'service' | 'gallery' | 'video' | … | null (= a news headline)
+export const softForm = memo1(t => { for (const [k, re] of SOFT) if (re.test(t)) return k; return formatOf(t); });
+const EVENT_VERB = /\b(dies|died|dead|kill(s|ed)|sa(ys|id)|signs?|signed|strikes?|struck|announce[sd]?|pass(es|ed)|charged|arrest(s|ed)|approve[sd]|vote[sd]?|wins?|won|sue[sd]?|buy(s|ing)|sells?|sold|files?|filed|orders?|ordered|resign(s|ed)|fire[sd]|names?|named|hits?|launch(es|ed)|reject(s|ed)|warn(s|ed)|agree[sd]?|bans?|banned|blocks?|blocked|rule[sd]|cuts?|raise[sd]|closes?|closed|beats?|pardon(s|ed)|sentenced|convicted|indicted|recalls?|crash(es|ed)|collapse[sd]?)\b/i;
+// "Clint Eastwood, tough-guy movie star, dies at 96" → "clint eastwood" (the person right before the verb)
+const DEATH = /([A-Z][\w'’.-]+ (?:[A-Z]\. )?[A-Z][\w'’-]+)(?:,[^,]+(?:,[^,]+)?,)? (?:has |is )?(?:[Dd]ies|[Dd]ied|[Dd]ead)\b(?! (?:down|out|off|in (?:[Cc]ommittee|(?:the )?(?:[Hh]ouse|[Ss]enate))|heat|end))/;
+const deathOf = memo1(t => { const m = DEATH.exec(t), n = m ? m[1].toLowerCase() : ''; return n && !NOT_A_NAME.test(n) ? n : ''; });
+const about = (t, name) => { const s = t.toLowerCase(), i = s.indexOf(name); return i >= 0 && !/\b(at|in|near|from) $/.test(s.slice(0, i)); };
+const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const titlesOf = ms => { const m = new Map(); for (const x of ms || []) if (x && x.title && m.size < 12) m.set(norm(x.title), x); return m; };
+
+// Are these two entries one event? → the reason, or null. Two stories that only share a name never are.
+export function sameEntry(a, b) {
+  const x = String(a.title || ''), y = String(b.title || '');
+  const th = threadOf(x); if (th && th === threadOf(y)) return `thread:${th}`;
+  const dx = deathOf(x), dy = deathOf(y);
+  if ((dx && about(y, dx) && (dy === dx || softForm(y))) || (dy && about(x, dy) && softForm(x))) return `death:${(dx || dy).replace(/ /g, '-')}`;
+  let A = titlesOf(a.members), B = titlesOf(b.members); if (A.size > B.size) { const t = A; A = B; B = t; }
+  if (A.size < 2) return null;
+  let hit = 0, left = A.size; const need = Math.max(2, Math.ceil(A.size * 0.6));
+  for (const [k, m] of A) {
+    if (hit + left-- < need) return null;
+    if (B.has(k)) { hit++; continue; }
+    for (const o of B.values()) if (linkVia({ title: m.title, cat: m.cat, source: m.source }, { title: o.title, cat: o.cat, source: o.source })) { hit++; break; }
+  }
+  return hit >= need ? `headlines:${hit}/${A.size}` : null;
+}
+// What is known about an entry (its words, and its answer against every other entry) is a pure function of its
+// headlines, so it is worked out once: the hero, Top Stories and every page rebuild ask about the same entries.
+const known = memo1(() => ({ vs: new Map() }), 400);
+const recOf = e => {
+  return known(JSON.stringify([e.title, e.cat, (e.members || []).map(m => m && [m.title, m.source, m.cat])]));
+};
+// entries, best first → groups [{ idx: [i, …], via: [reason, …] }]; only the first `top` are compared.
+export const joinEntries = (...a) => drain(joinEntriesGen(...a));
+export function* joinEntriesGen(entries, { top = 40 } = {}) {
+  phase('entries'); const groups = [], recs = []; let n = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]; let g = null, via = null;
+    if (i < top) {
+      const r = recs[i] = recOf(e);
+      if (!r.words) {
+        const w = new Set(); for (const t of titlesOf([e, ...(e.members || [])]).values()) for (const k of contentWords(t.title)) w.add(k);
+        r.words = w; yield;
+      }
+      for (const h of groups) {
+        for (const j of h.idx) {
+          const q = recs[j]; via = q.vs.get(r);
+          if (via === undefined) {
+            let c = deathOf(String(e.title)) || deathOf(String(entries[j].title)) || threadOf(e.title) ? 2 : 0; if (!c) for (const k of r.words) if (q.words.has(k) && ++c > 1) break;
+            q.vs.set(r, via = c < 2 ? null : sameEntry(entries[j], e)); if (c > 1 && ++n % 2 === 0) yield;
+          }
+          if (via) { g = h; break; }
+        }
+        if (g) break;
+      }
+    }
+    if (g) { g.idx.push(i); g.via.push(via); } else groups.push({ idx: [i], via: [] });
+  }
+  return groups;
+}
+// The best NEWS headline among an entry's members: event verb + wire/core tier + how many outlets word it the
+// same way − a retrospective / reaction / service form. Recency only breaks a tie. Alt view and opinion never lead.
+export function bestHeadline(members, { ok = () => true } = {}) {
+  const pool = (members || []).filter(m => m && m.title && !m._opinion && rankOf(m.source) !== 'alt' && ok(m)).slice(0, 60);
+  const fam = m => outletFamily(m.source, m.title) || m.source, W = pool.map(m => contentWords(m.title));
+  let best = null, bs = -Infinity, bt = 0;
+  pool.forEach((m, i) => {
+    const same = new Set(); pool.forEach((o, j) => { let c = 0; for (const w of W[i]) if (W[j].has(w)) c++; if (c > 2 || norm(o.title) === norm(m.title)) same.add(fam(o)); });
+    const s = (EVENT_VERB.test(m.title) ? 3 : 0) + (deathOf(m.title) ? 2 : 0) + (rankOf(m.source) === 'core' ? 2 : 0) + 3 * same.size / pool.length + Math.min(2, same.size / 4) - (softForm(m.title) ? 8 : 0);
+    const t = new Date(m.pubDate).getTime() || 0;
+    if (s > bs + 1e-9 || (s > bs - 1e-9 && t > bt)) { best = m; bs = s; bt = t; }
+  });
+  return best;
+}
+// Members of several entries, each item once (families are then a UNION: one outlet never counts twice).
+export function unionMembers(lists) { const seen = new Set(), out = []; for (const l of lists) for (const m of l || []) { const k = `${m.source}|${m.title}`; if (!seen.has(k)) { seen.add(k); out.push(m); } } return out; }
+// A joined group (or one entry led by a retrospective) settled: every member once, the news headline that leads it
+// (null = no better one), and the headlines passed over, each with its reason.
+export const needsSettle = xs => xs.length > 1 || !!softForm(String(xs[0].title || ''));
+const bestAt = memo1(() => ({}), 200); // which member leads: the same members give the same answer
+const leadOf = ms => {
+  const e = bestAt(JSON.stringify(ms.map(m => [m.title, m.source, m.pubDate, m._opinion]))); if (e.i == null) e.i = ms.indexOf(bestHeadline(ms)); return ms[e.i] || null;
+};
+export function settle(xs) {
+  const members = unionMembers(xs.map(x => x.members)), b = needsSettle(xs) ? leadOf(members) : null, lead = b && !softForm(b.title) ? b : null;
+  const passed = lead ? xs.filter(x => x.title !== lead.title).map(x => { const f = softForm(x.title); return { title: x.title.slice(0, 90), reason: `${f ? `format:${f}, ` : ''}merged-into:${lead.title.slice(0, 90)}` }; }) : [];
+  return { members, lead, passed, hard: !!lead && !!deathOf(lead.title) }; // a joined death story is hard news, not a celebrity item
+}

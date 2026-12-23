@@ -2363,6 +2363,10 @@ body{overscroll-behavior-y:contain;}
   .nav-bar{display:none;}
   .mobile-top{display:block;}
   .bottom-tabs{display:block;}
+  /* R86: the tab bar lies over the foot of both More sheets, so the sheet scrolls and its last row clears the bar */
+  .more-sheet{max-height:calc(100% - 60px);overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(60px + env(safe-area-inset-bottom,0px));}
+  .more-sheet-item:last-child,.menu-sheet-item:last-child{margin-bottom:6px;}
+  .menu-sheet{padding-bottom:calc(60px + env(safe-area-inset-bottom,0px));}
 
   /* Status strip: slimmer padding on mobile; drop the settled "Markets" kicker
      (breaking signal still shows) so the ticker + weather get the room. */

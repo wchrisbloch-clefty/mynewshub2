@@ -60,11 +60,15 @@ ok(!suggestVoices(news, { voices: [A], dismissed: ['Dana Rivera'], now }).sugges
 ok(suggestVoices(news.slice(0, 4).map(a => ({ ...a, source: 'BBC' })), { now }).suggested.length === 0, 'one outlet only → not suggested');
 // ── quiet ──
 const ans = { ada: { ok: true, posts: [{ published: ago(24 * 40) }] }, ben: { ok: true, posts: [{ published: ago(24 * 3) }] } };
-ok(quietVoices([A, Bn, X1], ans, { now }).map(x => x.name).join() === 'Ada Example', 'no post in 30+ days → Quiet; X voices are never labelled');
-ok(!quietVoices([A], ans, { now, kept: { [A.id]: now } }).length, 'Keep clears the label');
+ok(quietVoices([A, Bn, X1], ans, { now }).map(x => x.name).join() === 'Ada Example' && quietVoices([A], ans, { now })[0].ask, 'no post in 7+ days → Quiet (R85; Keep / Drop from 30); X voices are never labelled');
+ok(quietVoices([A], ans, { now, kept: { [A.id]: now } })[0].ask === false, 'Keep: still listed as quiet, no longer asked about');
 // ── layout + links ──
-const L = layoutPosts(P([A, Bn], { ada: [post('One', 1), post('Two', 3)], ben: [post('Old', 24 * 20)] }), { now });
+const L = layoutPosts(P([A, Bn], { ada: [post('One', 1), post('Two', 3)], ben: [post('Slow', 24 * 5)] }), { now });
 ok(L.top.length === 1 && L.latest.length === 1 && L.also.length === 1, 'Top now one per voice · Latest ≤7 d · Also moving keeps a slow voice visible');
+const L85 = layoutPosts(P([A, Bn, X1].map(v => ({ ...v, handles: { youtube: '@' + v.id } })), { [A.id]: [post('Old one', 24 * 182)], [Bn.id]: [post('Eleven days', 24 * 11)], [X1.id]: [post('This morning', 3)] }), { now }), shown85 = [...L85.top, ...L85.latest, ...L85.also].map(p => p.title);
+ok(shown85.join() === 'This morning', `R85: 182-day and 11-day posts are nowhere on the page (${shown85})`);
+const q85 = quietVoices([A, Bn], { ada: { ok: true, posts: [{ published: ago(24 * 182) }] }, ben: { ok: true, stale: true, posts: [{ published: ago(24 * 11) }] } }, { now });
+ok(q85.map(q => `${q.name}:${q.days}:${q.cached}:${q.ask}`).join() === 'Ben Sample:11:true:false,Ada Example:182:false:true', `R85: both are Quiet voices (${JSON.stringify(q85)})`);
 ok(profileUrl('linkedin', 'company/example') === 'https://www.linkedin.com/company/example' && profileUrl('x', '@cy') === 'https://x.com/cy' && profileUrl('youtube', '@ada') === 'https://www.youtube.com/@ada', 'profile links');
 // ── YouTube Atom feed: the documented shape ──
 const ID = 'UC' + 'a'.repeat(22);

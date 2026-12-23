@@ -183,7 +183,7 @@ function subjectNamesRaw(title) {
   return out;
 }
 // R67 (c): an identical quoted phrase of ≥4 words in both titles is one event ("Get your a** up here").
-const NOT_A_NAME = /\b(white house|new york|new jersey|united states|united kingdom|wall street|prime minister|middle east|south korea|north korea|los angeles|san francisco|trump|biden|vance|musk|putin|christmas|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/;
+export const NOT_A_NAME = /\b(white house|new york|new jersey|united states|united kingdom|wall street|prime minister|middle east|south korea|north korea|los angeles|san francisco|trump|biden|vance|musk|putin|christmas|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/;
 const RELATION_WORDS = new Set(['model', 'child'].map(stem));
 const quotesOf = t => memo('q', t, quotesRaw);
 function quotesRaw(title) {

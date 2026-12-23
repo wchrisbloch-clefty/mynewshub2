@@ -8,6 +8,7 @@
 //   down    — a transport error (non-"empty" reason) or an HTTP ≥400 with nothing to show.
 export function sourceStatus({ okFresh, stale, skipped, reason, status } = {}) {
   if (okFresh) return 'ok';
+  if (reason === 'dead-feed') return reason; // R87: it answers, but only with items older than 30 days
   if (stale) return 'stale';
   if (skipped) return 'skipped';
   // R60: a publisher with NO public feed whose fallback failed is LIMITED (shown in the Sources page detail

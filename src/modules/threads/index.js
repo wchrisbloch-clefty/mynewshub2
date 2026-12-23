@@ -12,6 +12,7 @@ export const THREAD_TOPICS = [
   { id: 'chip-export', label: 'Chip export controls', q: 'chip',
     all: [/\b(chips?|semiconductors?|chipmakers?|nvidia)\b/i],
     any: [/\bexports?\b|\bcontrols?\b|\bcrackdown\b|\brestrict\w*|\bcurbs?\b|\brules?\b|\blimit\w*|\bbill\b|\bcongress\b|\bhouse\b|\bsenate\b|\bban\w*/i] },
+  { id: 'red-cross-hq', label: 'Red Cross HQ sale', q: 'red cross', all: [/\bred cross\b/i], any: [/\bheadquarters\b|\bHQ\b/i] }, // R83
 ];
 export function threadOf(title) {
   const t = String(title || '');

@@ -70,11 +70,14 @@ export function newsFor(post, arts, { now = Date.now(), hours = 72 } = {}) {
 }
 // Page anatomy — Top now: one post per voice, news-linked first, ≤48 h; Latest: the rest ≤7 days;
 // Also moving: each remaining voice's newest older post, so a slow voice is still visible.
-export function layoutPosts(posts, { now = Date.now(), topN = 5 } = {}) {
-  const age = p => (now - new Date(p.pubDate)) / H; const used = new Set(), who = new Set(); const top = [];
+// R85: nothing older than 7 days is on the page as a post. A voice silent for longer sits in "Quiet voices".
+// Also moving = voices that were not in the last 3 days, but were this week: their newest post, once each.
+export const POST_MAX_H = 168, SLOW_H = 72;
+export function layoutPosts(all, { now = Date.now(), topN = 5 } = {}) {
+  const age = p => (now - new Date(p.pubDate)) / H; const used = new Set(), who = new Set(); const top = [], posts = all.filter(p => age(p) <= POST_MAX_H), active = new Set(posts.filter(p => age(p) <= SLOW_H).map(p => p.voiceId));
   const fresh = posts.filter(p => age(p) <= 48).sort((a, b) => ((b.news ? b.news.outlets : 0) - (a.news ? a.news.outlets : 0)) || new Date(b.pubDate) - new Date(a.pubDate));
   for (const p of fresh) { if (top.length >= topN) break; if (who.has(p.voiceId)) continue; who.add(p.voiceId); used.add(p.id); top.push(p); }
-  const latest = posts.filter(p => !used.has(p.id) && age(p) <= 168); latest.forEach(p => { who.add(p.voiceId); used.add(p.id); });
+  const latest = posts.filter(p => !used.has(p.id) && active.has(p.voiceId)); latest.forEach(p => { who.add(p.voiceId); used.add(p.id); });
   const also = []; for (const p of posts) { if (used.has(p.id) || who.has(p.voiceId)) continue; who.add(p.voiceId); also.push(p); }
   return { top, latest, also };
 }

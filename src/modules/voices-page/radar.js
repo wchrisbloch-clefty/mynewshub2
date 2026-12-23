@@ -73,14 +73,15 @@ export function suggestVoices(arts, { voices = [], dismissed = [], now = Date.no
   return { suggested: out.sort((a, b) => b.stories - a.stories || b.outlets - a.outlets).slice(0, max), excludedOfficeHolders };
 }
 
-// 3. Quiet voices — only where the last post date is KNOWN (YouTube). kept = { voiceId: when CB said Keep }.
-export function quietVoices(voices, answers, { now = Date.now(), days = 30, kept = {} } = {}) {
+// 3. Quiet voices — only where the last post date is KNOWN (YouTube). R85: every voice whose newest post is older
+// than 7 days; `ask` (Keep / Drop) only after 30. kept = { voiceId: when CB said Keep }. A cached copy says so.
+export function quietVoices(voices, answers, { now = Date.now(), days = 7, askDays = 30, kept = {} } = {}) {
   const out = [];
   for (const v of voices || []) {
     if (!isConfirmed(v) || !v.handles.youtube) continue;
-    const a = (answers || {})[ytKey(v.handles.youtube)]; if (!a || !a.ok || a.stale || !(a.posts || []).length) continue;
+    const a = (answers || {})[ytKey(v.handles.youtube)]; if (!a || !a.ok || !(a.posts || []).length) continue;
     const last = Math.max(...a.posts.map(p => Date.parse(p.published)));
-    if (now - last >= days * DAY && !(now - (kept[v.id] || 0) < days * DAY)) out.push({ id: v.id, name: v.name, days: Math.floor((now - last) / DAY) });
+    if (now - last > days * DAY) out.push({ id: v.id, name: v.name, category: v.category, days: Math.floor((now - last) / DAY), cached: !!a.stale, ask: !a.stale && now - last >= askDays * DAY && !(now - (kept[v.id] || 0) < askDays * DAY) });
   }
-  return out;
+  return out.sort((a, b) => a.days - b.days);
 }

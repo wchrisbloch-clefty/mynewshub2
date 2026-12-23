@@ -46,6 +46,11 @@ import { sourceStatus, unavailableCount, noteSourceLoad } from './modules/source
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 // AV.2 B6: CoveragePips retired (plain "N sources" text — ≤2 chip styles)
 import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/wx.js'; // AL1/AN1: one weather fetch + header-band glyph
+// R83: page footers + AI text layouts, out of the first bundle (never on screen at startup)
+const footers = () => import('./modules/page-footer/index.jsx');
+const rested = new Promise(r => setTimeout(r, 5000)); // the footers sit at the end of the page: they mount after startup, not in the middle of it
+const later = (name, wait) => { const L = lazy(() => Promise.resolve(wait).then(footers).then(m => ({ default: m[name] }))); return p => <Suspense fallback={null}><L {...p}/></Suspense>; };
+const SocialFollows = later('SocialFollows', rested), SourceFooter = later('SourceFooter', rested), TakeawaysContent = later('TakeawaysContent'), ExplainContent = later('ExplainContent');
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
 // R4 bundle: ShareControl is only handed to the (lazy) Podcasts page — load it lazily too
 const ShareControl = lazy(() => import('./modules/share').then(m => ({ default: m.ShareControl })));
@@ -99,6 +104,7 @@ import { dropBadScript } from './modules/title-script/index.js'; // R12
 const turn = f => yieldToBrowser(f).then(afterTap); // R76: feed loading lets a tap be answered first
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { mergeSameEventGen, topicKeyOf, collapseRendered, readableVia } from './modules/top-stories/event.js';
+import { joinEntriesGen, needsSettle, settle } from './modules/top-stories/entries.js'; // R83
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { buildThreadsGen } from './modules/threads/index.js'; // R57
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
@@ -110,7 +116,7 @@ import { hook } from './modules/today/hook.js';
 import { isEvergreen, subjectName } from './modules/evergreen/index.js'; // R41
 import { importanceScore, whyItMatters as impWhyRaw, formatOf, pickHeroGen, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
-const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, outlets: storyBreadth(a).n } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
+const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, merged: a._merged, outlets: storyBreadth(a).n } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
@@ -974,7 +980,7 @@ async function fetchFeedsBatched(feeds, section, onLate = null) {
   if (!await ensureFeedFetch()) return new Map();
   // B7: hnrss runs in its own 1.5s-capped batch; on a miss Hacker News comes from the Firebase API.
   const fetchJson = u => fetchWithTimeout(u, 1500).then(r => (r && r.ok ? r.json() : null)).catch(() => null);
-  return _ff.loadFeeds(feeds, { doFetch: _doFetch, batch: _batch, gnews: _ff.gnewsFallback, section, onLate, hnFallback: () => _ff.hnFirebaseItems(fetchJson) });
+  return _ff.loadCategory(feeds, { doFetch: _doFetch, batch: _batch, gnews: _ff.gnewsFallback, section, onLate, hnFallback: () => _ff.hnFirebaseItems(fetchJson) });
 }
 
 // ─── FORMATTERS ───────────────────────────────────────────────────────────────
@@ -1188,22 +1194,6 @@ function favoriteInList(game, list, leagueKey) {
 }
 
 // ─── SOCIAL HELPERS ───────────────────────────────────────────────────────────
-function socialUrl(platform, handle) {
-  const h = handle.replace(/^@/,'');
-  switch(platform) {
-    case 'twitter':   return `https://twitter.com/${h}`;
-    case 'linkedin':  return `https://www.linkedin.com/search/results/all/?keywords=${encodeURIComponent(h)}`;
-    case 'instagram': return `https://www.instagram.com/${h.toLowerCase()}`;
-    case 'youtube':   return `https://www.youtube.com/@${h}`;
-    default:          return '#';
-  }
-}
-const SOCIAL_META = {
-  twitter:   {label:'X / Twitter', color:'var(--black)', bg:'var(--wash-cool)', icon:'𝕏'},
-  linkedin:  {label:'LinkedIn',    color:'var(--brand-linkedin)', bg:'var(--wash-cool)', icon:'in'},
-  instagram: {label:'Instagram',   color:'var(--brand-instagram)', bg:'var(--wash-pink)', icon:'IG'},
-  youtube:   {label:'YouTube',     color:'var(--text2)', bg:'var(--surface2)',    icon:'▶'},
-};
 
 // ─── CUSTOM HOOKS (Yahoo-style mobile interactions) ──────────────────────────
 
@@ -1421,58 +1411,7 @@ function teamScanKeyword(name, league) {
 }
 
 
-function TakeawaysContent({text}) {
-  if (!text) return null;
-  const lines = text.split('\n').filter(l=>l.trim());
-  return (
-    <div className="takeaways-list">
-      {lines.map((line,i) => {
-        const m = line.match(/\*\*(\d+)\.\s*([^*]+)\*\*\s*[—–-]\s*(.*)/);
-        if (m) return (
-          <div key={i} className="takeaway-item">
-            <span className="takeaway-num">{m[1]}</span>
-            <div><span className="takeaway-head">{m[2].trim()}</span><span className="takeaway-body"> — {m[3].trim()}</span></div>
-          </div>
-        );
-        return <div key={i} className="takeaway-item"><div style={{fontSize:'var(--fs-meta)',color:'var(--text2)',lineHeight:1.55}}>{line.replace(/\*\*/g,'')}</div></div>;
-      })}
-    </div>
-  );
-}
-
 // ─── SOURCE URL MAP ───────────────────────────────────────────────────────────
-const SOURCE_URLS = {
-  'BBC News':'https://www.bbc.com/news','Reuters Top News':'https://www.reuters.com',
-  'CNBC Top News':'https://www.cnbc.com','Fox News':'https://www.foxnews.com',
-  'NY Post':'https://nypost.com','The Hill':'https://thehill.com',
-  'TechCrunch':'https://techcrunch.com','Washington Times':'https://www.washingtontimes.com',
-  'The Guardian US':'https://www.theguardian.com/us','Axios':'https://www.axios.com',
-  'Bloomberg':'https://www.bloomberg.com/markets',
-  'Breitbart':'https://www.breitbart.com','KHOU Houston':'https://www.khou.com',
-  'Click2Houston':'https://www.click2houston.com','Chron.com':'https://www.chron.com',
-  'ESPN NFL':'https://www.espn.com/nfl','ESPN NBA':'https://www.espn.com/nba',
-  'ESPN MLB':'https://www.espn.com/mlb','ESPN CFB':'https://www.espn.com/college-football',
-  'ESPN CBB':'https://www.espn.com/mens-college-basketball',
-  'CBS Sports NFL':'https://www.cbssports.com/nfl','CBS Sports NBA':'https://www.cbssports.com/nba',
-  'CBS Sports MLB':'https://www.cbssports.com/mlb','CBS Sports CFB':'https://www.cbssports.com/college-football',
-  'CBS Sports CBB':'https://www.cbssports.com/college-basketball',
-  'Pro Football Talk':'https://profootballtalk.nbcsports.com','Bleacher Report':'https://bleacherreport.com',
-  'The Ringer':'https://www.theringer.com','Athlon Sports':'https://athlonsports.com',
-  '247Sports':'https://247sports.com','Kentucky Sports Radio':'https://kentuckysportsradio.com',
-  'On3 Recruiting':'https://www.on3.com','The Spun':'https://thespun.com',
-  'Reuters Business':'https://www.reuters.com/business','CNBC Energy':'https://www.cnbc.com/energy',
-  'Oilprice.com':'https://oilprice.com','Utility Dive':'https://www.utilitydive.com',
-  'Data Center Dynamics':'https://www.datacenterdynamics.com','Power Magazine':'https://www.powermag.com',
-  'Rigzone':'https://www.rigzone.com','MIT Tech Review':'https://www.technologyreview.com',
-  'AI News':'https://artificialintelligence-news.com','Canary Media':'https://www.canarymedia.com',
-  'The Guardian Business':'https://www.theguardian.com/business','CNBC Tech':'https://www.cnbc.com/technology',
-  'MarketWatch':'https://www.marketwatch.com','Yahoo Finance':'https://finance.yahoo.com',
-  'Kiplinger':'https://www.kiplinger.com','Motley Fool':'https://www.fool.com',
-  'Investopedia':'https://www.investopedia.com','BiggerPockets':'https://www.biggerpockets.com',
-  'CNBC Finance':'https://www.cnbc.com','The Babylon Bee':'https://babylonbee.com',
-  'The Onion':'https://www.theonion.com',
-};
-
 // ─── PAYWALL DETECTOR ────────────────────────────────────────────────────────
 function isPaywalled(link) {
   if (!link) return false;
@@ -1558,7 +1497,6 @@ async function enrichImage(link) {
 
 // ─── TRENDING TOPICS — derived from loaded article titles ────────────────────
 // TREND_STOP, clusterStories, hotClusterTopics, heatScore now live in ./modules/clustering
-const getTrendingTopics = (arts, limit) => drain(trendingTopicsGen(arts, limit));
 function* trendingTopicsGen(arts, limit = 10) { // R76: sliced at startup (it ran inside every App render that brought stories)
   const counts = {}; let n = 0;
   for (const a of Object.values(arts).flat()) {
@@ -1907,36 +1845,6 @@ function ActiveScoresBar({ onGoToSports, favTeams }) {
 }
 
 // ─── EXPLAIN CONTENT ─────────────────────────────────────────────────────────
-function ExplainContent({ text }) {
-  if (!text) return null;
-  const lines = text.split('\n').filter(l => l.trim());
-  const sections = [];
-  let cur = null;
-  for (const line of lines) {
-    const m = line.match(/^\*\*([^*]+)\*\*\s*[—–-]?\s*(.*)/);
-    if (m) {
-      if (cur) sections.push(cur);
-      cur = { head: m[1].trim(), body: m[2].trim() };
-    } else if (cur) {
-      cur.body += (cur.body ? ' ' : '') + line;
-    } else {
-      sections.push({ head: null, body: line });
-    }
-  }
-  if (cur) sections.push(cur);
-  return (
-    <>
-      {sections.map((s, i) => (
-        <div key={i} className="fc-explain-section">
-          {s.head && <div className="fc-explain-head">{s.head}</div>}
-          <div className="fc-explain-body">{s.body}</div>
-        </div>
-      ))}
-    </>
-  );
-}
-
-
 // ─── TODAY ITEM ───────────────────────────────────────────────────────────────
 
 
@@ -2360,72 +2268,7 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
 }
 
 // ─── SOCIAL FOLLOWS ───────────────────────────────────────────────────────────
-function SocialFollows({cat, social}) {
-  const catSocial = social[cat];
-  if (!catSocial) return null;
-  const platforms = Object.keys(catSocial).filter(p=>catSocial[p]&&catSocial[p].length>0);
-  if (!platforms.length) return null;
-  return (
-    <div className="social-block">
-      <div className="social-block-head">
-        <span className="social-block-title">Social Follows</span>
-        <span className="social-block-sub">Tap to open</span>
-      </div>
-      <div className="social-platforms">
-        {platforms.map(p=>{
-          const meta=SOCIAL_META[p];
-          const handles=catSocial[p];
-          return (
-            <div key={p} className="social-plat">
-              <div className="social-plat-head">
-                <div className="social-plat-icon" style={{background:meta.color}}>{meta.icon}</div>
-                <span className="social-plat-label">{meta.label}</span>
-                <span className="social-plat-count">{handles.length}</span>
-              </div>
-              <div className="social-handles">
-                {/* W1: no inline brand colour on the handle text — the brand colour is
-                    kept on the ICON badge only (.social-plat-icon). The handle pill uses
-                    --text2 on --surface with the chip border, readable in dark + light. */}
-                {handles.map((h,i)=>(
-                  <a key={i} className="social-handle" href={socialUrl(p,h)} target="_blank" rel="noreferrer">{h}</a>
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 // ─── SOURCE FOOTER ────────────────────────────────────────────────────────────
-function SourceFooter({cat, feeds, arts}) {
-  let sources = [];
-  if (!cat) {
-    const seen=new Set();
-    Object.values(feeds).flat().forEach(f=>{if(f.on&&!seen.has(f.name)&&SOURCE_URLS[f.name]){seen.add(f.name);sources.push(f);}});
-    const counts={}; Object.values(arts).flat().forEach(a=>{counts[a.source]=(counts[a.source]||0)+1;});
-    sources.sort((a,b)=>(counts[b.name]||0)-(counts[a.name]||0)); sources=sources.slice(0,20);
-  } else {
-    const counts={}; (arts[cat]||[]).forEach(a=>{counts[a.source]=(counts[a.source]||0)+1;});
-    sources=(feeds[cat]||[]).filter(f=>f.on&&SOURCE_URLS[f.name]).sort((a,b)=>(counts[b.name]||0)-(counts[a.name]||0));
-  }
-  if (!sources.length) return null;
-  return (
-    <div className="src-footer">
-      <div className="src-footer-label">Sources</div>
-      <div className="src-footer-links">
-        {sources.map((f,i)=>(
-          <span key={f.name} style={{display:'inline-flex',alignItems:'center'}}>
-            <a className="src-footer-link" href={SOURCE_URLS[f.name]} target="_blank" rel="noreferrer">{f.name}</a>
-            {i<sources.length-1&&<span className="src-footer-sep">·</span>}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 // ─── CUSTOMIZE PANEL ──────────────────────────────────────────────────────────
 // I2: CAT_LABELS and PLAT_LABELS moved into src/modules/customize (their only consumer).
 
@@ -2861,17 +2704,7 @@ function PriorityNav({ tab, onPick, labels, classes }) {
     document.addEventListener('keydown', onKey);
     window.addEventListener('scroll', reposition, true);
     window.addEventListener('resize', reposition);
-    // AQ1 debug: snapshot the menu geometry/visibility once painted — proves whether it is on screen.
-    const raf = requestAnimationFrame(() => {
-      const m = menuRef.current; if (!m) return;
-      try {
-        const r = m.getBoundingClientRect(); const cs = getComputedStyle(m);
-        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-        const at = document.elementFromPoint(cx, cy);
-        recordMoreTrace({ type: 'open-geom', rect: { top: Math.round(r.top), bottom: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }, visibility: cs.visibility, opacity: cs.opacity, zIndex: cs.zIndex, atCenter: at ? (at.className || at.tagName).toString().slice(0, 30) : null, centerInsideMenu: at ? m.contains(at) : false, inViewport: r.top >= 0 && r.bottom <= window.innerHeight + 1 && r.left >= 0 && r.right <= window.innerWidth + 1 });
-      } catch {}
-    });
-    return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey); window.removeEventListener('scroll', reposition, true); window.removeEventListener('resize', reposition); cancelAnimationFrame(raf); };
+    return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey); window.removeEventListener('scroll', reposition, true); window.removeEventListener('resize', reposition); };
   }, [menuOpen]);
 
   const visible = NAV_PRIMARY.slice(0, visibleCount);
@@ -3829,7 +3662,7 @@ function FeedPage({ cat, ctx }) {
       yield; const last = prepRef.current;
       if (last && last.cat === cat && sameRows(last.raw, raw)) return last;
       const items = yield* clusterStoriesGen(raw);
-      phase('hero'); let n = 0; for (const a of items) { if (++n % 8 === 0) yield; warmStory(a); }
+      phase('hero'); let n = 0; for (const a of items) { if (++n % 3 === 0) yield; warmStory(a); }
       return (prepRef.current = { cat, raw, items });
     }, [isMergedBiz, bizFilter, sortedGen, cat, showAlt], { label: `page-list:${cat}`, resetKey: cat, now: prev => cat !== 'general' || !!(search || activeKw || activeSrc) || poolSize(arts) <= (prev ? 250 : SYNC_POOL), pending: PREP_PENDING, pause: keep.pause });
     const items = prep.items;
@@ -4081,7 +3914,8 @@ function FeedPage({ cat, ctx }) {
         // every cluster scores importance on its REAL members. Before, members were grouped by exact
         // title key, so a story carried under 7 different headlines scored as 7 one-outlet stories
         // (every booth importance row read `breadth:11, outlets:1`).
-        const toMember = a => ({ source: a.source, pubDate: a.pubDate, cat: a.cat, title: a.title, link: a.link, _opinion: excludeFromBreadth(a), _stale: a._stale || undefined });
+        const orig = new WeakMap(), heroMems = [], hero0 = picks[0]; // R83: member → its article
+        const toMember = a => { const m = { source: a.source, pubDate: a.pubDate, cat: a.cat, title: a.title, link: a.link, _opinion: excludeFromBreadth(a), _stale: a._stale || undefined }; orig.set(m, a); return m; };
         const membersByKey = new Map();
         for (const k of expandMembers(catLead || {}).map(m => m && m.title ? storyKey(m) : null)) if (k) used.add(k);
         if (catLead && catLead._gallery) used.add(storyKey(catLead._gallery)); // R79: it is a related link under the lead
@@ -4111,7 +3945,7 @@ function FeedPage({ cat, ctx }) {
           const mems = expandMembers(c);
           const memKeys = mems.map(storyKey);
           // one story, one place: any member the hero already holds drops the whole cluster.
-          if (memKeys.some(k => used.has(k))) continue;
+          if (memKeys.some(k => used.has(k))) { const u = [...new Set(memKeys)]; if (u.filter(k => used.has(k)).length >= u.length * 0.6) for (const m of mems) heroMems.push(toMember(m)); continue; } // R83: mostly the hero's own headlines → its outlets count for the hero
           // the cluster's lead: the highest-tier NON-alt, non-promo member (AF2.3: alt never leads).
           const a = [c, ...mems].find(m => m && !isPromoItem(m) && !isAltSource(m.source));
           if (!a) continue;
@@ -4152,11 +3986,29 @@ function FeedPage({ cat, ctx }) {
           mergedEvents.push({ lead: lead.title, entity: (g.links[0] || {}).entity || null, topicKey: topicKeyOf(lead.title) || null, links: g.links.map(l => ({ ...l, via: readableVia(l.via) })), memberTitles: rows.map(r => r.title), members: mems.length, families: clusterBreadth(mems, { category: lead.cat, repTitle: lead.title }).n }); // R22: the ONE breadth function // R7
           for (const r of rows.slice(1)) gone.add(r);
         }
+        // R83: entries about ONE event that two LEAD headlines could not show (the hero included) become one entry
+        // here, before slots are given out; its best NEWS headline leads. (top-stories/entries.js)
+        { const es = pool.filter(p => !gone.has(p)).sort((x, y) => y.importance - x.importance);
+          if (hero0) es.unshift({ hero: 1, key: storyKey(hero0), title: hero0.title, cat: hero0.cat, importance: 0, _members: [...expandMembers(hero0).map(toMember), ...heroMems] });
+          const all = es.map(e => ({ title: e.title, cat: e.cat, members: e._members }));
+          for (const g of yield* joinEntriesGen(all)) {
+            yield; if (!needsSettle(g.idx.map(i => all[i])) && !(es[g.idx[0]].hero && heroMems.length)) continue;
+            const xs = g.idx.map(i => es[i]), x = xs[0], many = xs.length > 1, { members, lead, passed, hard } = settle(g.idx.map(i => all[i]));
+            if (!many && !lead && !(x.hero && heroMems.length)) continue;
+            yield; const was = x.hero ? hero0 : byKey.get(x.key), a = lead ? orig.get(lead) : was;
+            const art = { ...was, ...a, cat: a.cat || was.cat, img: [a, was, ...xs.map(e => byKey.get(e.key)), ...members.map(m => orig.get(m))].map(m => m && m.img).find(hasUsableImage), _clusterMembers: members.map(m => orig.get(m) || m), _dups: undefined, _merged: many || was._merged };
+            const imp = importanceScore({ title: art.title, desc: art.desc, cat: art.cat, pubDate: art.pubDate, _clusterMembers: members, _hard: hard }, impCtx), k = storyKey(art), n = familySet(members).size || 1;
+            const score = Math.max(imp.score, ...xs.map(e => e.importance)); impByKey.set(k, { score, parts: imp.parts }); membersByKey.set(k, members); byKey.set(k, art);
+            for (const e of xs) if (e !== x) gone.add(e);
+            if (x.hero) { picks[0] = { ...art, _heroWhy: `${imp.parts.outlets} outlets covering · ${(was._heroWhy || "top importance").replace(/^\d+ outlets covering · /, "")}`, _heroSkipped: [...passed, ...(was._heroSkipped || [])] }; for (const m of members) used.add(storyKey(m)); }
+            else Object.assign(x, { key: k, title: art.title, cat: art.cat, source: art.source, importance: score, _impParts: imp.parts, _members: members, clusterSize: n });
+            if (many) mergedEvents.push({ lead: art.title, entity: null, topicKey: topicKeyOf(art.title) || null, links: g.via.map((via, i) => ({ a: x.title.slice(0, 90), b: xs[i + 1].title.slice(0, 90), entity: null, via })), memberTitles: all.filter((_, i) => g.idx.includes(i)).map(e => e.title), members: members.length, families: imp.parts.outlets, familiesSum: xs.reduce((t, e) => t + familySet(e._members).size, 0) });
+          } }
         phase('sort'); yield; if (gone.size) pool.splice(0, pool.length, ...pool.filter(p => !gone.has(p)));
-        const leadNonGen = catLead && (catLead.cat || 'general') !== 'general' ? 1 : 0;
+        const lead1 = picks[0] || catLead, leadNonGen = lead1 && (lead1.cat || 'general') !== 'general' ? 1 : 0;
         // AA4.5: seed the ≤2/publisher cap with the hero's publisher so lead + rows ≤ 2 per source.
-        const seedSources = catLead && catLead.source ? [catLead.source] : [];
-        for (const k of rankHomeTop(pool, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, seedTitles: catLead && catLead.title ? [catLead.title] : [], rankV2, omitted: omittedTop })) {
+        const seedSources = lead1 && lead1.source ? [lead1.source] : [];
+        for (const k of rankHomeTop(pool, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, seedTitles: lead1 && lead1.title ? [lead1.title] : [], rankV2, omitted: omittedTop })) {
           const it = byKey.get(k);
           if (it && !used.has(k)) { picks.push({ ...it, cat: it.cat || 'general' }); used.add(k); }
         }
@@ -4188,7 +4040,7 @@ function FeedPage({ cat, ctx }) {
       const catImpCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
       const withImp = a => { const k = storyKey(a); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
       const lead = withImp(catLead);
-      const seen = new Set([storyKey(catLead)]); if (catLead._gallery) seen.add(storyKey(catLead._gallery));
+      const seen = new Set([catLead, ...expandMembers(catLead)].map(storyKey)); if (catLead._gallery) seen.add(storyKey(catLead._gallery));
       const ranked = [];
       for (const a of feedItems.slice(0, 20)) { const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); if (!leadVerdict(a).ok) continue; ranked.push(withImp(a)); } // J1c: lane rule
       ranked.sort((x, y) => (y.importance || 0) - (x.importance || 0));
@@ -5140,8 +4992,9 @@ export default function App() {
     return Object.values(feeds || {}).some(list =>
       (list || []).some(f => f.on && (f.name || '').trim().toLowerCase() === n));
   }, [feeds]);
-  const followSource = useCallback((name, url = '') => {
+  const followSource = useCallback(async (name, url = '') => {
     if (!name) return;
+    if (!url) url = await footers().then(m => m.SOURCE_URLS[name] || '', () => '');
     const n = name.trim().toLowerCase();
     setFeeds(prev => {
       const next = JSON.parse(JSON.stringify(prev || {}));
@@ -5154,7 +5007,7 @@ export default function App() {
       if (!found) {
         const cat = tab || 'general';
         if (!next[cat]) next[cat] = [];
-        next[cat].push({ name, url: url || SOURCE_URLS[name] || '', on: true, tier: 'reported' });
+        next[cat].push({ name, url, on: true, tier: 'reported' });
       }
       sv('feeds', next);
       return next;
@@ -6326,7 +6179,8 @@ export default function App() {
   }, [clicks, readLinks, arts]);
 
   const NEWS_CATS = ['general','sports','business','bloom','tech','popculture','comedy','health'];
-  const homeTrendingTopics = useSliced(() => trendingTopicsGen(arts), [arts], { label: 'topic-chips', initial: NO_ROWS });
+  const [homeTrendingTopics, setChips] = useState(NO_ROWS); // R88: from Trending's rows and the names in the news (lazy)
+  useEffect(() => { let off = 0; const id = setTimeout(() => import('./modules/search-chips/index.js').then(m => { off = off || m.feedChips(arts, setChips); }).catch(() => {}), 1200); return () => { clearTimeout(id); off ? off() : (off = 1); }; }, [arts]);
 
   // ─── FEED PAGE ─────────────────────────────────────────────────────────
   // ─── SPORTS PAGE (v23) — Yahoo Sports rebuild ──────────────────────────
@@ -6790,7 +6644,7 @@ export default function App() {
               {tab==='sources'&&(
                 <Suspense fallback={<SourcesSkeleton/>}>
                   <SourcesPage arts={arts} feeds={feeds} openCustomize={openCustomize}
-                    handleTabChange={handleTabChange} CATS={CATS} SOURCE_URLS={SOURCE_URLS} IconGear={IconGear}/>
+                    handleTabChange={handleTabChange} CATS={CATS} IconGear={IconGear}/>
                 </Suspense>
               )}
               {tab==='saved'&&<SavedPage/>}
@@ -6853,7 +6707,7 @@ export default function App() {
           onResolveVoice={resolveVoiceFlow} seedQueue={seedQueue} onAcceptSeed={resolveVoiceFlow} onSkipSeed={skipSeed} onFindVoices={findVoices} onImportAether={importAetherVoices} onSetVoices={(list)=>{setVoices(list||[]);try{sv('voices',list||[]);}catch{}}}
           onTestVoices={testVoices} voicesTest={voicesTest} searchKeyPresent={false}
           CATS={CATS} INDICES={INDICES} DEFAULT_WEATHER_CITIES={DEFAULT_WEATHER_CITIES} DEFAULT_SOCIAL={DEFAULT_SOCIAL}
-          BRIEFING_PRIORITY_SOURCES={BRIEFING_PRIORITY_SOURCES} SOCIAL_META={SOCIAL_META}
+          BRIEFING_PRIORITY_SOURCES={BRIEFING_PRIORITY_SOURCES}
           onClose={()=>setShowPanel(false)} onSave={handleCustomizeSave}/></Suspense>}
         {/* E2: Voices add+confirm discovery modal (lazy). */}
         {voiceResolve && <Suspense fallback={null}><ResolveModal voice={voiceResolve.voice} state={voiceResolve} onAccept={acceptCandidate} onClose={()=>setVoiceResolve(null)}/></Suspense>}

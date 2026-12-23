@@ -25,12 +25,13 @@ export function TodayStrip({ input, cats, ready = true, onRead, onJumpNew }) {
     let dead = false;
     const id = setTimeout(() => import('./cards.js').then(m => runSliced(m.buildTodayCardsGen(ref.current), { label: 'today', cancelled: () => dead }).then(c => c && { c, rings: m.ringsOf(c) })).then(got => {
       if (dead || !got) return; LAST = got; setCards(got); const { c, rings: R } = got;
-      hook({ todayRings: R.length, ringLabels: R.map(x => ({ id: x.ids[0], label: x.label, n: x.n, hasGlyph: !!x.glyph })), stripHidden: R.length ? null : 'no-cards', cardsBuilt: c.length, voicesCardIncluded: c.some(x => x.kind === 'voice') });
+      hook({ stripHidden: R.length ? null : 'no-cards', cardsBuilt: c.length, voicesCardIncluded: c.some(x => x.kind === 'voice') });
     }).catch(() => { if (!dead) setCards(g => g || { c: [], rings: [] }); }), LAST ? 1200 : 0); // the first build is not debounced
     return () => { dead = true; clearTimeout(id); };
   }, [input.arts, input.breaking, input.since, voices, open < 0, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const markSeen = (id) => setSeen(s => { if (s.includes(id)) return s; const k = [...s, id]; try { localStorage.setItem(KEY, JSON.stringify({ d: day(), k })); } catch { /* private mode */ } return k; });
   const rings = cards ? cards.rings : [];
+  useEffect(() => { hook({ todayRings: rings.length, ringLabels: rings.map(x => ({ id: x.ids[0], glyph: x.glyph, label: x.label, n: x.count || x.n, hasGlyph: !!x.glyph })) }); }, [cards]); // R86: from the rings that are drawn
   if (cards && !rings.length) return null;
   return (
     <section className="today-strip" aria-label="Today" data-no-swipe data-rings={rings.length}>

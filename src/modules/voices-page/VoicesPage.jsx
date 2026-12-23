@@ -63,7 +63,7 @@ export function VoicesPage({ voices, artsByCat, seeds = [], isTracked, onTrack, 
   const { people, orgs } = useMemo(() => splitNeeds([...pend, ...seeds.filter(v => !pid.has(v.id) && !have.has(v.id))].filter(v => inChip(v.category, chip)), ok), [voices, seeds, chip]); // eslint-disable-line react-hooks/exhaustive-deps
   const needNames = people.map(v => v.name).join('|'), orgNames = orgs.map(v => v.name).join('|');
   useEffect(() => { rendered(count, r, needNames ? needNames.split('|') : [], orgNames ? orgNames.split('|') : []); }, [count, r, needNames, orgNames]);
-  const blind = r.blind.map(p => PL[p].l);
+  const blind = r.blind.map(p => PL[p].l), quiet = r.quiet.filter(q => inChip(q.category, chip) && (!plat || plat === 'youtube')); // R85
   return (
     <div className="page voices-page">
       <header className="vp-head"><h1>Voices</h1>{count > 0 && <ListenButton target="module:voices"/>}</header>
@@ -96,7 +96,7 @@ export function VoicesPage({ voices, artsByCat, seeds = [], isTracked, onTrack, 
             <div className="vp-acts"><button type="button" className="vp-btn" onClick={() => { setAsked(a => [...a, x.name]); onResolve({ name: x.name, type: 'person', category: x.category }); }}>Add as voice</button><button type="button" className="vp-btn" onClick={() => dismiss(x.name)}>Not interested</button></div></div>))}
         {!r.suggested.length && <p className="vp-note">Nobody new has been quoted often enough yet.</p>}
       </Sec>
-      {r.quiet.length > 0 && <Sec title="Quiet voices" note="No YouTube post in 30 days or more. X, LinkedIn and Instagram cannot be measured.">{r.quiet.map(q => <div key={q.id} className="vp-voice"><div className="vp-voice-main"><b>{q.name}</b><span className="vp-chip">Quiet</span><span>{q.days} days</span></div><div className="vp-acts"><button type="button" className="vp-btn" onClick={() => keepQuiet(q.id)}>Keep</button><button type="button" className="vp-btn" onClick={() => onRemove(q.id)}>Drop</button></div></div>)}</Sec>}
+      {quiet.length > 0 && <details className="vp-sec vp-quiet" data-vp="quiet"><summary className="section-label">Quiet voices ({quiet.length})</summary><p className="vp-note">No YouTube post in the last 7 days. X, LinkedIn and Instagram cannot be measured.</p>{quiet.map(q => <div key={q.id} className="vp-voice"><div className="vp-voice-main"><b>{q.name}</b><span>last post {q.days}d ago{q.cached ? ' (cached)' : ''}</span></div>{q.ask && <div className="vp-acts"><button type="button" className="vp-btn" onClick={() => keepQuiet(q.id)}>Keep</button><button type="button" className="vp-btn" onClick={() => onRemove(q.id)}>Drop</button></div>}</div>)}</details>}
       <button type="button" className="vp-btn vp-out" onClick={onRadar}>Sources you may be missing</button>
       {people.length > 0 && <Sec title={`Needs a handle: People (${people.length})`} data-vp="needs" note="Names only. They post nothing here until you confirm a handle."><Names list={people} n={NEEDS_N} render={v => <Voice key={v.id} v={v}><button type="button" className="vp-btn" onClick={() => onResolve(v)}>Find handle</button></Voice>}/></Sec>}
       {orgs.length > 0 && <Sec title={`Organizations and outlets (${orgs.length})`} data-vp="orgs" note="Not voices: these are sources."><Names list={orgs} n={NEEDS_N} render={v => <p key={v.id} className="vp-org">{v.name}</p>}/></Sec>}

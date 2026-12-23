@@ -9,6 +9,9 @@
 .vp-filter[aria-pressed="true"]{background:var(--text);border-color:var(--text);color:var(--bg);}
 .vp-sec{margin-top:24px;}
 .vp-sec h2{margin:0 0 4px;}
+.vp-quiet summary{min-height:44px;display:flex;align-items:center;cursor:pointer;}
+.vp-quiet summary::after{content:'\25BE';margin-left:6px;}
+.vp-quiet[open] summary::after{content:'\25B4';}
 .vp-row,.vp-voice{padding:12px 0;border-bottom:1px solid var(--border);}
 .vp-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:var(--fs-meta);color:var(--text3);}
 .vp-meta b,.vp-voice b{color:var(--text);}

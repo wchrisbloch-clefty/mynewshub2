@@ -10,6 +10,7 @@ import { ancientReport } from '../freshness-gate.js'; // R71
 import { listSpeakables } from '../listen/registry.js'; // R61
 import { PAGE_COVERAGE, MODULE_COVERAGE, NOT_APPLICABLE } from '../listen/coverage.js';
 import { imagesNoteOf, imageRejectsOf, paintedHero, heroKindOf } from './imageReport.js'; // R5, R13
+import './menuGeom.js'; // R86
 import { getArticleText, articleTextSessionSummary } from '../extractor';
 
 // AI2.2: 8 fixed sample URLs — one per major source family — for the "Test article text"
@@ -105,6 +106,7 @@ export function buildDeviceReport() {
       r.trendingRejected = W.trendingRejected || [];
       r.mobileHook = W.mobileHook || null; // R49
       r.voicesReport = W.voicesReport || null; // R48
+      r.searchChips = W.searchChips || null; // R88
       r.categoryTiming = W.categoryTiming || null; // R64
       // R68: startup work — ms per category / job in slices, the longest slice, the longest frame gap in the first 8 s
       // R76: startupPhases — which PART of each job the time went to, slowest first (the culprit has a name)
@@ -119,7 +121,7 @@ export function buildDeviceReport() {
     try {
       const s = (typeof window !== 'undefined' && window.__dbg && window.__dbg.sources) || null;
       r.sources = s;
-      if (s) { const hist = {}; let down = 0, stale = 0, ok = 0, quiet = 0; for (const cat of Object.keys(s)) for (const row of s[cat]) { if (row.status === 'ok') { ok++; continue; } if (row.status === 'stale') stale++; else if (row.status === 'down') down++; else if (row.status === 'quiet') quiet++; const key = String(row.reason || 'empty').replace(/\(.*/, ''); hist[key] = (hist[key] || 0) + 1; } r.sourcesSummary = { ok, stale, down, quiet, reasonHistogram: hist }; }
+      if (s) { const hist = {}; let down = 0, stale = 0, ok = 0, quiet = 0; for (const cat of Object.keys(s)) for (const row of s[cat]) { if (row.status === 'ok') { ok++; continue; } if (row.status === 'stale') stale++; else if (row.status === 'down') down++; else if (row.status === 'quiet') quiet++; const key = String(row.reason || 'empty').replace(/\(.*/, ''); hist[key] = (hist[key] || 0) + 1; } const all = Object.values(s).flat(), names = l => [...new Set(l.map(x => x.name))]; r.sourcesSummary = { ok, stale, down, quiet, 'dead-feed': names(all.filter(x => x.status === 'dead-feed')), networkSkipped: names(all.filter(x => x.primaryError === 'network-3-loads')), reasonHistogram: hist }; /* R87 */ }
       // V5b: session quiet-tracking — which sources were reachable-but-empty (quiet) vs errored (down)
       // across this session, with per-source counts (Watcher Guru's long quiet stretches are visible).
       r.quietSources = (typeof window !== 'undefined' && window.__dbg && window.__dbg.quietSources) || null;
