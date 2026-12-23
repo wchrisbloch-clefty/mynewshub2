@@ -3417,15 +3417,15 @@ function HoustonRow({ items, onRead, formatDate, phoneTop = false }) {
 }
 // R57: the "+N related" row under Top Stories — collapsed by default (one 44px button), expands to the
 // other angles of the thread. Text only.
-function ThreadRelated({ threads, onRead }) {
+function ThreadRelated({ threads, leads, onRead }) {
   const [open, setOpen] = useState(null);
-  const rows = threads ? [...threads.related.entries()].filter(([, v]) => v && v.length) : [];
+  const rows = threads ? [...threads.related.entries()].map(([k, v]) => [k, v, leads.find(a => storyKey(a) === k)]).filter(([, v, l]) => l && v && v.length) : []; // R91: a lead that is not on the screen gets no button
   if (!rows.length) return null;
   return (
     <div className="thread-related" data-threads={rows.length}>
-      {rows.map(([k, angles]) => (
+      {rows.map(([k, angles, lead]) => (
         <div key={k} className="thread-group">
-          <button type="button" className="thread-more" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>+{angles.length} related {angles.length === 1 ? 'angle' : 'angles'}</button>
+          <button type="button" className="thread-more" aria-expanded={open === k} aria-label={`${angles.length} more on: ${lead.title}`} onClick={() => setOpen(open === k ? null : k)}><span>+{angles.length} more on: </span><span className="thread-lead">{lead.title}</span></button>
           {open === k && <ul className="thread-list">{angles.map(a => (
             <li key={a.link || a.title}><button type="button" className="thread-row" onClick={() => onRead(a)}><span className="thread-title">{a.title}</span><span className="thread-src">{a.source}</span></button></li>))}</ul>}
         </div>
@@ -3461,7 +3461,7 @@ function HoustonCard({ a, phone, onRead, formatDate }) {
 // ChatBot now lives in ./modules/concierge
 
 // ─── TOP OF HOUR STRIP ────────────────────────────────────────────────────────
-function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat = null, kwFor = null, onFull = null }) {
+function TopOfHourStrip({ onRead, stories, pageCat = null, kwFor = null, onFull = null }) {
   // X2c: hide the category label when it equals the page's own category (redundant — "ENERGY" on
   // every Energy row). X2b: on the mixed Home strip show the label only when the story's text
   // confirms the category (never a contradicting guess). Keeps it when the topic differs.
@@ -3477,33 +3477,10 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
     if (!pageCat && kwFor) return labelConfirmed(a, kwFor); // Home / mixed: verify
     return true;
   };
-  const stories = useMemo(() => {
-    // Caller (FeedPage) computes the picks for cross-module dedup and passes them
-    // here so the strip shows exactly the deduped set; fall back to self-compute.
-    if (storiesProp) return storiesProp;
-    const picks = catLead && catLead.img ? [catLead] : (catLead ? [] : []);
-    const used = new Set(catLead ? [catLead.link] : []);
-    const catOrder = ['sports','business','finance','bloom','popculture','general','tech'];
-    // L2: hero (image) + up to 6 more (2-3 text headlines + 3 compact rows). Two passes
-    // — one image-bearing per category first (variety), then top up from any category
-    // (text-only allowed) if some feeds were empty.
-    for (const c of catOrder) {
-      if (picks.length >= 6) break;
-      const item = (arts[c]||[]).find(a => a.img && !used.has(a.link));
-      if (item) { picks.push({...item, cat: item.cat||c}); used.add(item.link); }
-    }
-    for (const c of catOrder) {
-      if (picks.length >= 6) break;
-      for (const a of (arts[c]||[])) {
-        if (picks.length >= 6) break;
-        if (!used.has(a.link)) { picks.push({...a, cat: a.cat||c}); used.add(a.link); }
-      }
-    }
-    return picks.slice(0,6);
-  }, [catLead, arts, storiesProp]);
+  // R92: source and topic may shrink; the age and the ladder label never do.
+  const rowMeta = (a, cls) => { const L = rungOf(a), t = fmtDate(a.pubDate); return <span className={`${cls} meta-split`}><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}</span><span className="meta-count">{t ? ` · ${t}` : ''} · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'}>{L.label}</span></span></span>; };
   if (stories.length < 1) return null;
   const hero = stories[0];
-  const heroBadge = catBadge(hero);
   // AN5: stamp the REAL desktop hero's image decision so the ?debug image scanner reads THIS slot
   // as the lead (it used to find a text-only SoP .snap-card and mislabel it "lead: empty").
   const tohImgVerdict = imageVerdict(hero && hero.img);
@@ -3551,7 +3528,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
               {textHeads.map((a, i) => (
                 <button key={i} data-card-tier="compact" className="toh-text-row" onClick={() => onRead(a)}>
                   <span className="toh-text-title">{a.title}</span>
-                  <span className="toh-text-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{(() => { const L = rungOf(a); return <span className="meta-count"> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'}>{L.label}</span></span>; })()}</span>
+                  {rowMeta(a, 'toh-text-meta')}
                 </button>
               ))}
             </div>
@@ -3566,7 +3543,7 @@ function TopOfHourStrip({ catLead, arts, onRead, stories: storiesProp, pageCat =
                 {hasUsableImage(a.img) && <SourceImage src={a.img} variant="row" className="toh-compact-thumb" alt=""/>}
                 <span className="toh-compact-body">
                   <span className="toh-compact-title">{a.title}</span>
-                  <span className="toh-compact-meta meta-split"><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}{fmtDate(a.pubDate) ? ` · ${fmtDate(a.pubDate)}` : ''}</span>{(() => { const L = rungOf(a); return <span className="meta-count"> · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'}>{L.label}</span></span>; })()}</span>{/* B6: SOURCE · time · N sources — the clipped "IN YOUR L…" why-chip left the compact rows */}
+                  {rowMeta(a, 'toh-compact-meta')}{/* B6: SOURCE · time · N sources — the clipped "IN YOUR L…" why-chip left the compact rows */}
                 </span>
               </button>
             ))}
@@ -4520,10 +4497,10 @@ function FeedPage({ cat, ctx }) {
              shows the move, and the hero keeps its inline market chip. Breaking is just the strip. */
           // A2: the main-column Breaking strip is gone — Top Headlines (rail on wide, after Top Stories on narrow).
           const topHeadlinesNarrow = <TopHeadlines rows={topHeadlines} onRead={onRead} compact pendingCount={thPending} onShowPending={() => setThBump(b => b + 1)}/>;
-          const threadRelated = <ThreadRelated threads={threadsT} onRead={onRead}/>; // R57
           const topStories = (topStoriesCommitted || !pageLoading) && topStoriesShown.length
-            ? <TopOfHourStrip catLead={catLead} arts={arts} onRead={onRead} stories={topStoriesShown} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
+            ? <TopOfHourStrip onRead={onRead} stories={topStoriesShown} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (pageLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
+          const threadRelated = <ThreadRelated threads={threadsT} leads={(topStoriesCommitted || !pageLoading) ? topStoriesShown.slice(0, 6) : []} onRead={onRead}/>; // R57
           const trending = <Suspense fallback={null}><TrendingV2Section onOpenTopic={(t) => { try { setSearch && setSearch(t.q || t.term); window.scrollTo({ top: 0 }); } catch {} }} articles={pageItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>;
           // AV.2 A3: For Me + Also Moving are RAIL modules (precomputed + composed above). On wide they
           // sit in railTop; on narrow they follow Latest in the stacked order.
@@ -4601,7 +4578,7 @@ function FeedPage({ cat, ctx }) {
             through here, so they unify together. */}
         {!activeKw && !activeSrc && !isHome && (
           catLead && (topStoriesCommitted || !pageLoading)
-            ? <TopOfHourStrip stories={topStoryItems} catLead={catLead} arts={arts} onRead={onRead} pageCat={cat} kwFor={kwMatch} onFull={setPerspArticle}/>
+            ? <TopOfHourStrip stories={topStoryItems} onRead={onRead} pageCat={cat} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (pageLoading && <div className="toh-reserve" aria-hidden="true"/>)
         )}
         {/* A2: narrow (<1101) — Top Headlines directly after Top Stories (≤5, Show more). Wide = rail top. */}
