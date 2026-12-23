@@ -91,6 +91,7 @@ export function buildDeviceReport() {
       r.briefingAi = W.briefingAi || null; // R11: why the AI briefing failed (provider/model/reason/status)
       r.topStoriesDropped = W.topStoriesDropped || []; // R9: freshness floor (>24 h) drops
       r.headlineRejects = W.headlineRejects || []; // R9: Top Headlines quality gate + obscure outlets
+      r.clusterSplits = W.clusterSplits || []; // R96: a headline naming two events, and the two clusters it no longer fuses
       r.mergedEvents = W.mergedEvents || []; // R7: every same-event (R2c) merge — entity, topic key, member titles
       // R67: threads is never null — [] + the reason when this page has none
       { const own = (W.__pageOf || {}).threads === W.activePage && Array.isArray(W.threads); r.threads = own ? W.threads : [];

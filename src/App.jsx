@@ -4074,6 +4074,7 @@ function FeedPage({ cat, ctx }) {
         rendered: true,
         key: storyKey(a),
         title: (a.title || '').slice(0, 70),
+        membersTotal: (a._members || expandMembers(a)).length,
         score: a.importance,
         why: impWhy(a._impParts, a),
         components: a._impParts || null,

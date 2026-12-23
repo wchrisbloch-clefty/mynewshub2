@@ -79,6 +79,8 @@ function jaccard(a, b) {
   return inter / (a.size + b.size - inter);
 }
 
+const common = (a, b) => { if (a.size > b.size) { const t = a; a = b; b = t; } let c = 0; for (const x of a) if (b.has(x)) c++; return c; };
+const noteSplit = (t, into) => { const W = typeof window !== 'undefined' && window.__dbg; if (!W) return; const l = W.clusterSplits = W.clusterSplits || []; if (l.length < 20 && !l.some(x => x.bridge === t)) l.push({ bridge: t, into }); };
 // R68: the work is a generator so a big pool can be clustered in slices (`yield` = a safe pause point).
 export function clusterStories(articles) { return drain(clusterStoriesGen(articles)); }
 export function* clusterStoriesGen(articles) {
@@ -107,40 +109,70 @@ export function* clusterStoriesGen(articles) {
   }
   phase('pair-comparison'); const nB = new Uint16Array(n), nE = new Uint16Array(n), seen = new Uint8Array(n);
   let work = 0;
+  // Do stories i and j match? `sb` / `se` = the title bigrams / names they share.
+  const match = (i, j, sb, se) => {
+    if (Math.abs(TS[i] - TS[j]) > sixHoursMs) return false;
+    if (SIDE[i] !== SIDE[j]) return false; // R14 (b)
+    // ADD-7.1: bigram similarity OR a strong entity+event match (collapses differently-worded
+    // headlines of the same event that bigram clustering missed).
+    // R1: across lane groups (sports / soft culture / hard news) only a strong TITLE match merges — the
+    // entity/event rule let "Senate passes college sports bill" join a Senate defense-bill story.
+    const sameLane = LANE[i] === LANE[j];
+    // R16: across lanes there is NO join at all unless one side is a wire/hub source flagged cross-lane
+    // (AP / Reuters / an aggregator) — five Home clusters still mixed lanes on a ≥0.28 bigram match.
+    if (!sameLane && !CROSS[i] && !CROSS[j]) return false;
+    if (sb > 0 && sb / (BG[i].size + BG[j].size - sb) >= 0.28) return true;
+    if (!sameLane) return false; // below = strongEntityMatch(a, b), on the counts above
+    if (se >= 2 && (!(ENT[i].size - se >= 2 && ENT[j].size - se >= 2) || sharesFullName(articles[i].title, articles[j].title))) return true;
+    if (EV[i] && EV[i] === EV[j]) { work += 4; return sameEventWords(articles[i].title, articles[j].title); }
+    return false;
+  };
+  const pair = (i, j) => { work += 8; return match(i, j, common(BG[i], BG[j]), common(ENT[i], ENT[j])); };
+  // R96: a headline that names TWO events must not pull both into one cluster. Story i is a bridge when the stories
+  // that match it hold two groups — one has the name x and not y, the other y and not x — with no match between them,
+  // and each group is an event of its own (≥2 stories). It stays with the
+  // group it matches best; the other group's stories are let go and cluster on their own.
+  const real = (g, x, y) => g.length > 1 || (g.length === 1 && PE.get(x).some(k => k !== g[0] && !ENT[k].has(y) && pair(g[0], k)));
+  const alike = (i, g) => g.reduce((n, j) => n + common(BG[i], BG[j]), 0) / g.length; // which group words it the same way
+  const bridge = (i, hits) => {
+    if (hits.length < 3 || ENT[i].size < 2) return null;
+    const N = [...ENT[i]];
+    for (let p = 0; p < N.length; p++) for (let q = p + 1; q < N.length; q++) {
+      const x = N[p], y = N[q], A = [], B = []; work += hits.length;
+      for (const j of hits) { const a = ENT[j].has(x), b = ENT[j].has(y); if (a && !b) A.push(j); else if (b && !a) B.push(j); }
+      if (A.length && B.length && A.length + B.length > 2 && !A.some(a => B.some(b => pair(a, b))) && real(A, x, y) && real(B, y, x)) return alike(i, A) >= alike(i, B) ? [A, B] : [B, A];
+    }
+    return null;
+  };
+  const groups = [], splits = [];
   for (let i = 0; i < n; i++) {
     if (clustered[i]) continue;
     if (work > 1500) { work = 0; yield; }
-    const a = articles[i];
-    const cluster = [a];
-    const clusterSources = new Set([a.source]);
-
     const cand = [];
     const visit = (l, cnt) => { work += l.length; for (let q = l.length - 1; q >= 0 && l[q] > i; q--) { const j = l[q]; if (clustered[j]) continue; if (!seen[j]) { seen[j] = 1; cand.push(j); } if (cnt) cnt[j]++; } };
     for (const g of BG[i]) visit(PB.get(g), nB);
     for (const e of ENT[i]) visit(PE.get(e), nE);
     if (EV[i]) visit(PV.get(EV[i]), null);
     cand.sort((x, y) => x - y); work += cand.length;
+    let hits = [];
     for (const j of cand) {
-      const b = articles[j], sb = nB[j], se = nE[j]; nB[j] = nE[j] = seen[j] = 0;
-      if (Math.abs(TS[i] - TS[j]) > sixHoursMs) continue;
-      if (SIDE[i] !== SIDE[j]) continue; // R14 (b)
-      // ADD-7.1: bigram similarity OR a strong entity+event match (collapses differently-worded
-      // headlines of the same event that bigram clustering missed).
-      // R1: across lane groups (sports / soft culture / hard news) only a strong TITLE match merges — the
-      // entity/event rule let "Senate passes college sports bill" join a Senate defense-bill story.
-      const sameLane = LANE[i] === LANE[j];
-      // R16: across lanes there is NO join at all unless one side is a wire/hub source flagged cross-lane
-      // (AP / Reuters / an aggregator) — five Home clusters still mixed lanes on a ≥0.28 bigram match.
-      if (!sameLane && !CROSS[i] && !CROSS[j]) continue;
-      let hit = sb > 0 && sb / (BG[i].size + BG[j].size - sb) >= 0.28;
-      if (!hit && sameLane) { // = strongEntityMatch(a, b), on the counts above
-        if (se >= 2) hit = !(ENT[i].size - se >= 2 && ENT[j].size - se >= 2) || sharesFullName(a.title, b.title);
-        if (!hit && EV[i] && EV[i] === EV[j]) { work += 4; hit = sameEventWords(a.title, b.title); }
-      }
-      if (hit) { clustered[j] = 1; cluster.push(b); clusterSources.add(b.source); }
+      const sb = nB[j], se = nE[j]; nB[j] = nE[j] = seen[j] = 0;
+      if (match(i, j, sb, se)) hits.push(j);
     }
-    work += 60 + cluster.length * 30;
-    clustered[i] = 1;
+    let two; while ((two = bridge(i, hits))) { // a headline with three events is asked again
+      const [keep, go] = two; hits = hits.filter(j => keep.includes(j) || keep.some(k => pair(j, k)) || !go.some(k => k === j || pair(j, k)));
+      splits.push([i, keep[0], go[0]]);
+    }
+    clustered[i] = 1; for (const j of hits) clustered[j] = 1;
+    work += 60 + hits.length * 30; groups.push([i, ...hits]);
+  }
+  // … and it never fronts a cluster: true when ≥2 outside stories match i on a name nobody else in g has, and share
+  // nothing with the rest of g (a word pair, or a name other than the president's) — so they are another event.
+  const apart = (k, i, g) => { work += g.length * 4; return !g.some(j => j !== i && (common(BG[k], BG[j]) || [...ENT[k]].some(e => e !== 'trump' && ENT[j].has(e)))); };
+  const foreign = (i, g) => { for (const y of ENT[i]) { if (g.some(j => j !== i && ENT[j].has(y))) continue; const l = PE.get(y); let c = 0; work += l.length; if (l.length > 2) for (const k of l) if (k !== i && !g.includes(k) && pair(i, k) && apart(k, i, g) && ++c > 1) return true; } return false; };
+  for (const g of groups) {
+    if (work > 1500) { work = 0; yield; }
+    const cluster = g.map(j => articles[j]), clusterSources = new Set(cluster.map(m => m.source)), a = cluster[0];
     // Representative = highest-tier member (provenance guard). Tie → first seen (a),
     // preserving recency ordering. The credibility signal (_clusterSize) then attaches
     // to the most trustworthy headline in the cluster, not whichever arrived first.
@@ -150,6 +182,7 @@ export function* clusterStoriesGen(articles) {
     if (/\btranscript\b|\bfull interview\b/i.test(rep.title || '')) { const alt = cluster.find(m => !/\btranscript\b|\bfull interview\b/i.test(m.title || '')); if (alt) rep = alt; }
     // R41: a retrospective / archive / look-back piece never fronts a cluster that has a news member
     if (isEvergreen(rep.title)) { const alt = cluster.find(m => !isEvergreen(m.title)); if (alt) rep = alt; }
+    if (g.length > 2 && foreign(g[cluster.indexOf(rep)], g)) { const k = g.findIndex(j => !foreign(j, g)); if (k >= 0) rep = cluster[k]; } // R96
     result.push({
       ...rep,
       // AV.2 J1a: "N sources" = distinct OUTLET FAMILIES (ESPN NFL + ESPN NBA = 1; aggregators 0).
@@ -158,6 +191,7 @@ export function* clusterStoriesGen(articles) {
       _clusterMembers: cluster, // every article in the cluster — powers Full Coverage
     });
   }
+  for (const [i, ...two] of splits) noteSplit(articles[i].title, two.map(j => result[groups.findIndex(g => g.includes(j))].title));
   phase('clustering'); return yield* mergeEventClusters(result);
 }
 

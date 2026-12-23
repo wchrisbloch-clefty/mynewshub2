@@ -36,7 +36,7 @@ export function topicKeyOf(title) {
 const COMMON = new Set('trump biden harris vance musk putin america american states united china russia ukraine israel texas california'.split(' '));
 // person names that head many unrelated stories — never content words, never the shared entity
 export const NAME_WORDS = new Set('trump trumps biden harris vance musk putin obama pelosi schumer johnson mcconnell netanyahu zelensky xi'.split(' '));
-const STOP = new Set(('about after amid says said over with from this that will senate house bill bills vote votes their what when into '
+const STOP = new Set(('anti semi multi ultra about after amid says said over with from this that will senate house bill bills vote votes their what when into '
   + 'than they them were been have has had more most some just only also could would should being which while where there these those '
   + 'congress lawmakers senators senator rushes rush tighten tightens news report reports first last year years week today amid aftermath').split(' '));
 const stem = w => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss')) ? w.slice(0, -1) : w;
