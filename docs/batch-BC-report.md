@@ -4,7 +4,19 @@ Base `main` @ `bd54505` (#302). Baseline: initial JS **176,404 B** gz9 · `ls ap
 
 **Built:** R83, R84, R85, R86, R87, R88. Nothing was cut.
 
-**One gate misses: iPad tap p95 reads 120 ms, the limit is 103 ms.** Round 10's own code reads 124 ms in the same run on the same machine, so this round did not make it slower, but the number CB set is not met. Every other gate passes. Not merged without CB's decision.
+**One gate misses, and CB waived it for this merge: iPad tap p95 reads 120 ms, the limit is 103 ms.** Every other gate passes.
+
+## Waiver (CB, for PR #303 only)
+CB explicitly waived the iPad startup tap p95 gate (120 ms vs 103) for the merge of #303, because Round 10's code reads 124 ms in the same run. All other gates stay as written, and no limit in a test changed. The waiver does not carry over.
+
+| iPad, same run, 7 counted loads each | Round 10 code | Round 11 | limit |
+|---|---|---|---|
+| tap p95 (median of loads) | 124 ms | 120 ms | 103 ms |
+| **median tap** | **49 ms** | **59 ms** | none |
+| longest slice | 52 ms | 44 ms | 50 ms |
+| longest frame gap | 283 ms | 250 ms | 250 ms |
+
+**Known regression: the typical iPad tap is slower, 59 ms vs 49 ms.** No gate covers it. The cause was not isolated.
 
 Labels: PASS = checked by node tests. MOCKED = passes against fixtures in a real Chromium. NEEDS-DEVICE = only CB's phone/iPad can confirm.
 
@@ -82,7 +94,7 @@ Live-shaped pool (1,744 stories), 6x slower CPU, a tap on More every 250 ms. Old
 | phone longest slice | 46 ms | 41 ms | 50 ms | passes |
 | phone longest frame gap | 167 ms | 200 ms | 250 ms | passes |
 
-- The iPad's median tap (not p95) is slower: 59 ms vs 49 ms.
+- The iPad's median tap is slower: 59 ms vs 49 ms (see the waiver above). On phone it is level: 61 ms vs 60 ms.
 - Single loads swing widely: iPad p95 107-166 ms new, 95-162 ms old. The 103 ms in the spec was measured on another day.
 - Earlier builds of this round were really slower (phone p95 132 vs 104 ms; iPad slices to 61 ms, a 317 ms gap). Two causes, both fixed: event joining repeated all its work on every page rebuild, and the hero pick checked about 1,190 headlines without a pause.
 - `startup-live-r76` still fails its own 100 ms limit, on the old code as well.
