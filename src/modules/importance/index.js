@@ -15,6 +15,7 @@ import { isAggregatorSource } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 import { drain } from '../perf/sliced.js';
 import { memo1 } from '../clustering/memo.js'; // R68
+import { joinEntriesGen, settle, softForm } from '../top-stories/entries.js'; // R83
 
 // V2.3: significant title tokens (lowercased words ≥4 chars, minus a few fillers) for the breadth
 // cluster-purity check. A member counts toward breadth only if it shares ≥2 of these with the cluster
@@ -222,7 +223,7 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
     // _clusterMembers + same-title _dups). Before, each candidate carried only itself, so every story
     // scored breadth for ONE outlet and a 1-outlet story could out-rank a 7-outlet one.
     for (const m of expandMembers(a)) {
-      c.members.push({ source: m.source, pubDate: m.pubDate, cat: m.cat || a.cat, title: m.title, _opinion: m._opinion });
+      c.members.push({ source: m.source, pubDate: m.pubDate, cat: m.cat || a.cat, title: m.title, link: m.link, _opinion: m._opinion, o: m });
       if (!c.img && usable(m.img)) c.img = m.img; // adopt a usable image from any member (image ≠ rank)
     }
   }
@@ -235,6 +236,20 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
   }
   const fresh = clusters.filter(x => x.ageH <= withinH);
   const pool = fresh.length >= minCandidates ? fresh : clusters; // only reach past 24h if too few fresh
+  pool.sort((a, b) => b.score - a.score || a.ageH - b.ageH);
+  // R83: entries about ONE event are joined before anything is chosen; the group's best news headline leads it.
+  const skipped = [], all = pool.map(x => ({ title: String(x.c.rep.title || ''), cat: x.c.rep.cat, members: x.c.members }));
+  for (const g of yield* joinEntriesGen(all, { top: 30 })) {
+    const xs = g.idx.map(i => pool[i]), x = xs[0], was = x.c.rep, many = xs.length > 1, st = settle(g.idx.map(i => all[i]));
+    if (!many && !st.lead) continue;
+    yield; const { members } = st, lead = st.lead ? st.lead.o : was, gal = xs.map(y => y.c.rep).find(r => r !== lead && formatOf(r.title));
+    const rep = { ...was, ...lead, cat: lead.cat || was.cat, _clusterMembers: members.map(m => m.o), _dups: undefined, _merged: many, ...(gal ? { _gallery: gal } : null) };
+    const imp = importanceScore({ title: lead.title, desc: lead.desc, cat: rep.cat, pubDate: lead.pubDate, _clusterMembers: members, _hard: st.hard }, ctx);
+    x.score = Math.max(imp.score, ...xs.map(y => y.score)); x.ageH = Math.min(...xs.map(y => y.ageH)); x.passed = st.passed;
+    x.c = { ...x.c, img: usable(lead.img) ? lead.img : (xs.find(y => y.c.img) || x).c.img, members, rep };
+    for (const y of xs.slice(1)) y.gone = true;
+  }
+  { const live = pool.filter(x => !x.gone); pool.splice(0, pool.length, ...live); }
   pool.sort((a, b) => b.score - a.score || a.ageH - b.ageH);
   let win = pool[0];
   if (!win) return null;
@@ -254,26 +269,20 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
       && categoryWeight({ title: x.c.rep.title, desc: x.c.rep.desc, cat: x.c.rep.cat }, ctx) >= 0.6);
     if (freshStrong.length) { freshStrong.sort((a, b) => b.score - a.score || a.ageH - b.ageH); win = freshStrong[0]; }
   }
-  // R79: a gallery / quiz / listicle leads only when no news story is nearly as widely covered.
-  const skipped = [], kind = formatOf(win.c.rep.title);
+  // R79/R83: a gallery / quiz / listicle / retrospective leads only when no news story is nearly as widely covered.
+  const kind = softForm(win.c.rep.title); // R83: retrospectives, reactions and service pieces too
   if (kind) {
     const outletsOf = x => realOutlets({ _clusterMembers: x.c.members }, { category: x.c.rep && x.c.rep.cat }).size;
-    const own = expandMembers(win.c.rep).filter(m => m && m.title && m.link && !formatOf(m.title) && !m._opinion);
-    if (own.length) { // the same story has a news headline: it leads, the gallery stays inside the story
-      const lead = own.find(m => usable(m.img)) || own[0], g = win.c.rep;
-      skipped.push({ title: String(g.title).slice(0, 90), reason: `${kind}: the same story has a news headline` });
-      win = { ...win, c: { ...win.c, rep: { ...g, ...lead, cat: lead.cat || g.cat, _clusterMembers: expandMembers(g), _dups: undefined, _gallery: { title: g.title, link: g.link, source: g.source, pubDate: g.pubDate, cat: g.cat } } } };
-    } else {
-      const need = outletsOf(win) * GALLERY_RATIO, news = pool.filter(x => x !== win && !formatOf(x.c.rep.title) && outletsOf(x) >= need);
-      const next = news.find(x => sharesName(x.c.rep.title, win.c.rep.title)) || news[0];
-      if (next) {
-        const g = win.c.rep, same = sharesName(next.c.rep.title, g.title);
-        skipped.push({ title: String(g.title).slice(0, 90), reason: `${kind}: ${outletsOf(win)} outlets, the news story has ${outletsOf(next)}${same ? ' (same subject, linked as related)' : ''}` });
-        win = { ...next, c: { ...next.c, rep: same ? { ...next.c.rep, _gallery: g } : next.c.rep } };
-      }
+    const need = outletsOf(win) * GALLERY_RATIO, news = pool.filter(x => x !== win && !softForm(x.c.rep.title) && outletsOf(x) >= need);
+    const next = news.find(x => sharesName(x.c.rep.title, win.c.rep.title)) || news[0];
+    if (next) {
+      const g = win.c.rep, same = sharesName(next.c.rep.title, g.title);
+      skipped.push({ title: String(g.title).slice(0, 90), reason: `format:${kind}: ${outletsOf(win)} outlets, the news story has ${outletsOf(next)}${same ? ' (same subject, linked as related)' : ''}` });
+      win = { ...next, c: { ...next.c, rep: same ? { ...next.c.rep, _gallery: g } : next.c.rep } };
     }
   }
-  const why = `${skipped.length ? 'best news story' : kind ? `${kind}, no news story is as widely covered` : 'top importance'}, score ${Math.round(win.score)}`;
+  skipped.push(...win.passed || []);
+  const n = storyBreadth(win.c.rep).n, why = `${n} outlet${n === 1 ? '' : 's'} covering · ${skipped.length ? 'best news story' : kind ? `${kind}, no news story is as widely covered` : 'top importance'}, score ${Math.round(win.score)}`;
   return { hero: { ...win.c.rep, img: win.c.img || win.c.rep.img }, key: win.c.key, score: win.score, hasImage: usable(win.c.img), why, skipped };
 }
 
@@ -283,6 +292,7 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
 export function whyItMatters(parts) {
   if (!parts) return null;
   const { breadth = 0, category = 0, hub = 0, market = 0, velocity = 0, outlets = 0 } = parts;
+  if (parts.merged && outlets >= 3) return `${outlets} outlets covering`; // R83: a joined event says how wide it is
   if (market >= 15) return 'Market-moving';
   if (hub >= 20) return 'In your lanes';
   if (outlets >= 6) return `${outlets} outlets covering`;
@@ -313,7 +323,7 @@ export function importanceScore(cluster, ctx = {}) {
   const breadth = 35 * Math.min(1, Math.log2(1 + weighted) / Math.log2(9));
 
   // Category (15).
-  const catW = categoryWeight(cluster, { ...ctx, _outletCount: outletCount });
+  const catW = cluster && cluster._hard ? 1 : categoryWeight(cluster, { ...ctx, _outletCount: outletCount });
   const category15 = 15 * catW;
 
   // Hub relevance (20): lanes / keywords / followed teams / Houston-Texas.

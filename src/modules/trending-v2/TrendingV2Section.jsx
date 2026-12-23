@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { registerSpeakable } from '../listen/registry.js'; // R47
 import { topicRowsGen } from '../threads/topics.js'; // R66
 import { useSliced } from '../perf/useSliced.js'; // R68
+import { noteTrendRows } from '../search-chips/index.js'; // R88
 import { matchesInterests } from './engine.js';
 import { isAlt } from '../ranking';
 import { ListenButton } from '../listen/ListenStub.jsx';
@@ -189,7 +190,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
     return { rows, rejected };
   }, [articles, interests, variant], { label: 'trending', initial: null }) || { rows: [], rejected: [] };
   const topicRows = topicRes.rows.filter((t) => !muted.has(t.compact || t.term));
-  useEffect(() => { for (const r of topicRes.rejected) logRej(r, r.reason); }, [topicRes]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { for (const r of topicRes.rejected) logRej(r, r.reason); if (variant === 'strip' && !laneCat && topicRes.rows.length) noteTrendRows(topicRes.rows); }, [topicRes]); // eslint-disable-line react-hooks/exhaustive-deps
   // an outside signal about a story that already sits in a topic is that topic, not a second row
   const topicOf = (t) => { const m = String(t.matchedTitle || '').replace(/\s+[-–|]\s+[^-–|]{2,40}$/, '').replace(/\s+/g, ' ').trim().toLowerCase(); return m ? topicRows.find((r) => r.titles.has(m)) : null; };
   const own = (list) => list.filter((t) => { const r = topicOf(t); if (r) { logRej(t, `collapsed-into:${r.term}`); return false; } return true; });
@@ -213,7 +214,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // the report's trendingRendered reconciles against the DOM (vs the raw __tv2debug pool).
   useEffect(() => {
     if (typeof window === 'undefined' || !window.__dbg) return;
-    try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).trendingRendered = (laneCat || 'general'); window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, stories: t.stories ?? null, outlets: t.outlets ?? (outletsOf(t) || null), newestAgeH: t.newestAgeH ?? null, threadId: t.threadId || null, seeded: !!t.seeded, ...(t.via ? { via: t.via, voices: t.voices } : {}) })) }; } catch { /* */ }
+    try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).trendingRendered = (laneCat || 'general'); window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, stories: t.stories ?? null, outlets: t.outlets ?? (outletsOf(t) || null), newestAgeH: t.newestAgeH ?? null, threadId: t.threadId || null, mergedFrom: t.mergedFrom || (t.threadId ? [t.threadId] : []), seeded: !!t.seeded, ...(t.via ? { via: t.via, voices: t.voices } : {}) })) }; } catch { /* */ }
   });
 
   // R47: Trending list read-out — the rows the strip renders, each term + its context line.

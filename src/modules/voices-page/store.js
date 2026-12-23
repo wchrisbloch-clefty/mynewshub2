@@ -75,8 +75,9 @@ export function rendered(n, r, needs, orgs) { shown = { n, r, needs, orgs }; rep
 function report() {
   if (typeof window === 'undefined' || !window.__dbg) return;
   const ok = state.voices.filter(isConfirmed); const by = p => ok.filter(v => v.handles[p]).length;
-  const r = shown && shown.r, yt = ytState();
-  window.__dbg.voicesReport = { voicesTotal: state.voices.length, confirmed: ok.length, byPlatform: { x: by('x'), youtube: by('youtube'), linkedin: by('linkedin'), instagram: by('instagram') }, needsHandle: (shown && shown.needs) || splitNeeds(state.voices.filter(v => !isConfirmed(v)), ok).people.map(v => v.name), notVoices: (shown && shown.orgs) || [], status: state.status, fetched: yt.filter(x => x.state === 'read').length,
+  const r = shown && shown.r, yt = ytState(), split = splitNeeds(state.voices.filter(v => !isConfirmed(v)), ok), nm = l => l.map(v => v.name);
+  window.__dbg.voicesReport = { voicesTotal: state.voices.length, confirmed: ok.length, byPlatform: { x: by('x'), youtube: by('youtube'), linkedin: by('linkedin'), instagram: by('instagram') }, needsHandle: (shown && shown.needs) || nm(split.people), notVoices: (shown && shown.orgs) || [], needsHandleSplit: { people: (shown && shown.needs) || nm(split.people), organizations: (shown && shown.orgs) || nm(split.orgs) }, quiet: quietVoices(state.voices, state.answers).map(q => ({ voice: q.name, ageD: q.days, ...(q.cached ? { cached: true } : {}) })), // R85
+    status: state.status, fetched: yt.filter(x => x.state === 'read').length,
     youtube: { requested: yt.length, fetched: yt.filter(x => x.state === 'read').length, cached: yt.filter(x => x.state === 'cached').length, failed: yt.filter(x => x.state === 'attention').length, ...state.meta },
     failed: yt.filter(x => x.state === 'cached' || x.state === 'attention').map(({ v, a, state: st }) => ({ voice: v.name, platform: 'youtube', reason: st === 'cached' ? 'cached' : (a && a.code) || 'unreachable', cause: (a && a.code) || 'unreachable', detail: (a && a.reason) || state.error, ...(a && a.at ? { ageH: Math.round((Date.now() - a.at) / 36e5) } : {}) })),
     postsLoaded: state.posts.length, postsRendered: shown ? shown.n : 0, qualifiedToTrending: state.trends.map(t => ({ term: t.term, voices: t.voices, why: t.rule })), xApiReads: 0,

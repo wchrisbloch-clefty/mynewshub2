@@ -1,3 +1,4 @@
+// R84 changed ONE recorded part on purpose: live · trending (rows about one event merge; see docs/batch-BC-report.md).
 // R76 — speed work must not change a single ranking result. ranking-r9.json was written by the Round 9 code (54bc19f):
 // clusters, importance order and scores, same-event merges with their reasons, Top Stories, Connections, Breaking,
 // Trending and Top Headlines, on three pools (live-shaped 1,760 stories, the Dec 12 live titles, the fixture pool).
