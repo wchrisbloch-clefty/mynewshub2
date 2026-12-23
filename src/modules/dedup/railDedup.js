@@ -15,17 +15,21 @@
 // of Play. This claim also matches by cluster identity (sameStory: shared members OR bigram-
 // Jaccard ≥ 0.28 OR entity+event), so the higher surface claims the cluster and the lower one
 // skips it. reps is bounded to the few shown items (breaking + top), so has() stays cheap.
-export function makeClusterClaim(keyOf, sameStory) {
+// R76: `mayMatch(item, rep)` (optional) is a cheap "could these two be one story at all?" test tried first, and an
+// answer is remembered per story object until the claim changes.
+export function makeClusterClaim(keyOf, sameStory, mayMatch = null) {
   const keys = new Set();
-  const reps = [];
+  const reps = []; let known = new WeakMap();
   const api = {
-    claim(item) { if (item) { const k = keyOf(item); if (k) keys.add(k); reps.push(item); } return item; },
+    claim(item) { if (item) { const k = keyOf(item); if (k) keys.add(k); reps.push(item); known = new WeakMap(); } return item; },
     claimAll(items) { (items || []).forEach(i => api.claim(i)); return api; },
     has(item) {
       if (!item) return false;
       const k = keyOf(item);
       if (k && keys.has(k)) return true;
-      return typeof sameStory === 'function' ? reps.some(r => sameStory(item, r)) : false;
+      if (typeof sameStory !== 'function') return false;
+      let v = known.get(item); if (v === undefined) known.set(item, v = reps.some(r => (!mayMatch || mayMatch(item, r)) && sameStory(item, r)));
+      return v;
     },
     get size() { return reps.length; },
   };

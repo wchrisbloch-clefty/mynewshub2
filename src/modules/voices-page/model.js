@@ -49,7 +49,7 @@ export function buildPosts(voices, answers, { isAlt = () => false } = {}) {
   for (const v of voices || []) {
     if (!isConfirmed(v) || !v.handles.youtube) continue;
     const a = (answers || {})[ytKey(v.handles.youtube)]; if (!a) continue;
-    for (const p of a.posts || []) out.push({ id: p.id, title: p.title, desc: p.desc || '', link: p.link, pubDate: p.published, voice: v.name, voiceId: v.id, type: v.type, cat: v.category || 'general', platform: 'youtube', alt: !!isAlt(v.name), stale: !!a.stale });
+    for (const p of a.posts || []) out.push({ id: p.id, title: p.title, desc: p.desc || '', link: p.link, pubDate: p.published, voice: v.name, voiceId: v.id, type: v.type, cat: v.category || 'general', platform: 'youtube', alt: !!isAlt(v.name), stale: !!a.stale, cachedAt: a.at || null });
   }
   return out.sort((x, y) => new Date(y.pubDate) - new Date(x.pubDate));
 }

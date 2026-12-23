@@ -12,7 +12,8 @@ import { matchesInterests } from './engine.js';
 import { isAlt } from '../ranking';
 import { ListenButton } from '../listen/ListenStub.jsx';
 import './TrendingV2Section.css';
-import { buildTrends, termKey, trendDropReason, laneTopicRows, finalStripRows, rankStrip, TRENDING_MAX, TRENDING_PHONE_FIRST, notePageReject, pageRejectedKeys } from './index.js';
+import { runSliced } from '../perf/sliced.js';
+import { buildTrendsGen, termKey, trendDropReason, laneTopicRows, finalStripRows, rankStrip, TRENDING_MAX, TRENDING_PHONE_FIRST, notePageReject, pageRejectedKeys } from './index.js';
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
 import { outletFamily } from '../ranking/family.js';
@@ -101,7 +102,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
       if (signal.aborted) return;
       const clusters = clustersFromArticles(articles);
       let ring = []; try { ring = JSON.parse(sessionStorage.getItem('tv2_ring') || '[]'); } catch { /* */ }
-      const built = buildTrends({ signals: { gtrends: gt.data, wikipedia: wiki.data, hn: hn.data }, clusters, interests, ring, caps: { beyond: 6 } });
+      const built = await runSliced(buildTrendsGen({ signals: { gtrends: gt.data, wikipedia: wiki.data, hn: hn.data }, clusters, interests, ring, caps: { beyond: 6 } }), { label: 'trending-signals' }); if (!built) return; // R76
       // AP10: honest per-signal state — `empty` (ok but 0 items) is NOT `ok`; a ≤3ms fetch is a
       // sessionStorage cache hit → `cached` + its age; `gdelt` always listed (disabled by default).
       const stateOf = (r, cacheKey) => { if (!r.ok) return 'fail'; if ((r.count || 0) === 0) return 'empty'; if (cacheKey && r.ms <= 3) return 'cached'; return 'ok'; };
@@ -154,7 +155,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
       {open && (
         <div className="tv2-ovf-menu" role="menu">
           <button role="menuitem" onClick={(e) => { e.stopPropagation(); setMenuFor(null); onFollow && onFollow(t); }}>Follow topic</button>
-          {canMute && <button role="menuitem" onClick={(e) => { e.stopPropagation(); setMenuFor(null); mute(t.term); }}>Not interested</button>}
+          {canMute && <button role="menuitem" onClick={(e) => { e.stopPropagation(); setMenuFor(null); mute(t.compact || t.term); /* R80: the topic, not today's wording of it */ }}>Not interested</button>}
         </div>
       )}
     </div>
@@ -187,7 +188,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
     const rejected = []; const rows = yield* topicRowsGen(articles, { isAlt, rejected, max: TRENDING_MAX + 5, boost: (r) => (matchesInterests(`${r.term} ${r.lead}`, interests) ? 1.35 : 1) });
     return { rows, rejected };
   }, [articles, interests, variant], { label: 'trending', initial: null }) || { rows: [], rejected: [] };
-  const topicRows = topicRes.rows.filter((t) => !muted.has(t.term));
+  const topicRows = topicRes.rows.filter((t) => !muted.has(t.compact || t.term));
   useEffect(() => { for (const r of topicRes.rejected) logRej(r, r.reason); }, [topicRes]); // eslint-disable-line react-hooks/exhaustive-deps
   // an outside signal about a story that already sits in a topic is that topic, not a second row
   const topicOf = (t) => { const m = String(t.matchedTitle || '').replace(/\s+[-–|]\s+[^-–|]{2,40}$/, '').replace(/\s+/g, ' ').trim().toLowerCase(); return m ? topicRows.find((r) => r.titles.has(m)) : null; };

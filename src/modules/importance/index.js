@@ -7,11 +7,13 @@
 //   score = breadth(35) + category(15) + hub(20) + market(15) + velocity(10) + recency(≤15) − penalties
 //
 // Each part is returned under `parts` for the ?debug=1 `importance` block.
+import { formatOf, sharesName, GALLERY_RATIO } from './formats.js';
 import { outletFamily } from '../ranking/family.js';
 import { teamMatchEvidence } from '../sports/team-match.js'; // R37
 import { rankOf } from '../ranking/rank.js';
 import { isAggregatorSource } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
+import { drain } from '../perf/sliced.js';
 import { memo1 } from '../clustering/memo.js'; // R68
 
 // V2.3: significant title tokens (lowercased words ≥4 chars, minus a few fillers) for the breadth
@@ -124,7 +126,7 @@ const CELEB_RE = /\b(actress|actor|celebrity|kardashian|dating|wedding|engaged|r
 const MACRO_RE = /\b(fed|fomc|federal reserve|rate hike|interest rate|rate cut|inflation|cpi|ppi|stocks|stock market|s&p|s&p 500|nasdaq|dow|russell 2000|tariff|oil price|crude|brent|wti|gas price|henry hub|jobs report|unemployment|recession|yields?|treasury yield|bond market|earnings|gdp|jerome powell)\b/i;
 // W4b: idioms that must NEVER count as market impact, even if a macro token grazes them.
 const MARKET_IDIOM = /\b(stock(?:ing)?\s+up|in stock|out of stock|stock the shelves|stocking stuffer|laughing stock|livestock|rolling stock|stock photo|take stock)\b/i;
-function isMarketImpact(t) { return MACRO_RE.test(t) && !MARKET_IDIOM.test(t); }
+function isMarketImpact(t) { return isMacro(t) && !isMarketIdiom(t); }
 // W4f: betting / DFS / affiliate-promo content (never a Top Story / hero / My Teams item).
 export const BETTING_RE = /\b(sportsbook|sports betting|betting (?:promo|bonus|odds|site|app|guide)|promo code|bonus bet|free bet|best .{0,20}\bapps?\b|dfs|draftkings|fanduel|betmgm|caesars|parlay|same.game parlay|cheat sheet|picks? and parlays?|odds boost|wagering?)\b/i;
 // Hard-news cue for the 'general' bucket (politics / world / economy / security / legal / disaster /
@@ -136,22 +138,25 @@ const HARD_NEWS = /\b(trump|biden|harris|congress|senate|white house|election|su
 // plant/project/deal (a story that needs real breadth, ≥3 outlets, before it may lead).
 const ENERGY_HUB = /\b(oil|crude|natural gas|lng|gasoline|diesel|refinery|refining|pipeline|power grid|electric grid|ercot|grid operator|utility|utilities|power plant|nuclear|reactor|data center|data centre|hyperscaler|electricity|megawatt|gigawatt|petroleum|opec|shale|drilling|offshore wind|fuel cell|hydrogen|microgrid)\b/i;
 const ENERGY_PROJECT = /\b(project|plant|facility|terminal|reactor|farm|field|mine|well|contract|deal|signs?|announce[sd]?|to build|breaks? ground|unveils?|inaugurat)/i;
+// R76: each text pattern once per story text (a rebuild re-scores every story; the text never changed)
+const once = re => memo1(t => re.test(t), 4000);
+const isCommerce = once(COMMERCE_RE), isObit = once(OBIT_RE), isRecap = once(RECAP_RE), isCelebText = once(CELEB_RE), isHardText = once(HARD_NEWS), isEnergyText = once(ENERGY_HUB), isMacro = once(MACRO_RE), isMarketIdiom = once(MARKET_IDIOM), isTexas = once(/\b(houston|texas|harris county|galveston)\b/i);
 function text(c) { return (((c && c.title) || '') + ' ' + ((c && c.desc) || '')).toLowerCase(); }
 
 // Category weight (0–1). Uses the feed category first, then content cues for 'general'.
 export function categoryWeight(cluster, ctx = {}) {
   const t = text(cluster);
   const cat = String((cluster && (cluster.cat || cluster._cat)) || ctx.cat || 'general').toLowerCase();
-  if (COMMERCE_RE.test(t)) return 0;
+  if (isCommerce(t)) return 0;
   if (cat === 'sports') {
     const outlets = ctx._outletCount != null ? ctx._outletCount : realOutlets(cluster, { category: 'sports', repTitle: cluster && cluster.title }).size;
     if (ctx.followedHit || (ctx.isFinalOrChamp && outlets >= 6)) return 1.0;
     return 0.5;
   }
-  if (/^(popculture|comedy|entertainment|culture)$/.test(cat) || CELEB_RE.test(t)) return 0.2;
+  if (/^(popculture|comedy|entertainment|culture)$/.test(cat) || isCelebText(t)) return 0.2;
   if (/^(business|finance|bloom|tech)$/.test(cat)) return 0.9;
   // general: hard-news cue → 1.0, else ordinary general news.
-  return HARD_NEWS.test(t) ? 1.0 : 0.6;
+  return isHardText(t) ? 1.0 : 0.6;
 }
 
 // V2.1b: pick the HERO by IMPORTANCE, not by whether it has an image. Groups items into clusters by
@@ -202,11 +207,14 @@ export function coreFamilies(members) {
   return s.size;
 }
 
-export function pickHero(items, ctx = {}, { storyKey, usableImage, now = Date.now(), withinH = 24, minCandidates = 5 } = {}) {
+export function pickHero(items, ctx, opts) { return drain(pickHeroGen(items, ctx, opts)); }
+export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Date.now(), withinH = 24, minCandidates = 5 } = {}) {
   if (typeof storyKey !== 'function' || !Array.isArray(items) || !items.length) return null;
   const usable = typeof usableImage === 'function' ? usableImage : (u => !!u);
   const by = new Map();
+  let _n = 0;
   for (const a of items) {
+    if (++_n % 8 === 0) yield;
     const k = storyKey(a);
     let c = by.get(k);
     if (!c) { c = { key: k, rep: a, members: [], img: null }; by.set(k, c); }
@@ -218,11 +226,13 @@ export function pickHero(items, ctx = {}, { storyKey, usableImage, now = Date.no
       if (!c.img && usable(m.img)) c.img = m.img; // adopt a usable image from any member (image ≠ rank)
     }
   }
-  const clusters = [...by.values()].map(c => {
+  const clusters = [];
+  for (const c of by.values()) {
+    if (++_n % 3 === 0) yield;
     const imp = importanceScore({ title: c.rep.title, desc: c.rep.desc, cat: c.rep.cat, pubDate: c.rep.pubDate, _clusterMembers: c.members }, ctx);
     const lead = c.members.reduce((best, m) => { const t = new Date(m.pubDate).getTime(); return Number.isFinite(t) && t > best ? t : best; }, 0) || now;
-    return { c, score: imp.score, ageH: Math.max(0, (now - lead) / 3_600_000) };
-  });
+    clusters.push({ c, score: imp.score, ageH: Math.max(0, (now - lead) / 3_600_000) });
+  }
   const fresh = clusters.filter(x => x.ageH <= withinH);
   const pool = fresh.length >= minCandidates ? fresh : clusters; // only reach past 24h if too few fresh
   pool.sort((a, b) => b.score - a.score || a.ageH - b.ageH);
@@ -232,7 +242,7 @@ export function pickHero(items, ctx = {}, { storyKey, usableImage, now = Date.no
   // carried by a single family, whatever their scores — the hero is never a lone outlet's piece while
   // a story the whole press corps is on sits elsewhere.
   if (realOutlets({ _clusterMembers: win.c.members }, { category: win.c.rep && win.c.rep.cat }).size <= 1) {
-    const floor = pool.filter(x => x.ageH <= 2 && coreFamilies(x.c.members) >= 5);
+    const floor = []; for (const x of pool) { if (++_n % 8 === 0) yield; if (x.ageH <= 2 && coreFamilies(x.c.members) >= 5) floor.push(x); }
     if (floor.length) { floor.sort((a, b) => b.score - a.score || a.ageH - b.ageH); win = floor[0]; }
   }
   // W4e: slot-1 freshness. If the top-scoring cluster is >12h old and a ≥3-real-outlet SERIOUS cluster
@@ -244,7 +254,27 @@ export function pickHero(items, ctx = {}, { storyKey, usableImage, now = Date.no
       && categoryWeight({ title: x.c.rep.title, desc: x.c.rep.desc, cat: x.c.rep.cat }, ctx) >= 0.6);
     if (freshStrong.length) { freshStrong.sort((a, b) => b.score - a.score || a.ageH - b.ageH); win = freshStrong[0]; }
   }
-  return { hero: { ...win.c.rep, img: win.c.img || win.c.rep.img }, key: win.c.key, score: win.score, hasImage: usable(win.c.img) };
+  // R79: a gallery / quiz / listicle leads only when no news story is nearly as widely covered.
+  const skipped = [], kind = formatOf(win.c.rep.title);
+  if (kind) {
+    const outletsOf = x => realOutlets({ _clusterMembers: x.c.members }, { category: x.c.rep && x.c.rep.cat }).size;
+    const own = expandMembers(win.c.rep).filter(m => m && m.title && m.link && !formatOf(m.title) && !m._opinion);
+    if (own.length) { // the same story has a news headline: it leads, the gallery stays inside the story
+      const lead = own.find(m => usable(m.img)) || own[0], g = win.c.rep;
+      skipped.push({ title: String(g.title).slice(0, 90), reason: `${kind}: the same story has a news headline` });
+      win = { ...win, c: { ...win.c, rep: { ...g, ...lead, cat: lead.cat || g.cat, _clusterMembers: expandMembers(g), _dups: undefined, _gallery: { title: g.title, link: g.link, source: g.source, pubDate: g.pubDate, cat: g.cat } } } };
+    } else {
+      const need = outletsOf(win) * GALLERY_RATIO, news = pool.filter(x => x !== win && !formatOf(x.c.rep.title) && outletsOf(x) >= need);
+      const next = news.find(x => sharesName(x.c.rep.title, win.c.rep.title)) || news[0];
+      if (next) {
+        const g = win.c.rep, same = sharesName(next.c.rep.title, g.title);
+        skipped.push({ title: String(g.title).slice(0, 90), reason: `${kind}: ${outletsOf(win)} outlets, the news story has ${outletsOf(next)}${same ? ' (same subject, linked as related)' : ''}` });
+        win = { ...next, c: { ...next.c, rep: same ? { ...next.c.rep, _gallery: g } : next.c.rep } };
+      }
+    }
+  }
+  const why = `${skipped.length ? 'best news story' : kind ? `${kind}, no news story is as widely covered` : 'top importance'}, score ${Math.round(win.score)}`;
+  return { hero: { ...win.c.rep, img: win.c.img || win.c.rep.img }, key: win.c.key, score: win.score, hasImage: usable(win.c.img), why, skipped };
 }
 
 // U4c: "why it matters" — turn a score's `parts` into ONE short reason, for the chip on a Top
@@ -265,6 +295,11 @@ export function whyItMatters(parts) {
 // ── The score.
 // ctx: { now, marketTrigger (bool), lanes[], keywords[], followedTeams[], houstonHit(bool),
 //        followedHit(bool), isFinalOrChamp(bool), cat }
+const _kwOf = new WeakMap(); // R76: the lower-cased keyword list, once per ranking pass
+function keywordsOf(ctx) {
+  const key = ctx.keywords || ctx.lanes; if (!key) return []; const c = _kwOf.get(key); if (c && c.lanes === ctx.lanes && c.n === key.length) return c.v;
+  const v = [...(ctx.keywords || []), ...(ctx.lanes || [])].map(s => String(s).toLowerCase()).filter(k => k.length > 2); _kwOf.set(key, { lanes: ctx.lanes, n: key.length, v }); return v;
+}
 export function importanceScore(cluster, ctx = {}) {
   const now = ctx.now || Date.now();
   const category = String((cluster && (cluster.cat || cluster._cat)) || ctx.cat || 'general').toLowerCase();
@@ -282,15 +317,14 @@ export function importanceScore(cluster, ctx = {}) {
   const category15 = 15 * catW;
 
   // Hub relevance (20): lanes / keywords / followed teams / Houston-Texas.
-  const kw = [...(ctx.keywords || []), ...(ctx.lanes || [])].map(s => String(s).toLowerCase()).filter(Boolean);
-  const kwHit = kw.some(k => k.length > 2 && t.includes(k));
+  const kwHit = keywordsOf(ctx).some(k => t.includes(k));
   // R37: the MY TEAMS bonus needs a VERIFIED subject match in the TITLE (not "Kentucky Christian")
   const teamHit = (ctx.followedTeams || []).some(tm => tm && typeof tm === 'object' ? !!teamMatchEvidence(cluster && cluster.title, tm) : (String(tm || '').length > 2 && t.includes(String(tm).toLowerCase())));
-  const houstonHit = !!ctx.houstonHit || /\b(houston|texas|harris county|galveston)\b/i.test(t);
+  const houstonHit = !!ctx.houstonHit || isTexas(t);
   // V2.6: on the Energy vertical (and the business/finance families that carry energy), an oil/gas/
   // power/data-center story is in-lane by domain, so it earns hub weight even without a keyword follow.
   const energyCat = /^(bloom|energy|business|finance)$/.test(category);
-  const energyHub = energyCat && ENERGY_HUB.test(t);
+  const energyHub = energyCat && isEnergyText(t);
   let hub = 0;
   if (teamHit) hub = 20; else if ((kwHit || energyHub) && houstonHit) hub = 20; else if (kwHit || houstonHit || energyHub) hub = 13;
 
@@ -324,8 +358,8 @@ export function importanceScore(cluster, ctx = {}) {
   const isTier1 = [...outlets.values()].some(w => w >= 1.0);
   if (outletCount <= 1 && !isTier1) { penalty += 25; pen.push('single-outlet'); }
   // R33: never on a story ≥3 core/wire outlets carry, nor on a Breaking item
-  if (COMMERCE_RE.test(t) && !(cluster && cluster._breaking) && coreFamilies(mems) < 3) { penalty += 50; pen.push('commerce'); }
-  if ((OBIT_RE.test(t) || RECAP_RE.test(t)) && outletCount < 2) { penalty += 20; pen.push('obit/recap-single'); }
+  if (isCommerce(t) && !(cluster && cluster._breaking) && coreFamilies(mems) < 3) { penalty += 50; pen.push('commerce'); }
+  if ((isObit(t) || isRecap(t)) && outletCount < 2) { penalty += 20; pen.push('obit/recap-single'); }
   // V2.6: a small single-PROJECT energy story (a named plant/project/deal, not a commodity/market
   // macro) needs ≥3 outlets to lead — one wire picking up a foreign project announcement must not top
   // the Energy hero on thin coverage. Does not touch oil/gas/power macro moves (those are the lane).
@@ -382,3 +416,5 @@ export function unifyBreakingCounts(items) {
   return out;
 }
 
+
+export { formatOf, sharesName, GALLERY_RATIO } from './formats.js';

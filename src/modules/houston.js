@@ -54,7 +54,13 @@ function guard(text) {
 }
 
 /** CB-neighbourhood boost for a story. Returns { boost, hit } (boost 0 when no in-area match). */
-export function neighbourhoodBoost(item) {
+const known = new WeakMap(); // R76: read once per story (it ran on every page render)
+const memo = (slot, fn) => item => {
+  if (!item || typeof item !== 'object') return fn(item);
+  let e = known.get(item); if (!e || e.t !== item.title || e.d !== item.desc) known.set(item, e = { t: item.title, d: item.desc });
+  return slot in e ? e[slot] : (e[slot] = fn(item));
+};
+export const neighbourhoodBoost = memo('nb', item => {
   const raw = norm((item && item.title) + ' ' + ((item && item.desc) || ''));
   const t = guard(raw);
   const hasCtx = HOUSTON_CTX_RE.test(t);
@@ -68,15 +74,15 @@ export function neighbourhoodBoost(item) {
     if (w > boost) { boost = w; hit = key; }
   }
   return { boost, hit };
-}
+});
 
 /** Does this story carry a genuine Houston-local signal (metro/county/suburb OR a neighbourhood)? */
-export function houstonLocalSignal(item) {
+export const houstonLocalSignal = memo('sig', item => {
   if (!item) return false;
   const raw = norm((item.title || '') + ' ' + (item.desc || ''));
   if (METRO_RE.test(raw)) return true;
   return neighbourhoodBoost(item).boost > 0;
-}
+});
 
 export const NEIGHBOURHOODS = { FOCUS: FOCUS.map(x => x[2]), SECONDARY: SECONDARY.map(x => x[2]) };
 

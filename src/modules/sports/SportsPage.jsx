@@ -274,7 +274,7 @@ export function SportsPage({ ctx }) {
     const leadOk = a => laneVerdict(a, 'sports').ok;
     const leadPool = sportItems.filter(leadOk);
     const heroPool = leadPool.length ? leadPool : sportItems;
-    const heroBy = (pool, o) => { const p = pickHero(pool, { now: Date.now(), cat: 'sports', keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: false }, { storyKey, usableImage: hasUsableImage, now: Date.now(), ...o }); return p && p.hero; };
+    const heroBy = (pool, o) => { const p = pickHero(pool, { now: Date.now(), cat: 'sports', keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: false }, { storyKey, usableImage: hasUsableImage, now: Date.now(), ...o }); return p && p.hero && { ...p.hero, _heroSkipped: p.skipped }; };
     const heroEvidence = a => { for (const tm of (teams || [])) { const e = teamMatchEvidence(a.title, tm); if (e) return e; } return null; }; // R37
     // R63-3: the ranking picks, the rule confirms — a 1-outlet story leads only on a verified My Teams match.
     const { hero: lead, why: heroWhy } = sportsHero(heroBy(heroPool) || leadPool.find(a => a.img) || leadPool[0] || sportItems[0] || null, heroPool,
@@ -342,7 +342,7 @@ export function SportsPage({ ctx }) {
     // C1: Sports rivalDelta — ESPN / Yahoo Sports top 10 (feed order) vs the Sports hero + Top Headlines.
     if (DEBUG) import('../rival-delta/index.js').then(m => { try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).rivalDelta = 'sports'; (window.__dbg = window.__dbg || {}).rivalDelta = m.rivalDelta({ cat: 'sports', items: allItems, ours: [...(lead ? [lead] : []), ...thRows.map(r => ({ ...(r.item || {}), title: r.title }))] }); } catch { /* */ } }).catch(() => {});
     // R31: the Sports hero block — MY TEAMS label straight from what the hero renders
-    if (DEBUG && typeof window !== 'undefined') { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).heroInfo = 'sports'; window.__dbg.heroInfo = lead ? { title: (lead.title || '').slice(0, 90), source: lead.source, outlets: countOutlets(lead), why: heroWhy, myTeamsLabel: !!lead._favTeam, myTeamsTeam: lead._favTeam || null, matchEvidence: heroEvidence(lead) } : null; }
+    if (DEBUG && typeof window !== 'undefined') { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).heroInfo = 'sports'; window.__dbg.heroInfo = lead ? { title: (lead.title || '').slice(0, 90), source: lead.source, outlets: countOutlets(lead), why: heroWhy, skipped: lead._heroSkipped || [], myTeamsLabel: !!lead._favTeam, myTeamsTeam: lead._favTeam || null, matchEvidence: heroEvidence(lead) } : null; }
     if (DEBUG) { window.__dbg = window.__dbg || {}; const rj = []; selectTopHeadlines(sportItems, { ...thOpts, rejected: rj }); ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).topHeadlines = 'sports'; window.__dbg.topHeadlines = { cat: 'sports', lane: 'sports', rows: thRows.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, outlets: r.outlets, core: r.core, ageMin: r.ageMin, breaking: r.breaking, myTeam: r.myTeam })) }; window.__dbg.topHeadlinesDropped = rj.slice(0, 40).map(x => ({ title: String(x.title || '').slice(0, 60), reason: x.reason })); }
     // AV.2 A3: the Sports page is composed in ONE precedence pass, like every other page:
     //   hero → grid → Top Headlines → For Me → Also Moving → Moves & injuries → Latest (remainder).

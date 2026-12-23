@@ -24,7 +24,7 @@ export function topicGaps(posts, arts, { now = Date.now(), days = 7, max = 8, is
 // Platforms that contributed no post this load — ALL of them, whether or not a voice is saved there. An empty
 // panel must never read as "all clear".
 export function blindPlatforms(voices, answers) {
-  const yt = (voices || []).some(v => isConfirmed(v) && v.handles.youtube && ((answers || {})[ytKey(v.handles.youtube)] || {}).ok);
+  const yt = (voices || []).some(v => isConfirmed(v) && v.handles.youtube && (a => a && a.ok && !a.stale)((answers || {})[ytKey(v.handles.youtube)])); // a cached copy is not a read
   return yt ? ['x', 'linkedin', 'instagram'] : ['youtube', 'x', 'linkedin', 'instagram'];
 }
 

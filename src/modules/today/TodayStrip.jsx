@@ -23,24 +23,23 @@ export function TodayStrip({ input, cats, ready = true, onRead, onJumpNew }) {
   useEffect(() => {
     if (open >= 0 || !ready) return undefined;
     let dead = false;
-    const id = setTimeout(() => import('./cards.js').then(m => runSliced(m.buildTodayCardsGen(ref.current), { label: 'today', cancelled: () => dead })).then(c => {
-      if (dead || !c) return; LAST = c; setCards(c); const R = c.filter(x => x.kind !== 'end');
-      hook({ todayRings: R.length, ringLabels: R.map(x => ({ id: x.id, label: x.short, hasGlyph: !!x.glyph })), stripHidden: R.length ? null : 'no-cards', cardsBuilt: c.length, voicesCardIncluded: c.some(x => x.kind === 'voice') });
-    }).catch(() => { if (!dead) setCards(c => c || []); }), LAST ? 1200 : 0); // the first build is not debounced
+    const id = setTimeout(() => import('./cards.js').then(m => runSliced(m.buildTodayCardsGen(ref.current), { label: 'today', cancelled: () => dead }).then(c => c && { c, rings: m.ringsOf(c) })).then(got => {
+      if (dead || !got) return; LAST = got; setCards(got); const { c, rings: R } = got;
+      hook({ todayRings: R.length, ringLabels: R.map(x => ({ id: x.ids[0], label: x.label, n: x.n, hasGlyph: !!x.glyph })), stripHidden: R.length ? null : 'no-cards', cardsBuilt: c.length, voicesCardIncluded: c.some(x => x.kind === 'voice') });
+    }).catch(() => { if (!dead) setCards(g => g || { c: [], rings: [] }); }), LAST ? 1200 : 0); // the first build is not debounced
     return () => { dead = true; clearTimeout(id); };
   }, [input.arts, input.breaking, input.since, voices, open < 0, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const markSeen = (id) => setSeen(s => { if (s.includes(id)) return s; const k = [...s, id]; try { localStorage.setItem(KEY, JSON.stringify({ d: day(), k })); } catch { /* private mode */ } return k; });
-  const rings = (cards || []).filter(c => c.kind !== 'end' && c.glyph && c.short);
+  const rings = cards ? cards.rings : [];
   if (cards && !rings.length) return null;
   return (
     <section className="today-strip" aria-label="Today" data-no-swipe data-rings={rings.length}>
-      {rings.map((c, i) => (
-        <button key={i /* by slot: a rebuild swaps the content in place, nothing slides */} type="button" className="today-ring" data-unread={seen.includes(c.id) ? '0' : '1'} style={{ '--ring': (cats[c.cat] || cats.general).color }}
-          aria-label={`${c.label}: ${c.title}${seen.includes(c.id) ? '' : ' (unread)'}`} onClick={() => setOpen(i)}>
-          <span className="today-glyph" aria-hidden="true">{c.glyph}</span><span className="today-name" aria-hidden="true">{c.short}</span>
-        </button>
-      ))}
-      {open >= 0 && <Suspense fallback={null}><Viewer cards={cards} start={open} cats={cats} onSeen={markSeen} onClose={() => setOpen(-1)} onRead={onRead} onJumpNew={onJumpNew}/></Suspense>}
+      {rings.map((r, i) => { const unread = r.ids.some(id => !seen.includes(id)); return (
+        <button key={i /* by slot: a rebuild swaps the content in place, nothing slides */} type="button" className="today-ring" data-unread={unread ? '1' : '0'} style={{ '--ring': (cats[r.cat] || cats.general).color }}
+          aria-label={`${r.label === 'Break' ? 'Breaking' : r.label}${r.n > 1 ? `, ${r.n} stories` : ''}: ${r.title}${unread ? ' (unread)' : ''}`} onClick={() => setOpen(Math.max(r.start, cards.c.findIndex(c => r.ids.includes(c.id) && !seen.includes(c.id))))}>
+          <span className="today-glyph" aria-hidden="true">{r.glyph}{r.n > 1 && <span className="today-count">{r.n}</span>}</span><span className="today-name" aria-hidden="true">{r.label}</span>
+        </button>); })}
+      {open >= 0 && <Suspense fallback={null}><Viewer cards={cards.c} start={open} cats={cats} onSeen={markSeen} onClose={() => setOpen(-1)} onRead={onRead} onJumpNew={onJumpNew}/></Suspense>}
     </section>
   );
 }

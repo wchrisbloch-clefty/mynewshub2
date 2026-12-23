@@ -64,7 +64,7 @@ export function articleEntities(a, { kwMulti, kwSingle, singles = null }) {
   // (1) known multi-word phrases (literal)
   for (const kw of kwMulti) { if (lower.includes(' ' + kw + ' ') || lower.includes(' ' + kw + ',') || lower.includes(' ' + kw + '.')) ents.add(kw); }
   // (2) distinctive single-word keywords (literal word match)
-  if (singles) { for (const [kw, re] of singles) if (re.test(text)) ents.add(kw); }
+  if (singles) { const low = text.toLowerCase(); for (const [kw, re] of singles) if (low.includes(kw) && re.test(text)) ents.add(kw); }
   else for (const kw of kwSingle) { const re = new RegExp('\\b' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i'); if (re.test(text)) ents.add(kw); }
   // (3) multi-word Capitalised phrases (proper nouns)
   const re2 = /\b([A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+)+)\b/g;
@@ -93,9 +93,9 @@ export function* findConnectionsGen(items, { // R68: sliced
   const kwMultiSet = new Set(kwMulti);
 
   // Satire (The Onion, Babylon Bee, …) never bridges — excluded by rule (I0.8).
-  const src = (items || []).filter(a => a && a.link && a.cat && !isSatire(a));
+  yield; const src = []; let _s = 0; for (const a of items || []) { if (++_s % 40 === 0) yield; if (a && a.link && a.cat && !isSatire(a)) src.push(a); }
   const singles = kwSingle.map(kw => [kw, new RegExp('\\b' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i')]); // compiled once, not per article
-  const arts = []; for (const a of src) { arts.push({ ...a, _ents: articleEntities(a, { kwMulti, kwSingle, singles }) }); if (arts.length % 15 === 0) yield; }
+  const arts = []; for (const a of src) { arts.push({ ...a, _ents: articleEntities(a, { kwMulti, kwSingle, singles }) }); if (arts.length % 5 === 0) yield; }
 
   // Index articles by each unordered entity PAIR that co-occurs in an article. A shared
   // pair across articles guarantees the >= 2 shared-entities rule by construction.

@@ -106,7 +106,7 @@ async function cell([pname, route, sub, chip, feedPage], [w, h, mobile, touch], 
     }
     if (sub12 > 0) out.push('sub-12px-text:' + sub12);
     if (matchMedia('(any-pointer:coarse)').matches) {
-      const under = [];
+      const under = []; // R76: 43.9, not 44 — a 44 px button inside a fading-in page measures 43.9998
       for (const el of document.querySelectorAll('button,a,[role=button],input,select')) {
         if (el.closest && (el.closest('.ss-ticker') || el.closest('[class*="debug"]') || el.closest('.dbg-overlay'))) continue;
         if (el.classList && el.classList.contains('hit44-ok')) continue;
@@ -114,7 +114,7 @@ async function cell([pname, route, sub, chip, feedPage], [w, h, mobile, touch], 
         if (!(rc.width > 0 && rc.height > 0) || cs.display === 'none' || cs.visibility === 'hidden') continue;
         let bh = rc.height, bw = rc.width;
         for (const pe of ['::before', '::after']) { try { const b = getComputedStyle(el, pe); if (b && b.content && b.content !== 'none' && b.position === 'absolute') { const ins = p => Math.abs(parseFloat(b[p]) || 0); bh = Math.max(bh, rc.height + ins('top') + ins('bottom')); bw = Math.max(bw, rc.width + ins('left') + ins('right')); } } catch {} }
-        if (bh < 44 || bw < 44) under.push(((typeof el.className === 'string' ? el.className : '').trim().split(/\s+/)[0]) || el.tagName.toLowerCase());
+        if (bh < 43.9 || bw < 43.9) under.push(((typeof el.className === 'string' ? el.className : '').trim().split(/\s+/)[0]) || el.tagName.toLowerCase());
       }
       if (under.length) out.push('touch<44:' + under.length + '[' + [...new Set(under)].slice(0, 6).join(',') + ']');
     }

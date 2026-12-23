@@ -19,12 +19,12 @@ import { outletFamily, familySet } from '../ranking/family.js';
 // AV.2 J1a: one raw source name per outlet family (first seen), aggregators dropped.
 const byFamily = srcs => { const seen = new Set(), out = []; for (const x of srcs || []) { const f = outletFamily(x); if (!f || seen.has(f)) continue; seen.add(f); out.push(x); } return out; };
 import { tierRankOf } from '../../../lib/provenance.js';
-import { strongEntityMatch, entityTokens, topicTokens, isSourceMaterial } from './entity.js';
+import { strongEntityMatch, entityTokens, topicTokens, isSourceMaterial, eventClass, sameEventWords, sharesFullName } from './entity.js';
 import { contentClass } from '../opinion/index.js'; // R14 (b) // ADD-7.1: entity+event clustering (Buffett ×5 → ×1)
 import { clusterBreadth } from '../importance/index.js'; // R15: one breadth function
 import { isEvergreen } from '../evergreen/index.js'; // R41
 import { memo1 } from './memo.js'; // R68
-import { drain } from '../perf/sliced.js';
+import { drain, phase } from '../perf/sliced.js';
 
 // X5.5b — event-noun lexicon + casualty extraction for the hard-news SECOND-PASS merge. Concrete
 // disaster/violence nouns only (no "fire"/"strike" — too polysemous), and the pass is gated to
@@ -82,48 +82,47 @@ function jaccard(a, b) {
 // R68: the work is a generator so a big pool can be clustered in slices (`yield` = a safe pause point).
 export function clusterStories(articles) { return drain(clusterStoriesGen(articles)); }
 export function* clusterStoriesGen(articles) {
-  const sixHoursMs = 6 * 60 * 60 * 1000;
-  const clustered = new Set();
-  const result = [];
-
-  // AV.2 J1b: bigrams + timestamps computed once per article (were recomputed for every pair), so the
-  // cross-category Top Stories pool can be clustered without long frames.
-  for (let i = 0; i < articles.length; i++) { const t = articles[i] && articles[i].title; bigrams(t); if (t) { entityTokens(t); topicTokens(t); } if (i % 40 === 39) yield; } // warm the per-title memos
-  const BG = articles.map(x => bigrams(x && x.title));
-  const KEYS = new Array(articles.length);
-  const TS = articles.map(x => new Date(x && x.pubDate).getTime());
-  const LANE = articles.map(x => laneGroup(x && x.cat));
-  const CROSS = articles.map(x => isCrossLaneSource(x && x.source, x && x.title) ? 1 : 0); // R16
-  // R14 (b): transcripts / Sunday-show pages / opinion are a separate kind — never in a news cluster.
-  yield;
-  const SIDE = articles.map(x => (x && (isSourceMaterial(x.title) || contentClass(x) === 'opinion')) ? 1 : 0);
-  // Candidate index: a pair can only match if it shares a title bigram (jaccard ≥0.28 needs ≥1), a
-  // named-entity token or a topic token (every strongEntityMatch rule needs one) — so comparing only
-  // those pairs gives the SAME clusters as the full O(n²) scan, far faster on a cross-category pool.
-  const IDX = new Map();
-  for (let i = 0; i < articles.length; i++) { const x = articles[i]; if (i % 60 === 59) yield;
-    const t = x && x.title;
-    const keys = new Set();
-    for (const g of BG[i]) keys.add('b' + g);
-    if (t) { for (const e of entityTokens(t)) keys.add('e' + e); for (const e of topicTokens(t)) keys.add('t' + e); }
-    for (const k of keys) { let l = IDX.get(k); if (!l) IDX.set(k, l = []); l.push(i); }
-    KEYS[i] = keys;
+  phase('title-analysis'); const sixHoursMs = 6 * 60 * 60 * 1000;
+  const n = articles.length, result = [];
+  const clustered = new Uint8Array(n);
+  // AV.2 J1b / R76: everything a pair check reads is computed ONCE per article, and every loop below pauses on
+  // the work it did (not on how many stories it passed), so no step is long on a slow iPad.
+  const BG = new Array(n), ENT = new Array(n), EV = new Array(n), TS = new Array(n), LANE = new Array(n), CROSS = new Array(n), SIDE = new Array(n);
+  // Candidate index: a pair can only match if it shares a title bigram (jaccard ≥0.28 needs ≥1), two named
+  // entities, or its event class + a content word — so only those pairs are looked at. Same clusters as a full
+  // scan. Posting lists count the shared bigrams / names per candidate, so a pair costs an addition, not a set walk.
+  const PB = new Map(), PE = new Map(), PV = new Map();
+  const post = (m, k, i) => { const l = m.get(k); if (l) l.push(i); else m.set(k, [i]); };
+  for (let i = 0; i < n; i++) {
+    if (i % 16 === 15) yield;
+    const x = articles[i], t = x && x.title;
+    BG[i] = bigrams(t); ENT[i] = entityTokens(t); EV[i] = t ? eventClass(t) : '';
+    TS[i] = new Date(x && x.pubDate).getTime(); LANE[i] = laneGroup(x && x.cat);
+    CROSS[i] = isCrossLaneSource(x && x.source, t) ? 1 : 0; // R16
+    // R14 (b): transcripts / Sunday-show pages / opinion are a separate kind — never in a news cluster.
+    SIDE[i] = (x && (isSourceMaterial(t) || contentClass(x) === 'opinion')) ? 1 : 0;
+    for (const g of BG[i]) post(PB, g, i);
+    for (const e of ENT[i]) post(PE, e, i);
+    if (EV[i]) post(PV, EV[i], i);
   }
-  for (let i = 0; i < articles.length; i++) {
-    if (clustered.has(i)) continue;
-    if (i % 15 === 14) yield;
+  phase('pair-comparison'); const nB = new Uint16Array(n), nE = new Uint16Array(n), seen = new Uint8Array(n);
+  let work = 0;
+  for (let i = 0; i < n; i++) {
+    if (clustered[i]) continue;
+    if (work > 1500) { work = 0; yield; }
     const a = articles[i];
-    const bgA = BG[i];
     const cluster = [a];
     const clusterSources = new Set([a.source]);
 
-    const cand = new Set();
-    for (const k of KEYS[i]) for (const j of IDX.get(k)) if (j > i) cand.add(j);
-    for (const j of [...cand].sort((x, y) => x - y)) {
-      if (clustered.has(j)) continue;
-      const b = articles[j];
-      const timeDiff = Math.abs(TS[i] - TS[j]);
-      if (timeDiff > sixHoursMs) continue;
+    const cand = [];
+    const visit = (l, cnt) => { work += l.length; for (let q = l.length - 1; q >= 0 && l[q] > i; q--) { const j = l[q]; if (clustered[j]) continue; if (!seen[j]) { seen[j] = 1; cand.push(j); } if (cnt) cnt[j]++; } };
+    for (const g of BG[i]) visit(PB.get(g), nB);
+    for (const e of ENT[i]) visit(PE.get(e), nE);
+    if (EV[i]) visit(PV.get(EV[i]), null);
+    cand.sort((x, y) => x - y); work += cand.length;
+    for (const j of cand) {
+      const b = articles[j], sb = nB[j], se = nE[j]; nB[j] = nE[j] = seen[j] = 0;
+      if (Math.abs(TS[i] - TS[j]) > sixHoursMs) continue;
       if (SIDE[i] !== SIDE[j]) continue; // R14 (b)
       // ADD-7.1: bigram similarity OR a strong entity+event match (collapses differently-worded
       // headlines of the same event that bigram clustering missed).
@@ -133,14 +132,15 @@ export function* clusterStoriesGen(articles) {
       // R16: across lanes there is NO join at all unless one side is a wire/hub source flagged cross-lane
       // (AP / Reuters / an aggregator) — five Home clusters still mixed lanes on a ≥0.28 bigram match.
       if (!sameLane && !CROSS[i] && !CROSS[j]) continue;
-      if (jaccard(bgA, BG[j]) >= 0.28 || (sameLane && strongEntityMatch(a, b, { timeChecked: true }))) {
-        clustered.add(j);
-        cluster.push(b);
-        clusterSources.add(b.source);
+      let hit = sb > 0 && sb / (BG[i].size + BG[j].size - sb) >= 0.28;
+      if (!hit && sameLane) { // = strongEntityMatch(a, b), on the counts above
+        if (se >= 2) hit = !(ENT[i].size - se >= 2 && ENT[j].size - se >= 2) || sharesFullName(a.title, b.title);
+        if (!hit && EV[i] && EV[i] === EV[j]) { work += 4; hit = sameEventWords(a.title, b.title); }
       }
+      if (hit) { clustered[j] = 1; cluster.push(b); clusterSources.add(b.source); }
     }
-
-    clustered.add(i);
+    work += 60 + cluster.length * 30;
+    clustered[i] = 1;
     // Representative = highest-tier member (provenance guard). Tie → first seen (a),
     // preserving recency ordering. The credibility signal (_clusterSize) then attaches
     // to the most trustworthy headline in the cluster, not whichever arrived first.
@@ -158,7 +158,7 @@ export function* clusterStoriesGen(articles) {
       _clusterMembers: cluster, // every article in the cluster — powers Full Coverage
     });
   }
-  return yield* mergeEventClusters(result);
+  phase('clustering'); return yield* mergeEventClusters(result);
 }
 
 // X5.5b — SECOND PASS for hard news: the first pass (bigram / strongEntityMatch) under-clusters a
@@ -171,23 +171,23 @@ function* mergeEventClusters(reps) {
   const H3 = 3 * 3600e3;
   const n = reps.length;
   if (n < 2) return reps;
-  const hard = reps.map(r => !SOFT_CLUSTER_CAT.has(String(r.cat || '').toLowerCase()));
-  const places = reps.map(r => placeTokens(r.title));
-  const evt = reps.map(r => EVENT_NOUN.test(r.title || ''));
-  const cas = reps.map(r => casualtyNums(r.title));
-  const ts = reps.map(r => new Date(r.pubDate).getTime());
+  // R76: a pair needs an event noun on BOTH sides or a shared casualty count, so only those headlines are paired.
+  const special = [], places = [], evt = [], cas = [], ts = [];
+  for (let i = 0; i < n; i++) {
+    if (i % 60 === 59) yield;
+    const r = reps[i]; if (SOFT_CLUSTER_CAT.has(String(r.cat || '').toLowerCase())) continue;
+    const e = EVENT_NOUN.test(r.title || ''), c = casualtyNums(r.title); if (!e && !c.size) continue;
+    special.push(i); evt[i] = e; cas[i] = [...c]; places[i] = placeTokens(r.title); ts[i] = new Date(r.pubDate).getTime();
+  }
   const parent = reps.map((_, i) => i);
   const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
   const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
-  for (let i = 0; i < n; i++) {
-    if (!hard[i]) continue;
-    if (i % 20 === 19) yield;
-    for (let j = i + 1; j < n; j++) {
-      if (!hard[j]) continue;
+  for (let x = 0; x < special.length; x++) {
+    const i = special[x]; if (x % 4 === 3) yield;
+    for (let y = x + 1; y < special.length; y++) {
+      const j = special[y];
       if (Number.isFinite(ts[i]) && Number.isFinite(ts[j]) && Math.abs(ts[i] - ts[j]) > H3) continue;
-      const placeEvent = evt[i] && evt[j] && sharesToken(places[i], places[j]);
-      const sameCasualty = [...cas[i]].some(c => cas[j].has(c));
-      if (placeEvent || sameCasualty) union(i, j);
+      if ((evt[i] && evt[j] && sharesToken(places[i], places[j])) || cas[i].some(c => cas[j].includes(c))) union(i, j);
     }
   }
   // Rebuild: one representative per union group (highest tier), members/sources merged.
@@ -196,7 +196,7 @@ function* mergeEventClusters(reps) {
   const out = [];
   for (const idxs of groups.values()) {
     if (idxs.length === 1) { out.push(reps[idxs[0]]); continue; }
-    const members = []; const sources = new Set();
+    yield; const members = []; const sources = new Set();
     let rep = reps[idxs[0]], repRank = tierRank(reps[idxs[0]]);
     for (const i of idxs) {
       const r = reps[i];
@@ -271,6 +271,41 @@ export function sameStory(a, b) {
   return strongEntityMatch(a, b); // ADD-7.1: entity+event match for differently-worded same-event titles
 }
 
+// X2a: collapse near-duplicate stories in a rendered category feed — an item is dropped when it is sameStory with a
+// story already KEPT (feed order; the first occurrence stays). R76 (moved from App.jsx): kept stories are indexed by
+// link, bigram, name and event class, so a row is compared with the few that can match, not with every kept one.
+export function onePerCluster(items) { return drain(onePerClusterGen(items)); }
+export function* onePerClusterGen(items) {
+  let _n = 0;
+  const kept = [], keys = new Set(), links = new Set(), memberLinks = new Set(), PB = new Map(), PE = new Map(), PV = new Map();
+  const nB = [], nE = [], TS = [];
+  const post = (m, k, v) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
+  for (const a of items || []) {
+    if (++_n % 15 === 0) yield;
+    if (!a || !a.title) continue;
+    const ck = clusterKey(a.title); if (ck && keys.has(ck)) continue;
+    const mem = Array.isArray(a._clusterMembers) ? a._clusterMembers : [];
+    if (a.link && (links.has(a.link) || memberLinks.has(a.link))) continue;
+    if (mem.some(m => m && m.link && links.has(m.link))) continue;
+    const bg = bigrams(a.title), en = entityTokens(a.title), ev = eventClass(a.title), t = new Date(a.pubDate).getTime();
+    const near = v => !(Number.isFinite(t) && Number.isFinite(TS[v]) && Math.abs(t - TS[v]) > 12 * 3600e3); // strongEntityMatch's window
+    const seen = []; let dup = false;
+    for (const g of bg) for (const v of PB.get(g) || []) { if (!nB[v] && !nE[v]) seen.push(v); nB[v]++; }
+    for (const e of en) for (const v of PE.get(e) || []) { if (!nB[v] && !nE[v]) seen.push(v); nE[v]++; }
+    for (const v of seen) {
+      const sb = nB[v], se = nE[v]; nB[v] = nE[v] = 0; if (dup) continue; const k = kept[v];
+      if (sb && sb / (bg.size + bigrams(k.title).size - sb) >= 0.28) dup = true;
+      else if (se >= 2 && near(v)) dup = !(en.size - se >= 2 && entityTokens(k.title).size - se >= 2) || sharesFullName(k.title, a.title);
+    }
+    if (!dup && ev) dup = (PV.get(ev) || []).some(v => near(v) && sameEventWords(kept[v].title, a.title));
+    if (dup) continue;
+    const v = kept.push(a) - 1; nB[v] = nE[v] = 0; TS[v] = t;
+    if (ck) keys.add(ck); if (a.link) links.add(a.link); for (const m of mem) if (m && m.link) memberLinks.add(m.link);
+    for (const g of bg) post(PB, g, v); for (const e of en) post(PE, e, v); if (ev) post(PV, ev, v);
+  }
+  return kept;
+}
+
 // T1: stronger near-duplicate test for the HOME cross-module claim (one story per screen
 // across Breaking / Top Stories / Top now / Also moving / Latest / Developing). sameStory
 // already collapses same-event headlines, but it is only applied to State of Play today;
@@ -280,6 +315,15 @@ export function sameStory(a, b) {
 // rule the Home claim uses: same story when ≥2 shared proper nouns OR ≥3 shared distinctive
 // tokens, within a 6h window. sameStory() is kept as the first path (its 12h entity+event
 // match still wins), so this only ADDS coverage — it never un-merges an existing match.
+// R76: every route to `sameStoryStrong` needs a shared link, a shared word pair, or shared names / words. No false "no".
+export function mayBeSame(a, b) {
+  if ((a.link && a.link === b.link) || (b.link && memberLinks(a).has(b.link)) || (a.link && memberLinks(b).has(a.link))) return true;
+  return sharesAny(allTokens(a.title), allTokens(b.title)) || sharesAny(bigrams(a.title), bigrams(b.title)) || clusterKey(a.title) === clusterKey(b.title);
+}
+const _ml = new WeakMap(), NO_LINKS = new Set();
+function memberLinks(x) { const m = x._clusterMembers; if (!Array.isArray(m)) return NO_LINKS; let s = _ml.get(m); if (!s) _ml.set(m, s = new Set(m.map(y => y && y.link).filter(Boolean))); return s; }
+function sharesAny(a, b) { if (a.size > b.size) { const t = a; a = b; b = t; } for (const x of a) if (b.has(x)) return true; return false; }
+const allTokens = memo1(t => new Set([...entityTokens(t), ...topicTokens(t)])); // R76
 export function sameStoryStrong(a, b, { hours = 6 } = {}) {
   if (sameStory(a, b)) return true;
   if (!a || !b || !a.title || !b.title) return false;
@@ -291,8 +335,7 @@ export function sameStoryStrong(a, b, { hours = 6 } = {}) {
   // ≥3 distinctive tokens, AND they are a strong majority (≥60%) of the shorter headline's
   // distinctive tokens — so only a genuinely near-identical reword merges, not two stories that
   // merely share a few common words (which would wrongly suppress unrelated/alt items).
-  const sa = new Set([...ea, ...topicTokens(a.title)]);
-  const sb = new Set([...eb, ...topicTokens(b.title)]);
+  const sa = allTokens(a.title), sb = allTokens(b.title);
   const sh = shared(sa, sb);
   if (sh >= 3 && sh >= 0.6 * Math.min(sa.size, sb.size)) return true; // ≥3 distinctive tokens + high overlap
   return false;

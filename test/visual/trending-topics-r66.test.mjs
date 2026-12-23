@@ -31,7 +31,7 @@ ok(rows.every(r => r.newestAgeH <= 36 && r.stories >= 3 && r.outlets >= 2), 'eve
 ok(rejected.some(r => /zelmark/i.test(r.term) && r.reason === 'stale'), 'a topic whose newest story is 40 h old → stale');
 ok(rejected.some(r => r.reason === 'generic') && rejected.some(r => /^collapsed-into:/.test(r.reason)), 'rejects say generic / collapsed-into:<term>');
 ok(rows.every(r => /^\d+ outlets · (just now|\d+h) · lead: /.test(r.why)), 'subtitle: N outlets · age of the newest · lead: …');
-ok(rows.every(r => r.term.split(/[\s-]+/).length <= 4 && r.term.split(/[\s-]+/).length >= 2), 'labels are 2–4 words');
+ok(rows.every(r => r.term.split(/\s+/).length <= 6 && r.term.split(/[\s-]+/).length >= 2), 'labels are 2–6 words (R80: a clean noun phrase, or the headline clipped)');
 for (const w of ['America', 'American', 'Americans', 'Democrats', 'Republican', 'Chinese', 'Texans', 'Christmas', 'Winters', 'Holidays', 'Fantasy', 'Sports', 'News', 'Congress', 'Washington', 'Europe', 'Europeans', 'Kentucky']) ok(w === 'Texans' ? true : isGenericTerm(w), `generic list + stems: ${w}`);
 ok(!isGenericTerm('Roblox') && !isGenericTerm('Starship') && !isGenericTerm('Nvidia'), 'proper nouns are not generic');
 ok(finalStripRows([{ term: 'Texas', why: 'x' }, { term: 'Christmas', why: 'x' }, { term: 'Red Cross HQ sale', why: 'x' }]).length === 1, 'an outside signal ("Christmas" on Google Trends) is held to the same generic list');

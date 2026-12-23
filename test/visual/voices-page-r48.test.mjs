@@ -10,7 +10,7 @@ const ago = h => new Date(Date.now() - h * 3600e3).toISOString();
 const V = (name, category, handles, status = 'confirmed', type = 'person') => ({ id: `${type}:${name.toLowerCase().replace(/\W+/g, '-')}`, type, name, category, handles, status });
 const VOICES = [V('Ada Example', 'bloom', { youtube: '@ada-test' }), V('Ben Sample', 'bloom', { youtube: '@ben-test' }), V('Cy Placeholder', 'business', { x: '@cy_test' }), V('Lin Mock', 'tech', { linkedin: 'lin-test', instagram: 'lin.test' }), V('Gone Channel', 'tech', { youtube: '@gone-test' }), V('Slow Voice', 'bloom', { youtube: '@slow-test' }), V('Una Unconfirmed', 'general', {}, 'unconfirmed')];
 const P = (id, title, h) => ({ id, title, link: `https://www.youtube.com/watch?v=${id}`, published: ago(h), desc: '' });
-const YT = { voices: { 'ada-test': { ok: true, channelId: 'x', posts: [P('a1', 'What Zephyrline means for ERCOT this winter', 1), P('a2', 'A long talk about the wires and the poles and the people who climb them in a storm', 30)] }, 'ben-test': { ok: true, channelId: 'y', posts: [P('b1', 'A quiet change at Zephyrline this week', 3)] }, 'slow-test': { ok: true, channelId: 'z', posts: [P('s1', 'My last upload for a while', 24 * 45)] }, 'gone-test': { ok: false, posts: [], reason: 'channel page 404' } } };
+const YT = { voices: { 'ada-test': { ok: true, channelId: 'x', posts: [P('a1', 'What Zephyrline means for ERCOT this winter', 1), P('a2', 'A long talk about the wires and the poles and the people who climb them in a storm', 30)] }, 'ben-test': { ok: true, channelId: 'y', posts: [P('b1', 'A quiet change at Zephyrline this week', 3)] }, 'slow-test': { ok: true, channelId: 'z', posts: [P('s1', 'My last upload for a while', 24 * 45)] }, 'gone-test': { ok: false, posts: [], reason: 'channel page 404', code: 'not-found' } } };
 const story = (i, source) => ({ title: ['Power prices to climb, economist warns', 'Grid costs land on households', 'Utilities brace for a hot summer', 'Who pays for the new wires?'][i], link: `https://ex.com/r48/${i}`, pubDate: ago(1 + i), img: '', desc: ['Dana Rivera, an energy economist at Example Institute, said demand is outrunning supply.', 'According to Dana Rivera, the bill arrives in spring.', 'Dana Rivera said it is a math problem.', 'Dana Rivera told reporters the answer is ratepayers.'][i], feeds: [i] });
 const extra = { ...EXTRA, general: [...(EXTRA.general || []), ...[0, 1, 2, 3].map(i => story(i))] };
 const b = await chromium.launch();
@@ -52,7 +52,7 @@ const rep = p => p.evaluate(() => window.__dbg.voicesReport);
   ok(/X not read this load|X, LinkedIn, Instagram not read this load/.test(v.txt) && /Zephyrline/.test(v.txt), '"Not on your radar" lists the topic and says which platforms were not read');
   ok(/Dana Rivera/.test(v.txt) && /Quoted in 4 stories by \d outlets this week/.test(v.txt), 'Voices worth following: the person, with evidence');
   ok(/Quiet voices/i.test(v.txt) && /Slow Voice/.test(v.txt) && !/Gone Channel[\s\S]{0,40}Quiet/.test(v.txt), 'Quiet: only the voice whose last post date is known');
-  ok(v.heads.some(h => /^Needs a handle \(\d+\)/.test(h)) && !/Una Unconfirmed\s*Person\s*YT/.test(v.txt), 'unconfirmed voices sit under "Needs a handle", never as posts');
+  ok(v.heads.some(h => /^Needs a handle: People \(\d+\)/.test(h)) && !/Una Unconfirmed\s*Person\s*YT/.test(v.txt), 'unconfirmed voices sit under "Needs a handle", never as posts');
   if (await p.evaluate(() => window.__cls) >= 0.01) console.log('    shifts:', JSON.stringify(await p.evaluate(() => window.__sh)));
   ok(await p.evaluate(() => window.__cls) < 0.01, `CLS ${(await p.evaluate(() => window.__cls)).toFixed(4)}`);
   // Watcher Guru: listed, Alt view, no handle guessed
@@ -75,7 +75,7 @@ const rep = p => p.evaluate(() => window.__dbg.voicesReport);
   const saved = await p.evaluate(() => JSON.parse(localStorage.getItem('v26_voices')).find(x => x.name === 'Dana Rivera'));
   ok(saved && saved.status !== 'confirmed' && !Object.keys(saved.handles || {}).length && /saved by name only/.test(await p.innerText('.voices-page')), '"Add as voice" with no handle found → saved by NAME only, and says so');
   const r = await rep(p); console.log('    report:', JSON.stringify({ ...r, radar: { ...r.radar, gaps: r.radar.gaps.length } }));
-  ok(r.xApiReads === 0 && r.failed.some(f => f.voice === 'Gone Channel' && /404/.test(f.reason)) && r.fetched === 3 && r.postsRendered > 0 && r.radar.blind.includes('x') && r.radar.excludedOfficeHolders >= 0 && r.qualifiedToTrending.length > 0, 'voicesReport is filled; the failed voice is named, the others still loaded');
+  ok(r.xApiReads === 0 && r.failed.some(f => f.voice === 'Gone Channel' && f.reason === 'not-found' && /404/.test(f.detail)) && r.fetched === 3 && r.postsRendered > 0 && r.radar.blind.includes('x') && r.radar.excludedOfficeHolders >= 0 && r.qualifiedToTrending.length > 0, 'voicesReport is filled; the failed voice is named, the others still loaded');
   ok(p.errs.length === 0, `no page errors ${p.errs[0] || ''}`);
   await p.context().close();
 }
