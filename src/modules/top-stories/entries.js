@@ -20,7 +20,9 @@ export const softForm = memo1(t => { for (const [k, re] of SOFT) if (re.test(t))
 const EVENT_VERB = /\b(dies|died|dead|kill(s|ed)|sa(ys|id)|signs?|signed|strikes?|struck|announce[sd]?|pass(es|ed)|charged|arrest(s|ed)|approve[sd]|vote[sd]?|wins?|won|sue[sd]?|buy(s|ing)|sells?|sold|files?|filed|orders?|ordered|resign(s|ed)|fire[sd]|names?|named|hits?|launch(es|ed)|reject(s|ed)|warn(s|ed)|agree[sd]?|bans?|banned|blocks?|blocked|rule[sd]|cuts?|raise[sd]|closes?|closed|beats?|pardon(s|ed)|sentenced|convicted|indicted|recalls?|crash(es|ed)|collapse[sd]?)\b/i;
 // "Clint Eastwood, tough-guy movie star, dies at 96" → "clint eastwood" (the person right before the verb)
 const DEATH = /([A-Z][\w'’.-]+ (?:[A-Z]\. )?[A-Z][\w'’-]+)(?:,[^,]+(?:,[^,]+)?,)? (?:has |is )?(?:[Dd]ies|[Dd]ied|[Dd]ead)\b(?! (?:down|out|off|in (?:[Cc]ommittee|(?:the )?(?:[Hh]ouse|[Ss]enate))|heat|end))/;
-const deathOf = memo1(t => { const m = DEATH.exec(t), n = m ? m[1].toLowerCase() : ''; return n && !NOT_A_NAME.test(n) ? n : ''; });
+export const deathOf = memo1(t => { const m = DEATH.exec(t), n = m ? m[1].toLowerCase() : ''; return n && !NOT_A_NAME.test(n) ? n : ''; });
+// everyone whose death an entry reports, in its lead or in ANY member (not only the first 12 headlines)
+const deathsOf = e => { const o = new Set(); for (const m of [e, ...(e.members || e._members || [])]) { const d = m && m.title && /\b(dies|died|dead)\b/i.test(m.title) && deathOf(String(m.title)); if (d) o.add(d); } return o; };
 const about = (t, name) => { const s = t.toLowerCase(), i = s.indexOf(name); return i >= 0 && !/\b(at|in|near|from) $/.test(s.slice(0, i)); };
 const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const titlesOf = ms => { const m = new Map(); for (const x of ms || []) if (x && x.title && m.size < 12) m.set(norm(x.title), x); return m; };
@@ -31,6 +33,7 @@ export function sameEntry(a, b) {
   const th = threadOf(x); if (th && th === threadOf(y)) return `thread:${th}`;
   const dx = deathOf(x), dy = deathOf(y);
   if ((dx && about(y, dx) && (dy === dx || softForm(y))) || (dy && about(x, dy) && softForm(x))) return `death:${(dx || dy).replace(/ /g, '-')}`;
+  const da = a.deaths || deathsOf(a); if (da.size) for (const d of b.deaths || deathsOf(b)) if (da.has(d)) return `death:${d.replace(/ /g, '-')}`; // R96
   let A = titlesOf(a.members), B = titlesOf(b.members); if (A.size > B.size) { const t = A; A = B; B = t; }
   if (A.size < 2) return null;
   let hit = 0, left = A.size; const need = Math.max(2, Math.ceil(A.size * 0.6));
@@ -57,14 +60,14 @@ export function* joinEntriesGen(entries, { top = 40 } = {}) {
       const r = recs[i] = recOf(e);
       if (!r.words) {
         const w = new Set(); for (const t of titlesOf([e, ...(e.members || [])]).values()) for (const k of contentWords(t.title)) w.add(k);
-        r.words = w; yield;
+        r.deaths = deathsOf(e); r.words = w; yield;
       }
       for (const h of groups) {
         for (const j of h.idx) {
           const q = recs[j]; via = q.vs.get(r);
           if (via === undefined) {
-            let c = deathOf(String(e.title)) || deathOf(String(entries[j].title)) || threadOf(e.title) ? 2 : 0; if (!c) for (const k of r.words) if (q.words.has(k) && ++c > 1) break;
-            q.vs.set(r, via = c < 2 ? null : sameEntry(entries[j], e)); if (c > 1 && ++n % 2 === 0) yield;
+            let c = deathOf(String(e.title)) || deathOf(String(entries[j].title)) || threadOf(e.title) ? 2 : 0; if (!c && r.deaths.size) for (const d of r.deaths) if (q.deaths.has(d)) c = 2; if (!c) for (const k of r.words) if (q.words.has(k) && ++c > 1) break;
+            q.vs.set(r, via = c < 2 ? null : sameEntry({ ...entries[j], deaths: q.deaths }, { ...e, deaths: r.deaths })); if (c > 1 && ++n % 2 === 0) yield;
           }
           if (via) { g = h; break; }
         }
@@ -95,7 +98,7 @@ export function unionMembers(lists) { const seen = new Set(), out = []; for (con
 // (null = no better one), and the headlines passed over, each with its reason.
 export const needsSettle = xs => xs.length > 1 || !!softForm(String(xs[0].title || ''));
 const bestAt = memo1(() => ({}), 200); // which member leads: the same members give the same answer
-const leadOf = ms => {
+export const leadOf = ms => {
   const e = bestAt(JSON.stringify(ms.map(m => [m.title, m.source, m.pubDate, m._opinion]))); if (e.i == null) e.i = ms.indexOf(bestHeadline(ms)); return ms[e.i] || null;
 };
 export function settle(xs) {

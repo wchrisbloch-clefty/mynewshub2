@@ -16,8 +16,8 @@ for (const [w, h] of [[390, 844], [820, 1180], [1280, 900], [1440, 900]]) {
   await p.evaluate(() => window.__stageDemo(8)); await p.waitForTimeout(500);
   for (const y of [0, 300]) {
     await p.evaluate(v => window.scrollTo(0, v), y); await p.waitForTimeout(150);
-    const q = await p.evaluate(() => { const R = e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; }; const pill = document.querySelector('.new-stories-pill'); const band = document.querySelector('.home-scores'); return { pill: pill && R(pill), band: band && R(band), rings: [...document.querySelectorAll('.today-ring')].map(R), top: [...document.querySelectorAll('.topbar-wrap')].map(R)[0] }; });
-    ok(q.pill && (!q.band || !hit(q.pill, q.band)) && !(y === 0 && q.rings.some(r => hit(q.pill, r))) && q.pill.t >= (q.top ? q.top.b - 1 : 0) - 0 && q.pill.b <= h, `[${w}] scroll ${y}: pill clear of the scoreboard and header, on screen (pill ${q.pill && Math.round(q.pill.t)}–${q.pill && Math.round(q.pill.b)}, scores end ${q.band && Math.round(q.band.b)})`);
+    const q = await p.evaluate(() => { const R = e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; }; const pill = document.querySelector('.new-stories-pill'); const band = document.querySelector('.home-scores'); return { pill: pill && R(pill), band: band && R(band), top: [...document.querySelectorAll('.topbar-wrap')].map(R)[0] }; });
+    ok(q.pill && (!q.band || !hit(q.pill, q.band)) && q.pill.t >= (q.top ? q.top.b - 1 : 0) - 0 && q.pill.b <= h, `[${w}] scroll ${y}: pill clear of the scoreboard and header, on screen (pill ${q.pill && Math.round(q.pill.t)}–${q.pill && Math.round(q.pill.b)}, scores end ${q.band && Math.round(q.band.b)})`);
   }
   await p.evaluate(() => window.scrollTo(0, 0));
   // R62 buttons

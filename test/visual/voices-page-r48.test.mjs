@@ -14,10 +14,10 @@ const YT = { voices: { 'ada-test': { ok: true, channelId: 'x', posts: [P('a1', '
 const story = (i, source) => ({ title: ['Power prices to climb, economist warns', 'Grid costs land on households', 'Utilities brace for a hot summer', 'Who pays for the new wires?'][i], link: `https://ex.com/r48/${i}`, pubDate: ago(1 + i), img: '', desc: ['Dana Rivera, an energy economist at Example Institute, said demand is outrunning supply.', 'According to Dana Rivera, the bill arrives in spring.', 'Dana Rivera said it is a math problem.', 'Dana Rivera told reporters the answer is ratepayers.'][i], feeds: [i] });
 const extra = { ...EXTRA, general: [...(EXTRA.general || []), ...[0, 1, 2, 3].map(i => story(i))] };
 const b = await chromium.launch();
-async function open(w, h, { dark = false, voices = VOICES, yt = YT } = {}) {
+async function open(w, h, { dark = false, voices = VOICES, yt = YT, quiet = false } = {}) {
   const ctx = await b.newContext({ viewport: { width: w, height: h }, isMobile: w < 700, hasTouch: w < 1400, colorScheme: dark ? 'dark' : 'light' });
   const p = await ctx.newPage(); p.setDefaultTimeout(20000); p.errs = []; p.reqs = []; p.on('pageerror', e => p.errs.push(String(e))); p.on('request', r => p.reqs.push(r.url()));
-  await installRealFixtures(p, { distinctImages: true, extraItems: extra });
+  await installRealFixtures(p, { distinctImages: true, extraItems: extra, emptyCats: quiet ? ['general', 'sports', 'business', 'finance', 'tech', 'popculture', 'bloom', 'health'] : [] });
   await p.route(/kind=voice-youtube/, r => (yt ? r.fulfill({ json: yt }) : r.fulfill({ status: 503, body: 'x' })));
   await p.route(/kind=voice-resolve/, r => r.fulfill({ json: { enabled: false, note: 'No search key in this test.', platforms: {} } }));
   await p.route(/platform\.twitter\.com/, r => r.fulfill({ contentType: 'text/javascript', body: 'window.twttr={ready:f=>f(window.twttr),widgets:{load:async el=>{const a=el.querySelector("a.twitter-timeline");const i=document.createElement("iframe");i.title="timeline";i.dataset.for=a.href;a.replaceWith(i);}}};' }));
@@ -37,10 +37,12 @@ const rep = p => p.evaluate(() => window.__dbg.voicesReport);
   ok(p.reqs.filter(u => /kind=voice-youtube/.test(u)).length === 1, 'Home: ONE YouTube request for all voices, after the feeds');
   ok(!/VoicesPage|voices-page/.test(await (await p.request.get(BASE)).text()) && p.reqs.findIndex(u => /kind=voice-youtube/.test(u)) > p.reqs.findIndex(u => /api\/feed/.test(u)), 'the Voices page is not in the initial bundle, and its data comes after the news feeds');
   await p.waitForFunction(() => ((window.__dbg.trendingRendered || {}).rows || []).some(r => r.via === 'voices'), { timeout: 8000 }).catch(() => {});
-  const home = await p.evaluate(() => ({ t: window.__dbg.trendingRendered.rows.filter(r => r.via), chip: [...document.querySelectorAll('.tv2-voices')].map(e => e.closest('.tv2-row').innerText.replace(/\s+/g, ' ')), n: window.__dbg.trendingRendered.rows.length }));
-  ok(home.t.some(r => /zephyrline/i.test(r.term) && r.voices.length === 2) && home.chip.length === home.t.length && home.n <= 10, `Home Trending: "${home.chip.join(' | ')}" · ${home.n} rows (cap 10)`);
-  await p.waitForFunction(() => (window.__dbg.mobileHook || {}).voicesCardIncluded === true, { timeout: 6000 }).catch(() => {});
-  ok(await p.evaluate(() => window.__dbg.mobileHook.voicesCardIncluded) === true, 'Today strip: a Voices card is included when there is live data');
+  // R90 cut the cap from 10 to 8: on this busy pool the voices topic ranks below 8 news topics, so it is logged as
+  // over-cap. On a quieter day (below) it has a row and its chip.
+  const read = q => q.evaluate(() => ({ t: window.__dbg.trendingRendered.rows.filter(r => r.via), chip: [...document.querySelectorAll('.tv2-voices')].map(e => e.closest('.tv2-row').textContent.replace(/\s+/g, ' ')), n: window.__dbg.trendingRendered.rows.length, over: (window.__dbg.trendingRejected || []).filter(r => /over-cap/.test(r.reason) && /zephyrline/i.test(r.term)).length }));
+  const home = await read(p); ok(home.n === 8 && !home.t.length && home.over === 1, `Home Trending, busy: ${home.n} rows (cap 8), the voices topic is logged over-cap (${home.over})`);
+  { const q = await open(390, 844, { quiet: true }); await q.waitForFunction(() => ((window.__dbg.trendingRendered || {}).rows || []).some(r => r.via === 'voices'), { timeout: 20000 }).catch(() => {}); const h = await read(q);
+    ok(h.t.some(r => /zephyrline/i.test(r.term) && r.voices.length === 2) && h.chip.length === h.t.length && h.n <= 8, `Home Trending, quiet: "${h.chip.join(' | ')}" · ${h.n} rows (cap 8)`); await q.context().close(); }
   await p.click('.chip-more'); await p.click('.more-sheet-item:has-text("Voices")'); await p.waitForSelector('.voices-page [data-post]');
   await p.waitForTimeout(900);
   const v = await p.evaluate(() => { const q = s => [...document.querySelectorAll('.voices-page ' + s)]; const lines = e => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight));

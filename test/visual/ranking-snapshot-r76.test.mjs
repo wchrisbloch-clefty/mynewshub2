@@ -1,4 +1,6 @@
 // R84 changed ONE recorded part on purpose: live · trending (rows about one event merge; see docs/batch-BC-report.md).
+// R96/R90 changed the LIVE pool on purpose (two-event headlines no longer fuse clusters; fused topics split; see
+// docs/batch-BD-report.md). Connections of the live pool and both other pools are still the Round 9 recordings.
 // R76 — speed work must not change a single ranking result. ranking-r9.json was written by the Round 9 code (54bc19f):
 // clusters, importance order and scores, same-event merges with their reasons, Top Stories, Connections, Breaking,
 // Trending and Top Headlines, on three pools (live-shaped 1,760 stories, the Dec 12 live titles, the fixture pool).

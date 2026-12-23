@@ -21,6 +21,7 @@ import { clusterStoriesGen, clusterKey } from '../clustering/index.js';
 import { memo1, memoStory } from '../clustering/memo.js';
 import { rankOf } from '../ranking/rank.js';
 import { clusterBreadth } from '../importance/index.js'; // R15: one breadth function
+import { leadOf, softForm } from '../top-stories/entries.js'; // R95
 import { isEvergreen } from '../evergreen/index.js'; // R41
 import { breakingKey, entityTokens } from '../clustering/entity.js';
 
@@ -211,7 +212,7 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
   const byBK = new Map();
   const merged = []; let _m = 0;
   for (const c of clusters) {
-    if (++_m % 40 === 0) yield;
+    if (++_m % 15 === 0) yield;
     const members = c._clusterMembers || [c];
     const sources = new Set([...(c._clusterSources || []), ...members.map(m => m && m.source)].filter(Boolean));
     const bk = breakingClusterKey(c) || members.map(breakingClusterKey).find(Boolean) || '';
@@ -219,7 +220,7 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
       // S4: only merge same-event clusters whose categories are compatible — the Billboard/Sports
       // mis-merge was two unrelated stories sharing a breaking key across categories.
       const t = byBK.get(bk);
-      t._mem.push(...members);
+      t._mem.push(...members); t._many = true;
       for (const s of sources) t._src.add(s);
       if (new Date(c.pubDate).getTime() > new Date(t.pubDate).getTime()) t.pubDate = c.pubDate;
     } else {
@@ -232,7 +233,7 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
   // Step 3: significance per merged cluster. AI1.9 gate — a strong-term item that is NOT
   // multi-outlet qualifies ONLY if it has >= 2 distinct outlets OR a CORE outlet (so a lone
   // "Dispatch audio…" row from one non-core source is NOT Breaking).
-  const out = [];
+  const out = [], leadFrom = new Map();
   let _n = 0;
   phase('importance'); for (const c of merged) {
     if (++_n % 3 === 0) yield;
@@ -290,10 +291,18 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
     // AP6 debug: the full evidence behind the label — sig path, outlet count, tier, and the cue.
     const cue = strong ? 'strong-term' : trending ? 'trending' : 'multi-outlet';
     const whyDetail = { sig, outlets: outletCount, tier: hasCore ? 'core' : 'specialist', within2h, cue, ageMin };
-    const { _mem, _src, ...clean } = c;
-    out.push({ ...clean, _clusterSources: [..._src].slice(0, 8), _breakingWhy: why, _breakingWhyDetail: whyDetail, _breakingSig: sig, _breakingOutlets: outletCount });
+    const { _mem, _src, _many, ...clean } = c;
+    if (_many || (members.length > 1 && softForm(String(c.title)))) leadFrom.set(out.length, members);
+    out.push({ ...clean, _i: out.length, _clusterSources: [..._src].slice(0, 8), _breakingWhy: why, _breakingWhyDetail: whyDetail, _breakingSig: sig, _breakingOutlets: outletCount });
   }
   // W4d: strip order = outlets desc, then recency — so a 3-outlet 3-minute story leads a 1-outlet one.
   out.sort((a, b) => ((b._breakingOutlets || 0) - (a._breakingOutlets || 0)) || (new Date(b.pubDate) - new Date(a.pubDate)));
-  return out.slice(0, limit);
+  // R95: several stories in one row → the best NEWS headline leads it (never a listicle over the obituary). Who
+  // qualifies, the order, the outlet count and the row's time are settled above and do not change.
+  const shown = [];
+  for (const { _i, ...b } of out.slice(0, limit)) {
+    const ms = leadFrom.get(_i); let l = null; if (ms) { yield; l = leadOf(ms); }
+    shown.push(l && !softForm(l.title) && l.title !== b.title ? { ...b, title: l.title, link: l.link, source: l.source, desc: l.desc, img: l.img || b.img } : b);
+  }
+  return shown;
 }

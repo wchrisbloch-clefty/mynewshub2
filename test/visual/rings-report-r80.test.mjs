@@ -33,14 +33,8 @@ for (const [w, h] of [[390, 844], [1194, 834]]) {
   const H = r.houstonLocal, want = w < 768 ? { phone: 'under-top-stories' } : { ipad: 'after-latest' };
   ok(H.rendered && H.placement && Object.entries(want).every(([k, v]) => H.placement[k] === v) && H.placement.asDesigned, `[${w}] R82 Houston Local: ${JSON.stringify(H.placement)} (${H.position})`);
   if (w < 768) {
-    const q = await p.evaluate(() => [...document.querySelectorAll('.today-ring')].map(e => { const n = e.querySelector('.today-name'), c = e.querySelector('.today-count'), b = e.getBoundingClientRect(); return { label: n.textContent, count: c ? +c.textContent : 1, size: parseFloat(getComputedStyle(n).fontSize), h: b.height, w: b.width, cut: n.scrollWidth > n.clientWidth + 1, glyph: e.querySelector('.today-glyph').firstChild.textContent }; }));
-    console.log('   ', q.map(x => `${x.label}${x.count > 1 ? '(' + x.count + ')' : ''}`).join(' · '));
-    ok(q.length >= 2 && new Set(q.map(x => x.label)).size === q.length, '[390] no two rings share a label');
-    const L = q.map(x => x.label), i = L.indexOf('Break'), j = L.indexOf('Briefing'); ok((i === -1 || i === 0) && j === (i === 0 ? 1 : 0), '[390] order: Breaking (when there is any), Briefing, then the rest');
-    ok(q.every(x => x.glyph && x.size === 12 && x.h >= 44 && x.w >= 44 && !x.cut), '[390] glyph + whole 12 px label, 44 px targets');
-    const last = await p.locator('.today-ring').count() - 1; const name = await p.locator('.today-ring').nth(last).getAttribute('aria-label'); await p.locator('.today-ring').nth(last).tap(); await p.waitForSelector('.tv');
-    const title = name.split(': ').slice(1).join(': ').replace(/ \(unread\)$/, ''); ok((await p.locator('.tv').innerText()).includes(title.slice(0, 30)), `[390] the last ring opens at its own card ("${title.slice(0, 40)}")`);
-    if (process.env.SHOT) { await p.keyboard.press('Escape'); await p.waitForTimeout(500); await p.screenshot({ path: process.env.SHOT }); }
+    ok(await p.locator('.today-ring').count() === 0 && r.mobileHook.stripHidden === 'retired-r12', '[390] R89: no rings on the phone, and the report says why');
+    if (process.env.SHOT) { await p.screenshot({ path: process.env.SHOT }); }
   }
   ok(!errs.length, `[${w}] no page errors ${errs[0] || ''}`); await ctx.close();
 }

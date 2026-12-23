@@ -34,7 +34,7 @@ function _entityTokensRaw(title) {
 // Significant lowercase topic tokens (content words), for the event-class + shared-topic path used by
 // bills/votes where named entities differ (BAJA vs Trump vs House). length >= 4 + a tiny stop; the
 // required shared event class keeps this from merging unrelated stories.
-const TOPIC_STOP = new Set(['that', 'this', 'with', 'from', 'over', 'after', 'their', 'there', 'would', 'could', 'will', 'have', 'into', 'amid', 'says', 'said', 'more', 'most', 'than', 'what', 'when', 'where']);
+const TOPIC_STOP = new Set(['anti', 'that', 'this', 'with', 'from', 'over', 'after', 'their', 'there', 'would', 'could', 'will', 'have', 'into', 'amid', 'says', 'said', 'more', 'most', 'than', 'what', 'when', 'where']);
 export const topicTokens = _memo(_topicTokensRaw);
 function _topicTokensRaw(title) {
   return new Set(String(title || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length >= 4 && !TOPIC_STOP.has(w)));

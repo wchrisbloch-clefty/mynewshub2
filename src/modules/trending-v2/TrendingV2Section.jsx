@@ -214,7 +214,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   // the report's trendingRendered reconciles against the DOM (vs the raw __tv2debug pool).
   useEffect(() => {
     if (typeof window === 'undefined' || !window.__dbg) return;
-    try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).trendingRendered = (laneCat || 'general'); window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, stories: t.stories ?? null, outlets: t.outlets ?? (outletsOf(t) || null), newestAgeH: t.newestAgeH ?? null, threadId: t.threadId || null, mergedFrom: t.mergedFrom || (t.threadId ? [t.threadId] : []), seeded: !!t.seeded, ...(t.via ? { via: t.via, voices: t.voices } : {}) })) }; } catch { /* */ }
+    try { ((window.__dbg = window.__dbg || {}).__pageOf = window.__dbg.__pageOf || {}).trendingRendered = (laneCat || 'general'); window.__dbg.trendingRendered = { laneCat: laneCat || null, variant, input: topicRes.rejected.input || null, /* R90: same hash = same stories */ rows: stripShown.map((t) => ({ term: t.term, cat: t.cat || null, why: t.why || null, stories: t.stories ?? null, outlets: t.outlets ?? (outletsOf(t) || null), newestAgeH: t.newestAgeH ?? null, threadId: t.threadId || null, mergedFrom: t.mergedFrom || (t.threadId ? [t.threadId] : []), seeded: !!t.seeded, ...(t.via ? { via: t.via, voices: t.voices } : {}) })) }; } catch { /* */ }
   });
 
   // R47: Trending list read-out — the rows the strip renders, each term + its context line.

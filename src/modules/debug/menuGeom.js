@@ -6,7 +6,8 @@ export function measureMenu(el, rows) {
   const r = el.getBoundingClientRect(), cs = getComputedStyle(el), bar = document.querySelector('.bottom-tabs'), b = bar && bar.getBoundingClientRect(); const R = Math.round;
   const last = [...el.querySelectorAll(rows)].at(-1), l = last && last.getBoundingClientRect();
   const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  return { rect: { top: R(r.top), bottom: R(r.bottom), w: R(r.width), h: R(r.height) }, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
+  const on = b && b.height ? document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) : null; // R95: a sheet drawn over the tab bar says so
+  return { coversTabBar: !!on && !bar.contains(on), rect: { top: R(r.top), bottom: R(r.bottom), w: R(r.width), h: R(r.height) }, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
     lastRowBottom: l ? R(l.bottom - (el.scrollHeight - el.clientHeight - el.scrollTop)) : null, lastRowH: l ? R(l.height) : null, tabBarTop: b && b.height ? R(b.top) : null,
     visibility: cs.visibility, opacity: cs.opacity, zIndex: cs.zIndex, atCenter: at ? String(at.className || at.tagName).slice(0, 30) : null, centerInsideMenu: !!at && el.contains(at),
     inViewport: r.top >= 0 && r.bottom <= window.innerHeight + 1 && r.left >= 0 && r.right <= window.innerWidth + 1 };

@@ -7,6 +7,7 @@ const FORMAT = [
   ['video', /^(watch|video)\s*[:|]/i],
   ['quiz', /^(the )?((news|weekly|daily|history|sports|pop culture|holiday) )?quiz\b\s*([:?|]|of the\b|$)|\bquiz of the (week|day|year)\b|\btake (our|the|this)\b.{0,30}\bquiz\b/i],
   ['listicle', /^(the )?(\d+ )?(best(?! (buy|western))|worst|top \d+)\b.{0,60}\b(of|for|to (watch|read|buy|try|see|do|play|stream|visit)|you can)\b|^(the )?\d+ (best|worst|things|ways|moments|times|reasons|books|movies|films|shows|gifts|recipes)\b|\branked\s*$|\branked\s*[:,(]|, ranked\b|^ranking\b/i],
+  ['listicle', /^[A-Z][\p{L}.'’-]+(?: [A-Z][\p{L}.'’-]+){0,3}[’']s? (?:(?:top|best|greatest) \d+|\d+ (?:best|greatest|top|most \w+))\b(?!.{0,80}\b(?:resign|quit|fired|killed|die[sd]?|arrested|charged))/u], // R96: "<name>'s top 3 … roles"
 ];
 const LIVE = /^(live )?updates?\s*[:|–—-]?\s*|^live( updates?| blog)?\s*[:|–—-]\s*|\s*[:|–—-]\s*live (updates?|blog)\s*$/gi;
 // → 'gallery' | 'video' | 'quiz' | 'listicle' | 'live' | null

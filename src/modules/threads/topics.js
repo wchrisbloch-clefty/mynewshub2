@@ -7,6 +7,7 @@ import { contentWords, linkVia, GENERIC_WORDS, PLACE_RE, DEMONYM_RE, NAME_WORDS 
 import { outletFamily } from '../ranking/family.js';
 import { threadOf, THREAD_TOPICS } from './index.js';
 import { PROMO_TITLE_RE, STOP_WORDS, reasonLine } from '../trending-v2/entities.js';
+import { softForm, deathOf } from '../top-stories/entries.js'; // R90
 import { memo1 } from '../clustering/memo.js';
 import { drain } from '../perf/sliced.js';
 
@@ -63,28 +64,44 @@ const COUNTRY = /\b(venezuela|china|russia|ukraine|iran|israel|gaza|canada|cuba|
 const nameToks = memo1(t => new Set([...namesIn(t).flatMap(x => x.split(' ')).map(stemWord), ...(String(t).match(COUNTRY) || []).map(c => '@' + c.toLowerCase())]));
 const headsOf = memo1(t => new Set(HEADS.filter(([, re]) => re.test(t)).map(([h]) => h)));
 const top = (m, min) => [...m.entries()].filter(([, v]) => v.n >= min).sort((a, b) => b[1].n - a[1].n || b[0].length - a[0].length);
+// R90: did A and B meet? Both names and the meeting verb in ONE clause, side by side ("A, B meet", "A-B talks",
+// "meeting between A and B") or with the verb between them ("A hosts B"). A comma in between is another subject; "at / in" is a venue.
+const MEETS = /\b(meets?|met|meeting|talks|summit|hosts?|hosted|welcomes?|welcomed)\b/i;
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function saysTheyMet(title, a, b) {
+  const re = n => new RegExp(`\\b(?:${esc(n)}|${esc(n.split(' ').pop())})\\b`, 'i'), A = re(a), B = re(b);
+  return String(title || '').split(/[;:|—]|\s[–-]\s|\b(?:as|while|when|after|before|ahead of)\b/i).some(c => {
+    const x = A.exec(c), y = B.exec(c); if (!x || !y || !MEETS.test(c)) return false; const [p, q] = x.index < y.index ? [x, y] : [y, x], mid = c.slice(p.index + p[0].length, q.index);
+    return /^(?:[’']s)?\s*(?:,|and|&|[-–]|with)?\s*$/.test(mid) || (!/,|\b(at|in|on|near)\b/.test(mid) && MEETS.test(mid) && mid.split(/\s+/).length <= 7);
+  });
+}
 // 2–4 word label from the topic's own titles → { label, q } (q = what a tap searches for), or null
-export function labelOf(titles) {
+export const labelOf = (...a) => drain(labelOfGen(...a));
+function* labelOfGen(titles, fams = null) {
+  const met = (a, b) => { const o = new Set(); titles.forEach((t, i) => { if (saysTheyMet(t, a, b)) o.add(fams ? fams[i] : i); }); return o.size > 1; }; // two outlets say so
   const n = titles.length, min = Math.max(2, Math.ceil(n * 0.34));
   const count = (list, keyOf = x => x.toLowerCase()) => { const m = new Map(); for (const xs of list) { const seen = new Set(); for (const x of xs) { const k = keyOf(x); if (seen.has(k)) continue; seen.add(k); const e = m.get(k) || { n: 0, forms: new Map() }; e.n++; e.forms.set(x, (e.forms.get(x) || 0) + 1); m.set(k, e); } } return m; };
   const form = e => [...e.forms.entries()].sort((a, b) => b[1] - a[1])[0][0];
   // a name used alone counts for the longer name that contains it ("Hegseth" ⊂ "Pete Hegseth")
   const nm = count(titles.map(t => namesIn(t).flatMap(x => x.includes(' ') ? [x, ...x.split(' ')] : [x])));
   const names = []; for (const [k, e] of top(nm, min)) { if (isGenericTerm(k)) continue; const clash = names.findIndex(x => x.k.split(' ').some(w => k.split(' ').includes(w))); if (clash < 0) names.push({ k, n: e.n, f: form(e) }); else if (k.includes(' ') && !names[clash].k.includes(' ') && e.n >= names[clash].n * 0.7) names[clash] = { k, n: e.n, f: form(e) }; }
-  const heads = HEADS.map(([h, re]) => [h, titles.filter(t => re.test(t)).length]).filter(([, c]) => c >= min).sort((a, b) => b[1] - a[1]);
-  const head = heads.length ? heads[0][0] : null; const headRe = head && HEADS.find(h => h[0] === head)[1];
-  const nameWords = new Set(names.slice(0, 2).flatMap(x => x.k.split(' ').map(stemWord)));
+  yield; const heads = HEADS.map(([h, re]) => [h, titles.filter(t => re.test(t)).length]).filter(([, c]) => c >= min).sort((a, b) => b[1] - a[1]);
+  let head = heads.length ? heads[0][0] : null;
+  if (head && names[1]) { const own = titles.filter(t => t.toLowerCase().includes(names[0].k)), on = h => own.filter(t => HEADS.find(x => x[0] === h)[1].test(t)).length; if (on(head) < 2) head = (heads.find(([h]) => on(h) > 1) || [null])[0]; } // R90: what happened to THIS name
+  const headRe = head && HEADS.find(h => h[0] === head)[1];
+  yield; const nameWords = new Set(names.slice(0, 2).flatMap(x => x.k.split(' ').map(stemWord)));
   const lower = t => (titleText(t).replace(/\bheadquarters\b/gi, 'HQ').match(/[A-Za-z][A-Za-z-]+/g) || []);
   const plain = w => { const l = w.toLowerCase(); return (l.length > 3 || /^[A-Z]{2,3}$/.test(w)) && !nameWords.has(stemWord(l)) && !WEAK_MOD.has(stemWord(l)) && !isGenericTerm(l) && !DEMONYM_RE.test(l) && !STOP_WORDS.has(l) && !NAME_WORDS.has(l) && !NOT_NOUN.has(stemWord(l)) && !(headRe && headRe.test(l)) && !/(?:ing|ed|ly)$/.test(l); };
   const mods = top(count(titles.map(t => lower(t).filter(plain)), x => stemWord(x)), min).map(([k, e]) => ({ k, n: e.n, f: form(e), proper: titles.some(t => !allCaps(t)) && titles.filter(t => !allCaps(t)).every(t => !new RegExp(`(^|[^A-Za-z])${form(e).toLowerCase()}`).test(t)) }));
-  const lowM = m => (m.proper ? cap(m.f) : low(m.f));
+  yield; const lowM = m => (m.proper ? cap(m.f) : low(m.f));
   const low = w => (/^[A-Z]{2,}$|[a-z][A-Z]/.test(w) ? w : w.toLowerCase());
   if (names.length) {
     const a = names[0];
-    if (head === 'meeting' && (!names[1] || /^(mar-a-lago|white house|camp david|palm beach|davos)$/i.test(names[1].k))) { const w = [...NAME_WORDS].find(x => titles.filter(t => new RegExp(`\\b${x}\\b`, 'i').test(t)).length >= min); if (w) return { label: `${cap(w)}-${a.f} meeting`, q: a.f, clean: true }; } // a head of state names a meeting, never a topic alone
-    if (names[1] && (head === 'meeting' || (!head && !mods.length))) return { label: head ? `${a.f}-${names[1].f} ${head}` : `${a.f} ${names[1].f}`, q: a.f, clean: !!head };
+    if (head === 'meeting' && !(names[1] && met(a.f, names[1].f))) { const w = [...NAME_WORDS].find(x => titles.filter(t => new RegExp(`\\b${x}\\b`, 'i').test(t)).length >= min); if (w && met(w, a.f)) return { label: `${cap(w)}-${a.f} meeting`, q: a.f, clean: true }; } // a head of state names a meeting, never a topic alone
+    if (names[1] && head === 'meeting' && met(a.f, names[1].f)) return { label: `${a.f}-${names[1].f} meeting`, q: a.f, clean: true };
+    if (names[1] && !head && !mods.length) return { label: `${a.f} ${names[1].f}`, q: a.f, clean: false, splice: true }; // R90: for grouping only, never shown
     const mod = mods.find(m => m.n >= Math.max(min, a.n * 0.4)); const parts = [a.f]; if (mod && a.f.split(' ').length + (head ? 2 : 1) <= 4) parts.push(lowM(mod)); if (head) parts.push(head); else if (names[1] && parts.length < 2) parts.push(names[1].f);
-    return { label: parts.join(' '), q: a.f, clean: !!head, head, mod: parts.length > 2 ? parts[1] : null }; // R80: a name + what happened reads; a name + a loose word does not
+    return { label: parts.join(' '), splice: !head && !!names[1] && parts[1] === names[1].f, q: a.f, clean: !!head, head, mod: parts.length > 2 ? parts[1] : null }; // R80: a name + what happened reads; a name + a loose word does not
   }
   // no name: the most repeated word pair ("winter storms"), plus a second one or the head noun
   const pairs = count(titles.map(t => { const w = lower(t).map(x => x.toLowerCase()); const o = []; for (let i = 0; i + 1 < w.length; i++) if (w[i].length > 3 && w[i + 1].length > 3 && !STOP_WORDS.has(w[i]) && !STOP_WORDS.has(w[i + 1]) && !VERBISH.test(w[i]) && !VERBISH.test(w[i + 1]) && !NOT_NOUN.has(stemWord(w[i])) && !NOT_NOUN.has(stemWord(w[i + 1])) && !OPENERS.has(w[i])) o.push(`${w[i]} ${w[i + 1]}`); return o; }), x => x.split(' ').map(stemWord).join(' '));
@@ -116,9 +133,12 @@ const ENDS_OK = new Set('die dies ends end slip slips fall falls rise rises drop
 const PHRASAL = new Set('on to into at with for from in off out up over'.split(' '));
 const COMPARATIVE = /^(colder|warmer|higher|lower|bigger|smaller|stronger|weaker|better|worse|larger|later|earlier|faster|slower|tougher|more|less|fewer|heavier|deeper|wider|planned|likely|able|set|due|ready)$/;
 const SAYS = /\b(says?|said|warns?|claims?)\b/i, ACTS = /\b(is|are|was|were|will|would|could|can|to|has|have|(?!(?:planned|proposed|alleged|disputed|limited|united|armed|delayed)\b)\w{3,}(?:es|ed|s)|won|hit|set|cut)\b/i;
+// R90: a cut right before the words that complete it loses the point ("killed … hours | before Christmas ceasefire").
+const TIMEW = /^(hours?|days?|minutes?|weeks?|months?)$/i, COUNTED = /^(\d[\d.,]*|a|an|one|two|three|four|five|six|seven|eight|nine|ten|several|few|many|last|past|next|first|final|christmas|holiday)$/i;
+const losesPoint = (full, k) => { if (k >= full.length) return false; const w = bare(full[k - 1]), n = bare(full[k]).toLowerCase(); return (TIMEW.test(w) && /^(before|after)$/.test(n)) || (/^(ties|talks|deal|ground)$/i.test(w) && /^(with|to|over)$/.test(n)); };
 export function dangles(text) {
   const ws = String(text || '').split(/\s+/).map(w => bare(w).toLowerCase()), last = ws[ws.length - 1]; if (!last) return true;
-  if (TAIL.has(last) || COMPARATIVE.test(last) || JOIN.has(last)) return true;
+  if (TAIL.has(last) || COMPARATIVE.test(last) || JOIN.has(last) || (TIMEW.test(last) && !COUNTED.test(ws[ws.length - 2] || ''))) return true;
   if (!ENDS_OK.has(last) && ((NOT_NOUN.has(stemWord(last)) && !/^(star|veteran|hour|people|million|billion|thousand|hundred|dozen|major|play|move[sr]|call|pick|plan|run|lead|cut|name|rule|tear|fire)s?$/.test(last)) || (VERBISH.test(last) && !/(?:ing|bed|feed|seed|speed|need|reed|breed)$/.test(last)))) return true;
   const rel = /\b(who|which|that|whose)\b(.*)$/i.exec(text); if (rel) return true;
   const say = SAYS.exec(text); return !!say && !ACTS.test(text.slice(say.index + say[0].length));
@@ -135,8 +155,10 @@ function clip(title, max) {
   if (!whole) { k = max; while (k >= 3 && !JOIN.has(bare(full[k]).toLowerCase())) k--; if (k >= 3) whole = true; else k = max; }
   const dangling = () => { const w = bare(full[k - 1]); return !w || TAIL.has(w.toLowerCase()) || (k < full.length && (ABBR.test(w) || /[’']s$/.test(w) || (!whole && /^[A-Z][a-z]/.test(w) && /^[A-Z][a-z]/.test(bare(full[k])) && !allCaps(t)))); }; // …nor half a name
   while (k > 2 && dangling()) k--;
+  let lost = losesPoint(full, k); // R90: run on to the next complete phrase, up to 10 words
+  if (lost) for (let e = k + 2; e <= Math.min(10, full.length); e++) if ((e === full.length || JOIN.has(bare(full[e]).toLowerCase())) && !TAIL.has(bare(full[e - 1]).toLowerCase()) && !losesPoint(full, e)) { k = e; whole = true; lost = false; break; }
   const out = full.slice(0, k).join(' ').replace(/[\s,:;–—-]+$/, '').replace(/^["“‘']|["”]$/g, '');
-  return { text: out.charAt(0).toUpperCase() + out.slice(1), whole, ok: k === full.length && full.length === t.split(/\s+/).length ? !/\b(who|which|that)\b/.test(out) : !dangles(out) && !(k < full.length && bare(full[k]).toLowerCase() === 'to' && !ACTS.test(full.slice(1, k).join(' '))) && !(k < full.length && PHRASAL.has(bare(full[k]).toLowerCase()) && /[^s]s$/.test(full[k - 1]) && !ENDS_OK.has(full[k - 1]) && !ACTS.test(full.slice(1, k - 1).join(' '))) }; // "plan leans | on …"
+  return { text: out.charAt(0).toUpperCase() + out.slice(1), whole, ok: lost ? false : k === full.length && full.length === t.split(/\s+/).length ? !/\b(who|which|that)\b/.test(out) : !dangles(out) && !(k < full.length && bare(full[k]).toLowerCase() === 'to' && !ACTS.test(full.slice(1, k).join(' '))) && !(k < full.length && PHRASAL.has(bare(full[k]).toLowerCase()) && /[^s]s$/.test(full[k - 1]) && !ENDS_OK.has(full[k - 1]) && !ACTS.test(full.slice(1, k - 1).join(' '))) }; // "plan leans | on …"
 }
 // The lead's headline is the label. Another headline of the same topic is used only when the lead's says
 // nothing once cut (names only), breaks mid-phrase, asks a question, or is in Title Case and a plain one exists.
@@ -168,7 +190,35 @@ export function nounLabel(lb, titles) {
   if (!head && base.split(' ').length < 2) return null;
   return cap(base) + (head ? ` ${head[0]}` : '');
 }
-export const displayLabel = (lb, lead, titles) => (isCleanLabel(lb, titles) && !dangles(lb.label) ? cap(lb.label) : clipHeadline(lead, titles) || nounLabel(lb, titles) || cap(lb.label));
+export const displayLabel = (lb, lead, titles) => (isCleanLabel(lb, titles) && !dangles(lb.label) ? cap(lb.label) : clipHeadline(lead, titles) || nounLabel(lb, titles) || (lb.splice ? null : cap(lb.label)));
+
+// R90: a label of generic words only ("Severe storm") needs a place from its own headlines.
+const BARE = new Set('severe winter summer spring fall heavy strong major deadly massive powerful dangerous big storm snow snowstorm blizzard rain flood flooding wind cold heat weather tornado hurricane travel delay outage power holiday christmas warning alert condition temperature high low ice icy freeze strike shooting crash fire price'.split(' ').map(stemWord));
+const isBare = l => l.split(/[\s-]+/).every(w => BARE.has(stemWord(bare(w))) || TAIL.has(w.toLowerCase()));
+const CITY = /\b((?:North|South|East|West|Central|New|San|Los|Las|Fort|St\.) )?([A-Z][a-z]{3,})\b/g;
+const placeIn = titles => { const m = new Map(); for (const t of titles) for (const p of new Set([...titleText(t).matchAll(CITY)].filter(x => { const w = (x[1] || '') + x[2], l = x[2].toLowerCase(); return PLACE_RE.test(l) || w.toLowerCase().match(AREA) || CITIES.test(w); }).map(x => (x[1] || '') + x[2]))) m.set(p, (m.get(p) || 0) + 1); const [b] = [...m].sort((a, z) => z[1] - a[1]); return b && b[1] >= Math.max(2, titles.length * 0.3) ? b[0] : null; };
+const CITIES = /^(Boston|Denver|Seattle|Atlanta|Miami|Phoenix|Philadelphia|Detroit|Nashville|Louisville|Lexington|Memphis|Cleveland|Pittsburgh|Buffalo|Minneapolis|Milwaukee|Omaha|Tulsa|Galveston|Charlotte|Orlando|Tampa|Portland|Baltimore|Cincinnati|San Antonio|San Diego|San Francisco|Los Angeles|Las Vegas|New Orleans|New Mexico|New Jersey|St\. Louis|Fort Worth)$/;
+// R90: one group, two events. Stories that say x and not y, and stories that say y and not x, that share no word at
+// all: two topics. A headline with both is a BRIDGE: counted once, in the topic it matches best; it never leads.
+const wordsOf = memo1(t => [...specific(t)].filter(w => !WEAK.has(w) && !NAME_WORDS.has(w)));
+const akin = (t, g) => { const w = new Set(wordsOf(t)); let n = 0; for (const s of g.slice(0, 8)) for (const x of wordsOf(s.title)) if (w.has(x)) n++; return n / Math.min(8, g.length); };
+const strangers = (A, B) => { const a = A.slice(0, 8), b = B.slice(0, 8), most = a.length * b.length * 0.1; let n = 0; for (const s of a) { const w = new Set(wordsOf(s.title)); for (const o of b) if (wordsOf(o.title).some(x => w.has(x)) && ++n > most) return false; } return true; };
+function* twoEvents(st, least) {
+  const c = new Map(); for (const s of st) for (const w of nameToks(s.title)) if (w[0] !== '@' && !NAME_WORDS.has(w) && !isGenericTerm(w)) { let l = c.get(w); if (!l) c.set(w, l = new Set()); l.add(s); }
+  const N = [...c].filter(([, l]) => l.size >= least).sort((a, b) => b[1].size - a[1].size).slice(0, 12); let best = null;
+  for (let i = 0; i < N.length; i++) { yield; for (let j = i + 1; j < N.length; j++) {
+    const X = N[i][1], Y = N[j][1], A = [...X].filter(s => !Y.has(s)), B = [...Y].filter(s => !X.has(s)), m = Math.min(A.length, B.length);
+    if (A.length < 2 || m < least || (best && m <= best.m)) continue; yield; if (!strangers(A, B)) continue;
+    best = { m, A, B, both: new Set([...X].filter(s => Y.has(s))) };
+  } }
+  return best;
+}
+function* splitTopic(st, off = new Set(), depth = 0) {
+  const p = depth < 4 && st.length > 3 && st.filter(s => WEATHER.test(s.title)).length < st.length / 2 ? yield* twoEvents(st, 2) : null;
+  if (!p) { const q = yield* twoEvents(st, 1); if (q) { const x = new Set([...off, ...q.both, ...q.B]); if (st.filter(s => !x.has(s)).length > 1) off = x; } return [{ st, off }]; } // one stray story: it and its bridges never name the row
+  const inA = new Set(p.A), inB = new Set(p.B), A = [], B = []; for (const s of st) (inA.has(s) ? A : inB.has(s) ? B : akin(s.title, p.A) >= akin(s.title, p.B) ? A : B).push(s);
+  yield; const o = new Set([...off, ...p.both]); return [...yield* splitTopic(A, o, depth + 1), ...yield* splitTopic(B, o, depth + 1)];
+}
 
 const WEATHER = /\b(storms?|snow\w*|blizzard|winds?|cold(?:er)?|temperatures?|freez\w+|ic[ey]|tornado(?:es)?|wintry)\b/i;
 const AREA = /\b(midwest|northeast|new england|plains|gulf coast|great lakes|rockies|travel\w*|texas|oklahoma|kansas|missouri|iowa|illinois|indiana|ohio|michigan|wisconsin|minnesota|nebraska|dakota|colorado|louisiana|arkansas|tennessee|kentucky|georgia|florida|carolina|virginia|pennsylvania|new york|california|oregon|washington|montana|wyoming)\b/g;
@@ -176,7 +226,7 @@ const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').repl
 // items: cluster reps. opts: isAlt(source), now, max, boost(topic) → factor (CB's lanes / My Teams), rejected[]
 export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), max = 10, boost = null, rejected = null } = {}) {
   // 1. stories: every member of every cluster, once per headline + outlet
-  const units = []; const seen = new Set(); let stale = 0, looked = 0;
+  const units = []; const seen = new Set(); let stale = 0, looked = 0, hash = 0; const inFams = new Set();
   for (const a of items || []) {
     if (!a || !a.title) continue;
     const mem = [a, ...(a._clusterMembers || a._members || []), ...(a._dups || [])]; const st = []; // _dups = the same headline from other outlets, folded into this row
@@ -186,7 +236,8 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
       const age = (now - new Date(m.pubDate).getTime()) / H;
       if (!Number.isFinite(age) || age > TOPIC_ANCIENT_H || age < -2) continue; // wrong dates + week-old items never count
       if (age > TOPIC_STORY_H) { stale++; continue; }
-      const k = `${fam}|${titleText(m.title).toLowerCase().slice(0, 80)}`; if (seen.has(k)) continue; seen.add(k);
+      const k = `${fam}|${titleText(m.title).toLowerCase().slice(0, 80)}`; if (seen.has(k)) continue; seen.add(k); inFams.add(fam);
+      if (rejected) { let h = 2166136261; for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619); hash = (hash + (h >>> 0)) >>> 0; } // R90: a sum, so the order never matters
       st.push({ title: m.title, fam, ageH: Math.max(0, age), cat: m.cat || a.cat, src: m });
     }
     if (st.length) { units.push({ title: st[0].title, cat: a.cat, source: a.source, st, sp: specific(st[0].title), nm: nameToks(st[0].title), hd: headsOf(st[0].title), th: threadOf(st[0].title), rep: a }); }
@@ -217,22 +268,33 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
   }
   // 3. label, gate, collapse
   const rows = []; const rej = (term, reason) => { if (rejected && !rejected.some(r => r.term === term)) rejected.push({ term, reason }); };
+  const topics = [];
   for (const g of groups) {
-    const st = g.us.flatMap(u => u.st); if (st.length < TOPIC_MIN_STORIES) continue;
+    const all = g.us.flatMap(u => u.st); if (all.length < TOPIC_MIN_STORIES) continue;
+    const th = g.us.map(u => u.th).find(Boolean) || null, reg = th && THREAD_TOPICS.find(t => t.id === th), parts = reg ? [{ st: all, off: new Set() }] : yield* splitTopic(all);
+    const from = parts.length > 1 ? ((yield* labelOfGen(all.map(s => s.title))) || { label: titleText(all[0].title).slice(0, 48) }).label : null;
+    for (const p of parts) topics.push({ ...p, reg, th: parts.length > 1 ? threadOf(p.st.find(s => !p.off.has(s)).title) : th, from, g }); yield;
+  }
+  for (const { st, off, reg, th, from, g } of topics) {
+    if (st.length < TOPIC_MIN_STORIES) continue;
     const fams = new Set(st.map(s => s.fam)); if (fams.size < TOPIC_MIN_OUTLETS) continue;
-    const th = g.us.map(u => u.th).find(Boolean) || null; const reg = th && THREAD_TOPICS.find(t => t.id === th);
-    const lb = reg ? { label: reg.label, q: reg.q || reg.label.split(' ')[0], reg: true } : labelOf(st.map(s => s.title)); yield;
+    // R90: who may name the row: never a bridge; a reaction / retrospective / listicle only when there is no news; a death first
+    const own = st.filter(s => !off.has(s)), news = []; let dead = null, k = 0; for (const s of own) { if (++k % 5 === 0) yield; if (!softForm(s.title)) news.push(s); dead = dead || deathOf(s.title); } const who = dead && dead.split(' ').pop(); yield;
+    const death = who && st.filter(s => s.title.toLowerCase().includes(who)).length >= st.length / 2 ? own.filter(s => deathOf(s.title) === dead) : null, may = new Set(reg ? st : death || (news.length ? news : own));
+    const base = [...(news.length > 2 ? news : own)], lb = reg ? { label: reg.label, q: reg.q || reg.label.split(' ')[0], reg: true } : (yield* labelOfGen(base.map(s => s.title), base.map(s => s.fam))) || (death ? { label: `${cap(who)} death`, q: cap(who), head: 'death' } : null); yield;
     const short = reasonLine(titleText(st[0].title), 48);
     if (!lb) { rej(short, 'incoherent'); continue; }
     if (isGenericTerm(lb.label)) { rej(lb.label, 'generic'); continue; }
     const newest = Math.min(...st.map(s => s.ageH)); if (newest > TOPIC_NEWEST_H) { rej(lb.label, 'stale'); continue; }
     const words = lb.label.toLowerCase().split(/[\s-]+/).map(stemWord); const q = lb.q.toLowerCase();
     const has = t => { const l = t.toLowerCase(); return words.filter(w => l.includes(w)).length + (l.includes(q) ? 2 : 0); };
-    const pts = new Map(st.map(s => [s, has(s.title)])); const ranked = [...st].sort((x, y) => pts.get(y) - pts.get(x) || x.ageH - y.ageH); yield; const lead = ranked[0];
+    const pts = new Map(st.map(s => [s, has(s.title)])); const ranked = st.filter(s => may.has(s)).sort((x, y) => pts.get(y) - pts.get(x) || x.ageH - y.ageH); yield; const lead = ranked[0];
     if (!reg && !words.some(w => lead.title.toLowerCase().includes(w))) { rej(lb.label, 'incoherent'); continue; }
     if (!reg && st.filter(s => pts.get(s) > 0).length < st.length * 0.6) { rej(lb.label, 'incoherent'); continue; }
-    const all = st.map(s => s.title), clean = !!lb.reg || (isCleanLabel(lb, all) && !dangles(lb.label)); const cats = new Map(); for (const s of st) cats.set(s.cat, (cats.get(s.cat) || 0) + 1);
-    rows.push({ term: lb.label, clean, show: lb.reg ? lb.label : displayLabel(lb, lead.title, all), q: lb.q, st, lead: lead.title, outlets: fams.size, stories: st.length, newestAgeH: Math.round(newest * 10) / 10, cat: [...cats.entries()].sort((x, y) => y[1] - x[1])[0][0] || null, threadId: th || `t:${slug(lb.label)}`, words });
+    const all = ranked.map(s => s.title), clean = !death && (!!lb.reg || (isCleanLabel(lb, all) && !dangles(lb.label))); const cats = new Map(); for (const s of st) cats.set(s.cat, (cats.get(s.cat) || 0) + 1); yield;
+    const show = lb.reg ? lb.label : death ? clipHeadline(lead.title, all) || `${cap(who)} dies` : displayLabel(lb, lead.title, all); if (!show) { rej(lb.label, 'incoherent'); continue; }
+    if (from) rej(show, `split-from:${from}`);
+    rows.push({ term: lb.label, clean, death: !!death, gs: new Set(from ? [g] : []), show, q: lb.q, st, lead: lead.title, outlets: fams.size, stories: st.length, newestAgeH: Math.round(newest * 10) / 10, cat: [...cats.entries()].sort((x, y) => y[1] - x[1])[0][0] || null, threadId: th || `t:${slug(lb.label)}`, words });
     yield;
   }
   const score = r => r.outlets * (r.newestAgeH <= 3 ? 1.5 : r.newestAgeH <= 12 ? 1.2 : 1) * (boost ? boost(r) : 1);
@@ -252,19 +314,23 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
   };
   const out = [];
   for (const r of rows) {
-    yield; const same = out.find(o => o.threadId === r.threadId || sameEvent(o, r) || (o.q.toLowerCase() === r.q.toLowerCase() && r.words.filter(w => o.words.includes(w)).length >= Math.min(2, r.words.length)) || r.words.every(w => o.words.includes(w)) || o.words.every(w => r.words.includes(w)));
-    if (same) { rej(r.term, `collapsed-into:${same.term}`); same.st = same.st.concat(r.st); same.stories = same.st.length; same.outlets = new Set(same.st.map(s => s.fam)).size; same.newestAgeH = Math.min(same.newestAgeH, r.newestAgeH); if (r.clean && !same.clean) { same.show = r.show; same.clean = true; } same.leads.push(r.lead); same.parts.push(r); if (!same.mergedFrom.includes(r.threadId)) same.mergedFrom.push(r.threadId); continue; }
+    yield; const same = out.find(o => ![...r.gs].some(g => o.gs.has(g)) && (o.threadId === r.threadId || sameEvent(o, r) || (o.q.toLowerCase() === r.q.toLowerCase() && r.words.filter(w => o.words.includes(w)).length >= Math.min(2, r.words.length)) || r.words.every(w => o.words.includes(w)) || o.words.every(w => r.words.includes(w))));
+    if (same) { for (const g of r.gs) same.gs.add(g); if (r.death && !same.death) { same.show = r.show; same.death = same.clean = true; } rej(r.term, `collapsed-into:${same.term}`); same.st = same.st.concat(r.st); same.stories = same.st.length; same.outlets = new Set(same.st.map(s => s.fam)).size; same.newestAgeH = Math.min(same.newestAgeH, r.newestAgeH); if (r.clean && !same.clean) { same.show = r.show; same.clean = true; } same.leads.push(r.lead); same.parts.push(r); if (!same.mergedFrom.includes(r.threadId)) same.mergedFrom.push(r.threadId); continue; }
     r.leads = [r.lead]; r.parts = [{ st: r.st }]; r.mergedFrom = [r.threadId]; out.push(r);
   }
-  out.sort((a, b) => score(b) - score(a));
+  yield; for (let i = out.length - 1; i >= 0; i--) if (isBare(out[i].show)) { yield; const r = out[i], p = placeIn(r.st.map(s => s.title)); if (p) r.show = `${p} ${r.show.charAt(0).toLowerCase()}${r.show.slice(1)}`; else { rej(r.show, 'generic'); out.splice(i, 1); } } // R90
+  yield; out.sort((a, b) => score(b) - score(a)); yield;
   // the booth's audit: why the old one-word rows are gone (generic / collapsed / incoherent)
   if (rejected) {
-    const wc = new Map(); for (const u of units) for (const w of String(u.title).match(/\b[A-Z][a-zA-Z]{3,}\b/g) || []) if (!OPENERS.has(w.toLowerCase()) && !STOP_WORDS.has(w.toLowerCase())) { const e = wc.get(w) || new Set(); e.add(u); wc.set(w, e); }
+    const wc = new Map(); let n = 0; for (const u of units) { if (++n % 25 === 0) yield; for (const w of String(u.title).match(/\b[A-Z][a-zA-Z]{3,}\b/g) || []) if (!OPENERS.has(w.toLowerCase()) && !STOP_WORDS.has(w.toLowerCase())) { const e = wc.get(w) || new Set(); e.add(u); wc.set(w, e); } }
+    yield;
     for (const [w, us] of [...wc.entries()].filter(([, s]) => s.size >= 3).sort((a, b) => b[1].size - a[1].size).slice(0, 25)) {
       if (isGenericTerm(w)) { rej(w, 'generic'); continue; }
       const into = out.find(r => r.words.includes(stemWord(w))); rej(w, into ? `collapsed-into:${into.term}` : 'incoherent');
     }
     if (stale) rejected.staleStories = stale;
+    rejected.input = { stories: seen.size, outlets: inFams.size, hash: hash.toString(16) };
+    yield;
   }
   return out.slice(0, max).map(r => ({ term: r.show, compact: r.term, key: r.q.toLowerCase(), q: r.q, cat: r.cat, stories: r.stories, outlets: r.outlets, newestAgeH: r.newestAgeH, threadId: r.threadId, mergedFrom: r.mergedFrom, lead: r.lead, words: r.words, titles: new Set(r.st.map(s => titleText(s.title).toLowerCase())),
     _topic: true, signals: ['news'], extCount: 2, matchedKey: r.threadId, matchedTitle: r.lead, _score: score(r), why: topicWhy(r), reason: topicWhy(r) }));

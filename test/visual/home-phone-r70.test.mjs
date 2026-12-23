@@ -25,28 +25,25 @@ async function open(w, h, { lastH = 3, reduced = false } = {}) {
   const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(String(e)));
   await installRealFixtures(p, { distinctImages: true, houston: true, extraItems: extra });
   await p.route(/img\.example\.com/, r => r.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#567"/></svg>' }));
-  await p.addInitScript(hrs => { if (hrs && !localStorage.getItem('v26_lastVisit')) localStorage.setItem('v26_lastVisit', String(Date.now() - hrs * 3600e3)); window.__blank = 0; window.__cls = 0;
+  await p.addInitScript(hrs => { if (hrs && !localStorage.getItem('v26_lastVisit')) localStorage.setItem('v26_lastVisit', String(Date.now() - hrs * 3600e3)); window.__cls = 0;
     new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__cls += e.value; (window.__sh = window.__sh || []).push([Math.round(e.startTime), +e.value.toFixed(4), ...e.sources.map(x => `${x.node && (x.node.className || x.node.nodeName)} ${Math.round(x.previousRect.x)},${Math.round(x.previousRect.y)},${Math.round(x.previousRect.height)}→${Math.round(x.currentRect.x)},${Math.round(x.currentRect.y)},${Math.round(x.currentRect.height)}`)]); } }).observe({ type: 'layout-shift', buffered: true });
-    const tick = () => { for (const r of document.querySelectorAll('.today-ring, [class*="today-ring--ph"]')) if (!((r.querySelector('.today-name') || {}).textContent || '').trim() || !((r.querySelector('.today-glyph') || {}).textContent || '').trim()) window.__blank++; requestAnimationFrame(tick); }; tick(); }, lastH);
-  await p.goto(BASE, { waitUntil: 'domcontentloaded' }); await p.waitForSelector('.today-ring', { timeout: 20000 }).catch(() => {}); await p.waitForTimeout(3500);
+    }, lastH);
+  await p.goto(BASE, { waitUntil: 'domcontentloaded' }); await p.waitForSelector('.toh-strip', { timeout: 20000 }).catch(() => {}); await p.waitForTimeout(3500);
   return p;
 }
 for (const [w, h] of [[390, 844], [430, 932]]) {
   const p = await open(w, h);
-  const r = await p.evaluate(() => { const box = s => { const e = document.querySelector(s); return e && e.getBoundingClientRect(); }; const strip = document.querySelector('.today-strip');
-    const names = [...document.querySelectorAll('.today-ring')].map(e => ({ n: e.querySelector('.today-name').textContent.trim(), g: e.querySelector('.today-glyph').textContent.trim(), cut: e.querySelector('.today-name').scrollWidth > e.querySelector('.today-name').clientWidth + 1, un: e.dataset.unread, h: e.getBoundingClientRect().height, bw: getComputedStyle(e).borderStyle }));
+  const r = await p.evaluate(() => { const box = s => { const e = document.querySelector(s); return e && e.getBoundingClientRect(); };
     const title = document.querySelector('.toh-card-lead .toh-title, .toh-card-lead h2, .toh-card-lead h3'), meta = document.querySelector('.toh-card-lead .toh-meta'); const tb = title && title.getBoundingClientRect();
     const vis = [...(meta ? meta.querySelectorAll('*') : [])].filter(e => getComputedStyle(e).display === 'none'); let mt = meta ? meta.innerText.replace(/\s+/g, ' ').trim() : '';
     const why = meta && meta.querySelector('.toh-n-short'), wr = why && why.getBoundingClientRect(), mr = meta && meta.getBoundingClientRect();
-    return { iw: innerWidth, stripH: strip ? strip.getBoundingClientRect().height : 0, imgs: strip ? strip.querySelectorAll('img').length : 0, names, blank: window.__blank, cls: window.__cls, titleBottom: tb && Math.round(tb.bottom), tabs: Math.round((box('.bottom-tabs') || box('.bottom-nav') || { top: innerHeight }).top), mt, cut: meta ? meta.scrollWidth > meta.clientWidth + 1 : null, whyIn: wr ? wr.right <= mr.right + 1 && wr.bottom <= mr.bottom + 1 && wr.width > 0 : null, hidden: vis.length,
+    return { iw: innerWidth, rings: document.querySelectorAll('.today-ring, .today-strip').length, cls: window.__cls, titleBottom: tb && Math.round(tb.bottom), tabs: Math.round((box('.bottom-tabs') || box('.bottom-nav') || { top: innerHeight }).top), mt, cut: meta ? meta.scrollWidth > meta.clientWidth + 1 : null, whyIn: wr ? wr.right <= mr.right + 1 && wr.bottom <= mr.bottom + 1 && wr.width > 0 : null, hidden: vis.length,
       hook: window.__dbg.mobileHook, y: { th: (box('.th-mod') || {}).top, ho: (box('[data-houston-local="1"]') || {}).top, top: (box('.toh-strip') || {}).top }, chip: (document.querySelector('.new-since-chip') || {}).textContent }; });
-  console.log(`  [${w}]`, r.names.map(x => `${x.g} ${x.n}`).join(' · '), '|', r.mt, '| headline bottom', r.titleBottom, 'of', r.tabs, '| pill', r.chip);
-  ok(r.names.length > 0 && r.names.every(x => x.n && x.g && !x.cut && x.h >= 44), `[${w}] every ring has a glyph and an uncut label`);
-  ok(r.blank === 0, `[${w}] no blank ring was ever drawn, on any frame (${r.blank})`);
-  ok(r.stripH > 0 && r.stripH <= 80 && r.imgs === 0, `[${w}] strip ${r.stripH} px ≤ 80, no pictures`);
+  console.log(`  [${w}]`, r.mt, '| headline bottom', r.titleBottom, 'of', r.tabs, '| pill', r.chip);
+  ok(r.rings === 0, `[${w}] R89: no Today strip`);
   ok(r.titleBottom && r.titleBottom <= r.tabs, `[${w}] hero headline is on the first screen (${r.titleBottom} ≤ ${r.tabs})`);
   ok(/\d+ outlets/i.test(r.mt) && !/covering/i.test(r.mt) && !r.cut && r.whyIn, `[${w}] hero line "${r.mt}": outlet count whole, no ellipsis`);
-  ok(r.hook.ringLabels.length === r.names.length && r.hook.ringLabels.every(x => x.id && x.label && x.hasGlyph === true), `[${w}] mobileHook.ringLabels ${JSON.stringify(r.hook.ringLabels.map(x => x.label))}`);
+  ok(r.hook.ringLabels.length === 0 && r.hook.todayRings === 0 && r.hook.stripHidden === 'retired-r12', `[${w}] mobileHook says the strip is retired`);
   ok(r.y.ho > r.y.top && (r.y.th == null || r.y.ho < r.y.th), `[${w}] Houston Local sits under Top Stories, above Top Headlines (${Math.round(r.y.top)} < ${Math.round(r.y.ho)} < ${Math.round(r.y.th)})`);
   ok(r.iw === w, `[${w}] nothing is wider than the phone (page width ${r.iw})`);
   if (r.cls >= 0.001) console.log('    shifts', JSON.stringify(await p.evaluate(() => window.__sh)));
@@ -61,25 +58,8 @@ for (const [w, h] of [[390, 844], [430, 932]]) {
     ok(rep.hero && rep.hero.outletCountSource && rep.hero.outletCountSource.storiesLoaded > 0, `[${w}] outletCountSource reported`);
     ok(rep.breakingRendered && ('hiddenReason' in rep.breakingRendered) && (rep.breakingRendered.rows.length > 0) === (rep.breakingRendered.hiddenReason === null), `[${w}] breakingRendered.hiddenReason: ${rep.breakingRendered && rep.breakingRendered.hiddenReason}`);
     ok(rep.controlsUnder44 === 0 || (rep.controlsUnder44 && rep.controlsUnder44.count === 0) || (Array.isArray(rep.controlsUnder44) && !rep.controlsUnder44.length), `[${w}] controlsUnder44 ${rep.controlsUnder44} ${JSON.stringify(rep.controlsUnder44Top)}`); }
-  // R73: the viewer
-  if (w === 390) {
-    await p.locator('.today-ring').first().tap(); await p.waitForSelector('.tv'); const cards = [];
-    for (let i = 0; i < 14; i++) { cards.push(await p.evaluate(() => { const v = document.querySelector('.tv'), t = v.querySelector('.tv-title'); return { k: v.dataset.card, l: Math.round(t.getBoundingClientRect().height / parseFloat(getComputedStyle(t).lineHeight)), t: t.textContent }; })); if (cards.at(-1).k === 'end') break; await p.touchscreen.tap(330, 420); await p.waitForTimeout(120); }
-    cards.forEach(c => console.log('    ', c.k.padEnd(8), c.l + 'L', c.t.slice(0, 80)));
-    ok(cards.every(c => c.l <= 3) && cards.at(-1).k === 'end' && cards.some(c => c.k === 'since') && cards.filter(c => c.k === 'five').length >= 3, `viewer: ${cards.length} cards, ≤3 headline lines, END last`);
-    ok(new Set(cards.map(c => c.t)).size === cards.length, 'viewer: no card twice');
-    const cdp = await p.context().newCDPSession(p); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 300 }] }); for (const y of [340, 380, 420, 460]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y }] }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(250);
-    ok(!(await p.$('.tv')), 'viewer: swipe down closes'); await p.waitForTimeout(700); /* the injected fling must end: a tap during it only stops it */ await p.locator('.today-ring').first().click(); await p.waitForSelector('.tv');
-    await p.evaluate(() => [...document.querySelectorAll('.tv button')].find(e => /close/i.test(e.getAttribute('aria-label') || e.textContent)).click()); await p.waitForTimeout(150); ok(!(await p.$('.tv')), 'viewer: the close button closes');
-    console.log('    mobileHook', JSON.stringify(await p.evaluate(() => window.__dbg.mobileHook)));
-  }
   ok(!p.errs.length, `[${w}] no page errors ${p.errs[0] || ''}`); await p.context().close();
 }
 { const p = await open(390, 844, { lastH: 30, reduced: true }); const t = await p.evaluate(() => (document.querySelector('.new-since-chip') || {}).textContent);
-  ok(/^↑ New since (yesterday|last night|\w+day)$/.test((t || '').trim()), `last visit 30 h ago: "${t}"`); await p.locator('.today-ring').first().tap(); await p.waitForSelector('.tv');
-  ok(await p.evaluate(() => document.querySelector('.tv').dataset.paused) === '1', 'reduced motion: no auto-advance'); await p.context().close(); }
-{ // no cards at all → the strip takes no space
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); const p = await ctx.newPage(); await installRealFixtures(p, {}); await p.route(/\/api\/feed/, r => r.fulfill({ json: { results: [], items: [] } })); await p.route(/api\/rss|allorigins|corsproxy/, r => r.fulfill({ status: 503, body: '' }));
-  await p.goto(BASE, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(6000); const n = await p.evaluate(() => ({ rings: document.querySelectorAll('.today-ring').length, h: (document.querySelector('.today-strip') || { getBoundingClientRect: () => ({ height: 0 }) }).getBoundingClientRect().height, n: Object.values(window.__dbg.imagesInFeed || {}).reduce((a, v) => a + v.total, 0) }));
-  ok(n.rings === 0 && (n.h === 0 || n.n > 0), `no stories → no rings, ${n.h} px (${n.n} stories)`); await ctx.close(); }
+  ok(/^↑ New since (yesterday|last night|\w+day)$/.test((t || '').trim()), `last visit 30 h ago: "${t}"`); await p.context().close(); }
 await b.close(); console.log(`\nHOME-PHONE-R70 — ${fail ? fail + ' FAIL' : 'ALL PASS'}`); process.exit(fail ? 1 : 0);

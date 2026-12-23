@@ -18,67 +18,18 @@ async function open({ lastVisitH = 0, w = 390, h = 844, reduced = false } = {}) 
   }, lastVisitH);
   await p.goto(BASE, { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => typeof window.__nav === 'function', { timeout: 12000 }).catch(() => {});
-  await p.waitForSelector('.today-ring[data-unread]', { timeout: 15000 }).catch(() => {});
+  await p.waitForSelector('.toh-strip', { timeout: 15000 }).catch(() => {}); await p.waitForTimeout(1500);
   return p;
 }
 const hookOf = p => p.evaluate(() => window.__dbg.mobileHook);
 const inView = (p, sel) => p.evaluate(s => { const el = document.querySelector(s); if (!el) return false; const r = el.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }, sel);
 
-{ // ── H1 strip + viewer, with a stored last visit
+{ // ── R89: the Today strip is retired; the pill, the last-seen source and the page itself stay
   const p = await open({ lastVisitH: 3 });
-  // R80: cards of one kind share a ring, and the first second has breaking stories only (one ring, "3") — wait for the other feeds
-  await p.waitForFunction(() => document.querySelectorAll('.today-ring').length >= 3, null, { timeout: 10000 }).catch(() => {});
-  const strip = await p.evaluate(() => { const s = document.querySelector('.today-strip'); return { rings: s.querySelectorAll('.today-ring').length, img: s.querySelectorAll('img').length, h: s.getBoundingClientRect().height, small: [...s.querySelectorAll('button')].filter(x => { const r = x.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).length, unread: s.querySelectorAll('[data-unread="1"]').length }; });
-  ok(strip.rings >= 3 && strip.unread === strip.rings, `strip: ${strip.rings} rings, all unread`);
-  ok(strip.img === 0 && strip.small === 0 && strip.h <= 80, `strip: 0 img, 0 targets under 44 px, height ≤80 px (${strip.h})`);
-  ok(!p.reqs.some(u => /TodayViewer/.test(u)), 'the viewer chunk is NOT requested before a tap');
-  const cls0 = await p.evaluate(() => window.__cls);
-  await p.click('.today-ring');
-  await p.waitForSelector('.tv');
-  ok(p.reqs.some(u => /TodayViewer/.test(u)), 'the viewer chunk loads on the first tap');
-  const cards = [];
-  for (let i = 0; i < 12; i++) {
-    cards.push(await p.evaluate(() => { const v = document.querySelector('.tv'), t = v.querySelector('.tv-title'); const lh = parseFloat(getComputedStyle(t).lineHeight); return { kind: v.dataset.card, label: v.querySelector('.tv-label').textContent, lines: Math.round(t.getBoundingClientRect().height / lh), cut: t.scrollHeight > t.clientHeight + lh / 2, img: v.querySelectorAll('img').length, small: [...v.querySelectorAll('button')].filter(x => { const r = x.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).length, wide: v.scrollWidth > innerWidth, pos: v.querySelector('.tv-pos').textContent, why: (v.querySelector('.tv-why') || {}).textContent || '', meta: (v.querySelector('.tv-meta') || {}).textContent || '', title: t.textContent, segs: v.querySelectorAll('.tv-seg').length }; }));
-    if (cards.at(-1).kind === 'end') break;
-    await p.touchscreen.tap(330, 420); await p.waitForTimeout(120);
-  }
-  cards.forEach(c => console.log('   ', c.kind.padEnd(8), c.lines + 'L', '|', c.title.slice(0, 70), '|', c.why.slice(0, 60), '|', c.meta));
-  ok(cards.at(-1).kind === 'end' && cards.filter(c => c.kind === 'end').length === 1 && /caught up/i.test(cards.at(-1).title) && /Next refresh ~\d/.test(cards.at(-1).why), 'END card is last, once, with the next refresh time');
-  ok(cards.length <= 9 && cards[0].segs === cards.length, `${cards.length} cards (≤9), one progress segment each`);
-  ok(cards.every(c => c.lines <= 3 && !c.cut), `every headline is ≤3 lines at 390 px and not cut (longest ${Math.max(...cards.map(c => c.title.length))})`);
-  ok(cards.every(c => c.img === 0 && c.small === 0 && !c.wide), 'viewer: 0 img, 0 targets under 44 px, no horizontal overflow');
-  ok(cards.filter(c => c.kind === 'five' || c.kind === 'breaking').every(c => c.why && /\d+ outlets? · \S/.test(c.meta)), 'story cards carry a one-line why, "N outlets" and the ladder label');
-  ok(cards.some(c => c.kind === 'since'), '"Since you last looked" card present with a stored last visit');
-  // R80: everything breaking comes first (a briefing story that is also breaking says so in its label)
-  const order = cards.map(c => (/^Breaking/.test(c.label) ? 'breaking' : c.kind)); const rank = { breaking: 0, five: 1, since: 2, voice: 3, end: 4 };
-  ok(order.every((k, i) => !i || rank[k] >= rank[order[i - 1]]), `order: ${order.join(' → ')}`);
-  await p.touchscreen.tap(330, 420); await p.waitForTimeout(100);
-  ok(await p.evaluate(() => document.querySelector('.tv').dataset.card) === 'end', 'tapping past END stays on END (the feed ends)');
-  await p.touchscreen.tap(40, 420); await p.waitForTimeout(100);
-  ok(await p.evaluate(() => document.querySelector('.tv').dataset.card) !== 'end', 'tap left goes back');
-  // hold = pause
-  const cdp = await p.context().newCDPSession(p);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 300, y: 400 }] }); await p.waitForTimeout(450);
-  const held = await p.evaluate(() => document.querySelector('.tv').dataset.paused);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(100);
-  ok(held === '1' && await p.evaluate(() => document.querySelector('.tv').dataset.paused) === '0', 'hold pauses, release resumes');
-  // swipe down = close
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 300 }] });
-  for (const y of [340, 380, 420, 460]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y }] });
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(250);
-  ok(!(await p.$('.tv')), 'swipe down closes the viewer');
-  ok(await p.evaluate(() => document.body.style.overflow) !== 'hidden', 'page scroll is released on close');
+  const g = await p.evaluate(() => ({ rings: document.querySelectorAll('.today-ring, .today-strip, .tv').length, scroll: document.body.style.overflow }));
+  ok(g.rings === 0 && g.scroll !== 'hidden', 'phone Home: no Today strip, no viewer'); ok(!p.reqs.some(u => /TodayViewer|\/cards-/.test(u)), 'no request for the viewer or cards chunks');
   const hk = await hookOf(p); console.log('    mobileHook', JSON.stringify(hk));
-  ok(hk.todayRings === strip.rings && hk.cardsBuilt === cards.length && hk.cardsViewed === cards.length && hk.caughtUpShown === true && hk.lastSeenSource === 'localStorage:lastVisit' && hk.voicesCardIncluded === false, 'mobileHook reports rings, cards, viewed, END, last-seen source; voicesCardIncluded:false');
-  ok(await p.evaluate(() => document.querySelectorAll('.today-ring[data-unread="1"]').length) === 0, 'every ring reads as seen');
-  // Play all / Listen
-  await p.click('.today-ring'); await p.waitForSelector('.tv');
-  await p.click('.tv-btn:has-text("Play all")'); await p.waitForTimeout(900);
-  const q = await p.evaluate(() => (window.__dbg.listenReport || {}).queueLen);
-  ok(q === cards.length - 1, `Play all queues every card but END (${q})`);
-  await p.keyboard.press('Escape'); await p.waitForTimeout(150); ok(!(await p.$('.tv')), 'Escape closes');
-  const cls1 = await p.evaluate(() => window.__cls);
-  ok(cls1 - cls0 < 0.001, `CLS added by strip + viewer: ${(cls1 - cls0).toFixed(4)}`);
+  ok(hk.todayRings === 0 && hk.ringLabels.length === 0 && hk.stripHidden === 'retired-r12' && hk.lastSeenSource === 'localStorage:lastVisit' && hk.voicesCardIncluded === false, 'mobileHook: 0 rings, retired-r12, last-seen source');
   // H3: one pill, tap lands on a new row
   await p.evaluate(() => { window.scrollTo(0, 0); window.__stageDemo(3); }); await p.waitForTimeout(400);
   const pill = await p.evaluate(() => { const r = document.querySelector('.new-stories-pill').getBoundingClientRect(); return { h: r.height, chips: document.querySelectorAll('.new-since-chip').length, n: document.querySelectorAll('.new-stories-pill').length }; });
@@ -121,11 +72,8 @@ const inView = (p, sel) => p.evaluate(s => { const el = document.querySelector(s
   ok(r.hook.lastSeenSource === 'none', 'lastSeenSource: none');
   await p.context().close();
 }
-{ // ── reduced motion: never auto-advances; iPad: no strip
-  const p = await open({ reduced: true }); await p.click('.today-ring'); await p.waitForSelector('.tv');
-  ok(await p.evaluate(() => document.querySelector('.tv').dataset.paused) === '1', 'reduced motion: auto-advance is off');
-  await p.context().close();
+{ // ── iPad: no strip
   const t = await open({ w: 820, h: 1180 }).catch(() => null);
-  ok(t && !(await t.$('.today-strip')), 'iPad: no Today strip (phone only)'); await t.context().close();
+  ok(t && !(await t.$('.today-strip')), 'iPad: no Today strip'); await t.context().close();
 }
 await b.close(); console.log(`\nTODAY-R49 — ${fail} failure(s)`); process.exit(fail ? 1 : 0);

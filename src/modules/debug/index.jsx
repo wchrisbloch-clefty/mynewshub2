@@ -4,7 +4,7 @@
 //
 // What it records, live:
 //   • layout-shift   — cumulative CLS via PerformanceObserver('layout-shift')
-//   • scroll jumps   — scrollY deltas >40px NOT caused by a touch (the suspected twitch)
+//   • scroll jumps   — times the content on screen moved by 8 px or more (R95; debug/moved.js)
 //   • render counts  — App / SportsPage renders, and renders-per-second
 //   • poll fires     — each time a polling effect actually fires (e.g. live scores)
 //
@@ -18,7 +18,7 @@ export const DEBUG = typeof window !== 'undefined'
 // Mutable counters. Cheap plain object; only the overlay reads them.
 // J1: `mounts`/`unmounts` track page-component MOUNT/UNMOUNT (a remount = +1 each),
 // so the scroll test can prove a page is NOT being remounted on every App render.
-export const dbg = { renders: {}, mounts: {}, unmounts: {}, pollFires: 0, cls: 0, scrollJumps: 0, lastJump: 0,
+export const dbg = { renders: {}, mounts: {}, unmounts: {}, pollFires: 0, cls: 0, scrollJumps: 0,
   // M4: swipe navigations that actually fired vs. gestures ignored (by reason). CB reads these on
   // the phone: after sliding a thumb across the bottom bar / scrolling, "swipe navs" should stay 0.
   swipeNavs: 0, swipeIgnored: 0, swipeReasons: {},
