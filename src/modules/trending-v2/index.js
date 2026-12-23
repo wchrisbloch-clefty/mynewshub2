@@ -262,7 +262,7 @@ export function franchiseKey(term) {
 // R45: ONE cap for every Trending strip (Home + category). A CAP, never a floor — fewer rows render
 // when fewer pass the gates, and 0 hides the strip. Phone shows the first TRENDING_PHONE_FIRST, then
 // "+N more" expands in place up to the cap.
-export const TRENDING_MAX = 10;
+export const TRENDING_MAX = 8; // R90: was 10
 export const TRENDING_PHONE_FIRST = 5;
 export function capStripRows(rows, opts = {}) { return finalStripRows(rows, opts).slice(0, TRENDING_MAX); }
 export function finalStripRows(rows, { rejectedKeys = new Set(), keyOf = termKey } = {}) {

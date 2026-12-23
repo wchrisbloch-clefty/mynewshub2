@@ -20,7 +20,7 @@ export const softForm = memo1(t => { for (const [k, re] of SOFT) if (re.test(t))
 const EVENT_VERB = /\b(dies|died|dead|kill(s|ed)|sa(ys|id)|signs?|signed|strikes?|struck|announce[sd]?|pass(es|ed)|charged|arrest(s|ed)|approve[sd]|vote[sd]?|wins?|won|sue[sd]?|buy(s|ing)|sells?|sold|files?|filed|orders?|ordered|resign(s|ed)|fire[sd]|names?|named|hits?|launch(es|ed)|reject(s|ed)|warn(s|ed)|agree[sd]?|bans?|banned|blocks?|blocked|rule[sd]|cuts?|raise[sd]|closes?|closed|beats?|pardon(s|ed)|sentenced|convicted|indicted|recalls?|crash(es|ed)|collapse[sd]?)\b/i;
 // "Clint Eastwood, tough-guy movie star, dies at 96" → "clint eastwood" (the person right before the verb)
 const DEATH = /([A-Z][\w'’.-]+ (?:[A-Z]\. )?[A-Z][\w'’-]+)(?:,[^,]+(?:,[^,]+)?,)? (?:has |is )?(?:[Dd]ies|[Dd]ied|[Dd]ead)\b(?! (?:down|out|off|in (?:[Cc]ommittee|(?:the )?(?:[Hh]ouse|[Ss]enate))|heat|end))/;
-const deathOf = memo1(t => { const m = DEATH.exec(t), n = m ? m[1].toLowerCase() : ''; return n && !NOT_A_NAME.test(n) ? n : ''; });
+export const deathOf = memo1(t => { const m = DEATH.exec(t), n = m ? m[1].toLowerCase() : ''; return n && !NOT_A_NAME.test(n) ? n : ''; });
 // everyone whose death an entry reports, in its lead or in ANY member (not only the first 12 headlines)
 const deathsOf = e => { const o = new Set(); for (const m of [e, ...(e.members || e._members || [])]) { const d = m && m.title && /\b(dies|died|dead)\b/i.test(m.title) && deathOf(String(m.title)); if (d) o.add(d); } return o; };
 const about = (t, name) => { const s = t.toLowerCase(), i = s.indexOf(name); return i >= 0 && !/\b(at|in|near|from) $/.test(s.slice(0, i)); };

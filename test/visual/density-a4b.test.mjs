@@ -62,7 +62,7 @@ for (const [w, h] of [[1366, 892], [820, 1180], [390, 844]]) for (const route of
     ok(r.mainAbove >= 6, `${tag}: ≥6 main-column story rows above y=892 (${r.mainAbove})`);
     ok(r.railAbove >= 6, `${tag}: ≥6 rail rows above y=892 (${r.railAbove})`);
     ok(r.modRowsMax <= 5, `${tag}: no rail module taller than 5 rows (${r.modRowsMax})`);
-    ok(r.trendRows <= 10, `${tag}: Trending stays within its cap of 10 (${r.trendRows})`);
+    ok(r.trendRows <= 8, `${tag}: Trending stays within its cap of 8 (${r.trendRows})`);
     ok(r.modGapMax <= 32, `${tag}: no dead gap >32px between rail modules (${r.modGapMax})`);
   }
   ok(r.railRowMax <= 64, `${tag}: rail rows ≤64px (max ${r.railRowMax})`);
