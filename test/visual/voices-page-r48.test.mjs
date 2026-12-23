@@ -39,8 +39,6 @@ const rep = p => p.evaluate(() => window.__dbg.voicesReport);
   await p.waitForFunction(() => ((window.__dbg.trendingRendered || {}).rows || []).some(r => r.via === 'voices'), { timeout: 8000 }).catch(() => {});
   const home = await p.evaluate(() => ({ t: window.__dbg.trendingRendered.rows.filter(r => r.via), chip: [...document.querySelectorAll('.tv2-voices')].map(e => e.closest('.tv2-row').innerText.replace(/\s+/g, ' ')), n: window.__dbg.trendingRendered.rows.length }));
   ok(home.t.some(r => /zephyrline/i.test(r.term) && r.voices.length === 2) && home.chip.length === home.t.length && home.n <= 10, `Home Trending: "${home.chip.join(' | ')}" · ${home.n} rows (cap 10)`);
-  await p.waitForFunction(() => (window.__dbg.mobileHook || {}).voicesCardIncluded === true, { timeout: 6000 }).catch(() => {});
-  ok(await p.evaluate(() => window.__dbg.mobileHook.voicesCardIncluded) === true, 'Today strip: a Voices card is included when there is live data');
   await p.click('.chip-more'); await p.click('.more-sheet-item:has-text("Voices")'); await p.waitForSelector('.voices-page [data-post]');
   await p.waitForTimeout(900);
   const v = await p.evaluate(() => { const q = s => [...document.querySelectorAll('.voices-page ' + s)]; const lines = e => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight));

@@ -111,7 +111,6 @@ import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R
 import { registerSpeakable, listen as listenCmd } from './modules/listen/registry.js';
 import { setSessionLastVisit, pillLabel, pillShort, sinceText, isNewSince, getSessionLastVisit, useSeenAfterView, appliedLinks, scrollToFirstNew, splitSeen, sinceLabel } from './modules/since/index.js'; // C3
 import { NewStoriesPill, CaughtUp } from './modules/since/NewPill.jsx'; // R49/R63
-import { TodayStrip } from './modules/today/TodayStrip.jsx'; // R49 (stub; viewer + cards are lazy)
 import { hook } from './modules/today/hook.js';
 import { isEvergreen, subjectName } from './modules/evergreen/index.js'; // R41
 import { importanceScore, whyItMatters as impWhyRaw, formatOf, pickHeroGen, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
@@ -4488,7 +4487,6 @@ function FeedPage({ cat, ctx }) {
         )}
         {/* R63-1: zero-height anchor. On Home it sits under the page header row — below the scores strip and the Today rings. */}
         {!homeMain && newPill}
-        {homeMain && phoneW && <TodayStrip ready={!pageLoading} cats={CATS} onRead={onRead} onJumpNew={scrollToFirstNew} input={{ arts, cats: CATS, breaking: breakingItems, exclude: briefingExclude || BRIEFING_EXCLUDE_CATS, since: sinceInfo, nextAt: (lastUpdated[cat] || Date.now()) + RETURN_REFRESH_MS }}/>}
         {/* Following row relocated into the sidebar (Pass K item 3) — see
             `followingModule` passed to <Sidebar/> below. */}
         {/* Welcome/onboarding banner removed (Pass H item 1): it wasn't driving

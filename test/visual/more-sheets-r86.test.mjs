@@ -31,10 +31,8 @@ el.scrollTop = 1e5; const at = document.elementFromPoint(l.left + l.width / 2, l
     ok(o && s && s.ts > o.ts && s.inViewport && s.centerInsideMenu && s.lastRowBottom <= s.tabBarTop && Math.abs(s.lastRowBottom - g.bottom) <= 1 && s.scrollHeight >= s.clientHeight && s.rect.w === w, `[${w}] ${name}: "opening" and "settled" traces; settled inViewport + centerInsideMenu true`);
     await p.evaluate(s2 => (document.querySelector(s2).closest('.more-sheet-overlay,.menu-sheet-overlay')).click(), sheet); await p.waitForTimeout(250);
   }
-  const r = await p.evaluate(() => ({ dom: [...document.querySelectorAll('.today-ring')].map(e => [e.querySelector('.today-glyph').firstChild.textContent, e.querySelector('.today-name').textContent]), rep: window.__dbg.mobileHook.ringLabels, n: window.__dbg.mobileHook.todayRings }));
-  console.log('    rings:', JSON.stringify(r.rep.map(x => [x.glyph, x.label, x.n])));
-  ok(r.dom.length > 1 && r.rep.length === r.dom.length && r.n === r.dom.length && r.dom.every(([g, l], i) => r.rep[i].glyph === g && r.rep[i].label === l), `[${w}] ringLabels = the ${r.dom.length} rings on screen`);
-  ok(r.rep.every(x => x.label.length >= 3 && x.n >= 1) && !r.dom.some(([g]) => /^\d+$/.test(g)), `[${w}] every ring has a label of ≥3 letters and a count; no bare number as a glyph`);
+  const r = await p.evaluate(() => ({ dom: document.querySelectorAll('.today-ring').length, rep: window.__dbg.mobileHook.ringLabels, n: window.__dbg.mobileHook.todayRings }));
+  ok(!r.dom && !r.rep.length && r.n === 0, `[${w}] R89: no rings on screen or in the report`);
   ok(!p.errs.length, `[${w}] no page errors ${p.errs[0] || ''}`); await p.context().close();
 }
 { const p = await open(1194, 834); await p.evaluate(() => document.querySelector('.nav-more-btn').click()); await p.waitForTimeout(800);

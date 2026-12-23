@@ -1,3 +1,4 @@
+// Retired in Round 12 (R89): nothing imports this; the Today strip left phone Home.
 // R49 H1 — Today cards (lazy chunk, pure). Order: Briefing five things → Breaking (if any, and not
 // already one of the five) → "Since you last looked" → top 2 Voices posts (only live data) → END.
 // Never more than TODAY_MAX cards; END is always last.

@@ -1,3 +1,4 @@
+// Retired in Round 12 (R89): nothing imports this; the Today strip left phone Home.
 // R49 H1 — the "Today" strip (phone Home only, TEXT ONLY). This stub is all that ships in the initial
 // bundle. Card building (cards.js) and the full-screen viewer are lazy.
 // R70: CB's phone showed five empty grey circles. They were placeholders, drawn whenever no card existed —

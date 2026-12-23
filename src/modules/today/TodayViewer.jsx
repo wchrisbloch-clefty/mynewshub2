@@ -1,3 +1,4 @@
+// Retired in Round 12 (R89): nothing imports this; the Today strip left phone Home.
 // R49 H1 — full-screen Today viewer (lazy). Tap right/left to move, hold to pause, swipe down to close.
 // Finite: END is the last card and nothing follows it. Auto-advance: 8 s (never faster than 6), and OFF
 // under reduced motion, while held, while the page is hidden, and once Listen has been used.
