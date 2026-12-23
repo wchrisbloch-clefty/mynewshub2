@@ -14,7 +14,7 @@ ok(confirmationRung(3, M('Reuters (Google News)', 'Reuters Business (Google News
 ok(!OFFICIAL_ENABLED && !Object.values(RUNGS).includes('Official'), '"Official" rung is OFF');
 ok(confirmationRung(5, M('EIA Today in Energy', 'U.S. Department of Energy', 'FERC', 'Reuters', 'CNN')).label !== 'Official', 'a government source never yields "Official" (not inferred from names / tier)');
 const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
-ok(!/\$\{srcN\((a|hero)\)\} (sources|src)/.test(app) && (app.match(/className=\{`ladder ladder-\$\{L\.rung\}`\} data-outlets=\{L\.n\}/g) || []).length === 3, 'Top Stories hero + text + compact rows render the ladder (count kept in data-outlets)');
+ok(!/\$\{srcN\((a|hero)\)\} (sources|src)/.test(app) && (app.match(/className=\{`ladder ladder-\$\{L\.rung\}`\} data-outlets=\{L\.n\}/g) || []).length === 2 && (app.match(/\{rowMeta\(a, 'toh-(text|compact)-meta'\)\}/g) || []).length === 2, 'Top Stories hero + text + compact rows render the ladder (count kept in data-outlets)');
 const th = readFileSync(new URL('../../src/modules/top-headlines/TopHeadlines.jsx', import.meta.url), 'utf8');
 ok(/ladder ladder-/.test(th) && !/\$\{r\.outlets\} sources/.test(th), 'Top Headlines rows render the ladder');
 const snap = readFileSync(new URL('../../src/modules/snapshot-card/SnapshotCard.jsx', import.meta.url), 'utf8');
