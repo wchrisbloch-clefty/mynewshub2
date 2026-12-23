@@ -127,20 +127,27 @@ export function* clusterStoriesGen(articles) {
     if (EV[i] && EV[i] === EV[j]) { work += 4; return sameEventWords(articles[i].title, articles[j].title); }
     return false;
   };
-  const pair = (i, j) => { work += 8; return match(i, j, common(BG[i], BG[j]), common(ENT[i], ENT[j])); };
+  const pair = (i, j) => { if (Math.abs(TS[i] - TS[j]) > sixHoursMs || SIDE[i] !== SIDE[j]) { work++; return false; } work += 60; return match(i, j, common(BG[i], BG[j]), common(ENT[i], ENT[j])); };
   // R96: a headline that names TWO events must not pull both into one cluster. Story i is a bridge when the stories
   // that match it hold two groups — one has the name x and not y, the other y and not x — with no match between them,
   // and each group is an event of its own (≥2 stories). It stays with the
   // group it matches best; the other group's stories are let go and cluster on their own.
-  const real = (g, x, y) => g.length > 1 || (g.length === 1 && PE.get(x).some(k => k !== g[0] && !ENT[k].has(y) && pair(g[0], k)));
+  const real = function* (g, x, y) {
+    if (g.length > 1) return true;
+    for (const k of PE.get(x)) { if (work > 500) { work = 0; yield; } if (k !== g[0] && !ENT[k].has(y) && pair(g[0], k)) return true; }
+    return false;
+  };
   const alike = (i, g) => g.reduce((n, j) => n + common(BG[i], BG[j]), 0) / g.length; // which group words it the same way
-  const bridge = (i, hits) => {
+  const bridge = function* (i, hits) {
     if (hits.length < 3 || ENT[i].size < 2) return null;
     const N = [...ENT[i]];
     for (let p = 0; p < N.length; p++) for (let q = p + 1; q < N.length; q++) {
-      const x = N[p], y = N[q], A = [], B = []; work += hits.length;
+      const x = N[p], y = N[q], A = [], B = []; work += hits.length * 2;
+      if (work > 500) { work = 0; yield; }
       for (const j of hits) { const a = ENT[j].has(x), b = ENT[j].has(y); if (a && !b) A.push(j); else if (b && !a) B.push(j); }
-      if (A.length && B.length && A.length + B.length > 2 && !A.some(a => B.some(b => pair(a, b))) && real(A, x, y) && real(B, y, x)) return alike(i, A) >= alike(i, B) ? [A, B] : [B, A];
+      if (!A.length || !B.length || A.length + B.length < 3) continue;
+      let met = false; for (const a of A) { if (B.some(b => pair(a, b))) { met = true; break; } if (work > 500) { work = 0; yield; } }
+      if (!met && (yield* real(A, x, y)) && (yield* real(B, y, x))) return alike(i, A) >= alike(i, B) ? [A, B] : [B, A];
     }
     return null;
   };
@@ -159,8 +166,10 @@ export function* clusterStoriesGen(articles) {
       const sb = nB[j], se = nE[j]; nB[j] = nE[j] = seen[j] = 0;
       if (match(i, j, sb, se)) hits.push(j);
     }
-    let two; while ((two = bridge(i, hits))) { // a headline with three events is asked again
-      const [keep, go] = two; hits = hits.filter(j => keep.includes(j) || keep.some(k => pair(j, k)) || !go.some(k => k === j || pair(j, k)));
+    let two; while ((two = yield* bridge(i, hits))) { // a headline with three events is asked again
+      const [keep, go] = two, stay = [];
+      for (const j of hits) { if (keep.includes(j) || keep.some(k => pair(j, k)) || !go.some(k => k === j || pair(j, k))) stay.push(j); if (work > 500) { work = 0; yield; } }
+      hits = stay;
       splits.push([i, keep[0], go[0]]);
     }
     clustered[i] = 1; for (const j of hits) clustered[j] = 1;
@@ -168,11 +177,18 @@ export function* clusterStoriesGen(articles) {
   }
   // … and it never fronts a cluster: true when ≥2 outside stories match i on a name nobody else in g has, and share
   // nothing with the rest of g (a word pair, or a name other than the president's) — so they are another event.
-  const apart = (k, i, g) => { work += g.length * 4; return !g.some(j => j !== i && (common(BG[k], BG[j]) || [...ENT[k]].some(e => e !== 'trump' && ENT[j].has(e)))); };
-  const foreign = (i, g) => { for (const y of ENT[i]) { if (g.some(j => j !== i && ENT[j].has(y))) continue; const l = PE.get(y); let c = 0; work += l.length; if (l.length > 2) for (const k of l) if (k !== i && !g.includes(k) && pair(i, k) && apart(k, i, g) && ++c > 1) return true; } return false; };
+  const apart = (k, i, g) => { work += g.length * 20; return !g.some(j => j !== i && (common(BG[k], BG[j]) || [...ENT[k]].some(e => e !== 'trump' && ENT[j].has(e)))); };
+  const foreign = function* (i, g) {
+    for (const y of ENT[i]) {
+      if (g.some(j => j !== i && ENT[j].has(y))) continue;
+      const l = PE.get(y); let c = 0; work += l.length + g.length; if (l.length < 3) continue;
+      for (const k of l) { if (work > 500) { work = 0; yield; } if (k !== i && !g.includes(k) && pair(i, k) && apart(k, i, g) && ++c > 1) return true; }
+    }
+    return false;
+  };
   for (const g of groups) {
-    if (work > 1500) { work = 0; yield; }
-    const cluster = g.map(j => articles[j]), clusterSources = new Set(cluster.map(m => m.source)), a = cluster[0];
+    if (work > 500) { work = 0; yield; }
+    work += 20 + g.length * 10; const cluster = g.map(j => articles[j]), clusterSources = new Set(cluster.map(m => m.source)), a = cluster[0];
     // Representative = highest-tier member (provenance guard). Tie → first seen (a),
     // preserving recency ordering. The credibility signal (_clusterSize) then attaches
     // to the most trustworthy headline in the cluster, not whichever arrived first.
@@ -182,7 +198,7 @@ export function* clusterStoriesGen(articles) {
     if (/\btranscript\b|\bfull interview\b/i.test(rep.title || '')) { const alt = cluster.find(m => !/\btranscript\b|\bfull interview\b/i.test(m.title || '')); if (alt) rep = alt; }
     // R41: a retrospective / archive / look-back piece never fronts a cluster that has a news member
     if (isEvergreen(rep.title)) { const alt = cluster.find(m => !isEvergreen(m.title)); if (alt) rep = alt; }
-    if (g.length > 2 && foreign(g[cluster.indexOf(rep)], g)) { const k = g.findIndex(j => !foreign(j, g)); if (k >= 0) rep = cluster[k]; } // R96
+    if (g.length > 2 && (yield* foreign(g[cluster.indexOf(rep)], g))) for (let k = 0; k < g.length; k++) if (!(yield* foreign(g[k], g))) { rep = cluster[k]; break; } // R96
     result.push({
       ...rep,
       // AV.2 J1a: "N sources" = distinct OUTLET FAMILIES (ESPN NFL + ESPN NBA = 1; aggregators 0).
@@ -191,7 +207,7 @@ export function* clusterStoriesGen(articles) {
       _clusterMembers: cluster, // every article in the cluster — powers Full Coverage
     });
   }
-  for (const [i, ...two] of splits) noteSplit(articles[i].title, two.map(j => result[groups.findIndex(g => g.includes(j))].title));
+  yield; for (const [i, ...two] of splits) noteSplit(articles[i].title, two.map(j => result[groups.findIndex(g => g.includes(j))].title));
   phase('clustering'); return yield* mergeEventClusters(result);
 }
 

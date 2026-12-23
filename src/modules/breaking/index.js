@@ -212,7 +212,7 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
   const byBK = new Map();
   const merged = []; let _m = 0;
   for (const c of clusters) {
-    if (++_m % 40 === 0) yield;
+    if (++_m % 15 === 0) yield;
     const members = c._clusterMembers || [c];
     const sources = new Set([...(c._clusterSources || []), ...members.map(m => m && m.source)].filter(Boolean));
     const bk = breakingClusterKey(c) || members.map(breakingClusterKey).find(Boolean) || '';
