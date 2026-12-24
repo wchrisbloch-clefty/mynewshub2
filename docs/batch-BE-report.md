@@ -9,13 +9,13 @@ Labels: PASS = checked by node tests. MOCKED = passes against fixtures in a real
 ## Gates
 | gate | result |
 |---|---|
-| Startup race (R97 rule) | @@RACE@@ |
-| Non-browser suites | @@NB@@ |
-| Browser suites | @@BR@@ |
-| Consistency sweep | @@SWEEP@@ |
-| Initial JS | PASS, **@@BYTES@@ B** (limit 177,500, base 177,439) |
+| Startup race (R97 rule) | PASS, 10 of 10 checks (table under R97) |
+| Non-browser suites | PASS, 172 of 172 |
+| Browser suites | **NOT MET: one failure outside the allowed four.** 89 of 94 pass. The four allowed ones fail, and so does `houston-phone-r46` (layout shift 0.0037, must be 0). See below |
+| Consistency sweep | PASS, 410 cells |
+| Initial JS | PASS, **177,408 B** (limit 177,500, base 177,439) |
 | `ls api` | PASS, 12 |
-| First paint | @@FP@@ |
+| First paint | PASS. Median of 15 loads, 4x slowdown: iPad 612 → 584 ms, phone 564 → 556 ms |
 
 | unit | label | proof |
 |---|---|---|
@@ -38,7 +38,30 @@ How it got there, before any Round 13 build was raced:
 - A stricter cross-check (split the recorded loads in half, no repeats) reads 5.0% / 89.7% on iPad and 4.3% / 90.7% on phone, so iPad sits on the line.
 - **What it cannot see:** a slice slowdown under about 16%, or a tap/gap slowdown under 25%.
 
-**What runs in a gap over 200 ms (evidence item 4):** it repeats on the base build, in every phone load. 288 such gaps were logged in the recording. None had garbage collection in it. About 4 in 10 are the app's FIRST render: one React task of 400-1,150 ms at 6x slowdown, about 300 ms after opening. The rest are later React renders of 200-350 ms with their layout. The app's own sliced work is not in them (its longest slice is 27-62 ms). So the next real startup win is splitting that first render, not more slicing.
+**What runs in a gap over 200 ms (evidence item 4):** it repeats on the base build, in every phone load. 288 such gaps were logged in the recording. None had garbage collection in it. About 4 in 10 are the app's FIRST render: one React task of 400-1,150 ms at 6x slowdown, about 300 ms after opening. The rest are later React renders with their layout, mostly 200-350 ms, up to 950 ms in the slowest hour. The app's own sliced work is not in them (its longest slice is 27-62 ms). So the next real startup win is splitting that first render, not more slicing.
+
+**The race** (one run, 14 counted loads a side, 5 for Round 10; 69 loads voided for a slow machine; ms):
+| | old | new | Round 10 | change, limit |
+|---|---|---|---|---|
+| iPad tap p95 | 130 | 133 | 129 | +2%, 25% |
+| iPad median tap | 61 | 65 | 59.5 | +7%, 25% |
+| iPad longest slice | 36.5 | 38 | 41 | 0%, 16% |
+| iPad longest gap | 267 | 291.5 | 233 | +6%, 25% |
+| iPad loads over 250 ms | 9 | 12 | 2 of 5 | passes: the old build freezes too |
+| phone tap p95 | 131 | 143 | 129 | +9%, 25% |
+| phone median tap | 72 | 73 | 74 | +1%, 25% |
+| phone longest slice | 34.5 | 34.5 | 47 | +3%, 16% |
+| phone longest gap | 683 | 858 | 783 | **+22%**, 25% |
+| phone loads over 250 ms | 14 | 14 | 5 of 5 | passes: the old build freezes too |
+
+**The phone gap passed close to its limit, so it was checked apart from the race.** +22% is more than 99% of old-against-old races show. 20 fresh phone loads per build and mode, with taps: 583.5 (old) and 575 ms (new) with `?debug=1`, 575 and 575 without. A second check without taps (24 each) read 665 and 705. No steady slowdown was found; the race result stands as printed. Under the brief's own 10% limit it would have failed.
+
+## The browser failure: `houston-phone-r46`
+- It failed in both full runs of this build (four tests at a time, then two). It passed in the baseline's full run.
+- Alone on a quiet machine: new build 16 of 16 page loads at 0; old build 15 of 16 (one 0.0037).
+- At 3x slowdown both builds shift in every load, by the same 0.0037-0.0075. With four copies at once both fail 12 of 12.
+- Two causes, both older than this round: a phone headline slides left when its thumbnail turns out unusable after it was drawn, and the header icons slide when the weather arrives.
+- Not fixed: the first has no free fix. Either the headline moves or an empty box stays, and that is CB's choice.
 
 ## R98
 The join sits in `top-stories/entries.js`, because the lead, Top Stories and Trending all pass through it, so they cannot disagree. The weather words moved to one small list (`weather/words.js`) that both use; Trending's own code stays lazy.
@@ -85,9 +108,9 @@ Recorded pools: two labels change, both on the live-shaped one. "Supreme Court t
 | base | 177,439 |
 | with R97-R100 | 179,154 |
 | code that only writes the `?debug=1` report moved to a lazy file | 177,802 (with R101) |
-| the rest of it, and the interaction timers | **@@BYTES@@** |
+| the rest of it, and the interaction timers | **177,408** |
 
-That code was in every reader's download and never ran without `?debug=1`. It is now `src/modules/debug/app-log.js`. Two tests that read the source for it now read both files. The report itself is unchanged.
+That code was in every reader's download and never ran without `?debug=1`. It is now `src/modules/debug/app-log.js`. Two tests that read the source for it now read both files. The report itself is unchanged. The first version read the "More" tap time about 60 ms too long, because it ended when the lazy file arrived; fixed, and it matches the base again (18-34 ms against 15-37).
 
 ## Not verified here
 Live feeds, live voices and real pictures: NEEDS-DEVICE. Phone speed on a real phone: NEEDS-DEVICE.
