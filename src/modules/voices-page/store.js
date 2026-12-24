@@ -64,6 +64,8 @@ export function sync(next) {
 export function ytState() {
   return ytVoices().map(v => { const a = state.answers[ytKey(v.handles.youtube)]; return { v, a, state: a ? (a.ok ? (a.stale ? 'cached' : 'read') : 'attention') : state.status === 'error' || state.status === 'ready' ? 'attention' : 'waiting' }; });
 }
+// R114: channels YouTube says do not exist, also when an old copy of their posts is still shown
+export const missing = () => ytState().filter(x => x.a && x.a.code === 'not-found').map(x => x.v);
 // A failed load is NOT retried by itself (no request loop). The Retry button asks again for the failed
 // voices only; a channel that does not exist is not asked again until its handle is fixed.
 const retryable = () => [...new Set(ytState().filter(x => (x.state === 'cached' || x.state === 'attention') && !(x.a && x.a.code === 'not-found')).map(x => ytKey(x.v.handles.youtube)))];

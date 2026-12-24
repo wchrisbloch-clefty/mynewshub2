@@ -24,7 +24,9 @@
   border:none;border-top:1px solid var(--border2);background:none;border-radius:0;font-family:inherit; /* AV.2 B6: a plain row, not a dashed box */
   color:var(--text3);transition:border-color 0.12s,color 0.12s;}
 .xp-trigger:hover{color:var(--accent);}
-.xp-trigger-label{font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:600;}
+.xp-trigger{text-align:left;max-width:100%;} .xp-badge{flex:0 0 auto;}
+.xp-trigger-label{font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:600;line-height:1.35;overflow-wrap:anywhere;} .xp-trigger-label i{font-weight:400;color:var(--text4);}
+.xp-about{font-family:var(--font-sans);font-size:var(--fs-meta);font-weight:600;color:var(--text2);margin-bottom:8px;}
 .xp-close{margin-left:6px;background:none;border:none;cursor:pointer;color:var(--text4);font-size:var(--fs-headline);line-height:1;padding:0 2px;}
 .xp-close:hover{color:var(--text2);}
 .xp-loading{font-family:var(--font-sans);font-size:var(--fs-meta);color:var(--text3);font-style:italic;padding:2px 0;}
