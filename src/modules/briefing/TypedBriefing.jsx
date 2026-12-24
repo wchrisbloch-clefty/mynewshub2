@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { briefingAutoPlan } from './fiveThings.js';
-import { TYPES, MAX_PICKS, defaultType, industries, buildBrief, changedSince, anchorsFor, promptFor, cacheOk } from './types.js';
+import { TYPES, MAX_PICKS, defaultType, industries, buildBrief, changedSince, anchorsFor, aiItems, promptFor, cacheOk } from './types.js';
 import { runBriefing, noteSkipped } from './run.js';
 import { SourcePicker, CategoryPicker } from './Controls.jsx';
 import { R104_MAILBOX } from '../hub/flags.js';
@@ -36,9 +36,10 @@ export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, all
     if (busy || none) return; const t = type, startedAt = Date.now(), dateStr = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
     if (!live.items.length) { noteSkipped('no-new-stories'); return; }
     setBusy(t); setErrs(e => ({ ...e, [t]: '' }));
-    const anchors = anchorsFor(t, arts, sources, { picks }), sortMs = Date.now() - startedAt, out = await runBriefing({ type: t, trigger, prompt: promptFor(t, live, anchors, labels), titles: [...anchors, ...live.items].map(a => a.title), dateStr, fetchAISummary, startedAt, sortMs, stories: live.items.length });
-    if (out.body) {
-      const c = { type: t, date: today, ts: Date.now(), body: out.body, groups: live.groups, items: live.items, watch: live.watch, notes: live.notes, picks }; sv(KEY(t), c);
+    const items = aiItems(t, live, anchorsFor(t, arts, sources, { picks })), prompt = promptFor(t, items), sortMs = Date.now() - startedAt;
+    const out = !items.length ? (noteSkipped('headlines-say-it-all'), { body: '', headlinesOnly: true }) : await runBriefing({ type: t, trigger, prompt, items, dateStr, fetchAISummary, startedAt, sortMs, stories: live.items.length });
+    if (!out.error) {
+      const c = { type: t, date: today, ts: Date.now(), checked: true, body: out.body, headlinesOnly: out.headlinesOnly, groups: live.groups, items: live.items, watch: live.watch, notes: live.notes, picks }; sv(KEY(t), c);
       const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); // Home's "Today's Briefing" box reads this copy as HTML
       if (t === first.current) sv('briefingCache', { type: t, date: today, ts: c.ts, body: esc(out.body), bullets: c.items.slice(0, 5).map(a => esc(a.title)) });
     } else setErrs(e => ({ ...e, [t]: out.error }));
@@ -76,6 +77,7 @@ export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, all
           {!brief.items && (brief.bullets || []).length > 0 && <ul className="briefing-inline-bullets">{brief.bullets.map((b, i) => <li key={i}><Bold text={b}/></li>)}</ul>}
           {(brief.items || !saved) && <div className="briefing-quick">
             <div className="briefing-quick-head">{type === 'industry' ? 'Top stories' : LIST[type]}{loading ? (slow ? ' — AI summary still generating…' : '') : err ? ` — ${err}` : ''}{err && !loading && <button type="button" className="sport-retry-inline" onClick={() => generate('manual')}>Retry</button>}</div>
+            {brief.headlinesOnly && <p className="briefing-inline-empty" role="status">Headlines only</p>}
             {(brief.groups || []).map(g => <div key={g.cat || 'all'} className="briefing-quick-cat" data-cat={g.cat}>{g.cat && <span className="briefing-quick-label">{labels[g.cat] || g.cat}</span>}<ol className="briefing-quick-list briefing-five">{g.items.map(a => <Row key={a.link} a={a} onRead={onRead}/>)}</ol></div>)}
             {(brief.notes || []).map(n => <p key={n} className="briefing-inline-empty" role="status">{n}</p>)}
           </div>}

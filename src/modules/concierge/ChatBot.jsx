@@ -16,6 +16,7 @@
 // Styling: co-located Concierge.css + design tokens (src/styles/tokens.css).
 import { useState, useEffect, useRef } from 'react';
 import { retrieveFeedContext, buildFeedContextBlock } from '../retrieval';
+import { checkAnswer } from '../briefing/check.js'; // R107: an answer written from headlines says only what they say
 import './Concierge.css';
 
 export function ChatBot({ arts, onNavigate, fetchSummary, fetchListen, fetchWebSearch, resolveDeepLink, chatContext, onClearContext, pageContext, open: openProp, setOpen: setOpenProp }) {
@@ -47,6 +48,7 @@ export function ChatBot({ arts, onNavigate, fetchSummary, fetchListen, fetchWebS
 
   const QUICK = ["What's trending today?", "Sports update?", "Markets summary", "Top tech news"];
 
+  const honest = (summary, items, q) => { const r = checkAnswer(summary, items, q); try { if (window.__dbg) window.__dbg.askCheck = r.log; } catch { /* report only */ } return r.text; };
   // Push a bot message tagged with its source tier ('feed'|'web'|'ai'|'open').
   const pushBot = (summary, error, tier, link=null, sources=null, provenance=null) => {
     const t2 = new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
@@ -104,7 +106,7 @@ export function ChatBot({ arts, onNavigate, fetchSummary, fetchListen, fetchWebS
         + (sop ? `\n\nSTATE OF PLAY:\n${sop}` : '')
         + `\n\nQUESTION: ${q}\n\nAnswer from these headlines; if not covered, say so briefly.`;
       const { summary, error } = await fetchSummary({ type:'article', title:'concierge-page', content, mode:'chat' });
-      if (summary && !/isn't in today's feed/i.test(summary)) { pushBot(summary, error, 'feed'); setLoading(false); return; }
+      if (summary && !/isn't in today's feed/i.test(summary)) { const text = honest(summary, [...(pageContext.visibleHeadlines || []).slice(0, 8), ...(pageContext.stateOfPlay || []).slice(0, 4).map(title => ({ title }))], `${q} ${pageContext.label}`); if (text) { pushBot(text, error, 'feed'); setLoading(false); return; } }
     }
 
     // Tier 1: FEED
@@ -113,7 +115,7 @@ export function ChatBot({ arts, onNavigate, fetchSummary, fetchListen, fetchWebS
     if (feedBlock) {
       const content = `FEED CONTEXT:\n${feedBlock}\n\nQUESTION: ${q}`;
       const { summary, error } = await fetchSummary({ type:'article', title:'concierge', content, mode:'chat' });
-      if (summary && !/isn't in today's feed/i.test(summary)) { pushBot(summary, error, 'feed', ctx.deepLink); setLoading(false); return; }
+      if (summary && !/isn't in today's feed/i.test(summary)) { const text = honest(summary, ctx.clusters, `${q} ${(ctx.topics || []).join(' ')}`); if (text) { pushBot(text, error, 'feed', ctx.deepLink); setLoading(false); return; } }
     }
 
     // Tier 2: WEB

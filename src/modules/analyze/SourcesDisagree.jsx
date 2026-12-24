@@ -1,6 +1,7 @@
 // Moved out of App.jsx in R76 (lazy): it shows only after /api/contradictions finds a real conflict.
 import { useState, useEffect } from 'react';
 import { TIER_LABEL } from '../provenance';
+import { checkConflicts } from '../briefing/check.js'; // R107
 
 async function fetchContradictions(topic, items) {
   try {
@@ -24,7 +25,7 @@ export function SourcesDisagree({ topic, items }) {
       title: a.title, summary: (a.desc || '').slice(0, 220),
       source: a.source || '', tier: a._tier || a.tier || 'reported',
     }));
-    fetchContradictions(topic, payload).then(r => { if (alive) setData(r); });
+    fetchContradictions(topic, payload).then(r => { if (alive) setData(checkConflicts(r, payload)); });
     return () => { alive = false; };
   }, [topic, items]);
   if (!data || !Array.isArray(data.conflicts) || data.conflicts.length === 0) return null;
