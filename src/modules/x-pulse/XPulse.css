@@ -33,3 +33,6 @@
 
 /* AP9(b): ≥44px tap target on touch. */
 @media(pointer:coarse){ .xp-trigger{min-height:44px;} }
+
+/* R106 */
+.xp-retry{min-height:44px;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-full);background:var(--surface);color:var(--text);font:inherit;cursor:pointer;}

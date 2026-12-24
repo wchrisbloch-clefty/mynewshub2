@@ -1,0 +1,37 @@
+// R106 in a browser: the box on Voices, a card for each kind of link, the second tap on X, the row button, and that
+// LinkedIn and Instagram are never asked for anything.
+import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
+import assert from 'node:assert';
+import { installRealFixtures } from './realfix.mjs';
+const BASE = process.env.BASE || 'http://localhost:8137', now = Date.now(), CH = 'jane-test';
+const voices = [{ id: 'person:jane doe', name: 'Jane Doe', type: 'person', category: 'business', status: 'confirmed', handles: { youtube: '@' + CH }, createdAt: 1 }];
+const OK = { ok: true, gist: 'ERCOT set a new demand record and prices rose.', points: ['Demand hit 91 GW', 'Prices doubled', 'No outages'], via: 'Groq' };
+const b = await chromium.launch(); let n = 0; const ok = s => { n++; console.log('ok', s); };
+for (const [w, h, mobile] of [[393, 852, true], [1194, 834, false]]) {
+  const ctx = await b.newContext({ viewport: { width: w, height: h }, hasTouch: mobile, isMobile: mobile, reducedMotion: 'reduce' }), asked = [], hosts = new Set();
+  await installRealFixtures(ctx); ctx.on('request', r => hosts.add(new URL(r.url()).hostname));
+  await ctx.route('**/api/signals?kind=voice-youtube**', r => r.fulfill({ json: { voices: { [CH]: { ok: true, channelId: 'x', posts: [{ id: 'g1', desc: '', title: 'Grid talk with an expert', link: 'https://www.youtube.com/watch?v=9hE5-98ZeCg', published: new Date(now - 36e5).toISOString() }] } } } }));
+  await ctx.route('**/api/extract**', r => r.fulfill({ json: r.request().url().includes('wall') ? { error: 'too-short', reason: 'paywall', source: 'wall.example' } : { text: 'Body '.repeat(60), title: 'An article', reason: 'ok', kind: 'article' } }));
+  await ctx.route('**/api/summarize', async r => { const q = r.request().postDataJSON(); if (q.mode !== 'link') return r.fallback(); asked.push(q); await new Promise(z => setTimeout(z, 80));
+    const out = q.content ? { ...OK, kind: 'article', title: q.title, read: q.pasted ? 'the text you pasted' : 'the article text' } : /youtube/.test(q.input) ? (q.input.includes('9hE5') ? { ...OK, kind: 'youtube', title: 'Grid talk', by: 'A Channel', read: 'the video, up to the first 30 minutes' } : { ok: false, kind: 'youtube', error: 'The video reader could not open this video.', paste: 'transcript' }) : q.action === 'full' ? (q.input.endsWith('777') ? { ok: false, kind: 'x', unsupported: true, error: 'The AI model in use cannot read X.' } : { ...OK, kind: 'x', title: 'Post by @a', read: 'the full post, with its pictures and video' }) : { ...OK, kind: 'x', title: 'Post by A', handle: 'a', full: true, read: 'post text only, not its picture, video or link' };
+    r.fulfill({ body: '   ' + JSON.stringify(out), contentType: 'application/json' }); });
+  await ctx.addInitScript(v => { if (!localStorage.v26_voices) { localStorage.v26_voices = JSON.stringify(v); localStorage.v26_myTopics = JSON.stringify(['ERCOT', 'Tennis']); } }, voices);
+  const p = await ctx.newPage(), errs = []; p.setDefaultTimeout(8000); p.on('pageerror', e => errs.push(String(e)));
+  await p.goto(BASE + '/voices', { waitUntil: 'domcontentloaded' }); await p.waitForSelector('#lk-in', { timeout: 20000 }); await p.waitForTimeout(1200); assert.equal(asked.length, 0, 'nothing runs by itself');
+  assert(await p.evaluate(() => document.querySelector('.lk').getBoundingClientRect().bottom <= document.querySelector('.vp-chips').getBoundingClientRect().top + 1), 'above the filters');
+  const go = async t => { await p.fill('#lk-in', t); await p.click('.lk-go'); await p.waitForFunction(() => !document.querySelector('.lk-busy') && document.querySelector('.lk > .lk-card')); return p.innerText('.lk > .lk-card'); };
+  let t = await go('https://example.com/story'); for (const x of ['ERCOT set a new', 'Prices doubled', 'Why it matters to you', 'names ERCOT', 'AI summary by Groq', 'Read: the article text']) assert(t.includes(x), x); assert(!t.includes('Tennis')); assert.equal(await p.getAttribute('.lk > .lk-card a.vp-btn', 'href'), 'https://example.com/story'); ok(`${w}: article card`);
+  for (const s of ['.listen-btn', 'button:has-text("Save")', '.share-btn']) assert(await p.$('.lk > .lk-card ' + s), s); await p.click('.lk > .lk-card button:has-text("Save")'); await p.waitForSelector('.lk > .lk-card button:has-text("Saved")'); assert((await p.evaluate(() => localStorage.v26_saved || '')).includes('example.com/story')); ok(`${w}: Listen, Save, Share`);
+  const before = asked.length; await go('https://example.com/story'); assert.equal(asked.length, before, 'same link: from this device'); ok(`${w}: second time makes no call`);
+  t = await go('https://wall.example/a'); assert(/Paywalled/.test(t)); assert.equal(asked.length, before); await p.fill('.lk > .lk-card textarea', 'Pasted words from the page, long enough.'); await p.click('.lk > .lk-card button:has-text("Summarize the text")'); await p.waitForFunction(() => /the text you pasted/.test(document.querySelector('.lk > .lk-card').innerText)); ok(`${w}: paywall is respected, pasted text works`);
+  t = await go('https://youtu.be/9hE5-98ZeCg'); assert(t.includes('up to the first 30 minutes')); t = await go('https://youtu.be/zzzzzzzzzzz'); assert(t.includes('could not open') && t.includes('Paste the transcript')); ok(`${w}: video, and a video that fails`);
+  t = await go('https://x.com/a/status/2003500000000000001'); assert(t.includes('Read the full post')); await p.click('button:has-text("Read the full post")'); await p.waitForFunction(() => /the full post, with/.test(document.querySelector('.lk > .lk-card').innerText)); assert.equal(asked.at(-1).handle, 'a'); ok(`${w}: X, then the full post`);
+  for (const [u, l] of [['https://www.linkedin.com/posts/a', 'LinkedIn'], ['https://www.instagram.com/p/a', 'Instagram']]) { const c = asked.length; t = await go(u); assert(t.includes(`never open ${l}`)); assert.equal(asked.length, c); } ok(`${w}: LinkedIn and Instagram ask for the text`);
+  await p.click('.vp-row button:has-text("Summarize")'); await p.waitForSelector('.vp-row .lk-card'); assert((await p.innerText('.vp-row .lk-card')).includes('up to the first 30 minutes')); ok(`${w}: Summarize on a voice's post, in place`);
+  await p.click('button:has-text("Last summaries")'); assert((await p.$$('.lk > .lk-card')).length >= 5); assert((await p.evaluate(() => JSON.parse(localStorage.v26_linkSums).length)) <= 20);
+  const small = await p.$$eval('.lk button, .lk a.vp-btn, .vp-row .lk-card button', els => els.filter(e => { const r = e.getBoundingClientRect(); return r.height && (r.height < 43.9 || r.width < 43.9); }).map(e => e.outerHTML.slice(0, 80))); assert.deepEqual(small, []); assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); ok(`${w}: last summaries, 44 px`);
+  await p.click('button:has-text("Last summaries")'); await go('https://x.com/a/status/2003500000000000777'); await p.click('button:has-text("Read the full post")'); await p.waitForSelector('text=cannot read X'); await go('https://x.com/a/status/2003500000000000888'); assert(!(await p.$('button:has-text("Read the full post")'))); ok(`${w}: a model that cannot read X hides the button`);
+  if (process.env.SHOT) { await p.evaluate(() => scrollTo(0, 0)); await p.screenshot({ path: `${process.env.SHOT}/lk-${w}.png` }); }
+  assert(![...hosts].some(x => /linkedin|instagram/.test(x)), [...hosts].join()); assert.deepEqual(errs, []); await ctx.close();
+}
+await b.close(); console.log(`links-page-r106: ${n} passed`);

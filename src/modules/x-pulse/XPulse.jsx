@@ -2,8 +2,8 @@
 // Inline "street-level" X (Twitter) sentiment for a topic string, as an EXPLICIT,
 // USER-TRIGGERED layer: nothing is fetched until the reader taps the collapsed
 // trigger (cost control — it never auto-fires per feed item). Once tapped it fetches
-// (8s cap) and, being fail-soft, shows takes if any and an unobtrusive "no signal"
-// line otherwise — it never errors or blocks whatever it's embedded in.
+// (50s cap) and shows the takes, or one plain line that says what went wrong —
+// it never blocks whatever it's embedded in.
 //
 // Governance: everything here is tier INFERRED, labeled "alternative perspective",
 // never mixed unlabeled with verified/reported sources, never used to raise a story's
@@ -19,6 +19,7 @@
 // XAI_API_KEY in the env. Styling: co-located XPulse.css.
 
 import { useState, useEffect } from 'react';
+import { xHidden, xTap, xResult, X_CAP_MSG } from '../links/xstate.js'; // R106: one device count, one "hidden" state
 import './XPulse.css';
 
 export function XPulse({ topic, variant, endpoint = '/api/signals?kind=xpulse' }) {
@@ -26,28 +27,30 @@ export function XPulse({ topic, variant, endpoint = '/api/signals?kind=xpulse' }
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState(null);
   const [done, setDone] = useState(false);
+  const [err, setErr] = useState('');
 
   // The component is reused across feed positions and the reader — reset when the
   // topic changes so a new story starts collapsed (and never inherits stale takes).
-  useEffect(() => { setOpen(false); setLoading(false); setData(null); setDone(false); }, [topic]);
+  useEffect(() => { setOpen(false); setLoading(false); setData(null); setDone(false); setErr(''); }, [topic]);
 
-  if (!topic) return null;
+  if (!topic || (xHidden() && !open)) return null; // the model in use cannot read X: no dead button (the debug report says why)
 
   async function load(e) {
     e && e.stopPropagation();
     if (done) { setOpen(o => !o); return; }   // already fetched — just toggle
-    setOpen(true); setLoading(true);
+    setOpen(true); setErr('');
+    if (!xTap()) { setErr(X_CAP_MSG); return; }
+    setLoading(true); let ok = false;
     const ctrl = new AbortController();
-    const to = setTimeout(() => ctrl.abort(), 8000);
+    const to = setTimeout(() => ctrl.abort(), 50000);
     try {
       const sep = endpoint.includes('?') ? '&' : '?'; // endpoint may already carry ?kind=xpulse
       const r = await fetch(`${endpoint}${sep}topic=${encodeURIComponent(topic)}`, { signal: ctrl.signal });
-      if (r.ok) {
-        const d = await r.json();
-        if (d && Array.isArray(d.takes) && d.takes.length) setData(d);
-      }
-    } catch { /* fail-soft: no throw, no block */ }
-    finally { clearTimeout(to); setLoading(false); setDone(true); }
+      const d = r.ok ? await r.json() : { error: `The server answered with an error (${r.status})` };
+      xResult(d);
+      if (Array.isArray(d.takes) && d.takes.length) { setData(d); ok = true; } else setErr(`${d.error || 'No matching posts were found'}.`);
+    } catch (e) { setErr(e && e.name === 'AbortError' ? 'X took too long to answer.' : 'No connection to the server.'); }
+    finally { clearTimeout(to); setLoading(false); setDone(ok); }
   }
 
   // Collapsed affordance — NO network call until this is tapped.
@@ -71,7 +74,7 @@ export function XPulse({ topic, variant, endpoint = '/api/signals?kind=xpulse' }
         <span className="xp-note">alternative perspective · inferred, unverified street signal</span>
         <button className="xp-close" onClick={() => setOpen(false)} aria-label="Hide X Pulse">×</button>
       </div>
-      {loading && <div className="xp-loading">Reading the room…</div>}
+      {loading && <div className="xp-loading">Reading X. This can take up to a minute…</div>}
       {!loading && data && (
         <div className="xp-takes">
           {data.takes.slice(0, 3).map((t, i) => (
@@ -82,7 +85,7 @@ export function XPulse({ topic, variant, endpoint = '/api/signals?kind=xpulse' }
           ))}
         </div>
       )}
-      {!loading && !data && <div className="xp-empty">No street signal available right now.</div>}
+      {!loading && !data && <div className="xp-empty" role="alert">{err || 'Nothing read.'} {err !== X_CAP_MSG && !xHidden() && <button type="button" className="xp-retry" onClick={load}>Try again</button>}</div>}
     </div>
   );
 }

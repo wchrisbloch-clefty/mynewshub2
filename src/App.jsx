@@ -5137,10 +5137,12 @@ export default function App() {
     }));
     // E6 X lane — click-to-load ONLY (x-pulse costs money). Fetched only when requested.
     if (opts.includeX) {
+      const X = await import('./modules/links/xstate.js'); // R106: one device count for every X reader
       await Promise.all(relevant.filter(v => v.handles.x).map(async v => {
         try {
-          const r = await fetchWithTimeout(`/api/signals?kind=xpulse&topic=${encodeURIComponent(v.name)}`, 9000);
-          if (r.ok) { const d = await r.json(); const arr = Array.isArray(d) ? d : (d.posts || d.items || []); arr.slice(0, 2).forEach(p => tiles.push({ platform: 'x', who: v.name, url: p.url || p.link, title: p.text || p.title || '', ageHours: p.ageHours ?? 12, tier: 'inferred', source_class: 'social' })); }
+          if (!X.xTap()) return failures.push({ source: 'x', reason: X.X_CAP_MSG });
+          const r = await fetchWithTimeout(`/api/signals?kind=xpulse&topic=${encodeURIComponent(v.name)}`, 5e4);
+          if (r.ok) { const d = await r.json(); if (d.error) failures.push({ source: `${v.name} · x`, reason: d.error }); (d.takes || []).slice(0, 2).forEach(p => tiles.push({ platform: 'x', who: v.name, url: p.url || p.link, title: p.text || p.title || '', ageHours: p.ageHours ?? 12, tier: 'inferred', source_class: 'social' })); }
           else failures.push({ source: `${v.name} · x`, reason: `HTTP ${r.status}` });
         } catch { failures.push({ source: `${v.name} · x`, reason: 'unreachable' }); }
       }));
@@ -6548,7 +6550,7 @@ export default function App() {
                 </Suspense>
                 </div>
               )}
-              {tab==='voices'&&<Suspense fallback={<TrendRadarSkeleton/>}><VoicesPage voices={voices} artsByCat={arts} seeds={seedQueue} isTracked={isTopicFollowed} onTrack={toggleTopic} onResolve={resolveVoiceFlow} onImport={rows => rows.forEach(r => addOrUpdateVoice({ ...makeVoice(r), confirmedBy: 'import-box' }))} onRemove={removeVoiceById} onRadar={()=>setTab('radar')}/></Suspense>}
+              {tab==='voices'&&<Suspense fallback={<TrendRadarSkeleton/>}><VoicesPage voices={voices} artsByCat={arts} seeds={seedQueue} isTracked={isTopicFollowed} onTrack={toggleTopic} onResolve={resolveVoiceFlow} onImport={rows => rows.forEach(r => addOrUpdateVoice({ ...makeVoice(r), confirmedBy: 'import-box' }))} onRemove={removeVoiceById} onRadar={()=>setTab('radar')} interests={interests} onSave={onSave} isSaved={isSavedFn}/></Suspense>}
               {tab==='radar'&&(
                 <Suspense fallback={<TrendRadarSkeleton/>}>
                   <RadarPage articles={Object.values(arts).flat()} interests={interests} voices={voices}

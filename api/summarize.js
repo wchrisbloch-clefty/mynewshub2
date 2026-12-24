@@ -19,6 +19,11 @@
 
 import { MODELS, CASCADE_ORDER, CASCADE_TIMEOUTS, PROMPT_VERSION, BRIEFING_BUDGET, REASONING, REASONING_HEADROOM } from '../lib/ai-models.js';
 import { runBudgeted, retiredSteps } from '../lib/ai-budget.js';
+import { readLink } from '../lib/link-read.js'; // R106
+import { clientIp, originAllowed } from '../lib/search-guard.js';
+
+// R106: reading a 30-minute video takes minutes. 300 s is the most this plan allows; every other mode keeps its own shorter limits.
+export const config = { maxDuration: 300 };
 
 // Input caps, per mode class. The EXTRACT modes are summarized from article body text
 // that api/extract.js returns (up to MAX_CHARS=8000); capping those at 3000 threw away
@@ -282,6 +287,16 @@ export default async function handler(req, res) {
 
   let body;
   try { body = await readBody(req); } catch { return res.status(400).json({ error: 'Bad body' }); }
+
+  if (body.mode === 'link') { // R106: paste a link. Same model order as every summary; answers 200 with a plain reason when it cannot read
+    res.setHeader('Cache-Control', 'no-store');
+    if (!originAllowed(req.headers || {})) return res.status(403).json({ ok: false, reason: 'origin', error: 'Not allowed from here.' });
+    const cascade = p => runBudgeted(CASCADE_ORDER, { call: (step, ms) => callProvider(step, { ...p, prompt: p.system + '\n\n' + p.user, mode: 'link' }, ms), timeouts: TIMEOUTS, envOf: step => MODELS[step] && MODELS[step].env, budget: { totalMs: 45000, perStepMs: 15000, maxAttempts: 5 } });
+    // A video can take minutes and a phone drops a silent request, so a space goes out every 8 s. JSON ignores spaces in front.
+    let beat = 0; const timer = typeof res.write === 'function' ? setInterval(() => { if (!beat++) { res.statusCode = 200; res.setHeader('Content-Type', 'application/json; charset=utf-8'); } res.write(' '); }, 8000) : null;
+    const out = await readLink(body, { ip: clientIp(req.headers || {}), cascade }).catch(e => ({ ok: false, reason: 'server', error: 'Something went wrong while reading that.', detail: String((e && e.name) || '') }));
+    clearInterval(timer); return beat ? res.end(JSON.stringify(out)) : res.status(200).json(out);
+  }
 
   const { type = 'article', title = '', content = '', mode = 'summary' } = body;
   if (!title || !String(title).trim()) {
