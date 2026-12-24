@@ -10,6 +10,8 @@
 // Lane-aware: the module is scoped to the page (see LANE rules below). Rows >3h drop unless the
 // cluster has ≥6 core outlets.
 import { memo1 } from '../clustering/memo.js';
+import { thinForm } from '../importance/formats.js';
+import { softForm, leadOf } from '../top-stories/entries.js';
 import { drain } from '../perf/sliced.js';
 import { clusterStoriesGen } from '../clustering/index.js';
 import { isHardNewsTitle, isOpinionOrAnalysis, hasStrongTerm, isPromoItem, isJunkTitle } from '../breaking/index.js';
@@ -53,7 +55,7 @@ function qualityRaw(title) {
   if (ADVICE_RE.test(t)) return 'advice';
   if (CLICKBAIT_RE.test(t)) return 'clickbait'; // R17
   if (FLUFF_RE.test(t)) return 'fluff';
-  return null;
+  return thinForm(t); // R109
 }
 
 const H = 3600e3;
@@ -105,7 +107,7 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
     // Health, Pop, Sports) keep their specialist-press fill — that press IS their hard news (J2).
     const notAllowed = single && HARD_LANES.test(lane) && !HARD_NEWS_SINGLE.has(outletFamily(c.source, c.title));
     if (ageMin > 180 && core.size < 6) { rej('stale>3h'); continue; }
-    const rep = c;
+    let rep = c; if (softForm(c.title)) { const news = leadOf(members); if (!news || softForm(news.title)) { rej('quality:' + softForm(c.title)); continue; } rep = { ...c, ...news }; } // R109
     // R42: on Energy, an AI MODEL named after an element (Gemini 4 Hydrogen / Helium / Carbon / Neon) is not energy
     if (lane === 'bloom' && isAiModelTitle(rep.title)) { rej('ai-model-not-energy'); continue; }
     const q = headlineQuality(rep.title); // R9: quality gate (listicle / newsletter / advice / fluff)

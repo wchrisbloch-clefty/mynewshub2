@@ -1,7 +1,6 @@
 // R79 — photo galleries, quizzes, listicles and "Watch:" pages are FORMATS, not news. They may sit in a list;
 // they do not lead a page while a real news story is nearly as widely covered. Pure, node-tested.
 import { memo1 } from '../clustering/memo.js';
-export const GALLERY_RATIO = 0.7;
 const FORMAT = [
   ['gallery', /^(in (pictures|photos|images)|photos?|pictures|gallery|photo (gallery|essay)|the week in pictures)\s*[:|–—-]|^(in (pictures|photos)|photo gallery)\b|\b(in pictures|in photos|photo gallery|photo essay)\s*$|[:|]\s*(photos|gallery)\s*$|^\d+ (photos|pictures|images)\b/i],
   ['video', /^(watch|video)\s*[:|]/i],
@@ -16,6 +15,18 @@ export const formatOf = memo1(title => {
   const rest = t.replace(LIVE, '').trim(); if (rest !== t && rest.split(/\s+/).filter(w => w.length > 2).length < 3) return 'live'; // "Live updates: Iran" says nothing happened
   return null;
 });
+// R109: titles that are not a news story by themselves. 'show' = an issue, episode or product name; 'tip' = a price guess
+// about one stock. A real event about a company (earnings, a deal, a lawsuit, an IPO filing) is neither.
+const MON = '(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\\.?', re = (...x) => new RegExp(x.join('|'), 'i');
+const SHOW = re('[|–—]\\s*[^|]{0,40}\\b\\d{1,2}[./]\\d{1,2}[./](?:20)?\\d\\d\\s*$', `^(?:the )?latest\\b.{0,60}\\bfor ${MON} \\d`, `[|–—]\\s*[^|]{0,40}\\b${MON} \\d{1,2}(?:, 20\\d\\d)?\\s*$`,
+  '^\\[(?!(?:breaking|updated?|exclusive|live|watch|video|photos?|opinion|analysis)\\b)[a-z][\\w .&-]{2,24}\\]\\s',
+  '^(?:the )?(?:morning|evening|midday|afternoon|nightly|daily|weekly|weekend|friday|sunday) (?:wire|risk report|brief(?:ing)?|edition|rundown|report|newsletter|digest|download|recap|round-?up|bid|show|dispatch|memo|update)\\s*[:|–—]',
+  '^out now\\s*:', '\\b(?:end[- ]of[- ]year|annual|special|print|digital|quarterly) supplement\\b', '\\b(?:episode|ep\\.?) #?\\d+\\b', '\\bpodcast\\s*$', '^podcast\\s*[:|–—]');
+const STOCK = '(?:stocks?|shares)', TIP = re(`\\b${STOCK}\\b.{0,40}\\b(?:fair|intrinsic) value\\b`, `\\b${STOCK}\\b.{0,30}\\b(?:under|over)valued\\b`, `\\b(?:under|over)valued\\b.{0,20}\\b${STOCK}\\b`, '^can .+\\bturn (?:its|their)\\b.+\\binto\\b.+\\?\\s*$',
+  "^(?:is|are) .{2,60}\\b(?:a|an) (?:\\w+[- ])?(?:buy|sell|hold)\\b", `^(?:is|are) .{2,50}\\b${STOCK}\\b.{0,60}\\?\\s*$`, `\\bexpects? .{2,50}\\b${STOCK}\\b.{0,20}\\bto (?:jump|rise|soar|climb|surge|gain|fall|drop|double|rally|hit)\\b`, "\\bprice targets?\\b",
+  `\\b${STOCK} (?:could|may|might|can|will|is set to)\\b.{0,40}\\b(?:\\d+%|double|triple|soar|surge|skyrocket|crash)`, `^where will .{2,50}\\b${STOCK}\\b`, '^better buy\\s*:', '^if you(?:\\W?d)? (?:had )?invested\\b', `\\b${STOCK}\\b.{0,30}\\b(?:is|looks?) (?:a |still )?(?:cheap|a steal|a bargain|attractive)\\b`, `^(?:should|time to) (?:you |investors )?(?:buy|sell)\\b`);
+// → 'show' | 'tip' | null
+export const thinForm = memo1(t => { t = String(t || '').trim(); return SHOW.test(t) ? 'show' : TIP.test(t) ? 'tip' : null; });
 // one full name in both titles ("Clint Eastwood") — the gallery belongs to that news story
 const namesOf = memo1(t => new Set((String(t || '').replace(/^[^:]{3,16}:\s*/, '').replace(/[’']s\b/g, '').match(/\b[A-Z][\p{L}'’-]+(?= [A-Z])/gu) || []).map(w => { const m = new RegExp(`\\b${w} ([A-Z][\\p{L}'’-]+)`, 'u').exec(String(t).replace(/[’']s\b/g, '')); return m ? `${w} ${m[1]}`.toLowerCase() : ''; }).filter(Boolean)));
 export const sharesName = (a, b) => { const x = namesOf(a), y = namesOf(b); for (const n of x) if (y.has(n)) return true; return false; };

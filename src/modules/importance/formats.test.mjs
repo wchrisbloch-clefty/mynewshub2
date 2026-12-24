@@ -16,7 +16,7 @@ let r = pick([S(gal, 12, 0.2), S('Clint Eastwood dies at 96, family says', 11, 5
 ok(/dies at 96/.test(r.hero.title) && r.skipped.length === 1 && /^format:gallery, merged-into:Clint Eastwood dies at 96/.test(r.skipped[0].reason), `gallery 12 outlets, news 11 → "${r.hero.title}" (${r.skipped[0].reason})`);
 ok(r.hero._gallery && r.hero._gallery.title === gal, 'the gallery is attached to the lead as a related link');
 r = pick([S(gal, 12)]); ok(r.hero.title === gal && !r.skipped.length && /no news story/.test(r.why), `only the gallery exists → it may lead (${r.why})`);
-r = pick([S(gal, 12), S('Small town fair opens', 2, 3)]); ok(r.hero.title === gal, 'a 2-outlet story is not enough to push out a 12-outlet gallery');
+r = pick([S(gal, 12), S('Small town fair opens', 2, 3)]); ok(/fair opens/.test(r.hero.title), 'R109: any news story leads over a gallery, however wide the gallery is');
 r = pick([S(gal, 12, 1, { titles: [gal, 'Clint Eastwood dies at 96'] })]); ok(r.hero.title === 'Clint Eastwood dies at 96' && r.hero._gallery.title === gal && r.hero._clusterMembers.length >= 12, 'a gallery inside a news story: the news headline leads, same outlets');
 r = pick([S('Senate passes budget', 9, 1), S(gal, 4, 1)]); ok(/Senate/.test(r.hero.title) && !r.skipped.length && /^9 outlets covering · top importance/.test(r.why), `news already first → nothing changes (${r.why})`);
 const keyOf = a => a.title.toLowerCase(), th = buildThreads([S('Clint Eastwood dies at 96', 11)], [S(gal, 2)], { keyOf }); ok(th.related.get('clint eastwood dies at 96')[0].title === gal && th.hiddenKeys.has(gal.toLowerCase()), 'the gallery is a related link under the story, not a second row');

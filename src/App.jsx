@@ -107,7 +107,7 @@ import { dropBadScript } from './modules/title-script/index.js'; // R12
 const turn = f => yieldToBrowser(f).then(afterTap); // R76: feed loading lets a tap be answered first
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { mergeSameEventGen, topicKeyOf, collapseRendered, readableVia } from './modules/top-stories/event.js';
-import { joinEntriesGen, needsSettle, settle } from './modules/top-stories/entries.js'; // R83
+import { joinEntriesGen, needsSettle, settle, softForm } from './modules/top-stories/entries.js'; // R83
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { buildThreadsGen } from './modules/threads/index.js'; // R57
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
@@ -116,7 +116,7 @@ import { setSessionLastVisit, pillLabel, pillShort, sinceText, isNewSince, getSe
 import { NewStoriesPill, CaughtUp } from './modules/since/NewPill.jsx'; // R49/R63
 import { hook } from './modules/today/hook.js';
 import { isEvergreen, subjectName } from './modules/evergreen/index.js'; // R41
-import { importanceScore, whyItMatters as impWhyRaw, formatOf, pickHeroGen, leadFirst, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
+import { importanceScore, whyItMatters as impWhyRaw, pickHeroGen, leadFirst, newsFirst, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, merged: a._merged, outlets: countOutlets(a) } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
@@ -3268,7 +3268,7 @@ const storyKey = a => (((a && a.title) || '').slice(0, 60).toLowerCase().replace
 // suppressed late changes for
 // ?debug. Returns the STABLE list — Top Stories, the lead and State-of-Play rows stop churning
 // as slow feeds arrive, so they stop shoving the page (desktop/iPad CLS).
-function useHeldList(live, { keyOf, target, done = false, refreshKey }) {
+function useHeldList(live, { keyOf, target, done = false, refreshKey, join }) {
   const ref = useRef({ items: null, held: 0, lastSig: '', committedAt: undefined });
   const r = ref.current;
   // A real refresh / page switch changes refreshKey AFTER we have committed → re-pick. The
@@ -3283,6 +3283,7 @@ function useHeldList(live, { keyOf, target, done = false, refreshKey }) {
   if (!ready) return { items: live, held: r.held };
   const { items, committed, suppressed } = reconcileHeld(r.items, live, { keyOf, target, done });
   if (committed && !r.items) { r.items = items; r.committedAt = refreshKey; } // first commit freezes
+  if (join && r.items) { const x = refreshHeld(r.items, live, keyOf); if (x !== r.items && x.map(keyOf).join() !== r.items.map(keyOf).join()) r.items = x; } // R111: two rows became one story: that stays, so a filler never moves again
   const sig = (live || []).map(keyOf).join('|');
   if (committed && suppressed && sig !== r.lastSig) { r.held += 1; r.lastSig = sig; }
   return { items: r.items || items, held: r.held, committed: r.items != null };
@@ -3837,7 +3838,7 @@ function FeedPage({ cat, ctx }) {
           // one story, one place: any member the hero already holds drops the whole cluster.
           if (memKeys.some(k => used.has(k))) { const u = [...new Set(memKeys)]; if (u.filter(k => used.has(k)).length >= u.length * 0.6) for (const m of mems) heroMems.push(toMember(m)); continue; } // R83: mostly the hero's own headlines → its outlets count for the hero
           // the cluster's lead: the highest-tier NON-alt, non-promo member (AF2.3: alt never leads).
-          const a = [c, ...mems].find(m => m && !isPromoItem(m) && !isAltSource(m.source));
+          const a = [c, ...mems].find(m => m && !isPromoItem(m) && !isAltSource(m.source) && !softForm(m.title)); // R109: a show, a stock tip or any other soft form is never a Top Story
           if (!a) continue;
           const k = storyKey(a);
           if (used.has(k) || byKey.has(k)) continue;
@@ -3906,7 +3907,6 @@ function FeedPage({ cat, ctx }) {
         // U4c: carry each pick's importance score + parts onto the rendered item (the hero/catLead
         // is excluded from the pool, so compute it here) — the why-it-matters chip and the
         // window.__dbg.importance block read `_impParts` off the Top Story items.
-        if (picks.length > 1 && formatOf(picks[0].title)) { const n = p => { const m = membersByKey.get(storyKey(p)); return m ? familySet(m).size : 1; }, i = picks.findIndex(p => !formatOf(p.title) && n(p) >= n(picks[0]) * 0.7); if (i > 0) { const g = picks[0], [w] = picks.splice(i, 1); picks.unshift({ ...w, _heroWhy: 'best news story', _heroSkipped: [{ title: String(g.title).slice(0, 90), reason: `${formatOf(g.title)}: ${n(g)} outlets, the news story has ${n(w)}` }] }); } } // R79: slot 1 without a picture follows the same rule
         phase('render-prep'); yield; const _ts = picks.slice(0, 6).map(p => {
           const k = storyKey(p);
           const known = impByKey.get(k);
@@ -3932,13 +3932,13 @@ function FeedPage({ cat, ctx }) {
       const lead = withImp(catLead);
       const seen = new Set([catLead, ...expandMembers(catLead)].map(storyKey)); if (catLead._gallery) seen.add(storyKey(catLead._gallery));
       const ranked = [];
-      for (const a of feedItems.slice(0, 20)) { const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); if (!leadVerdict(a).ok) continue; ranked.push(withImp(a)); } // J1c: lane rule
-      ranked.sort((x, y) => (y.importance || 0) - (x.importance || 0));
+      // R109: the newest 20, and any older story of today that two outlets carry (it used to be out of reach behind 20 newer posts)
+      for (const [i, a] of feedItems.entries()) { if (i > 19 && (expandMembers(a).length < 2 || Date.now() - new Date(a.pubDate) > 864e5)) continue; const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); if (i % 20 === 19) yield; if (!leadVerdict(a).ok) continue; ranked.push(withImp(a)); } // J1c: lane rule
       // R9: freshness floor — every Top Story (lead included) ≤24 h; fewer rows beat a 6-day-old one.
       const catDropped = [];
-      const fresh = freshTopStories([lead, ...ranked], { dropped: catDropped });
+      const fresh = newsFirst(freshTopStories([lead, ...ranked], { dropped: catDropped }));
       dlog('set', 'topStoriesDropped', catDropped);
-      return leadFirst(fresh.slice(0, 6));
+      return leadFirst(collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept.slice(0, 6));
     }, [isHome, leadKey, isHome ? prep === PREP_PENDING : activeFilteredItems, isHome ? arts : null, kw, teams, mkt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome, pending: TOP_PENDING, pause: keep.pause });
     // R68: Home's first ranking is computed in slices too — until it is ready the page keeps its loading layout
     // (same reserved heights), so nothing shifts and a tap on More is answered at once.
@@ -3951,7 +3951,7 @@ function FeedPage({ cat, ctx }) {
     // a category commits at 6 or when its own load finishes. Resets on page switch / refresh.
     const { items: heldTopItems, held: topStoriesHeld, committed: topStoriesCommitted } = useHeldList(topPending ? NO_ROWS : liveTopStoryItems, { // R68: never ahead of Breaking, or the skeleton below it jumps
       keyOf: storyKey, target: 6, done: !isHome && !isLoading,
-      refreshKey: lastUpdated[cat],
+      refreshKey: lastUpdated[cat], join: true,
     });
     const topStoryItems = keep('topStoryItems', () => refreshHeld(heldTopItems, liveTopStoryItems, storyKey), [heldTopItems, liveTopStoryItems]); // R70: order held, outlet counts live
     useEffect(() => dlog('topStories', { cat, arts, mkt, topStoryItems, liveTopStoryItems, topStoriesHeld, topStoriesCommitted, poolSize, impWhy, storyKey }), [topStoriesHeld, topStoriesCommitted, liveTopStoryItems, topStoryItems, mkt]);
@@ -4393,7 +4393,7 @@ function FeedPage({ cat, ctx }) {
             ? <TopOfHourStrip onRead={onRead} stories={topStoriesShown} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (pageLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
           const threadRelated = <ThreadRelated threads={threadsT} leads={(topStoriesCommitted || !pageLoading) ? topStoriesShown.slice(0, 6) : []} onRead={onRead}/>; // R57
-          const trending = <Suspense fallback={null}><TrendingV2Section onOpenTopic={openTopic} articles={pageItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>;
+          const trending = <Suspense fallback={null}><TrendingV2Section onOpenTopic={openTopic} articles={pageItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.compact || t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>;
           // AV.2 A3: For Me + Also Moving are RAIL modules (precomputed + composed above). On wide they
           // sit in railTop; on narrow they follow Latest in the stacked order.
           const forMe = forMeNode;
@@ -4618,7 +4618,7 @@ function FeedPage({ cat, ctx }) {
                 {forMeNode}
                 {alsoMovingNode}
             <Suspense fallback={null}>
-              <TrendingV2Section onOpenTopic={openTopic} articles={pageItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/>
+              <TrendingV2Section onOpenTopic={openTopic} articles={pageItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.compact || t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/>
             </Suspense>
               </div>
             )}
@@ -4733,7 +4733,7 @@ function FeedPage({ cat, ctx }) {
                 {pricesNode}
                 {forMeNode}
                 {alsoMovingNode}
-                <Suspense fallback={null}><TrendingV2Section onOpenTopic={openTopic} articles={pageItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>
+                <Suspense fallback={null}><TrendingV2Section onOpenTopic={openTopic} articles={pageItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.compact || t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>
               </>
             ) : null}
             formatDate={fmtDate}
@@ -6458,7 +6458,7 @@ export default function App() {
                 <div className="page trending-page">{/* R10: same page padding + max-width as every other page */}
                 <Suspense fallback={<TrendRadarSkeleton/>}>
                   <TrendingV2Section variant="page" articles={Object.values(arts).flat()} interests={interests}
-                    onFollow={(t)=>{ if(t&&t.term) toggleTopic(t.term); }} onOpenTopic={t => { setSearch(t.q || t.term); setTab('general'); }}
+                    onFollow={(t)=>{ if(t&&t.term) toggleTopic(t.compact || t.term); }} onOpenTopic={t => { setSearch(t.q || t.term); setTab('general'); }}
                     onMute={muteTopic}
                     onSetInterests={()=>openCustomize('interests')}/>
                 </Suspense>

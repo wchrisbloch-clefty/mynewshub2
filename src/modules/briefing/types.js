@@ -3,6 +3,7 @@ import { rankBriefing, pickFive } from './fiveThings.js';
 import { briefingInputOk } from './guard.js';
 import { cleanDesc, sendable } from './check.js';
 import { sameStory } from '../clustering/index.js';
+import { outletFamily } from '../ranking/family.js';
 import { isPromoItem } from '../breaking/index.js';
 import { isSatire } from '../satire/index.js';
 import { perspectiveOf, perspectiveLabel } from '../perspective/index.js';
@@ -25,15 +26,16 @@ export const industries = (CATS, mailbox) => [...Object.entries(CATS).filter(([k
 const labelOf = a => a.label || (isSatire(a) ? 'Satire' : a.cat === 'comedy' ? 'Comedy' : perspectiveLabel(perspectiveOf(a)) || '');
 const row = (a, cat) => ({ title: a.title, link: a.link, source: a.source, pubDate: a.pubDate, desc: cleanDesc(a.desc, a.title), cat, label: String(labelOf({ ...a, cat }) || ''), ...(a.claim ? { claim: true } : {}) });
 const AHEAD = /\b(will|to (?:vote|decide|report|launch|open|meet|rule)|set to|ahead of|next (?:week|month|year)|tomorrow|deadline|expected|upcoming|due (?:on|by|in))\b/i;
+const wide = r => +(new Set(r.members.map(m => outletFamily(m.source, m.title) || m.source)).size > 1);
 const n2 = (n, w) => `${n} new ${n === 1 ? w[0] : w[1]}`, STORY = ['story', 'stories'];
 
 // → { groups: [{ cat, items }], items, watch, notes }  Never pads, never borrows from another category.
-export function buildBrief(type, arts, { now = Date.now(), exclude = [], picks = [], mailbox = [], labels = {} } = {}) {
+export function buildBrief(type, arts, { now = Date.now(), exclude = [], picks = [], mailbox = [], labels = {}, ctx = {} } = {}) {
   const maxH = (now - windowStart(type, now)) / H, name = c => labels[c] || c;
   if (type === 'industry') {
     const per = picks.slice(0, MAX_PICKS).map(cat => { // only stories filed under the pick itself
       if (cat === 'mailbox') return { cat, all: mailbox.filter(a => now - new Date(a.pubDate) <= 7 * 24 * H).map(a => row(a, cat)) };
-      return { cat, all: rankBriefing({ [cat]: (arts[cat] || []).filter(a => a && (!a.cat || a.cat === cat)) }, { now, maxH }).map(r => row(r.item, cat)) };
+      return { cat, all: rankBriefing({ [cat]: (arts[cat] || []).filter(a => a && (!a.cat || a.cat === cat)) }, { now, maxH, ctx }).map((r, i) => [r, wide(r), i]).sort((x, y) => y[1] - x[1] || new Date(y[0].item.pubDate) - new Date(x[0].item.pubDate)).map(([r]) => row(r.item, cat)) }; // R108: covered by 2+ outlets first, then newest
     });
     const take = per.map(() => []); // turns, so one busy industry cannot crowd out the others
     for (let i = 0, n = 0; n < 8 && per.some(p => i < p.all.length); i++) per.forEach((p, k) => { if (n < 8 && p.all[i]) { p.all[i].rank = n++; take[k].push(p.all[i]); } });
@@ -41,7 +43,7 @@ export function buildBrief(type, arts, { now = Date.now(), exclude = [], picks =
     const watch = per.filter(p => p.cat !== 'mailbox').flatMap(p => p.all).filter(a => AHEAD.test(a.title) && !items.slice(0, 1).includes(a)).slice(0, 3);
     return { groups, items, watch, notes: per.filter(p => p.all.length < FEW).map(p => (p.all.length ? `Only ${n2(p.all.length, STORY)} in ${name(p.cat)}.` : `Not enough new stories in ${name(p.cat)}.`)) };
   }
-  const ranked = rankBriefing(arts, { exclude, now, maxH });
+  const ranked = rankBriefing(arts, { exclude, now, maxH, ctx });
   if (type === 'morning') { const items = pickFive(ranked).map(r => row(r.item, r.cat)); return { groups: [{ cat: '', items }], items, watch: [], notes: items.length ? [] : ['Not enough new stories since 6 pm yesterday.'] }; }
   const per = {}, got = []; for (const cap of [3, 12]) for (const r of ranked) { if (got.length >= 12) break; if (!got.includes(r) && (per[r.cat] || 0) < cap) { got.push(r); per[r.cat] = (per[r.cat] || 0) + 1; } }
   const by = new Map(); for (const r of got) by.set(r.cat, [...(by.get(r.cat) || []), { ...row(r.item, r.cat), rank: got.indexOf(r) }]);

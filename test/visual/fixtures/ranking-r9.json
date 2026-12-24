@@ -1,16 +1,16 @@
 {
   "live": {
     "clusters": {
-      "n": 1189,
-      "sha": "60f02a3362a161ed037bbfbe"
+      "n": 1191,
+      "sha": "3e441385ee9cde2c41767c6c"
     },
     "importance": {
-      "n": 1189,
-      "sha": "0528ece848516b5816d956b9"
+      "n": 1191,
+      "sha": "fb8050bd39360892fadd6734"
     },
     "merges": {
       "n": 632,
-      "sha": "92848940ae41124bf54c83d0"
+      "sha": "9a5ac3bf3ec55a4e27b0c6a1"
     },
     "top": {
       "n": 6,
@@ -26,7 +26,7 @@
     },
     "trending": {
       "n": 10,
-      "sha": "aec74aadeeb21e954a1ddbc1"
+      "sha": "d93b7c83ad0d76a54ba01775"
     },
     "headlines": {
       "n": 8,

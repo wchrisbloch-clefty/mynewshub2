@@ -5,7 +5,7 @@
 .trend-ent-row { display: flex; align-items: center; gap: var(--s2); padding: 8px 0; min-height: 44px; background: none; border: none; border-bottom: 1px solid var(--border); cursor: pointer; font-family: inherit; text-align: left; width: 100%; }
 .trend-ent-row:last-child { border-bottom: none; }
 .trend-ent-rank { flex: 0 0 auto; min-width: 16px; font-size: var(--fs-label); font-weight: 700; color: var(--text3); font-variant-numeric: tabular-nums; text-align: right; }
-.trend-ent-term { flex: 1 1 auto; min-width: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trend-ent-term { flex: 1 1 auto; min-width: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--text); line-height: 1.3; min-height: 2.6em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; } /* R110: two lines, always reserved */
 .trend-ent-bar { flex: 0 0 56px; height: 4px; border-radius: var(--radius-full); background: var(--surface2); overflow: hidden; }
 .trend-ent-fill { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-full); }
 /* W8/W3: bucketed widths (no inline style, respects the token ratchet). */

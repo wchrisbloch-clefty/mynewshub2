@@ -7,7 +7,7 @@
 //   score = breadth(35) + category(15) + hub(20) + market(15) + velocity(10) + recency(≤15) − penalties
 //
 // Each part is returned under `parts` for the ?debug=1 `importance` block.
-import { formatOf, sharesName, GALLERY_RATIO } from './formats.js';
+import { formatOf, sharesName } from './formats.js';
 import { outletFamily } from '../ranking/family.js';
 import { teamMatchEvidence } from '../sports/team-match.js'; // R37
 import { rankOf } from '../ranking/rank.js';
@@ -142,6 +142,7 @@ const ENERGY_PROJECT = /\b(project|plant|facility|terminal|reactor|farm|field|mi
 // R76: each text pattern once per story text (a rebuild re-scores every story; the text never changed)
 const once = re => memo1(t => re.test(t), 4000);
 const isCommerce = once(COMMERCE_RE), isObit = once(OBIT_RE), isRecap = once(RECAP_RE), isCelebText = once(CELEB_RE), isHardText = once(HARD_NEWS), isEnergyText = once(ENERGY_HUB), isMacro = once(MACRO_RE), isMarketIdiom = once(MARKET_IDIOM), isTexas = once(/\b(houston|texas|harris county|galveston)\b/i);
+export const commerceText = t => isCommerce(String(t || '').toLowerCase());
 function text(c) { return (((c && c.title) || '') + ' ' + ((c && c.desc) || '')).toLowerCase(); }
 
 // Category weight (0–1). Uses the feed category first, then content cues for 'general'.
@@ -270,11 +271,11 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
       && categoryWeight({ title: x.c.rep.title, desc: x.c.rep.desc, cat: x.c.rep.cat }, ctx) >= 0.6);
     if (freshStrong.length) { freshStrong.sort((a, b) => b.score - a.score || a.ageH - b.ageH); win = freshStrong[0]; }
   }
-  // R79/R83: a gallery / quiz / listicle / retrospective leads only when no news story is nearly as widely covered.
+  // R109: a gallery, retrospective, show, stock tip or any other soft form leads only a page that has no news story at all.
   const kind = softForm(win.c.rep.title); // R83: retrospectives, reactions and service pieces too
   if (kind) {
     const outletsOf = x => realOutlets({ _clusterMembers: x.c.members }, { category: x.c.rep && x.c.rep.cat }).size;
-    const need = outletsOf(win) * GALLERY_RATIO, news = pool.filter(x => x !== win && !softForm(x.c.rep.title) && outletsOf(x) >= need);
+    const news = pool.filter(x => !softForm(x.c.rep.title));
     const next = news.find(x => sharesName(x.c.rep.title, win.c.rep.title)) || news[0];
     if (next) {
       const g = win.c.rep, same = sharesName(next.c.rep.title, g.title);
@@ -283,18 +284,27 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
     }
   }
   skipped.push(...win.passed || []);
-  const n = storyBreadth(win.c.rep).n, why = `${n} outlet${n === 1 ? '' : 's'} covering · ${skipped.length ? 'best news story' : kind ? `${kind}, no news story is as widely covered` : 'top importance'}, score ${Math.round(win.score)}`;
+  const n = storyBreadth(win.c.rep).n, why = `${n} outlet${n === 1 ? '' : 's'} covering · ${skipped.length ? 'best news story' : kind ? `${kind}, no news story on this page` : 'top importance'}, score ${Math.round(win.score)}`;
   return { hero: { ...win.c.rep, img: win.c.img || win.c.rep.img }, key: win.c.key, score: win.score, hasImage: usable(win.c.img), why, skipped };
 }
 
 // R101: slot 1 is the highest SHOWN score, judged after same-event entries are joined (the hero used to be picked
 // before, so an entry under it could grow past it). The rules that already guard slot 1 still hold; a higher score
 // they pass over is named in _heroSkipped with its score.
+// R109: a category's Top Stories. Soft forms are out (unless the page has nothing else); a story two outlets carry goes
+// above a one-outlet story that is not more than six hours newer.
+const wideOf = x => (x._impParts || {}).outlets || 1, agedMs = (x, now) => Math.min(...(x._members || [x]).map(m => now - new Date(m.pubDate) || 0)), SIMILAR = 216e5;
+const outranks = (m, s, now) => wideOf(m) > 1 && wideOf(s) < 2 && agedMs(m, now) - agedMs(s, now) <= SIMILAR;
+export function newsFirst(rows, now = Date.now()) {
+  const news = rows.filter(x => !softForm(x.title)), out = [];
+  for (const x of (news.length ? news : rows).sort((a, b) => b.importance - a.importance)) { let i = out.length; while (i && outranks(x, out[i - 1], now)) i--; out.splice(i, 0, x); }
+  return out;
+}
 export function leadFirst(rows, now = Date.now()) {
   const h = rows[0], up = rows.filter(x => Math.round(x.importance) > Math.round(h.importance)).sort((a, b) => b.importance - a.importance); if (!up.length) return rows;
   const ms = x => x._members || [x], age = x => Math.min(...ms(x).map(m => (now - new Date(m.pubDate)) / 36e5 || 0)), wide = x => (x._impParts || {}).outlets || 1, _heroSkipped = [];
   for (const x of up) {
-    const f = softForm(x.title), no = f ? `format:${f}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? 'one outlet, 5+ core outlets have the lead' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? 'over 12 h old, the lead is fresh' : '';
+    const f = softForm(x.title), no = f ? `format:${f}` : outranks(h, x, now) ? `one outlet, the lead has ${wide(h)}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? 'one outlet, 5+ core outlets have the lead' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? 'over 12 h old, the lead is fresh' : '';
     if (!no) return [{ ...x, _heroSkipped }, ...rows.filter(r => r !== x)];
     _heroSkipped.push({ title: x.title.slice(0, 90), reason: `score ${Math.round(x.importance)}, ${no}` });
   }
@@ -442,4 +452,4 @@ export function unifyBreakingCounts(items) {
 }
 
 
-export { formatOf, sharesName, GALLERY_RATIO } from './formats.js';
+export { formatOf, sharesName } from './formats.js';

@@ -28,7 +28,7 @@ export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, all
 
   useEffect(() => { if (!busy) { setSlow(false); return undefined; } const id = setTimeout(() => setSlow(true), 8000); return () => clearTimeout(id); }, [busy]);
   useEffect(() => { if (type !== 'industry') return; for (const c of picks) if (c === 'mailbox') { if (!mail) import('../mailbox/MailboxPage.jsx').then(async m => { const d = await m.loadMailbox(), f = await import('../mailbox/feeds.js'), r = f.mailRows(d.byUrl, 'all'); setMail([...r.rows, ...r.rest]); }).catch(() => setMail([])); } else if (!(arts[c] || []).length) loadCat(c); }, [type, picks.join()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const live = useMemo(() => buildBrief(type, arts, { exclude, picks, mailbox: mail || [], labels }), [type, arts, exclude.join(), picks.join(), mail, labels]); // eslint-disable-line react-hooks/exhaustive-deps
+  const live = useMemo(() => buildBrief(type, arts, { exclude, picks, mailbox: mail || [], labels, ctx: { keywords: Object.values(ld('kw', {}) || {}).flat(), followedTeams: ld('teams', []) || [] } }), [type, arts, exclude.join(), picks.join(), mail, labels]); // eslint-disable-line react-hooks/exhaustive-deps
   const brief = saved || live, changed = useMemo(() => (type === 'full' && brief.items ? changedSince(brief.items, read('morning')) : null), [type, brief, ver]); // eslint-disable-line react-hooks/exhaustive-deps
   const none = type === 'industry' && !picks.length;
 

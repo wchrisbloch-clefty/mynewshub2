@@ -1,6 +1,6 @@
 // R2 — Top Stories topic spread + same-event merge (booth live report Dec 20: all six Top Stories were
 // Capitol Hill, and three of them were angles of ONE event — the Lutnick Senate Banking hearing).
-import { entityTokens as entityTokensRaw } from '../clustering/entity.js';
+import { linkNames as entityTokensRaw, linkText } from '../clustering/entity.js';
 import { drain, phase } from '../perf/sliced.js'; // R68
 import { memo1 } from '../clustering/memo.js';
 // R59: the merge pass is O(n²) over pair checks, and every check recomputed the same per-TITLE features
@@ -53,6 +53,7 @@ function names(title) {
 }
 export function contentWords(title) { return memo('cw', title, contentWordsRaw); }
 function contentWordsRaw(title) {
+  title = linkText(title); // R113
   const nm = names(title);
   return new Set((String(title || '').toLowerCase().replace(/[’']s\b/g, '').match(/[a-z]{4,}/g) || [])
     .map(stem).filter(w => !STOP.has(w) && !NAME_WORDS.has(w) && !nm.has(w)));
@@ -105,7 +106,7 @@ export const PLACE_RE = /^(venezuela|china|russia|ukraine|iran|israel|gaza|mexic
 // sentence-case title, or sits inside a ≥2-word capitalised run.
 const COMMON_NOUN_ENT = new Set('democrat democrats republican republicans former exclusive christmas congress senate house court police watch scoop video breaking update live analysis opinion new'.split(' '));
 function capRuns(title) { return memo('cap', title, capRunsRaw); }
-function capRunsRaw(title) { return (String(title || '').match(/\b[A-Z][\w'’.&-]*(?:\s+[A-Z][\w'’.&-]*)+/g) || []).map(r => r.toLowerCase().replace(/[’']s\b/g, '')); }
+function capRunsRaw(title) { return (linkText(title).match(/\b[A-Z][\w'’.&-]*(?:\s+[A-Z][\w'’.&-]*)+/g) || []).map(r => r.toLowerCase().replace(/[’']s\b/g, '')); }
 function isSentenceCase(title) { return memo('sc', title, isSentenceCaseRaw); }
 function isSentenceCaseRaw(title) { const ws = String(title || '').match(/[A-Za-z][A-Za-z'’-]{3,}/g) || []; const caps = ws.filter(w => /^[A-Z]/.test(w)).length; return ws.length && caps / ws.length < 0.6; }
 const lowerUseOf = memo1(k => { const [e, t] = k.split('\u0000'); return new RegExp(`(^|[^A-Za-z])${e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`).test(t); });
@@ -162,7 +163,7 @@ export const DEMONYM_RE = /^(american|americans|ukrainian|ukrainians|russian|rus
 const COMMON_ENTITY = new Set('power project energy grid service customer firm access high clean data market trade tariff season holiday strike city state plan deal report rule rules sector industry company group people world nation country region'.split(' ').map(stem));
 function subjectNames(title) { return memo('subj', title, subjectNamesRaw); }
 function subjectNamesRaw(title) {
-  const t = String(title || '');
+  const t = linkText(title);
   const toks = t.match(/[A-Za-z][\w&'’.-]*/g) || [];
   const words = toks.filter(w => /[A-Za-z]{3,}/.test(w));
   const caps = words.filter(w => /^[A-Z]/.test(w)).length;

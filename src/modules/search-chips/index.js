@@ -1,7 +1,7 @@
 // R88: the suggestion chips under Search. They come from Trending's rows (one per event) and then from the names most
 // outlets print, never from raw word pairs. Search is a plain "contains" match, so a chip is always a phrase that
 // stands in the headlines: the part of the row's label (or its lead) that most of its stories print.
-import { isGenericTerm, dangles } from '../threads/topics.js';
+import { isGenericTerm } from '../threads/topics.js';
 import { outletFamily } from '../ranking/family.js';
 import { runSliced, phase } from '../perf/sliced.js';
 
@@ -16,9 +16,11 @@ function phrases(text) {
   for (let n = 3; n >= 1; n--) for (let i = 0; i + n <= w.length; i++) { const p = w.slice(i, i + n); if (p.every(word) && !/^\d+$/.test(p[0]) && p.join('').length > 2) out.push(p.join(' ')); }
   return out;
 }
-const HOLIDAY = /^(christmas|thanksgiving|easter|halloween|hanukkah)$/; // too broad for a topic, a fine thing to search
+const CALENDAR = /^(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|mon|tues?|wed|thu(?:rs)?|fri|sat|sun|xmas|christmas|thanksgiving|easter|halloween|hanukkah|kwanzaa|new year'?s?|holidays?|eve|day|season|week|weekend|merry|happy|january|february|march|april|june|july|august|september|october|november|december|(?:mon|tues|wednes|thurs|fri|satur|sun)day|\d+)$/; // R112: a date or a holiday alone is nothing to search for
+export const calendarOnly = p => plain(p).trim().split(' ').every(w => CALENDAR.test(w)) || /^new year/i.test(p) && p.split(' ').length < 4;
+const OPEN_END = /\b(?:colder|warmer|higher|lower|bigger|smaller|stronger|weaker|better|worse|larger|later|earlier|faster|slower|tougher|less|fewer|heavier|deeper|wider|planned|likely|able|due|ready)$/;
 const COMMON = /^(chips?|crypto|stocks?|shares?|storms?|snow|talks|truce|deal|bill|vote|court|judge|police|agents?|investors?|stake|company|bank|banks|rates?|tariffs?|oil|gas|power|crash|fire|shooting|strikes?|ceasefire|mayor|governor|study|patients?|drugs?|ai)$/; // R99: one common word is never a chip
-const usable = p => !!p && (HOLIDAY.test(p) || (!isGenericTerm(p) && !COMMON.test(p))) && !dangles(p);
+const usable = p => !!p && !calendarOnly(p) && !isGenericTerm(p) && !COMMON.test(p) && !OPEN_END.test(p);
 // the phrase most of the row's headlines print; a longer one wins while it keeps 60% of the best count
 export function chipOf(row) {
   const titles = [...(row.titles || [row.lead || row.term])].map(plain); let best = null;
