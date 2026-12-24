@@ -10,7 +10,7 @@ ok(bad(run(), run(i => (i === 5 ? { slice: 90, gap: 900 } : {}))) === '', 'one b
 const o12 = [23, 25, 27, 28, 29, 30, 31], n12 = [34, 38, 41, 43, 45, 48, 52]; ok(bad(run(i => ({ slice: o12[i % 7] })), run(i => ({ slice: n12[i % 7] }))) === 'slice', 'Round 12, first phone run: 34-52 against 23-31 ms fails on slice');
 ok(bad(run(), run(i => (i < 4 ? { gap: 300 } : {}))) === 'stutter', '4 stutters against 0 fails'); ok(bad(run(), run(i => (i < 3 ? { gap: 300 } : {}))) === '', '3 stutters against 0 passes');
 ok(bad(run(i => (i < 2 ? { gap: 300 } : {})), run(i => (i < 4 ? { gap: 300 } : {}))) === '', '4 against 2 passes: the old build stutters too');
-ok(bad(at(67), at(75)) === 'p95,med,slice,gap', '12% and 8 ms worse fails'); ok(bad(at(25), at(28)) === '', '12% but 3 ms worse passes'); ok(bad(at(100), at(110)) === '', 'exactly 10% passes');
+ok(bad(at(67), at(88)) === 'p95,med,slice,gap', '31% and 21 ms worse fails all four'); ok(bad(at(67), at(79)) === 'slice', '18%: only the slice, the number this gate is for, fails'); ok(bad(at(15), at(19)) === '', '27% but 4 ms worse passes'); ok(bad(at(100), at(115)) === '', 'exactly 15% passes');
 // pooled: one load whose second-slowest tap is slow no longer moves p95; slow taps in every load do
 ok(p95(Array.from({ length: 100 }, (_, i) => i + 1)) === 95, 'p95 of 1..100 is 95');
 ok(bad(run(), run(i => (i % 2 ? { taps: load().taps.map((t, j) => (j > 33 ? t * 3 : t)) } : {}))) === '', 'taps are pooled: two slow taps in half of the loads (each such load would read p95 = 162) do not decide p95');

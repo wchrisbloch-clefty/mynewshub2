@@ -59,7 +59,7 @@ for (const [name, w, h] of [['iPad', 1366, 1024], ['phone', 390, 844]]) {
   for (const [s] of SIDES) ok(got[s].length === want(s), `[${name} ${s}] ${got[s].length} of ${want(s)} loads counted · ${voided[s]} voided (slow machine) · ${short[s]} with a short pool`);
   const S = Object.fromEntries(SIDES.map(([s]) => [s, summary(got[s])])); console.log(`\n[${name}] ${KEYS.map(k => k.name).join(' | ')}`); for (const [s] of SIDES) console.log(`  ${s.padEnd(4)} ${KEYS.map(k => S[s][k.id]).join(' | ')} · loads over 250 ms: ${S[s].stutters} · worst load: slice ${S[s].worst.slice}, gap ${S[s].worst.gap}`);
   if (process.env.RECORD) continue;
-  for (const v of verdict(S.old, S.new)) ok(v.pass, `[${name}] ${v.name}: old ${v.old} → new ${v.now}${v.pct == null ? '' : ` ms (${v.pct >= 0 ? '+' : ''}${v.pct}%)`}`);
+  for (const v of verdict(S.old, S.new)) ok(v.pass, `[${name}] ${v.name}: old ${v.old} → new ${v.now}${v.pct == null ? '' : ` ms (${v.pct >= 0 ? '+' : ''}${v.pct}%, limit +${v.limit}%)`}`);
   if (S.r10) for (const d of drift(S.r10, S.new)) console.log(`FLAG [${name}] ${d.name}: ${d.now} ms is ${d.pct}% above Round 10 (${d.r10} ms), report only`);
 }
 await b.close(); console.log(fail ? `\nFAIL (${fail})` : '\nSTARTUP RACE R97: ALL PASS'); process.exit(fail ? 1 : 0);
