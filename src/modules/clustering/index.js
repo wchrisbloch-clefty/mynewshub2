@@ -97,7 +97,7 @@ export function* clusterStoriesGen(articles) {
   const PB = new Map(), PE = new Map(), PV = new Map();
   const post = (m, k, i) => { const l = m.get(k); if (l) l.push(i); else m.set(k, [i]); };
   for (let i = 0; i < n; i++) {
-    if (i % 16 === 15) yield;
+    if (i % 4 === 1) yield; // R113: each title costs more now, and the first one also readies every pattern: short steps
     const x = articles[i], t = x && x.title;
     BG[i] = bigrams(t); ENT[i] = linkNames(t); EV[i] = t ? eventClass(t) : '';
     TS[i] = new Date(x && x.pubDate).getTime(); LANE[i] = laneGroup(x && x.cat);

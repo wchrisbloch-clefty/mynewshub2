@@ -247,7 +247,7 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
     if (st.length < TOPIC_MIN_STORIES) continue;
     const fams = new Set(st.map(s => s.fam)); if (fams.size < TOPIC_MIN_OUTLETS) continue;
     // R90: who may name the row: never a bridge; a reaction / retrospective / listicle only when there is no news; a death first
-    const own = st.filter(s => !off.has(s)), news = []; let dead = null, k = 0; for (const s of own) { if (++k % 5 === 0) yield; if (!softForm(s.title)) news.push(s); dead = dead || deathOf(s.title); } const who = dead && dead.split(' ').pop(); yield;
+    const own = st.filter(s => !off.has(s)), news = []; let dead = null, k = 0; for (const s of own) { if (++k % 5 === 0) yield; if (!softForm(s.title)) news.push(s); if (k < 3) yield; dead = dead || deathOf(s.title); } const who = dead && dead.split(' ').pop(); yield;
     const death = who && st.filter(s => s.title.toLowerCase().includes(who)).length >= st.length / 2 ? own.filter(s => deathOf(s.title) === dead) : null, may = new Set(reg ? st : death || (news.length ? news : own));
     const base = [...(news.length > 2 ? news : own)], lb = reg ? { label: reg.label, q: reg.q || reg.label.split(' ')[0], reg: true } : (yield* labelOfGen(base.map(s => s.title), base.map(s => s.fam))) || (death ? { label: `${cap(who)} death`, q: cap(who), head: 'death' } : null); yield;
     const short = reasonLine(titleText(st[0].title), 48);

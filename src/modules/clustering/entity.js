@@ -14,11 +14,11 @@ const COMMON = new Set(('the a an of to in on at for and or but with from by as 
 // AV.2 J1c (B1): spelling variants of one name → one token (transliterations differ by outlet).
 const ALIAS = { zelenskyy: 'zelensky', zelenskiy: 'zelensky', zelenskyi: 'zelensky', zelenskii: 'zelensky', zelenski: 'zelensky' };
 import { memo1 } from './memo.js'; // R68
-import { thinForm } from '../importance/formats.js';
+import { isShow } from '../importance/formats.js';
 // R113: what two headlines may be compared on. A holiday ("Christmas Eve") or a set phrase ("Wall Street") names no event,
 // and a show or issue title (R109: "X & Y | 12.23.26") covers several, so none of it is evidence that two stories are one.
 const SET_PHRASE = /\b(?:(?:merry |happy )?(?:christmas|xmas|thanksgiving|halloween|easter|hanukkah|kwanzaa|new year(?:[’']?s)?|(?:independence|labor|memorial|veterans|presidents?|boxing|valentine|mother|father)(?:[’']?s)?(?= day))(?:[’']s)?(?: (?:eve|day|week(?:end)?))?|holidays?(?: (?:recess|season|break|week(?:end)?))?|wall street|white house|(?:upper-?|lower-?|\b)(?:[- ])?middle[- ]class|supreme court)\b/gi;
-const linkable = t => (thinForm(t) === 'show' ? '' : String(t || ''));
+const linkable = t => (isShow(t) ? '' : String(t || ''));
 export const markPhrases = t => linkable(t).replace(SET_PHRASE, m => m.replace(/[a-z]+/gi, '$&zq')); // for word pairs, see bigrams
 export const linkText = memo1(t => linkable(t).replace(SET_PHRASE, ' ').replace(/ {2,}/g, ' '));
 // …but two headlines about what one institution did ("Supreme Court") are one event when they share two real words besides it.
