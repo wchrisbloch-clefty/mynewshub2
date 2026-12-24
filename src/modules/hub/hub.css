@@ -39,3 +39,4 @@
 .yt-add{border-style:dashed;}
 .yt-all{color:var(--accent);}
 .yt .hb-undo{position:static;margin-top:8px;border-radius:var(--radius);padding:0 12px;}
+@media (min-width:1101px){.yt-h{height:32px;}}

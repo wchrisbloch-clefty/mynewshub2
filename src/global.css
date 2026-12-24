@@ -3678,3 +3678,4 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 
 /* R105: the space for "Your topics" (heading + two lines of 44 px chips), kept from the first paint */
 .yt-slot{min-height:148px;margin:8px 0 16px;box-sizing:border-box;grid-column:1/-1;}
+@media (min-width:1101px){.yt-slot{min-height:76px;margin:4px 0 8px;}} /* beside the rail the chips fit on one line, so the stories below stay above the fold */

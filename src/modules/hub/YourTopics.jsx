@@ -1,5 +1,5 @@
 // R105 — "Your topics", right above the Latest list on seven pages: what CB follows here (tap one for its sources), up to four
-// suggestions with the reason, and Edit. At most two lines of chips until CB opens it. Lazy; the page keeps its space.
+// suggestions with the reason, and Edit. At most two lines of chips (one on a wide screen) until CB opens it. Lazy; the page keeps its space.
 import { useLayoutEffect, useRef, useState } from 'react';
 import { addTopic, addTeam, topicsOn, suggestTopics, notInterested } from './model.js';
 import { norm } from './catalog.js';
@@ -17,7 +17,7 @@ export function YourTopics({ ctx, page }) {
   const sug = [...teams, ...suggestTopics(s, page, { opened, trending: ctx.trending })].slice(0, 4).map(x => ({ ...x, add: true }));
   // At most six: followed first, but two places stay for suggestions so the block never stops suggesting.
   const lead = mine.slice(0, sug.length ? Math.max(MAX - sug.length, 4) : MAX), chips = all ? [...mine, ...sug] : [...lead, ...sug].slice(0, MAX), more = mine.length + sug.length > Math.min(fit, chips.length), shown = all ? chips : chips.slice(0, fit);
-  useLayoutEffect(() => { const el = box.current; if (all || !el || fit <= 1) return; const tops = new Set([...el.children].map(c => c.offsetTop)); if (tops.size > 2) setFit(f => Math.min(f, shown.length) - 1); }); // drop chips until they fit on two lines
+  useLayoutEffect(() => { const el = box.current; if (all || !el || fit <= 1) return; const tops = new Set([...el.children].map(c => c.offsetTop)); if (tops.size > (matchMedia('(min-width:1101px)').matches ? 1 : 2)) setFit(f => Math.min(f, shown.length) - 1); }); // drop chips until they fit on two lines (one beside the rail)
   const pick = c => { if (!c.add) return setOpen(open === c.label ? '' : c.label); const ok = c.league ? act(addTeam(s, { name: c.label, league: c.league }, ctx.teamKey), `${c.label} added`) : act(addTopic(s, c.label, page), `${c.label} added`); if (ok) setFresh(c.label); };
   const cur = mine.find(c => c.label === open), n = fresh ? sourceCount(fresh, (mine.find(c => c.label === fresh) || {}).league, ctx) : 0;
   return (
