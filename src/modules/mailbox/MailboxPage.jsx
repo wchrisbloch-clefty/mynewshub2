@@ -1,25 +1,25 @@
 // R104 — Business & Markets → Mailbox Money. Reads its eight feeds itself, only when this page is open; nothing it reads
 // is ever handed to the rest of the app. Text rows, no pictures.
 import { useEffect, useState } from 'react';
-import { LANES, MAILBOX_FEEDS, WINDOW_DAYS, mailRows } from './feeds.js';
+import { LANES, WINDOW_DAYS, mailRows, withOwn } from './feeds.js';
 import './MailboxPage.css';
 
 const KEY = 'v26_mailbox', FRESH = 30 * 6e4, STEP = 20;
 const ago = d => { const h = Math.max(1, Math.round((Date.now() - new Date(d)) / 36e5)); return h < 24 ? `${h}h` : `${Math.round(h / 24)}d`; };
 let mem = null, busy = null;
 const cached = () => { if (!mem) try { mem = JSON.parse(localStorage.getItem(KEY)); } catch { /* private mode */ } return mem; };
-// One request for all eight. A feed that fails keeps its last good copy.
+const feedList = () => { try { return withOwn(JSON.parse(localStorage.getItem('v26_hub')).src); } catch { return withOwn(); } };
+// One request for all eight (and a second only if CB added more than four of his own). A feed that fails keeps its last good copy.
 export function loadMailbox(force) {
-  const old = cached(); if (!force && old && Date.now() - old.at < FRESH) return Promise.resolve(old);
+  const old = cached(), feeds = feedList(), tried = (old && old.tried) || []; if (!force && old && Date.now() - old.at < FRESH && feeds.slice(8).every(f => tried.includes(f.url))) return Promise.resolve(old);
   return (busy = busy || (async () => {
     const byUrl = { ...(old && old.byUrl) }, failed = [];
     try {
-      const r = await fetch('/api/feed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls: MAILBOX_FEEDS.map(f => f.url) }), signal: AbortSignal.timeout(15000) });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const got = new Map(((await r.json()).results || []).map(x => [x.url, x.items || []]));
-      for (const f of MAILBOX_FEEDS) { const it = got.get(f.url); if (it && it.length) byUrl[f.url] = it.map(({ title, link, pubDate, desc }) => ({ title, link, pubDate, desc: String(desc || '').slice(0, 300) })); else failed.push(f.name); }
-    } catch { failed.push(...MAILBOX_FEEDS.map(f => f.name)); }
-    mem = { at: failed.length === MAILBOX_FEEDS.length ? 0 : Date.now(), byUrl, failed };
+      const parts = []; for (let i = 0; i < feeds.length; i += 12) parts.push(feeds.slice(i, i + 12).map(f => f.url));
+      const got = new Map((await Promise.all(parts.map(async urls => { const r = await fetch('/api/feed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls }), signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return (await r.json()).results || []; }))).flat().map(x => [x.url, x.items || []]));
+      for (const f of feeds) { const it = got.get(f.url); if (it && it.length) byUrl[f.url] = it.map(({ title, link, pubDate, desc }) => ({ title, link, pubDate, desc: String(desc || '').slice(0, 300) })); else failed.push(f.name); }
+    } catch { failed.push(...feeds.map(f => f.name)); }
+    mem = { at: failed.length === feeds.length ? 0 : Date.now(), byUrl, failed, tried: feeds.map(f => f.url) };
     try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch { /* full or private */ }
     return mem;
   })().finally(() => { busy = null; }));
@@ -29,7 +29,7 @@ export function MailboxPage({ onRead }) {
   const [data, setData] = useState(cached), [lane, setLane] = useState('all'), [n, setN] = useState(STEP), [wait, setWait] = useState(false), [all, setAll] = useState(false);
   const load = f => { setWait(true); loadMailbox(f).then(d => { setData({ ...d }); setWait(false); }); };
   useEffect(() => load(), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const { rows: mixed, rest } = data ? mailRows(data.byUrl, lane) : { rows: [], rest: [] }, rows = all ? [...mixed, ...rest] : mixed, failed = (data && data.failed) || [];
+  const { rows: mixed, rest } = data ? mailRows(data.byUrl, lane, Date.now(), feedList()) : { rows: [], rest: [] }, rows = all ? [...mixed, ...rest] : mixed, failed = (data && data.failed) || [];
   return (
     <section className="mbx" aria-label="Mailbox Money" data-no-swipe>
       <h1 className="mbx-h">Mailbox Money</h1>

@@ -25,9 +25,14 @@ export function claimToCheck(title) {
 export const WINDOW_DAYS = 30, RUN = 3;
 const time = a => Date.parse(a.pubDate) || 0, linkOf = u => String(u || '').replace(/[?#].*$/, '').replace(/\/$/, '');
 // Newest first, 30 days, one row per item, never more than 3 in a row from one source (the next source's newest moves up).
-export function mailRows(byUrl, lane = 'all', now = Date.now()) {
+// R105: the ones CB put on a Mailbox Money topic himself (hub.src). They live here and nowhere else.
+export function withOwn(src) {
+  const own = new Map(); for (const list of Object.values(src || {})) for (const f of list) if (f.mailbox && !MAILBOX_FEEDS.some(m => m.url === f.url)) { const o = own.get(f.url) || { name: f.name, url: f.url, lanes: [], label: 'You added this' }; if (f.lane && !o.lanes.includes(f.lane)) o.lanes.push(f.lane); own.set(f.url, o); }
+  return [...MAILBOX_FEEDS, ...own.values()];
+}
+export function mailRows(byUrl, lane = 'all', now = Date.now(), feeds = MAILBOX_FEEDS) {
   const seen = new Set(), all = [];
-  for (const f of MAILBOX_FEEDS) if (lane === 'all' || f.lanes.includes(lane)) for (const it of byUrl[f.url] || []) {
+  for (const f of feeds) if (lane === 'all' || f.lanes.includes(lane)) for (const it of byUrl[f.url] || []) {
     const t = time(it), k = linkOf(it.link) === linkOf(f.url) ? it.title : (/youtube\.com|youtu\.be/.test(it.link || '') ? it.link : linkOf(it.link));
     if (!it.title || !it.link || !t || t > now + 36e5 || now - t > WINDOW_DAYS * 864e5 || seen.has(k)) continue;
     seen.add(k); all.push({ ...it, source: f.name, label: f.label, kind: f.kind || '', lanes: f.lanes, cat: 'business', mailbox: true, claim: claimToCheck(it.title) });
