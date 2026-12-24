@@ -70,5 +70,18 @@ export const CURATED = [
   { type: 'topic', label: 'Supply chain', group: 'Markets' },
   { type: 'topic', label: 'Electric vehicles', group: 'AI & Tech' },
   { type: 'topic', label: 'Cybersecurity', group: 'AI & Tech' },
+  // R104: Mailbox money (suggested, never followed by itself)
+  { type: 'topic', label: 'Dividends', group: 'Mailbox money', cb: true },
+  { type: 'topic', label: 'REITs', group: 'Mailbox money', cb: true },
+  { type: 'topic', label: 'Royalties', group: 'Mailbox money', cb: true },
+  { type: 'topic', label: 'Cash flow', group: 'Mailbox money', cb: true },
+  { type: 'topic', label: 'Financial independence', group: 'Mailbox money', cb: true },
+  { type: 'topic', label: 'Buying a business', group: 'Mailbox money', cb: true },
+  { type: 'topic', label: 'Search funds', group: 'Mailbox money', cb: true },
+  { type: 'topic', label: 'SBA loans', group: 'Mailbox money', cb: true },
+  { type: 'topic', label: 'Franchises', group: 'Mailbox money', cb: true },
+  { type: 'topic', label: 'Online business', group: 'Mailbox money', cb: true },
+  { type: 'topic', label: 'Newsletters', group: 'Mailbox money', cb: true },
+  { type: 'topic', label: 'Digital products', group: 'Mailbox money', cb: true },
 ];
 export const CURATED_GROUPS = [...new Set(CURATED.map((c) => c.group))];

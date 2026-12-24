@@ -62,6 +62,7 @@ import { publishImages } from './modules/perf/imageBatch.js';
 import { commitGate, busy, noteSlice, sampleFrameGaps, phase, drain, yieldToBrowser, afterTap, runSliced } from './modules/perf/sliced.js';
 import { qualifyBreakingGen, isPromoItem, isJunkTitle, hasStrongTerm, isHardNewsTitle } from './modules/breaking';
 import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
+import { R104_MAILBOX } from './modules/hub/flags.js';
 import { ChipRow } from './modules/chip-row/ChipRow'; // T2: one shared sub-topic chip row
 import { reconcileHeld, refreshHeld } from './modules/stable-list/heldList';
 import { partitionSatire } from './modules/satire';
@@ -169,6 +170,7 @@ const ArticleReader = lazy(() => import('./modules/reader/ArticleReader').then(m
 const PodcastsPage = lazy(() => import('./modules/podcasts/PodcastsPage').then(m => ({ default: m.PodcastsPage })));
 const SourcesPage = lazy(() => import('./modules/sources/SourcesPage').then(m => ({ default: m.SourcesPage })));
 const CustomizePanel = lazy(() => import('./modules/customize/CustomizePanel').then(m => ({ default: m.CustomizePanel })));
+const MailboxPage = lazy(() => import('./modules/mailbox/MailboxPage').then(m => ({ default: m.MailboxPage }))); // R104
 const BriefingPage = lazy(() => import('./modules/briefing/BriefingPage').then(m => ({ default: m.BriefingPage })));
 const SportsPage = lazy(() => import('./modules/sports/SportsPage').then(m => ({ default: m.SportsPage })));
 const StateOfPlayPage = lazy(() => import('./modules/state-of-play-page/StateOfPlayPage').then(m => ({ default: m.StateOfPlayPage })));
@@ -4423,6 +4425,8 @@ function FeedPage({ cat, ctx }) {
       </div>
     ) : null;
 
+    const bizChips = { items: [{ key: 'all', label: 'All' }, { key: 'business', label: 'Business' }, { key: 'markets', label: 'Markets' }, R104_MAILBOX && { key: 'mailbox', label: 'Mailbox Money' }], active: bizFilter, onSelect: k => (k === 'markets' ? navigate('finance') : navigate('business', k === 'all' ? null : k)) };
+    if (R104_MAILBOX && bizFilter === 'mailbox') return <div className="page"><ChipRow {...bizChips} ariaLabel="Business sub-topics" variant="tabs"/><Suspense fallback={null}><MailboxPage onRead={onRead}/></Suspense></div>;
     return (
       <div className="page">
         {/* AV.2 A5 (D8): Home's scores strip is the first row under the nav — same place as Sports. */}
@@ -4520,7 +4524,7 @@ function FeedPage({ cat, ctx }) {
             on every category page. Markets routes to the full Markets page (FinancePage). ── */}
         {!homeMain && !activeKw && !activeSrc && !search && (() => {
           let cfg = null;
-          if (isMergedBiz) cfg = { items: [{ key: 'all', label: 'All' }, { key: 'business', label: 'Business' }, { key: 'markets', label: 'Markets' }], active: bizFilter, onSelect: (k) => { if (k === 'markets') navigate('finance'); else if (k === 'business') navigate('business', 'business'); else navigate('business'); } };
+          if (isMergedBiz) cfg = bizChips;
           else if (cat === 'bloom') cfg = { items: EN_SUBTABS, active: enSubTab, onSelect: (k) => { setEnSubTab(k); window.scrollTo({ top: 0, behavior: 'instant' }); }, showIcons: SHOW_CHIP_ICONS };
           else if (cat === 'tech') cfg = { items: TECH_SUBTABS, active: tcSubTab, onSelect: (k) => { setTcSubTab(k); window.scrollTo({ top: 0, behavior: 'instant' }); }, showIcons: SHOW_CHIP_ICONS };
           else if (cat === 'popculture') cfg = { items: PC_SUBTABS, active: pcSubTab, onSelect: (k) => { setPcSubTab(k); window.scrollTo({ top: 0, behavior: 'instant' }); }, showIcons: SHOW_CHIP_ICONS };

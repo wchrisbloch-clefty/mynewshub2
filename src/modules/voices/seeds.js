@@ -89,6 +89,10 @@ export const SEED_VOICES = [
   seed('Jocko Willink', 'person', 'general'),
   seed('Chris Voss', 'person', 'business'),
 
+  // R104: Mailbox Money (suggested only; YouTube handles go through the same confirm step)
+  seed('Codie Sanchez', 'person', 'business'),
+  seed('Acquiring Minds', 'org', 'business'),
+
   // AF6: X-only voices (no first-party RSS — they live on X). Names only, status 'seed', never
   // auto-followed; the handle is resolved + confirmed on Accept (api/voices-resolve), never stored
   // here. `_xOnly` marks that X is their only identity so the resolver prefers an X handle.
