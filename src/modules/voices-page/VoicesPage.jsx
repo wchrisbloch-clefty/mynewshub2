@@ -11,6 +11,8 @@ import { isAlt } from '../ranking/rank.js';
 import { isNewSince, getSessionLastVisit, useSeenAfterView } from '../since/index.js';
 import { registerSpeakable } from '../listen/registry.js';
 import { ListenButton } from '../listen/ListenStub.jsx';
+import { LinkBox, PostSummary } from '../links/LinkBox.jsx'; // R106
+import { R106_LINKS } from '../hub/flags.js';
 import './VoicesPage.css';
 
 const ROLE = { person: 'Person', org: 'Organization', team: 'Team' };
@@ -19,13 +21,14 @@ const ago = d => { const m = Math.max(1, Math.round((Date.now() - new Date(d)) /
 const n2 = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const LATEST_N = 10, NEEDS_N = 5;
 
-function Post({ p }) {
+function Post({ p, ctx }) {
   const fresh = isNewSince(p.pubDate, getSessionLastVisit()); const [ref, seen] = useSeenAfterView(fresh, p.link);
   return (
     <article className="vp-row" ref={ref} data-post={p.id}>
       <div className="vp-meta">{fresh && !seen && <span className="vp-dot" role="img" aria-label="New since your last visit"/>}<b>{p.voice}</b><span className="vp-chip">{ROLE[p.type] || 'Person'}</span>{p.alt && <span className="vp-chip vp-alt">Alt view</span>}<span className="vp-plat" title={PL[p.platform].l}>{PL[p.platform].g}</span><span>{ago(p.pubDate)}</span>{p.stale && <span className="vp-cached">{p.cachedAt ? `cached ${ago(p.cachedAt)} ago` : 'cached'}</span>}</div>
       <a className="vp-text" href={p.link} target="_blank" rel="noreferrer">{p.title}</a>
       {p.news && <a className="vp-news" href={p.news.link} target="_blank" rel="noreferrer">On the news: {p.news.title} · {n2(p.news.outlets, 'outlet')}</a>}
+      {R106_LINKS && <PostSummary p={p} ctx={ctx}/>}
     </article>
   );
 }
@@ -40,12 +43,12 @@ function Names({ list, n, render }) {
 const WHY = { 'not-found': 'YouTube says this channel does not exist', 'no-feed': 'YouTube gave no video list for this channel', 'rate-limited': 'YouTube is busy. Retry in a minute', timeout: 'YouTube took too long', unreachable: 'YouTube could not be reached' };
 const Sec = ({ title, note, children, ...rest }) => <section className="vp-sec" {...rest}><h2 className="section-label">{title}</h2>{note && <p className="vp-note">{note}</p>}{children}</section>;
 
-export function VoicesPage({ voices, artsByCat, seeds = [], isTracked, onTrack, onResolve, onImport, onRemove, onRadar }) {
+export function VoicesPage({ voices, artsByCat, seeds = [], isTracked, onTrack, onResolve, onImport, onRemove, onRadar, interests, onSave, isSaved }) {
   const [, bump] = useReducer(x => x + 1, 0); useEffect(() => subscribe(bump), []);
   const arts = useMemo(() => Object.values(artsByCat || {}).flat(), [artsByCat]);
   useEffect(() => { sync({ voices, arts, isTracked }); }, [voices, arts]); // eslint-disable-line react-hooks/exhaustive-deps
   const [chip, setChip] = useState('all'); const [plat, setPlat] = useState(null); const [more, setMore] = useState(false); const [asked, setAsked] = useState([]);
-  const s = get();
+  const s = get(), linkCtx = { interests, onSave, isSaved };
   const ok = useMemo(() => voices.filter(isConfirmed), [voices]);
   const mine = ok.filter(v => inChip(v.category, chip));
   const posts = s.posts.filter(p => inChip(p.cat, chip) && (!plat || p.platform === plat));
@@ -70,13 +73,14 @@ export function VoicesPage({ voices, artsByCat, seeds = [], isTracked, onTrack, 
       <p className="vp-note" role="status">{s.status === 'loading' ? 'Reading YouTube…' : yt ? `YouTube: ${ytLine}` : ok.length ? 'No YouTube voices yet' : 'No voices yet. Import or add one.'}{ok.length > 0 && ' · X on tap · LinkedIn and Instagram link only'}
         {s.status !== 'loading' && s.status !== 'idle' && canRetry() && <button type="button" className="vp-btn" onClick={retry}>Retry</button>}</p>
       {onImport && <ImportBox voices={voices} onSave={onImport}/>}
+      {R106_LINKS && <LinkBox ctx={linkCtx}/>}
       <div className="vp-chips vp-chips--cat" role="group" aria-label="Category" data-no-swipe>{CHIPS.map(([k, l]) => <button key={k} type="button" className="vp-filter" aria-pressed={chip === k} onClick={() => setChip(k)}>{l}</button>)}</div>
       <div className="vp-chips" role="group" aria-label="Platform" data-no-swipe>{[PLATFORMS[1], PLATFORMS[0], PLATFORMS[2], PLATFORMS[3]].map(([k, l]) => <button key={k} type="button" className="vp-filter" aria-pressed={plat === k} onClick={() => setPlat(p => (p === k ? null : k))}>{l}</button>)}</div>
 
       {wait ? <div className="vp-wait" aria-hidden="true">{[0, 1, 2, 3, 4].map(i => <div key={i}/>)}</div> : <>
-      {L.top.length > 0 && <Sec title="Top now">{L.top.map(p => <Post key={p.id} p={p}/>)}</Sec>}
-      {latest.length > 0 && <Sec title="Latest">{latest.map(p => <Post key={p.id} p={p}/>)}{L.latest.length > latest.length && <button type="button" className="vp-btn" onClick={() => setMore(true)}>Show {L.latest.length - latest.length} more</button>}</Sec>}
-      {L.also.length > 0 && <Sec title="Also moving">{L.also.map(p => <Post key={p.id} p={p}/>)}</Sec>}
+      {L.top.length > 0 && <Sec title="Top now">{L.top.map(p => <Post key={p.id} p={p} ctx={linkCtx}/>)}</Sec>}
+      {latest.length > 0 && <Sec title="Latest">{latest.map(p => <Post key={p.id} p={p} ctx={linkCtx}/>)}{L.latest.length > latest.length && <button type="button" className="vp-btn" onClick={() => setMore(true)}>Show {L.latest.length - latest.length} more</button>}</Sec>}
+      {L.also.length > 0 && <Sec title="Also moving">{L.also.map(p => <Post key={p.id} p={p} ctx={linkCtx}/>)}</Sec>}
       {ok.length > 0 && !posts.length && (!plat || plat === 'youtube') && s.status !== 'loading' && <p className="vp-note">{s.status === 'error' ? `YouTube could not be read (${s.error}).` : 'No posts loaded for this filter.'}</p>}
 
       {bad.length > 0 && s.status !== 'loading' && <Sec title={`Needs attention (${bad.length})`} data-vp="attention">{bad.map(({ v, a }) => <Voice key={v.id} v={v}><span className="vp-note">{WHY[(a && a.code) || 'unreachable']}</span>{a && (a.code === 'not-found' || a.code === 'no-feed') && <button type="button" className="vp-btn" onClick={() => onResolve(v)}>Fix handle</button>}</Voice>)}</Sec>}

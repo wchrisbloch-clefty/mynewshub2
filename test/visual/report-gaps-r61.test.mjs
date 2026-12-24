@@ -9,7 +9,7 @@ ok(lr.winner && lr.winner.provider === 'Groq' && lr.winner.modelLabel === 'opena
 const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } });
 await installRealFixtures(ctx, { distinctImages: true, houston: true });
 await ctx.route('**/api/summarize**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ summary: 'Oil prices climbed as OPEC+ weighed deeper output cuts while the Senate passed the defense bill.\n- OPEC+ meets Sunday\n- Defense bill heads to the House\n- Fed holds rates', provider: 'Groq', model: 'openai/gpt-oss-120b', finishReason: 'stop', totalMs: 900 }) }));
-await ctx.addInitScript(() => { try { localStorage.setItem('v26_briefingAutoAt', String(Date.now())); } catch {} });
+await ctx.addInitScript(() => { try { localStorage.setItem('v26_hub', '{\"briefing\":{\"pin\":\"morning\"}}'); localStorage.setItem('v26_briefingAutoAt', String(Date.now())); } catch {} });
 const p = await ctx.newPage();
 await p.goto(BASE, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(4000);
 for (const page of ['general', 'business', 'sports', 'briefing']) {

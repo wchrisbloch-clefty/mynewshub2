@@ -9,7 +9,7 @@ const b = await chromium.launch();
 async function open(ageMin) {
   const ctx = await b.newContext({ viewport: { width: 1366, height: 892 } });
   await installRealFixtures(ctx, { batchStub: true });
-  await ctx.addInitScript((age) => { try { localStorage.setItem('v26_briefingCache', JSON.stringify({ date: new Date().toDateString(), body: 'Cached body.', bullets: ['One.'], ts: Date.now() - age * 60e3 })); } catch {} }, ageMin);
+  await ctx.addInitScript((age) => { try { localStorage.setItem('v26_hub', '{\"briefing\":{\"pin\":\"morning\"}}'); localStorage.setItem('v26_briefingCache', JSON.stringify({ date: new Date().toDateString(), body: 'Cached body.', bullets: ['One.'], ts: Date.now() - age * 60e3 })); } catch {} }, ageMin);
   const p = await ctx.newPage();
   await p.goto(BASE, { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => typeof window.__nav === 'function', { timeout: 12000 }).catch(() => {});

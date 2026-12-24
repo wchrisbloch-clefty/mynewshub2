@@ -129,6 +129,7 @@ export function buildDeviceReport() {
       if (s) { const hist = {}; let down = 0, stale = 0, ok = 0, quiet = 0; for (const cat of Object.keys(s)) for (const row of s[cat]) { if (row.status === 'ok') { ok++; continue; } if (row.status === 'stale') stale++; else if (row.status === 'down') down++; else if (row.status === 'quiet') quiet++; const key = String(row.reason || 'empty').replace(/\(.*/, ''); hist[key] = (hist[key] || 0) + 1; } const all = Object.values(s).flat(), names = l => [...new Set(l.map(x => x.name))]; r.sourcesSummary = { ok, stale, down, quiet, 'dead-feed': names(all.filter(x => x.status === 'dead-feed')), networkSkipped: names(all.filter(x => x.primaryError === 'network-3-loads')), reasonHistogram: hist }; /* R87 */ }
       // V5b: session quiet-tracking — which sources were reachable-but-empty (quiet) vs errored (down)
       // across this session, with per-source counts (Watcher Guru's long quiet stretches are visible).
+      try { const x = JSON.parse(localStorage.getItem('v26_xState')) || {}; r.xReader = { tapsToday: x.day === new Date().toISOString().slice(0, 10) ? x.n : 0, hidden: !!(x.off && Date.now() - x.off < 864e5), reason: x.why || null }; } catch { r.xReader = null; } // R106
       r.quietSources = (typeof window !== 'undefined' && window.__dbg && window.__dbg.quietSources) || null;
     } catch (e) { r.sourcesError = String(e); }
     const main = document.querySelector('.hub-main');

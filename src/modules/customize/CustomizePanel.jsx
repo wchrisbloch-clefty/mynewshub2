@@ -5,9 +5,12 @@
 // avoid a circular import; VOICE_PLATFORMS is imported from the voices model. Styles are
 // the global .cp-* rules. Lazy-loaded + idle/hover-prefetched by App (fallback null — a
 // prefetched overlay, same convention as the other lazy modals).
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { ChevronDown, X as XIcon, CheckSquare, Square } from 'lucide-react';
 import { VOICE_PLATFORMS } from '../voices/model';
+import { SourcePicker, CategoryPicker } from '../briefing/Controls.jsx'; // R103: one copy of the two pickers
+import { HubEditor } from '../hub/HubEditor.jsx';
+import { R102_EDITOR } from '../hub/flags.js';
 import './CustomizePanel.css'; // DIET: the .cp-/.cz- rules moved out of App.jsx GLOBAL_CSS load here (lazy chunk)
 import { SOCIAL_META } from '../page-footer/index.jsx'; // R83
 import { rankOf } from '../ranking'; // AG1.3: source rank for the Test-all report
@@ -56,7 +59,11 @@ function OwnerAccessSection() {
 const CAT_LABELS = { general: 'News', sports: 'Sports', business: 'Business', finance: 'Markets', bloom: 'Energy', tech: 'AI & Tech', popculture: 'Pop Culture', comedy: 'Comedy' };
 const PLAT_LABELS = { twitter: '𝕏', linkedin: 'in', instagram: 'IG', youtube: '▶' };
 
-export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, teams, health, arts, weatherCities, hiddenIndices, briefingExclude, briefingSources, initialTab, initialCat, onClose, onSave,
+// R102: "Edit my hub" shares this chunk (it reuses the pickers and the styles). hub:<tab> opens it instead of the panel.
+export function CustomizePanel(p) {
+  return /^hub:/.test(p.initialTab || '') ? <HubEditor ctx={p.hubCtx} initialTab={p.initialTab.slice(4)} page={p.initialCat} onClose={p.onClose}/> : <Panel {...p}/>;
+}
+function Panel({hubCtx, feeds, kw, alerts, urgent, social, watchlist, teams, health, arts, weatherCities, hiddenIndices, briefingExclude, briefingSources, initialTab, initialCat, onClose, onSave,
   voices, onAddVoice, removeVoiceById, reorderVoice, onResolveVoice, onTestVoices, voicesTest, searchKeyPresent,
   seedQueue, onAcceptSeed, onSkipSeed, onFindVoices, onImportAether, onSetVoices, aeAdded = 0, showAlt = true, onToggleAlt, fetchRSS,
   CATS, INDICES, DEFAULT_WEATHER_CITIES, DEFAULT_SOCIAL, BRIEFING_PRIORITY_SOURCES,
@@ -190,11 +197,15 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
     return <div className={`cp-test-result ${isLoad?'cp-test-load':isOk?'cp-test-ok':'cp-test-fail'}`}>{msg}</div>;
   };
 
+  const draft = {feeds:lf,kw:lk,alerts:la,urgent:lu,social:ls,watchlist:lw,teams:lt,weatherCities:lwx,hiddenIndices:lhi,briefingExclude:lbe,briefingSources:lbs}, was = useRef(''); if (!was.current) was.current = JSON.stringify(draft);
+  const toHub = () => { if (JSON.stringify(draft) !== was.current) onSave(draft); hubCtx.edit('topics'); }; // an unsaved change here is saved first, never lost
+
   return (
     <div className="cp-overlay" onClick={onClose}>
       <div className="cp-panel" onClick={e=>e.stopPropagation()}>
         <div className="cp-head"><span className="cp-title">Customize</span><button className="cp-x" onClick={onClose}><XIcon size={13} aria-hidden="true"/></button></div>
         <div className="cp-body">
+          {R102_EDITOR && <button type="button" className="cp-btn-sec cp-hub" onClick={toHub}>Edit my hub: topics, teams, leagues, bottom bar</button>}
           <div className="cp-sec-tabs">
             {['interests','keywords','alerts','sources','social','voices','watchlist','teams','local','datastrip','briefing','owner'].map(t=>(
               <button key={t} className={`cp-sec-tab ${secTab===t?'active':''}`} onClick={()=>setSecTab(t)}>
@@ -559,7 +570,7 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
                   <div className="cp-int-grouphead">{g}</div>
                   <div className="cp-areas">
                     {CURATED.filter(c=>c.group===g).map(c=>{
-                      const have = interests.some(i=>i.id===interestId(c.type,c.label));
+                      const have = interests.some(i=>i.id===interestId(c.type,c.label)||(c.type==='entity'&&i.id===interestId('topic',c.label))); // R102: a followed company is stored as a topic
                       return (
                         <button key={c.label} type="button" className={`cp-area-chip ${have?'on':''}`} disabled={have}
                           onClick={()=>onAddInterest&&onAddInterest(c.type,c.label)}>
@@ -707,40 +718,9 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
             <div className="cp-sec">
               <div className="cp-lbl">Briefing anchor sources</div>
               <div className="cp-desc">Pick the specific sources that anchor your Morning Briefing. Leave all unchecked to use the defaults ({BRIEFING_PRIORITY_SOURCES.join(', ')}).</div>
-              <div className="cp-briefing-src-grid">
-                {[...new Set(Object.values(lf).flat().map(f=>f.name))].sort((a,b)=>a.localeCompare(b)).map(name=>{
-                  const on = lbs.includes(name);
-                  return (
-                    <label key={name} className={`cp-briefing-src${on?' on':''}`}>
-                      <input type="checkbox" style={{accentColor:'var(--accent)'}} checked={on}
-                        onChange={()=>setLbs(prev=>on?prev.filter(s=>s!==name):[...prev,name])}/>
-                      <span>{name}</span>
-                    </label>
-                  );
-                })}
-              </div>
-              <div style={{marginTop:'8px',fontSize:'var(--fs-label)',color:'var(--text3)'}}>
-                {lbs.length ? `${lbs.length} source${lbs.length===1?'':'s'} selected` : `Using defaults: ${BRIEFING_PRIORITY_SOURCES.join(', ')}`}
-              </div>
+              <SourcePicker names={Object.values(lf).flat().map(f=>f.name)} value={lbs} onChange={setLbs} defaults={BRIEFING_PRIORITY_SOURCES}/>
               <div className="cp-lbl" style={{marginTop:'14px'}}>Categories included in briefing</div>
-              <div style={{display:'flex',flexWrap:'wrap',gap:'8px',marginTop:'8px'}}>
-                {Object.entries(CAT_LABELS).map(([cat,label])=>{
-                  const excluded = lbe.includes(cat);
-                  return (
-                    <label key={cat} style={{display:'flex',alignItems:'center',gap:'6px',cursor:'pointer',
-                      background:excluded?'var(--surface2)':'var(--surface)',
-                      border:`1px solid ${excluded?'var(--border)':'var(--accent)'}`,
-                      borderRadius:'20px',padding:'5px 12px',fontSize:'var(--fs-meta)',fontWeight:600,
-                      color:excluded?'var(--text3)':'var(--text)',transition:'all 0.15s'}}>
-                      <input type="checkbox" style={{accentColor:'var(--accent)'}}
-                        checked={!excluded}
-                        onChange={()=>setLbe(prev=>excluded?prev.filter(c=>c!==cat):[...prev,cat])}
-                      />
-                      {label}
-                    </label>
-                  );
-                })}
-              </div>
+              <CategoryPicker cats={Object.entries(CAT_LABELS)} on={Object.keys(CAT_LABELS).filter(c=>!lbe.includes(c))} onToggle={(cat,on)=>setLbe(prev=>on?[...prev,cat]:prev.filter(c=>c!==cat))}/>
               <div style={{marginTop:'12px',fontSize:'var(--fs-label)',color:'var(--text3)'}}>
                 Currently excluded: {lbe.length===0?'none':lbe.map(c=>CAT_LABELS[c]||c).join(', ')}
               </div>
@@ -749,7 +729,7 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
 
           {secTab==='owner' && <OwnerAccessSection/>}
 
-          <button className="cp-save" onClick={()=>onSave({feeds:lf,kw:lk,alerts:la,urgent:lu,social:ls,watchlist:lw,teams:lt,weatherCities:lwx,hiddenIndices:lhi,briefingExclude:lbe,briefingSources:lbs})}>Save & Refresh</button>
+          <button className="cp-save" onClick={()=>onSave(draft)}>Save & Refresh</button>
         </div>
       </div>
     </div>

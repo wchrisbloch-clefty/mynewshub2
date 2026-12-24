@@ -10,3 +10,5 @@
 .foryou-title { font-family: var(--font-serif); font-size: var(--fs-body); font-weight: 600; line-height: 1.22; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .foryou-meta { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .foryou-because { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); }
+/* R102: the empty state keeps its room while its code loads, so nothing under it moves */
+.foryou-none { min-height: 236px; }

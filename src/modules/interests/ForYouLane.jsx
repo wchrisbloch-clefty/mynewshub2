@@ -1,10 +1,17 @@
 // AJ3 → AV.2 A3: the "For Me" rail module (renamed from "For You"; LAZY). Rows come precomputed from
 // selectForMe (forMe.js) so their keys are registered with the composer and never repeat in Latest.
 // <=5 text rows, each with a muted "because you follow X" line. Empty → renders nothing.
+import { lazy, Suspense } from 'react';
 import './ForYouLane.css';
+const ForMeEmpty = lazy(() => import('../hub/YourTopics.jsx').then(m => ({ default: m.ForMeEmpty }))); // R102: no match → three topics to add
 
-export function ForYouLane({ rows = [], onRead, formatDate }) {
-  if (!rows.length) return null;
+export function ForYouLane({ rows = [], ctx, onRead, formatDate }) {
+  if (!rows.length) return !ctx ? null : (
+    <section className="foryou rail-mod foryou-none" data-rail-mod="forMe" data-no-swipe aria-label="For Me">
+      <div className="foryou-head"><h2 className="foryou-label">For Me</h2></div>
+      <Suspense fallback={null}><ForMeEmpty ctx={ctx}/></Suspense>
+    </section>
+  );
   return (
     <section className="foryou rail-mod" data-rail-mod="forMe" data-no-swipe aria-label="For Me">
       <div className="foryou-head"><h2 className="foryou-label">For Me</h2></div>

@@ -62,6 +62,9 @@ import { publishImages } from './modules/perf/imageBatch.js';
 import { commitGate, busy, noteSlice, sampleFrameGaps, phase, drain, yieldToBrowser, afterTap, runSliced } from './modules/perf/sliced.js';
 import { qualifyBreakingGen, isPromoItem, isJunkTitle, hasStrongTerm, isHardNewsTitle } from './modules/breaking';
 import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
+import { R104_MAILBOX, R102_EDITOR, R105_TOPICS } from './modules/hub/flags.js';
+import { TopicSlot } from './modules/hub/TopicSlot.jsx';
+const SearchSources = lazy(() => import('./modules/hub/SearchSources.jsx').then(m => ({ default: m.SearchSources })));
 import { ChipRow } from './modules/chip-row/ChipRow'; // T2: one shared sub-topic chip row
 import { reconcileHeld, refreshHeld } from './modules/stable-list/heldList';
 import { partitionSatire } from './modules/satire';
@@ -169,6 +172,7 @@ const ArticleReader = lazy(() => import('./modules/reader/ArticleReader').then(m
 const PodcastsPage = lazy(() => import('./modules/podcasts/PodcastsPage').then(m => ({ default: m.PodcastsPage })));
 const SourcesPage = lazy(() => import('./modules/sources/SourcesPage').then(m => ({ default: m.SourcesPage })));
 const CustomizePanel = lazy(() => import('./modules/customize/CustomizePanel').then(m => ({ default: m.CustomizePanel })));
+const MailboxPage = lazy(() => import('./modules/mailbox/MailboxPage').then(m => ({ default: m.MailboxPage }))); // R104
 const BriefingPage = lazy(() => import('./modules/briefing/BriefingPage').then(m => ({ default: m.BriefingPage })));
 const SportsPage = lazy(() => import('./modules/sports/SportsPage').then(m => ({ default: m.SportsPage })));
 const StateOfPlayPage = lazy(() => import('./modules/state-of-play-page/StateOfPlayPage').then(m => ({ default: m.StateOfPlayPage })));
@@ -1513,29 +1517,6 @@ function* trendingTopicsGen(arts, limit = 10) { // R76: sliced at startup (it ra
 
 // retrieval (retrieveFeedContext / buildFeedContextBlock) now lives in ./modules/retrieval
 
-// Source recommendations based on search query
-function suggestSourcesForQuery(query) {
-  const q = query.toLowerCase();
-  const out = [];
-  if (/ercot|grid|texas energy|permian/.test(q)) {
-    out.push({ name: 'EnergyWire', url: 'https://www.eenews.net/sections/energywire/feed/', cat: 'business' });
-    out.push({ name: 'ERCOT Insider', url: 'https://www.ercotinsider.com/feed', cat: 'business' });
-  }
-  if (/data center|hyperscale|ai infra/.test(q)) {
-    out.push({ name: 'Data Center Frontier', url: 'https://www.datacenterfrontier.com/feed/', cat: 'business' });
-  }
-  if (/midstream|pipeline/.test(q)) {
-    out.push({ name: 'Pipeline & Gas Journal', url: 'https://pgjonline.com/rss', cat: 'business' });
-  }
-  if (/macro|fed|rates|treasuries/.test(q)) {
-    out.push({ name: 'WSJ Real Time Econ', url: 'https://feeds.a.dj.com/rss/RSSEconomy.xml', cat: 'finance' });
-  }
-  if (/recruiting|nil|transfer portal/.test(q)) {
-    out.push({ name: 'On3 NIL', url: 'https://www.on3.com/nil/feed/', cat: 'sports' });
-  }
-  return out;
-}
-
 // v26: Dynamic "Why It Matters" — built from user's keyword config + teams.
 // Returns relevance lines specific to the article. Returns [] when not relevant.
 function whyItMatters(article, userKw, userTeams) {
@@ -1785,6 +1766,8 @@ function ScoreTile({ g }) {
   );
 }
 
+// R102: a league CB hid is out of the scores strips; a followed team's game always stays.
+const leagueShown = favs => { const h = (R102_EDITOR && ld('hub', {}).hideL) || []; return g => !h.includes(g._league) || !!favoriteInList(g, favs || []); };
 function ActiveScoresBar({ onGoToSports, favTeams }) {
   // I1: scores come from the store, not props — this subscribes ActiveScoresBar alone, so
   // a score tick on Home re-renders only this bar, never App or the feed.
@@ -1799,7 +1782,7 @@ function ActiveScoresBar({ onGoToSports, favTeams }) {
     const now = Date.now();
     const within24h = g => { const t = new Date(g && g.date).getTime(); return Number.isFinite(t) ? Math.abs(now - t) <= 24 * 3600e3 : true; };
     Object.entries(scores || {}).forEach(([key, gs]) =>
-      (gs || []).filter(g => isGameActive(g) && within24h(g)).forEach(g => all.push({ ...g, _league: key })));
+      (gs || []).filter(g => isGameActive(g) && within24h(g)).forEach(g => leagueShown(favTeams)({ ...g, _league: key }) && all.push({ ...g, _league: key })));
     if (!all.length) return [];
     // U2: FOLLOWED TEAMS FIRST — a followed team's game always leads the Home scores bar, even over a
     // live game the user doesn't follow (matches the Sports-page strip). Within each group: live →
@@ -2273,6 +2256,7 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
 // customize) so the bottom tab bar can stay focused on the 3 primary
 // destinations a mobile user actually uses for quick check-ins.
 // R76: the sheet owns its open state — opening More on a phone used to re-render the whole page underneath it.
+const MenuSheet = lazy(() => import('./modules/hub/MenuSheet.jsx').then(m => ({ default: m.MenuSheet })));
 function MenuSheetHost({ openRef, ...props }) {
   // The sheet is built once, just after startup, and kept parked (laid out, invisible): building it on every tap was most of
   // what a tap on More cost on a phone. While it is closed the same element is reused, so new stories never re-render it.
@@ -2280,89 +2264,23 @@ function MenuSheetHost({ openRef, ...props }) {
   useEffect(() => { const t = setTimeout(() => startTransition(() => setReady(true)), 600); return () => clearTimeout(t); }, []);
   if (!open && !ready) return null;
   if (!open && parked.current) return parked.current;
-  const el = <MenuSheet {...props} open={open} onClose={() => { setReady(true); setOpen(false); }}/>; parked.current = open ? null : el;
+  const el = <Suspense fallback={null}><MenuSheet {...props} {...{ IconGear, prefetchPage, markInteraction }} open={open} onClose={() => { setReady(true); setOpen(false); }}/></Suspense>; parked.current = open ? null : el;
   return el;
 }
-function MenuSheet({ open, tab, onTabChange, onClose, onCustomize, onRefresh, dark, setDark, search, onSearch, trendingTopics, savedCount = 0 }) {
-  // M2: Sources and Saved left the bottom bar; they stay reachable here (<=2 taps).
-  const items = [
-    { key:'briefing',   emoji:'', label:'The Briefing' },
-    { key:'podcasts',   emoji:'', label:'Podcasts' },
-    { key:'sources',    emoji:'', label:'Sources' },
-    { key:'saved',      emoji:'', label:savedCount>0?`Saved (${savedCount})`:'Saved' },
-  ];
-  return (
-    <div className={open ? 'menu-sheet-overlay' : 'menu-sheet-parked'} inert={open ? undefined : ''} aria-hidden={open ? undefined : true} onClick={onClose}>
-      <div className="menu-sheet" onClick={e=>e.stopPropagation()}>
-        <div className="menu-sheet-grab"/>
-        <div className="ms-search-wrap">
-          <input
-            className="ms-search-input"
-            placeholder="Search news…"
-            value={search}
-            onChange={e=>{ onSearch(e.target.value); if(e.target.value) onClose(); }}
-            onKeyDown={e=>{ if(e.key==='Enter'&&search) onClose(); }}
-            autoFocus={false}
-          />
-        </div>
-        {trendingTopics && trendingTopics.length > 0 && (
-          <div className="ms-trending">
-            {trendingTopics.slice(0,6).map((t,i)=>(
-              <button type="button" key={i} className="ms-trending-chip" onClick={()=>{ onSearch(t); onClose(); }}>{t}</button>
-            ))}
-          </div>
-        )}
-        <div className="menu-sheet-head">More sections</div>
-        {/* T3: entry into the full single-column State of Play view (no new bottom-bar tab). */}
-        <button className={`menu-sheet-item ${tab==='stateofplay'?'active':''}`}
-          onClick={() => { onTabChange('stateofplay'); onClose(); }}>
-          <span className="menu-sheet-item-emoji">◆</span>
-          <span className="menu-sheet-item-label">State of Play</span>
-          <span className="menu-sheet-item-chevron">›</span>
-        </button>
-        {items.map(it => (
-          <button key={it.key}
-            className={`menu-sheet-item ${tab===it.key?'active':''}`}
-            onPointerDown={() => prefetchPage(it.key)}
-            onClick={() => { markInteraction('more.pick'); onTabChange(it.key); onClose(); }}>
-            <span className="menu-sheet-item-emoji">{it.emoji}</span>
-            <span className="menu-sheet-item-label">{it.label}</span>
-            <span className="menu-sheet-item-chevron">›</span>
-          </button>
-        ))}
-        <div className="menu-sheet-divider"/>
-        <div className="menu-sheet-head">Actions</div>
-        <button className="menu-sheet-item" onClick={() => { onRefresh(); onClose(); }}>
-          <span className="menu-sheet-item-emoji">↺</span>
-          <span className="menu-sheet-item-label">Refresh all feeds</span>
-        </button>
-        <button className="menu-sheet-item" onClick={() => setDark(d=>!d)}>
-          <span className="menu-sheet-item-emoji">{dark
-            ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></svg>
-            : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>}</span>
-          <span className="menu-sheet-item-label">{dark?'Light mode':'Dark mode'}</span>
-        </button>
-        <button className="menu-sheet-item" onClick={() => { onCustomize(); onClose(); }}>
-          <span className="menu-sheet-item-emoji"><IconGear/></span>
-          <span className="menu-sheet-item-label">Customize</span>
-          <span className="menu-sheet-item-chevron">›</span>
-        </button>
-      </div>
-    </div>
-  );
-}
-
 // M2: fixed bottom tab bar, 5 thumb-reachable slots:
 //   Home | Sports | Briefing | Search | More
 // lucide line icons (one icon set), labels >=11px, each tab >=48px tall, a single accent
 // active state, safe-area inset preserved. Feed/Saved/Sources left the bar — Saved and
 // Sources stay reachable in More (same behavior). Tapping Home while already on Home
 // scrolls to top; Sports goes to the Sports page; Search opens the existing search UI.
-function BottomTabBar({ tab, onTabChange, onMenuOpen, onSearchOpen, onHomeReTap }) {
+// R102: the three in the middle are CB's (hub.bar = [[page, label, icon path] ×3]); nothing saved = today's Sports, Briefing, Search.
+const BAR = [['sports', 'Sports', Trophy], ['briefing', 'Briefing', FileText], ['search', 'Search', SearchIcon]];
+const myBar = b => (R102_EDITOR && Array.isArray(b) && b.length === 3 && b.every(Array.isArray) ? b : BAR);
+function BottomTabBar({ tab, bar, onRefresh, onTabChange, onMenuOpen, onSearchOpen, onHomeReTap }) {
   const Tab = ({ active, onClick, Icon, label }) => (
     <button className={`bottom-tab ${active ? 'active' : ''}`} onClick={onClick}
       aria-label={label} aria-current={active ? 'page' : undefined}>
-      <Icon className="bottom-tab-icon" size={22} strokeWidth={2} aria-hidden="true"/>
+      {typeof Icon === 'string' ? <svg className="bottom-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={Icon}/></svg> : <Icon className="bottom-tab-icon" size={22} strokeWidth={2} aria-hidden="true"/>}
       <span className="bottom-tab-label">{label}</span>
     </button>
   );
@@ -2371,9 +2289,8 @@ function BottomTabBar({ tab, onTabChange, onMenuOpen, onSearchOpen, onHomeReTap 
       <div className="bottom-tabs-inner">
         <Tab active={tab === 'general'} Icon={HomeIcon} label="Home"
           onClick={() => { if (tab === 'general') onHomeReTap(); else onTabChange('general'); }}/>
-        <Tab active={tab === 'sports'} Icon={Trophy} label="Sports" onClick={() => onTabChange('sports')}/>
-        <Tab active={tab === 'briefing'} Icon={FileText} label="Briefing" onClick={() => onTabChange('briefing')}/>
-        <Tab active={false} Icon={SearchIcon} label="Search" onClick={onSearchOpen}/>
+        {myBar(bar).map(([k, label, Icon]) => <Tab key={k} active={tab === k || (k === 'business' && tab === 'finance')} Icon={Icon} label={label}
+          onClick={() => (k === 'search' ? onSearchOpen() : k === 'refresh' ? onRefresh() : onTabChange(k))}/>)}
         <Tab active={false} Icon={MenuIcon} label="More" onClick={onMenuOpen}/>
       </div>
     </nav>
@@ -2437,7 +2354,7 @@ function SportsScoreStrip({ sportTab = 'all', teams }) {
     // Keep each game's league key so the shared tile can show a consistent badge.
     const all = Object.entries(scores || {})
       .flatMap(([key, gs]) => (gs || []).map(g => ({ ...g, _league: key })))
-      .filter(isGameActive);
+      .filter(isGameActive).filter(leagueShown(teams));
     if (!all.length) return [];
     const isFav  = g => !!favoriteInList(g, teams);
     // Chronological: live first, upcoming by start time, finals by recency; favs float up within each group
@@ -2801,7 +2718,7 @@ function Wordmark({ height = 24 }) {
 const TAB_LABELS_M = {general:'News',business:'Business & Markets',bloom:'Energy',finance:'Markets',tech:'AI & Tech',health:'Health',popculture:'Pop Culture',podcasts:'Podcasts',sources:'Sources',saved:'Saved',briefing:'Briefing',trending:'Trending',radar:'Radar',voices:'Voices'};
 const TAB_CLASS_M  = {general:'t-general',sports:'t-sports',business:'t-business',finance:'t-finance',bloom:'t-bloom',tech:'t-tech',popculture:'t-popculture',podcasts:'t-podcasts'};
 function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatOpen,
-                 onCustomize, onRefresh, breakingItems, onTickerClick,
+                 onCustomize, onHub, onRefresh, breakingItems, onTickerClick,
                  isMobile, onOpenFullSearch, mobileSearchOpen, onMobileSearchToggle, weatherCities, hiddenIndices,
                  onAnalyze, searchHistory, trendingTopics, onAccount, signedIn,
                  favTeams, onGoToSports}) {
@@ -3209,6 +3126,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
               <button role="menuitem" className="more-sheet-item" onClick={()=>{ setMoreSheetOpen(false); if(onAskChat) onAskChat(); }}>
                 Ask NewsHub
               </button>
+              {onHub && <button role="menuitem" className="more-sheet-item" onClick={() => { setMoreSheetOpen(false); onHub(); }}>Edit my hub</button>}
             </div>
           </div>
         )}
@@ -3584,7 +3502,7 @@ const poolSize = arts => Object.values(arts || {}).reduce((n, l) => n + (l ? l.l
 function FeedPage({ cat, ctx }) {
   // J3: hoisted to module scope (stable identity) so App re-renders re-render this
   // page instead of remounting it. App-internal values arrive via one ctx object.
-  const { showAlt = true, activeKw, activeSrc, applyPending, arts, breakingItems, briefingExclude, feedHealth, feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed, isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTeams, myTopics, navigate, onRead, onSave, openCustomize, pendingNew, recommended, refreshAll, refreshVoiceSignals, search, setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social, sorted, sortedGen, sourceRecs, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic, unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas, voiceFlagFn, voiceTiles, localAreas, interests = [], onMuteInterest, signedIn } = ctx;
+  const { showAlt = true, hubCtx, activeKw, activeSrc, applyPending, arts, breakingItems, briefingExclude, feedHealth, feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed, isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTeams, myTopics, navigate, onRead, onSave, openCustomize, pendingNew, recommended, refreshAll, refreshVoiceSignals, search, setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social, sorted, sortedGen, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic, unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas, voiceFlagFn, voiceTiles, localAreas, interests = [], onMuteInterest, signedIn } = ctx;
     dbgRender('FeedPage'); // J1: render counter
     useEffect(() => dbgMount('FeedPage'), []); // J1: remount counter
     const cc=CATS[cat];
@@ -4178,14 +4096,16 @@ function FeedPage({ cat, ctx }) {
     const houstonKeys = keep('houstonKeys', () => new Set(houstonItems.map(storyKey)), [houstonItems]);
     // AV.2 A3: For Me (renamed from For You) — a RAIL module now, registered with the composer ahead of
     // Also Moving and Latest so a followed-topic story shows once. <=5 rows, fresh within 72 h.
+    // R105: a source CB put on a topic brings its stories to Home's For Me, tagged with that topic (never a Mailbox Money one)
+    const srcTopics = useMemo(() => { const m = {}, src = isHome && R105_TOPICS && hubCtx.src; for (const t of src ? [...myTopics, ...followedTeams.map(x => x.name)] : []) for (const f of src[t.toLowerCase()] || []) if (!f.mailbox) m[sourceLabel(f.name)] = t; return Object.keys(m).length ? a => m[a.source] : null; }, [isHome, hubCtx.src, myTopics, followedTeams]);
     const forMeRows = keep('forMeRows', () => {
       // R6: the report says why For Me is hidden (it hides when empty by design, AV.2 A3).
       const diag = {};
-      const rows = (activeKw || activeSrc || search) ? [] : selectForMe(pageItems, { interests, excludeKeys: trendExcludeKeys, storyKey, diag });
+      const rows = (activeKw || activeSrc || search) ? [] : selectForMe(srcTopics ? [...pageItems, ...Object.values(arts).flat().filter(srcTopics)] : pageItems, { interests, excludeKeys: trendExcludeKeys, storyKey, diag, extraMatch: srcTopics });
       if (activeKw || activeSrc || search) Object.assign(diag, { rows: 0, hiddenReason: 'filter-active' });
       dlog('set', 'forMe', { page: cat, ...diag });
       return rows;
-    }, [pageItems, interests, trendExcludeKeys, activeKw, activeSrc, search]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [pageItems, interests, trendExcludeKeys, activeKw, activeSrc, search, srcTopics]); // eslint-disable-line react-hooks/exhaustive-deps
     const forMeKeys = keep('forMeKeys', () => new Set(forMeRows.flatMap(r => storyKeysOf(r.item, storyKey))), [forMeRows]);
     // The main feed excludes everything already placed above it (by title key, so
     // the same story from a different source can't slip back in).
@@ -4351,7 +4271,8 @@ function FeedPage({ cat, ctx }) {
     const loadMoreNode = latestAll.length > feedLimit
       ? <button className="feed-load-more" onClick={() => setFeedLimit(n => n + 20)}>Load more</button>
       : null;
-    const forMeNode = forMeShown.length ? <Suspense fallback={null}><ForYouLane rows={forMeShown} onRead={onRead} formatDate={fmtDate}/></Suspense> : null;
+    const topicSlot = R105_TOPICS && cat !== 'comedy' && !activeKw && !activeSrc && !search ? <TopicSlot key="yt" ctx={hubCtx} page={cat}/> : null;
+    const forMeNode = forMeShown.length || (R102_EDITOR && homeMain && !pageLoading) ? <Suspense fallback={null}><ForYouLane ctx={hubCtx} rows={forMeShown} onRead={onRead} formatDate={fmtDate}/></Suspense> : null;
     // C4: Energy-only "Prices" tiles, placed between Top Headlines and For Me (lazy chunk, no new fetch)
     const pricesNode = cat === 'bloom' && !activeKw && !activeSrc && !search ? <Suspense fallback={null}><EnergyPrices/></Suspense> : null;
     const alsoMovingNode = alsoMovingShown.length ? <Suspense fallback={null}><AlsoMoving rows={alsoMovingShown} onRead={onRead} formatDate={fmtDate}/></Suspense> : null;
@@ -4408,6 +4329,7 @@ function FeedPage({ cat, ctx }) {
               </span>
             ))}
             <div className="follow-add-wrap">
+              {R102_EDITOR && <button className="following-add-btn" onClick={() => hubCtx.edit('topics')} aria-label="Edit my hub">Edit</button>}
               <button className="following-add-btn" onClick={()=>setShowFollowAdd(v=>!v)} aria-expanded={showFollowAdd}>+ Add</button>
               {showFollowAdd && (
                 <Suspense fallback={null}><FollowAdd TEAM_CHIPS={TEAM_CHIPS} TeamBadge={TeamBadge}
@@ -4423,6 +4345,8 @@ function FeedPage({ cat, ctx }) {
       </div>
     ) : null;
 
+    const bizChips = { items: [{ key: 'all', label: 'All' }, { key: 'business', label: 'Business' }, { key: 'markets', label: 'Markets' }, R104_MAILBOX && { key: 'mailbox', label: 'Mailbox Money' }], active: bizFilter, onSelect: k => (k === 'markets' ? navigate('finance') : navigate('business', k === 'all' ? null : k)) };
+    if (R104_MAILBOX && bizFilter === 'mailbox') return <div className="page"><ChipRow {...bizChips} ariaLabel="Business sub-topics" variant="tabs"/><Suspense fallback={null}><MailboxPage onRead={onRead}/></Suspense></div>;
     return (
       <div className="page">
         {/* AV.2 A5 (D8): Home's scores strip is the first row under the nav — same place as Sports. */}
@@ -4493,7 +4417,7 @@ function FeedPage({ cat, ctx }) {
           // R65: on phone, Houston Local sits directly under Top Stories / Top Headlines (it used to be the
           // last thing on Home, after Load more, so on a phone it was never reached). iPad/desktop unchanged.
           const houston = <HoustonRow items={houstonItems} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate} phoneTop={phoneW}/>;
-          const tail = <>{latestBlock}{loadMoreNode}{phoneW ? null : houston}</>;
+          const tail = <>{topicSlot}{latestBlock}{loadMoreNode}{phoneW ? null : houston}</>;
           const loadingFeed = pageLoading && !pageFeed.length;
           const emptyFeed = !loadingFeed && pageFeed.length === 0;
           const feedCore = loadingFeed
@@ -4520,7 +4444,7 @@ function FeedPage({ cat, ctx }) {
             on every category page. Markets routes to the full Markets page (FinancePage). ── */}
         {!homeMain && !activeKw && !activeSrc && !search && (() => {
           let cfg = null;
-          if (isMergedBiz) cfg = { items: [{ key: 'all', label: 'All' }, { key: 'business', label: 'Business' }, { key: 'markets', label: 'Markets' }], active: bizFilter, onSelect: (k) => { if (k === 'markets') navigate('finance'); else if (k === 'business') navigate('business', 'business'); else navigate('business'); } };
+          if (isMergedBiz) cfg = bizChips;
           else if (cat === 'bloom') cfg = { items: EN_SUBTABS, active: enSubTab, onSelect: (k) => { setEnSubTab(k); window.scrollTo({ top: 0, behavior: 'instant' }); }, showIcons: SHOW_CHIP_ICONS };
           else if (cat === 'tech') cfg = { items: TECH_SUBTABS, active: tcSubTab, onSelect: (k) => { setTcSubTab(k); window.scrollTo({ top: 0, behavior: 'instant' }); }, showIcons: SHOW_CHIP_ICONS };
           else if (cat === 'popculture') cfg = { items: PC_SUBTABS, active: pcSubTab, onSelect: (k) => { setPcSubTab(k); window.scrollTo({ top: 0, behavior: 'instant' }); }, showIcons: SHOW_CHIP_ICONS };
@@ -4670,6 +4594,7 @@ function FeedPage({ cat, ctx }) {
                     if (inLatest && grp) _lastGrp = grp;
                     return (
                     <Fragment key={a.link||i}>
+                      {i===topNowN && topicSlot}
                       {showSplit && i===0 && <span className="eyebrow feed-rank-eyebrow">Top now</span>}
                       {cut && showOlder && i===topNowN+cut[0].length && <CaughtUp label={newSince.label || sinceLabel()} n={cut[1].length} open/>}
                       {/* AV.2 A3: Also Moving moved to the rail; after the Top now bucket the time groups
@@ -4680,6 +4605,7 @@ function FeedPage({ cat, ctx }) {
                     </Fragment>
                     );
                   }); })()}
+                  {topNowShownN >= (cut && !showOlder ? topNowShownN + cut[0].length : latestList.length) && topicSlot}
                   {cut && !showOlder && <CaughtUp label={newSince.label || sinceLabel()} n={cut[1].length + latestAll.length - latestList.length} onOpen={()=>setShowOlder(true)}/>}
                   {!activeKw && !activeSrc && !search && (!cut || showOlder) && loadMoreNode}
                  </div>
@@ -4745,29 +4671,8 @@ function FeedPage({ cat, ctx }) {
               </div>
             )}
 
-            {/* v26: Source recommendations when searching */}
-            {search && sourceRecs.length > 0 && (
-              <div className="source-recs">
-                <div className="rail-label" style={{margin:'20px 0 10px'}}>Add a source for "{search}"</div>
-                <div className="source-rec-list">
-                  {sourceRecs.map((s,i) => (
-                    <button key={i} className="source-rec-btn" onClick={()=>{
-                      setFeeds(prev => {
-                        const next = JSON.parse(JSON.stringify(prev));
-                        if (!next[s.cat]) next[s.cat] = [];
-                        if (!next[s.cat].some(f => f.url === s.url)) {
-                          next[s.cat].push({name: s.name, url: s.url, on: true});
-                        }
-                        sv('feeds', next);
-                        return next;
-                      });
-                    }}>
-                      + Add {s.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            {/* v26, R105: sources to add when searching: only ones in the catalog, each tested before it is saved. */}
+            {R105_TOPICS && search && <Suspense fallback={null}><SearchSources q={search} ctx={hubCtx}/></Suspense>}
 
             {/* v38: More from this source — web results when source filter is active */}
             {activeSrc && (srcWebResults.length > 0 || srcWebLoading) && (
@@ -4893,7 +4798,6 @@ export default function App() {
   const [showAnalyze, setShowAnalyze] = useState(false);
   const [webResults, setWebResults] = useState([]);
   const [webLoading, setWebLoading] = useState(false);
-  const [sourceRecs, setSourceRecs] = useState([]);
   const [kw, setKw]             = useState(()=>ld('kw',DEFAULT_KW));
   const [alerts, setAlerts]     = useState(()=>ld('alerts',['Texans','Astros','Kentucky','Clemson','ERCOT','Bloom Energy','fuel cell','hurricane','earthquake','breaking']));
   const [feeds, setFeeds]       = useState(()=>{
@@ -4981,6 +4885,8 @@ export default function App() {
   // unfollowed. They persist AND sync, and are subtracted from any pulled cloud
   // profile, so an old cloud copy that still holds a removed default can never
   // resurrect it on sign-in. Re-following a team clears its tombstone.
+  // R102-R105: every new setting lives in this one synced object: briefing types, bottom bar, hidden suggestions, topic sources
+  const [hub, setHubState] = useState(() => ld('hub', {})), setHub = useCallback(p => setHubState(h => { const n = { ...h, ...(typeof p === 'function' ? p(h) : p) }; sv('hub', n); return n; }), []);
   const [removedTeams, setRemovedTeams] = useState(()=>ld('removedTeams', []));
   const tombstone = useMemo(() => new Set(removedTeams || []), [removedTeams]);
   // ONE source of truth for "followed teams" (the pill ribbon + Home Following row):
@@ -4997,8 +4903,9 @@ export default function App() {
     };
     (teams || []).forEach(t => push(t.team || t.name, t.league, t));
     (myTeams || []).forEach(t => push(t.name, t.league));
+    const o = hub.teamOrder; if (o) { const at = t => (o.indexOf(`${t.slug}|${t.league}`) + 1 || 999); out.sort((a, b) => at(a) - at(b)); } // R102
     return out;
-  }, [teams, myTeams, tombstone]);
+  }, [teams, myTeams, tombstone, hub.teamOrder]);
   const isTeamFollowed = (name, lg) => { const lk = leagueKey(lg), s = teamSlug(name || ''); return followedTeams.some(t => t.slug === s && t.league === lk); };
   // Follow adds to the explicit myTeams store and clears any tombstone; unfollow removes
   // from BOTH stores and ADDS a tombstone so it cannot re-appear (local seed or cloud).
@@ -5133,10 +5040,12 @@ export default function App() {
     }));
     // E6 X lane — click-to-load ONLY (x-pulse costs money). Fetched only when requested.
     if (opts.includeX) {
+      const X = await import('./modules/links/xstate.js'); // R106: one device count for every X reader
       await Promise.all(relevant.filter(v => v.handles.x).map(async v => {
         try {
-          const r = await fetchWithTimeout(`/api/signals?kind=xpulse&topic=${encodeURIComponent(v.name)}`, 9000);
-          if (r.ok) { const d = await r.json(); const arr = Array.isArray(d) ? d : (d.posts || d.items || []); arr.slice(0, 2).forEach(p => tiles.push({ platform: 'x', who: v.name, url: p.url || p.link, title: p.text || p.title || '', ageHours: p.ageHours ?? 12, tier: 'inferred', source_class: 'social' })); }
+          if (!X.xTap()) return failures.push({ source: 'x', reason: X.X_CAP_MSG });
+          const r = await fetchWithTimeout(`/api/signals?kind=xpulse&topic=${encodeURIComponent(v.name)}`, 5e4);
+          if (r.ok) { const d = await r.json(); if (d.error) failures.push({ source: `${v.name} · x`, reason: d.error }); (d.takes || []).slice(0, 2).forEach(p => tiles.push({ platform: 'x', who: v.name, url: p.url || p.link, title: p.text || p.title || '', ageHours: p.ageHours ?? 12, tier: 'inferred', source_class: 'social' })); }
           else failures.push({ source: `${v.name} · x`, reason: `HTTP ${r.status}` });
         } catch { failures.push({ source: `${v.name} · x`, reason: 'unreachable' }); }
       }));
@@ -5765,9 +5674,8 @@ export default function App() {
   // v36: Global search — always fetch web results alongside internal articles
   useEffect(() => {
     if (!search || search.length < 3) {
-      setWebResults([]); setSourceRecs([]); return;
+      setWebResults([]); return;
     }
-    setSourceRecs(suggestSourcesForQuery(search));
     setWebLoading(true);
     fetchWebSearch(search).then(r => { setWebResults(r); setWebLoading(false); });
     // Track search history (last 10 unique queries)
@@ -5824,7 +5732,8 @@ export default function App() {
     weatherCities, hiddenIndices, briefingExclude, briefingSources,
     myTeams, myTopics, removedTeams,
     voices, voiceTombstones, // E1
-  }), [kw, teams, feeds, alerts, urgent, social, watchlist,
+    hub, interestMeta, // R102: Love / Follow / Mute sync too
+  }), [hub, interestMeta, kw, teams, feeds, alerts, urgent, social, watchlist,
        weatherCities, hiddenIndices, briefingExclude, briefingSources, myTeams, myTopics, removedTeams,
        voices, voiceTombstones]);
 
@@ -5852,6 +5761,9 @@ export default function App() {
     put('briefingSources', cfg.briefingSources, setBriefingSources);
     put('myTeams', cfg.myTeams ? dropTomb(normalizeMyTeams(cfg.myTeams), t => t.name) : cfg.myTeams, setMyTeams);
     put('myTopics', cfg.myTopics, setMyTopics);
+    if (cfg.hub) setHub(cfg.hub); // the parts this device has and the account has not are kept
+    // this device's own choices join the account once; from then on the account's copy is the one
+    if (cfg.interestMeta) { put('interestMeta', ld('metaSynced', 0) ? cfg.interestMeta : { ...interestMeta, ...cfg.interestMeta }, setInterestMeta); sv('metaSynced', 1); }
     // E1: voices — same union-merge + tombstone contract as teams, via the model.
     const mergedVoiceTombs = Array.from(new Set([...(voiceTombstones || []), ...(Array.isArray(cfg.voiceTombstones) ? cfg.voiceTombstones : [])]));
     put('voiceTombstones', mergedVoiceTombs, setVoiceTombstones);
@@ -5859,7 +5771,7 @@ export default function App() {
       const mergedVoices = mergeVoices(voices, Array.isArray(cfg.voices) ? cfg.voices : [], mergedVoiceTombs);
       put('voices', mergedVoices, setVoices);
     }
-  }, [removedTeams, voices, voiceTombstones]);
+  }, [removedTeams, voices, voiceTombstones, interestMeta, setHub]);
 
   const pullCloudProfile = useCallback(async (uid) => {
     if (!uid) return;
@@ -6106,6 +6018,13 @@ export default function App() {
   const NEWS_CATS = ['general','sports','business','bloom','tech','popculture','comedy','health'];
   const [homeTrendingTopics, setChips] = useState(NO_ROWS); // R88: from Trending's rows and the names in the news (lazy)
   useEffect(() => { let off = 0; const id = setTimeout(() => import('./modules/search-chips/index.js').then(m => { off = off || m.feedChips(arts, setChips); }).catch(() => {}), 1200); return () => { clearTimeout(id); off ? off() : (off = 1); }; }, [arts]);
+
+  // R102 / R105: what the lazy editor, the "Your topics" block and "Sources for this" work with. `get` is always the newest state.
+  const hubRef = useRef(null); hubRef.current = { myTopics, teams, myTeams, removedTeams, feeds, hub, loadCat };
+  const hubCtx = { arts, opened: readLinks, saved, trending: homeTrendingTopics, followedTeams, isTeamFollowed, teamKey: teamKeyOf, TEAM_CHIPS, TeamBadge, DEFAULT_TEAMS, allFeeds: DEFAULT_FEEDS, src: hub.src, ...(R102_EDITOR && { hideL: hub.hideL, leagues: hub.leagues }),
+    get: () => hubRef.current, reload: c => setTimeout(() => hubRef.current.loadCat(c), 60), edit: (t, page = 'general') => openCustomize('hub:' + t, page),
+    write: o => { hubRef.current = { ...hubRef.current, ...o }; for (const k in o) { ({ myTopics: setMyTopics, teams: setTeams, myTeams: setMyTeams, removedTeams: setRemovedTeams, feeds: setFeeds, hub: setHubState })[k](o[k]); sv(k, o[k]); } } };
+  const openHub = R102_EDITOR && (() => hubCtx.edit('topics'));
 
   // ─── FEED PAGE ─────────────────────────────────────────────────────────
   // ─── SPORTS PAGE (v23) — Yahoo Sports rebuild ──────────────────────────
@@ -6438,7 +6357,7 @@ export default function App() {
       <div className={`hub${dark?' dark':''}${ipadSections?' ipad-sections':''}`}>
         <TopBar tab={tab} setTab={handleTabChange} search={search} setSearch={setSearch}
           dark={dark} setDark={setDark}
-          onCustomize={()=>openCustomize('keywords','general')} onRefresh={smartRefresh}
+          onCustomize={()=>openCustomize('keywords','general')} onHub={openHub} onRefresh={smartRefresh}
           breakingItems={breakingItems} onTickerClick={handleTickerClick}
           isMobile={isMobile}
           onOpenFullSearch={() => setSearchV2(true)}
@@ -6487,7 +6406,7 @@ export default function App() {
                     openCustomize={openCustomize} onRead={onRead} fetchAISummary={fetchAISummary} fmtDate={fmtDate}
                     CoverImg={CoverImg} ld={ld} sv={sv} ExplainContent={ExplainContent}
                     CATS={CATS} DEFAULT_FEEDS={DEFAULT_FEEDS} BRIEFING_EXCLUDE_CATS={BRIEFING_EXCLUDE_CATS}
-                    PREVIEW_LABEL={PREVIEW_LABEL} LastUpdated={LastUpdated}/>
+                    PREVIEW_LABEL={PREVIEW_LABEL} LastUpdated={LastUpdated} hub={hub} setHub={setHub} feeds={feeds}/>
                 </Suspense>
               )}
               {tab==='sports'&&<Suspense fallback={<SportsSkeleton/>}><SportsPage ctx={{
@@ -6497,7 +6416,7 @@ export default function App() {
                 setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch,
                 navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed,
                 followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll,
-                openCustomize, getRelated, voicesStripFor,
+                openCustomize, getRelated, voicesStripFor, hubCtx, TopicSlot,
                 CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar,
                 SourceFooter, SourcesDisagree, SportsScoreStrip, usePhoneWidth, TEAM_CHIPS, TeamBadge, TrendingPills,
                 storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch,
@@ -6527,11 +6446,12 @@ export default function App() {
                 isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTeams, myTopics, navigate, onRead,
                 onSave, openCustomize, pendingNew, recommended, refreshAll, refreshVoiceSignals, search,
                 setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social,
-                sorted, sortedGen, sourceRecs, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic,
+                sorted, sortedGen, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic,
                 unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas,
                 voiceFlagFn, voiceTiles: (voiceSignals[tab] || {}).tiles || [], localAreas, interests,
                 onMuteInterest: muteTopic,
                 signedIn: !!userId, // AO5: owner flag for the SmartBrief empty state
+                hubCtx,
               }}/></Suspense>}
               {tab==='finance'&&<FinancePage/>}
               {tab==='trending'&&(
@@ -6544,7 +6464,7 @@ export default function App() {
                 </Suspense>
                 </div>
               )}
-              {tab==='voices'&&<Suspense fallback={<TrendRadarSkeleton/>}><VoicesPage voices={voices} artsByCat={arts} seeds={seedQueue} isTracked={isTopicFollowed} onTrack={toggleTopic} onResolve={resolveVoiceFlow} onImport={rows => rows.forEach(r => addOrUpdateVoice({ ...makeVoice(r), confirmedBy: 'import-box' }))} onRemove={removeVoiceById} onRadar={()=>setTab('radar')}/></Suspense>}
+              {tab==='voices'&&<Suspense fallback={<TrendRadarSkeleton/>}><VoicesPage voices={voices} artsByCat={arts} seeds={seedQueue} isTracked={isTopicFollowed} onTrack={toggleTopic} onResolve={resolveVoiceFlow} onImport={rows => rows.forEach(r => addOrUpdateVoice({ ...makeVoice(r), confirmedBy: 'import-box' }))} onRemove={removeVoiceById} onRadar={()=>setTab('radar')} interests={interests} onSave={onSave} isSaved={isSavedFn}/></Suspense>}
               {tab==='radar'&&(
                 <Suspense fallback={<TrendRadarSkeleton/>}>
                   <RadarPage articles={Object.values(arts).flat()} interests={interests} voices={voices}
@@ -6606,6 +6526,7 @@ export default function App() {
             onSearch={setSearch}
             savedCount={saved.length}
             trendingTopics={homeTrendingTopics.slice(0, 8)}
+            onHub={openHub} searchOffBar={!myBar(hub.bar).some(b => b[0] === 'search')} onSearchOpen={() => setMobileSearchOpen(true)}
           />
 
         {/* R47: ONE root-level Listen player — survives tab changes; lazy until the first Listen tap. */}
@@ -6614,12 +6535,13 @@ export default function App() {
         <BottomTabBar
           tab={tab}
           onTabChange={handleTabChange}
+          bar={hub.bar} onRefresh={smartRefresh}
           onMenuOpen={() => openMenuRef.current()}
           onSearchOpen={() => setMobileSearchOpen(true)}
           onHomeReTap={() => { const rm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; window.scrollTo({ top: 0, behavior: rm ? 'auto' : 'smooth' }); }}
         />
 
-        {showPanel&&<Suspense fallback={null}><CustomizePanel feeds={feeds} kw={kw} alerts={alerts} urgent={urgent}
+        {showPanel&&<Suspense fallback={null}><CustomizePanel hubCtx={hubCtx} feeds={feeds} kw={kw} alerts={alerts} urgent={urgent}
           aeAdded={Number(ld('feedsAEAdded',0))||0} showAlt={showAlt} onToggleAlt={toggleShowAlt} fetchRSS={fetchRSS}
           social={social} watchlist={watchlist} teams={teams} health={health} arts={arts}
           weatherCities={weatherCities} hiddenIndices={hiddenIndices}

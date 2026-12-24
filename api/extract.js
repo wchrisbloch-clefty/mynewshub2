@@ -22,6 +22,7 @@ const CHAIN_DEADLINE_MS = 26000;
 import { resolveArticleText, makeRing, MIN_OK, MAX_CHARS } from '../lib/article-text.js';
 import { makePersistentBudget } from '../lib/fc-budget.js';
 import { isSafeHttpUrl, safeFetch } from '../lib/url-guard.js';
+import { neverFetch } from '../lib/link-kind.js';
 import { supabaseDebugStatus } from '../lib/supabase-env.js';
 import { webSearchDebug } from '../lib/search-web.js';
 import { fetchTextGuarded } from '../lib/guarded-fetch.js'; // AQ4: head fetch for og:image (SSRF guard + byte cap)
@@ -80,6 +81,7 @@ const youtubeId = (url) => {
 
 // Real fetcher handed to the resolver. NEVER throws: a thrown fetch becomes status 0 so the
 // chain classifies it as timeout/upstream-error rather than crashing.
+const _refused = new Set(); // R106: links that lead somewhere we never open (LinkedIn, Instagram, an internal address): not handed to Firecrawl either
 async function doFetch(url, { timeout = 8000 } = {}) {
   try {
     // ADD-8 review: SSRF-safe — http/https only, no internal/metadata hosts, each redirect re-checked,
@@ -92,6 +94,7 @@ async function doFetch(url, { timeout = 8000 } = {}) {
     return { status: r.status, text, finalUrl: r.url || url, contentType, timedOut: false };
   } catch (err) {
     const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+    if (err?.code === 'blocked-url') { if (_refused.size > 500) _refused.clear(); _refused.add(url); }
     return { status: 0, text: '', finalUrl: url, contentType: '', timedOut };
   }
 }
@@ -104,7 +107,7 @@ async function doFetch(url, { timeout = 8000 } = {}) {
 async function fcScrape(url, deadline) {
   const key = process.env.FIRECRAWL_API_KEY;
   if (!key) return { ok: false, status: 0, errCode: 'no-key', markdown: '', mdLen: 0, bytes: 0, ms: 0 };
-  if (!isSafeHttpUrl(url)) return { ok: false, status: 0, errCode: 'blocked-url', markdown: '', mdLen: 0, bytes: 0, ms: 0 }; // ADD-8 review: never hand an internal URL to Firecrawl
+  if (!isSafeHttpUrl(url) || neverFetch(url) || _refused.has(url)) return { ok: false, status: 0, errCode: 'blocked-url', markdown: '', mdLen: 0, bytes: 0, ms: 0 }; // ADD-8 review: never hand an internal URL to Firecrawl
   const budget = deadline ? Math.max(2000, Math.min(20000, deadline - Date.now())) : 20000;
   const t0 = Date.now();
   let r;
@@ -169,7 +172,7 @@ export default async function handler(req, res) {
   // ADD-8 review: refuse an unsafe target up front (non-http(s), >2000 chars, localhost/private/
   // link-local/metadata host). A YouTube id still parses from the raw URL below, so reject only when
   // it is neither a safe http(s) URL nor a recognizable YouTube link.
-  if (!isSafeHttpUrl(url) && !youtubeId(url)) return res.status(200).json({ error: 'blocked-url', reason: 'upstream-error', kind: req.query.kind || 'article' });
+  if (neverFetch(url) || (!isSafeHttpUrl(url) && !youtubeId(url))) return res.status(200).json({ error: 'blocked-url', reason: 'upstream-error', kind: req.query.kind || 'article' });
 
   // AQ4: og:image enrichment mode. ?og=1 → { image } (HTTPS, resolved) or ''.
   if (/^(1|true|yes)$/i.test((req.query.og || '').toString())) {

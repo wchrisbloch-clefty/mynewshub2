@@ -21,7 +21,7 @@ ok(/status: 'skipped', skipped: \{ reason: plan\.reason \}, attempts: \[\], last
 const BASE = (process.env.BASE || 'http://localhost:8137') + '/?debug=1';
 const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1366, height: 900 } }); await installRealFixtures(ctx);
 await ctx.route('**/api/summarize**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ summary: 'Oil prices climbed as OPEC+ weighed deeper output cuts.\n- The Fed held rates steady.', provider: 'anthropic', model: 'claude-model', totalMs: 1050, attempts: ATT }) }));
-await ctx.addInitScript(() => { try { localStorage.setItem('v26_briefingAutoAt', String(Date.now())); } catch {} }); // auto already tried 0 min ago → the open is SKIPPED
+await ctx.addInitScript(() => { try { localStorage.setItem('v26_hub', '{\"briefing\":{\"pin\":\"morning\"}}'); localStorage.setItem('v26_briefingAutoAt', String(Date.now())); } catch {} }); // auto already tried 0 min ago → the open is SKIPPED
 const p = await ctx.newPage(); await p.goto(BASE, { waitUntil: 'domcontentloaded' });
 await p.waitForFunction(() => typeof window.__nav === 'function', { timeout: 12000 }).catch(() => {});
 await p.evaluate(() => window.__nav('briefing')); await p.waitForTimeout(2500);
