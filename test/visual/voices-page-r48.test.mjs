@@ -37,10 +37,10 @@ const rep = p => p.evaluate(() => window.__dbg.voicesReport);
   ok(p.reqs.filter(u => /kind=voice-youtube/.test(u)).length === 1, 'Home: ONE YouTube request for all voices, after the feeds');
   ok(!/VoicesPage|voices-page/.test(await (await p.request.get(BASE)).text()) && p.reqs.findIndex(u => /kind=voice-youtube/.test(u)) > p.reqs.findIndex(u => /api\/feed/.test(u)), 'the Voices page is not in the initial bundle, and its data comes after the news feeds');
   await p.waitForFunction(() => ((window.__dbg.trendingRendered || {}).rows || []).some(r => r.via === 'voices'), { timeout: 8000 }).catch(() => {});
-  // R90 cut the cap from 10 to 8: on this busy pool the voices topic ranks below 8 news topics, so it is logged as
-  // over-cap. On a quieter day (below) it has a row and its chip.
+  // R100: Home always keeps one of its 8 rows for Voices — on this busy pool the topic two voices earned ranks below 8
+  // news topics, so it takes row 5 instead of being logged as over-cap.
   const read = q => q.evaluate(() => ({ t: window.__dbg.trendingRendered.rows.filter(r => r.via), chip: [...document.querySelectorAll('.tv2-voices')].map(e => e.closest('.tv2-row').textContent.replace(/\s+/g, ' ')), n: window.__dbg.trendingRendered.rows.length, over: (window.__dbg.trendingRejected || []).filter(r => /over-cap/.test(r.reason) && /zephyrline/i.test(r.term)).length }));
-  const home = await read(p); ok(home.n === 8 && !home.t.length && home.over === 1, `Home Trending, busy: ${home.n} rows (cap 8), the voices topic is logged over-cap (${home.over})`);
+  const home = await read(p); ok(home.n === 8 && home.t.length === 1 && /zephyrline/i.test(home.t[0].term) && !home.over, `Home Trending, busy: ${home.n} rows (cap 8), one of them the voices topic`);
   { const q = await open(390, 844, { quiet: true }); await q.waitForFunction(() => ((window.__dbg.trendingRendered || {}).rows || []).some(r => r.via === 'voices'), { timeout: 20000 }).catch(() => {}); const h = await read(q);
     ok(h.t.some(r => /zephyrline/i.test(r.term) && r.voices.length === 2) && h.chip.length === h.t.length && h.n <= 8, `Home Trending, quiet: "${h.chip.join(' | ')}" · ${h.n} rows (cap 8)`); await q.context().close(); }
   await p.click('.chip-more'); await p.click('.more-sheet-item:has-text("Voices")'); await p.waitForSelector('.voices-page [data-post]');

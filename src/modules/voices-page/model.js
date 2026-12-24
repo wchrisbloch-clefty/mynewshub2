@@ -103,3 +103,9 @@ export function qualifyTrending(posts, { now = Date.now(), windowH = 6, max = 4 
   // one row per event: a phrase and the word inside it are the same topic
   return rows.filter((r, i) => !rows.some((q, j) => j !== i && q.key !== r.key && ` ${q.key} `.includes(` ${r.key} `))).sort((a, b) => b.outlets - a.outlets || b.voices.length - a.voices.length).slice(0, max);
 }
+// R100: the post that stands for Voices in Trending when no topic was earned: the first of "Top now" that is under 24 h.
+export function topPost(posts, { now = Date.now(), muted = new Set() } = {}) {
+  const p = layoutPosts(posts || [], { now, topN: 99 }).top.find(x => { const h = (now - new Date(x.pubDate)) / H; return h >= -1 && h <= 24 && !muted.has(x.title); }); if (!p) return null;
+  const h = Math.max(0, Math.round((now - new Date(p.pubDate)) / H));
+  return { term: p.title, via: 'voices', voices: [p.voice], alt: p.alt, cat: p.cat, outlets: 0, signals: ['voices'], post: true, link: p.link, pubDate: p.pubDate, why: `${p.voice} · ${h < 1 ? 'just now' : `${h}h`}` };
+}

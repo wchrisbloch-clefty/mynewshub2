@@ -43,7 +43,7 @@
 .tv2-page .tv2-lane { margin-bottom: var(--s5); }
 
 /* AN2: "Set your interests" CTA shown when In-your-world is empty and the reader follows <3 things. */
-.tv2-setint { font-family: inherit; font-size: var(--fs-meta); font-weight: 700; color: var(--accent); background: none; border: 1px solid var(--border); border-radius: var(--radius-full); padding: 4px 12px; min-height: 32px; cursor: pointer; }
+.tv2-setint { font-family: inherit; font-size: var(--fs-meta); font-weight: 700; color: var(--accent); background: none; border: 1px solid var(--border); border-radius: var(--radius-full); padding: 4px 12px; min-height: 44px; cursor: pointer; }
 .tv2-setint:hover { border-color: var(--accent); }
 
 /* U3 / AP9(b): ≥44px tap targets on touch (Follow star, Not-interested, region toggle). The row's

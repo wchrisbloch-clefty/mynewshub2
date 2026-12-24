@@ -33,6 +33,8 @@ export function logImageReject(src, reason, w, h) {
   } catch { /* */ }
 }
 
+const isPhone = () => innerWidth < 768; // App's phone width
+
 export function SourceImage({ src, alt = '', variant = 'row', className = '', source = '', cat = '', onFail = null }) {
   const usable = hasUsableImage(src);
   useEffect(() => { if (src && !usable) logImageReject(src, rejectReasonOf(src)); }, [src, usable]);
@@ -49,8 +51,10 @@ export function SourceImage({ src, alt = '', variant = 'row', className = '', so
     let reason = null;
     if (!w) reason = 'blank-or-404';
     else if (w < 400) reason = 'too-small';
-    else if (variant === 'lead' && h > 0 && w / h >= 0.9 && w / h <= 1.1 && w < 800) reason = 'square-small'; // R18 (c): headshot-shaped
-    else if (h > 0 && (w / h < 1.2 || w / h > 2.4)) reason = 'bad-aspect';
+    // R101: a large square photo (≥800 px) fills the slot, cropped around its upper middle; phones keep the old rule.
+    else if (w / h >= 0.9 && w / h < 1.2 && w >= 800 && !isPhone()) im.style.objectPosition = '50% 30%';
+    else if (variant === 'lead' && w / h >= 0.9 && w / h <= 1.1 && w < 800) reason = 'square-small'; // R18 (c): headshot-shaped
+    else if (w / h < 1.2 || w / h > 2.4) reason = 'bad-aspect';
     if (reason) { setFailed(true); logImageReject(src, reason, w, h); }
   };
   if (failed) {

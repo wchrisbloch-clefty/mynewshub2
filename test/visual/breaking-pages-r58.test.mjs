@@ -16,7 +16,7 @@ cases.forEach((c, i) => {
   const shown = Number(/^(\d+)/.exec(b._breakingWhy)[1]); const detail = countOutlets({ ...b, _members: b._clusterMembers }); const raw = b._breakingOutlets;
   ok(shown === detail && detail === raw, `${c.t.slice(0, 26)}: shown ${shown} = detail ${detail} = raw ${raw}`);
 });
-const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
+const app = ['App.jsx', 'modules/debug/app-log.js'].map(f => readFileSync(new URL('../../src/' + f, import.meta.url), 'utf8')).join('\n'); // R101: the report's writers moved to app-log.js
 ok(/const q = yield\* qualifyBreakingGen\(rest, \{ now: Date\.now\(\), rejected: _rej \}\);\s*unifyBreakingCounts\(q\);/.test(app), 'unified where Breaking is qualified (app root → every page, Briefing and Sports included)');
 ok(/breakingRaw = q\.map\(b => \(\{[^}]*outlets: Number\.isFinite\(b\._breakingOutlets\)/.test(app), 'breakingRaw.outlets reads the same authority');
 console.log(`\nBREAKING-PAGES-R58 — ${fail} failure(s)`); console.log(fail ? 'FAIL' : 'ALL PASS'); process.exit(fail ? 1 : 0);
