@@ -4097,7 +4097,7 @@ function FeedPage({ cat, ctx }) {
     // AV.2 A3: For Me (renamed from For You) — a RAIL module now, registered with the composer ahead of
     // Also Moving and Latest so a followed-topic story shows once. <=5 rows, fresh within 72 h.
     // R105: a source CB put on a topic brings its stories to Home's For Me, tagged with that topic (never a Mailbox Money one)
-    const srcTopics = useMemo(() => { const m = {}, src = isHome && R105_TOPICS && hubCtx.src; for (const t of src ? myTopics : []) for (const f of src[t.toLowerCase()] || []) if (!f.mailbox) m[sourceLabel(f.name)] = t; return Object.keys(m).length ? a => m[a.source] : null; }, [isHome, hubCtx.src, myTopics]);
+    const srcTopics = useMemo(() => { const m = {}, src = isHome && R105_TOPICS && hubCtx.src; for (const t of src ? [...myTopics, ...followedTeams.map(x => x.name)] : []) for (const f of src[t.toLowerCase()] || []) if (!f.mailbox) m[sourceLabel(f.name)] = t; return Object.keys(m).length ? a => m[a.source] : null; }, [isHome, hubCtx.src, myTopics, followedTeams]);
     const forMeRows = keep('forMeRows', () => {
       // R6: the report says why For Me is hidden (it hides when empty by design, AV.2 A3).
       const diag = {};

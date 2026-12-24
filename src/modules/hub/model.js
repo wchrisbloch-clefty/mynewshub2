@@ -24,7 +24,7 @@ export const notInterested = (s, label) => ({ hub: { ...s.hub, no: [...new Set([
 
 // ── Teams ── (a removal always leaves its marker, so an older synced copy cannot bring the team back)
 export function addTeam(s, t, keyOf) { const k = keyOf(t.name, t.league), order = s.hub.teamOrder; return { removedTeams: s.removedTeams.filter(x => x !== k), ...(s.teams.some(x => keyOf(x.team || x.name, x.league) === k) || s.myTeams.some(x => keyOf(x.name, x.league) === k) ? {} : { myTeams: [...s.myTeams, { name: t.name, league: t.league, slug: k.split('|')[0] }] }), hub: { ...s.hub, no: (s.hub.no || []).filter(x => x !== norm(t.name)), ...(order ? { teamOrder: [...order.filter(x => x !== k), k] } : {}) } }; }
-export function removeTeam(s, t, keyOf) { const k = keyOf(t.name, t.league); return { removedTeams: [...new Set([...s.removedTeams, k])], myTeams: s.myTeams.filter(x => keyOf(x.name, x.league) !== k), teams: s.teams.filter(x => keyOf(x.team || x.name, x.league) !== k) }; }
+export function removeTeam(s, t, keyOf) { const k = keyOf(t.name, t.league); let st = s; for (const x of sourcesOf(s, t.name)) st = { ...st, ...detach(st, t.name, x.url) }; return { ...(st !== s ? { hub: st.hub, feeds: st.feeds } : {}), removedTeams: [...new Set([...s.removedTeams, k])], myTeams: s.myTeams.filter(x => keyOf(x.name, x.league) !== k), teams: s.teams.filter(x => keyOf(x.team || x.name, x.league) !== k) }; }
 export const orderTeams = (s, shown, i, d, keyOf) => ({ hub: { ...s.hub, teamOrder: move(shown.map(t => keyOf(t.name, t.league)), i, d) } });
 
 // ── Leagues ──
