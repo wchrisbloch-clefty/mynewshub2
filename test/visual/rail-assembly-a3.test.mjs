@@ -54,9 +54,10 @@ async function visit(route, w, h) {
       { id: 'trending', el: pos(doc, '.tv2') }, { id: 'connections', el: pos(doc, '.conn-section') },
     ]);
     const norm = t => (t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').slice(0, 7).join(' ');
-    const titles = [...doc.querySelectorAll('.th-title, .toh-lead-title, .toh-compact-title, .toh-text-title, .toh-title, .snap-title, .foryou-title, .almv-title, .conn-title, .tv2-row-term')].filter(vis).map(e => norm(e.textContent)).filter(Boolean);
+    const titles = [...doc.querySelectorAll('.th-title, .toh-lead-title, .toh-compact-title, .toh-text-title, .toh-title, .snap-title, .foryou-title, .almv-title, .conn-title')].filter(vis).map(e => norm(e.textContent)).filter(Boolean);
+    const labels = [...doc.querySelectorAll('.tv2-row-term')].filter(vis).map(e => norm(e.textContent)); // R110: a Trending label is its topic's own headline: it may match a story row, never another label
     const seen = {}; titles.forEach(t => { seen[t] = (seen[t] || 0) + 1; });
-    const dupes = Object.entries(seen).filter(([, c]) => c > 1).map(([t, c]) => `${t} ×${c}`);
+    const dupes = [...Object.entries(seen).filter(([, c]) => c > 1).map(([t, c]) => `${t} ×${c}`), ...labels.filter((t, i) => labels.indexOf(t) !== i)];
     const fm = [...doc.querySelectorAll('.foryou-row')].filter(vis);
     return {
       mainWideBad: inMainProper('.th-mod, .foryou, .almv, .tv2, .brk-strip, .dev-rail'),
