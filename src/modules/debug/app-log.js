@@ -116,10 +116,10 @@ export function satire(all, rest, held) {
   for (const s of held) console.log(`[satire]   "${s.title}" — source: ${s.source || 'unknown'} (${s.link || ''})`);
 }
 let wired = false;
-export function interaction(label, t0) { // H3: tap → painted, and every long task after the first tap
+export function interaction(label, t0, t1) { // H3: tap → painted, and every long task after the first tap
   if (!wired && typeof PerformanceObserver !== 'undefined') {
     wired = true;
     try { new PerformanceObserver(l => { const a = window.__dbg.longtasks = window.__dbg.longtasks || []; for (const e of l.getEntries()) a.push(Math.round(e.duration)); }).observe({ entryTypes: ['longtask'] }); } catch { /* */ }
   }
-  requestAnimationFrame(() => requestAnimationFrame(() => { (window.__dbg.interaction = window.__dbg.interaction || {})[label] = Math.round(performance.now() - t0); }));
+  (window.__dbg.interaction = window.__dbg.interaction || {})[label] = Math.round(t1 - t0);
 }

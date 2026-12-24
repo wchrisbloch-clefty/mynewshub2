@@ -200,7 +200,7 @@ export function recordMoreTrace(entry) {
 // Zero cost when ?debug is off (guarded by DEBUG). Results land in window.__dbg.interaction and
 // window.__dbg.longtasks for the Copy report. `DEBUG` is defined in ./modules/debug.
 const dlog = (fn, ...a) => { if (DEBUG) import('./modules/debug/app-log.js').then(m => m[fn](...a)).catch(() => {}); };
-const markInteraction = label => dlog('interaction', label, performance.now());
+const markInteraction = label => { if (DEBUG) { const t = performance.now(), f = requestAnimationFrame; f(() => f(() => dlog('interaction', label, t, performance.now()))); } }; // the end is read here: the log file loads later
 const prefetchCustomize = () => import('./modules/customize/CustomizePanel');
 // AG2: "Right now across outlets" glance — lazy (not first paint).
 // W5: AcrossOutlets retired — Connections (the locked cross-category component) is the single surface.
