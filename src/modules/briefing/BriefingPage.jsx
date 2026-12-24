@@ -11,11 +11,13 @@ import { ShareControl, buildBriefingExcerpt } from '../share';
 import { SourceImage } from '../source-image';
 import { briefingSections } from './fiveThings.js'; // R11
 import { sameStory } from '../clustering/index.js';
-import { MorningBriefingInline } from './MorningBriefingInline.jsx';
+import { MorningBriefingInline } from './MorningBriefingInline.jsx'; // the page as it was before R103 (R103_BRIEFINGS = false)
+import { TypedBriefing } from './TypedBriefing.jsx';
+import { R103_BRIEFINGS } from '../hub/flags.js';
 
 export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourceList, loadCat, handleTabChange,
   openCustomize, onRead, fetchAISummary, fmtDate, CoverImg, ld, sv,
-  ExplainContent, CATS, DEFAULT_FEEDS, BRIEFING_EXCLUDE_CATS, PREVIEW_LABEL, LastUpdated }) {
+  ExplainContent, CATS, DEFAULT_FEEDS, BRIEFING_EXCLUDE_CATS, PREVIEW_LABEL, LastUpdated, hub, setHub, feeds }) {
   const BriefingArticleItem = ({ a }) => {
     const [showSum,setShowSum]     = useState(false);
     const [sum,setSum]             = useState('');
@@ -109,7 +111,10 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
 
     // R47: Briefing digest = the five things, in order.
     const t1Ref = useRef(tier1.items); t1Ref.current = tier1.items;
-    useEffect(() => registerSpeakable('page:briefing', 'The Briefing', 'page', () => ({ title: 'The Briefing', max: 5,
+    const [view, setView] = useState(null), viewRef = useRef(null); viewRef.current = view; // R103: Listen and Share read the type on screen
+    const shown = view && (view.items.length || view.body), tail = !R103_BRIEFINGS || !view || view.type === 'morning';
+    useEffect(() => registerSpeakable('page:briefing', 'The Briefing', 'page', () => (viewRef.current && (viewRef.current.items.length || viewRef.current.body) ? { title: viewRef.current.title, max: 13,
+      items: [...(viewRef.current.body ? [{ id: 'body', kind: 'story', text: viewRef.current.body.replace(/\*\*/g, '') }] : []), ...viewRef.current.items.map((a, i) => ({ id: a.link || String(i), kind: 'story', text: `${a.title}.${a.source ? ` ${a.source}.` : ''}${a.label ? ` ${a.label}.` : ''}` }))] } : { title: 'The Briefing', max: 5,
       items: (t1Ref.current || []).slice(0, 5).map((a, i) => ({ id: a.link || String(i), kind: 'story', text: `${a.title}.${a.source ? ` ${a.source}.` : ''}` })) })), []);
     return (
       <div className="page">
@@ -120,10 +125,10 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
               <div style={{display:'flex',alignItems:'center',gap:'8px'}}>
                 <ListenButton target="page:briefing"/>
                 {/* G2: share a plain-text briefing excerpt (same ShareControl, text override). */}
-                <ShareControl label="Share briefing" title="MyNewsHub — The Briefing"
+                <ShareControl label="Share briefing" title={shown ? `MyNewsHub — ${view.title}` : 'MyNewsHub — The Briefing'}
                   url="https://mynewshub2.vercel.app"
-                  text={buildBriefingExcerpt([...tier1.items, ...Object.values(tier2).flat()], {
-                    date: new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}),
+                  text={(shown && view.body ? view.body.replace(/\*\*/g, '') + '\n\n' : '') + buildBriefingExcerpt(shown && view.items.length ? view.items : [...tier1.items, ...Object.values(tier2).flat()], {
+                    date: (shown ? view.title + ', ' : '') + new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}),
                     site: 'https://mynewshub2.vercel.app' })}/>
                 {/* D6: manual refresh — reloads the feeds the briefing is built from. */}
                 <LastUpdated what="Headlines" timestamp={lastUpdated.general} onRefresh={() => Object.keys(DEFAULT_FEEDS).forEach(c=>loadCat(c))}/>{/* R21 (c): the header times the HEADLINES, the card times the briefing */}
@@ -137,8 +142,10 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
           </header>
 
           {/* The synthesized briefing itself (paragraph + bullets) */}
-          <MorningBriefingInline arts={arts} excludeCats={briefingExclude} CATS={CATS} BRIEFING_EXCLUDE_CATS={BRIEFING_EXCLUDE_CATS} briefingSourceList={briefingSourceList} fetchAISummary={fetchAISummary} ld={ld} sv={sv}/>
+          {R103_BRIEFINGS ? <TypedBriefing arts={arts} excludeCats={briefingExclude || BRIEFING_EXCLUDE_CATS} CATS={CATS} briefingSourceList={briefingSourceList} allSources={feeds} fetchAISummary={fetchAISummary} loadCat={loadCat} onRead={onRead} ld={ld} sv={sv} hub={hub} setHub={setHub} onView={setView}/>
+            : <MorningBriefingInline arts={arts} excludeCats={briefingExclude} CATS={CATS} BRIEFING_EXCLUDE_CATS={BRIEFING_EXCLUDE_CATS} briefingSourceList={briefingSourceList} fetchAISummary={fetchAISummary} ld={ld} sv={sv}/>}
 
+          {tail && <>
           {/* Tier 1 — Priority briefings */}
           <section className="briefing-sources">
             <div className="briefing-sources-head">
@@ -175,6 +182,7 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
               </section>
             );
           })}
+          </>}
 
           <div style={{textAlign:'center',padding:'32px 0 16px',fontSize:'var(--fs-label)',color:'var(--text3)'}}>
             Customize the briefing input by adding sources to General feeds.

@@ -5239,6 +5239,8 @@ export default function App() {
   const setInterestFlag = (id, patch) => setInterestMeta(prev => { const next = setMeta(prev, id, patch); sv('interestMeta', next); return next; });
   const [briefingExclude, setBriefingExclude] = useState(()=>ld('briefingExclude',['comedy']));
   const [briefingSources, setBriefingSources] = useState(()=>ld('briefingSources',[]));
+  // R102-R105: every new setting lives in this one synced object: briefing types, bottom bar, hidden suggestions, topic sources
+  const [hub, setHubState] = useState(() => ld('hub', {})), setHub = useCallback(p => setHubState(h => { const n = { ...h, ...(typeof p === 'function' ? p(h) : p) }; sv('hub', n); return n; }), []);
   const [marketData, setMarketData] = useState({});
   const [marketLoading, setMarketLoading] = useState(false);
   const [social, setSocial]     = useState(()=>ld('social',DEFAULT_SOCIAL));
@@ -5830,7 +5832,8 @@ export default function App() {
     weatherCities, hiddenIndices, briefingExclude, briefingSources,
     myTeams, myTopics, removedTeams,
     voices, voiceTombstones, // E1
-  }), [kw, teams, feeds, alerts, urgent, social, watchlist,
+    hub, interestMeta, // R102: Love / Follow / Mute sync too
+  }), [hub, interestMeta, kw, teams, feeds, alerts, urgent, social, watchlist,
        weatherCities, hiddenIndices, briefingExclude, briefingSources, myTeams, myTopics, removedTeams,
        voices, voiceTombstones]);
 
@@ -5858,6 +5861,9 @@ export default function App() {
     put('briefingSources', cfg.briefingSources, setBriefingSources);
     put('myTeams', cfg.myTeams ? dropTomb(normalizeMyTeams(cfg.myTeams), t => t.name) : cfg.myTeams, setMyTeams);
     put('myTopics', cfg.myTopics, setMyTopics);
+    if (cfg.hub) setHub(cfg.hub); // the parts this device has and the account has not are kept
+    // this device's own choices join the account once; from then on the account's copy is the one
+    if (cfg.interestMeta) { put('interestMeta', ld('metaSynced', 0) ? cfg.interestMeta : { ...interestMeta, ...cfg.interestMeta }, setInterestMeta); sv('metaSynced', 1); }
     // E1: voices — same union-merge + tombstone contract as teams, via the model.
     const mergedVoiceTombs = Array.from(new Set([...(voiceTombstones || []), ...(Array.isArray(cfg.voiceTombstones) ? cfg.voiceTombstones : [])]));
     put('voiceTombstones', mergedVoiceTombs, setVoiceTombstones);
@@ -5865,7 +5871,7 @@ export default function App() {
       const mergedVoices = mergeVoices(voices, Array.isArray(cfg.voices) ? cfg.voices : [], mergedVoiceTombs);
       put('voices', mergedVoices, setVoices);
     }
-  }, [removedTeams, voices, voiceTombstones]);
+  }, [removedTeams, voices, voiceTombstones, interestMeta, setHub]);
 
   const pullCloudProfile = useCallback(async (uid) => {
     if (!uid) return;
@@ -6493,7 +6499,7 @@ export default function App() {
                     openCustomize={openCustomize} onRead={onRead} fetchAISummary={fetchAISummary} fmtDate={fmtDate}
                     CoverImg={CoverImg} ld={ld} sv={sv} ExplainContent={ExplainContent}
                     CATS={CATS} DEFAULT_FEEDS={DEFAULT_FEEDS} BRIEFING_EXCLUDE_CATS={BRIEFING_EXCLUDE_CATS}
-                    PREVIEW_LABEL={PREVIEW_LABEL} LastUpdated={LastUpdated}/>
+                    PREVIEW_LABEL={PREVIEW_LABEL} LastUpdated={LastUpdated} hub={hub} setHub={setHub} feeds={feeds}/>
                 </Suspense>
               )}
               {tab==='sports'&&<Suspense fallback={<SportsSkeleton/>}><SportsPage ctx={{

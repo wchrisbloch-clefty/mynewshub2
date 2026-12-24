@@ -32,7 +32,7 @@ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } });
 await installRealFixtures(ctx, { distinctImages: true });
 await ctx.route('**/api/summarize**', r => r.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'All providers failed — Groq (llama-3.3-70b-versatile): http-error 404', retired: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'gemini-2.5-flash'],
   attempts: [{ provider: 'Groq', model: 'llama-3.3-70b-versatile', reason: 'http-error', status: 404, ms: 74, path: 'api.groq.com/openai/v1/chat/completions', errorClass: 'model-not-found' }, { provider: 'Grok', model: 'grok-3-mini', reason: 'http-error', status: 500, ms: 300, path: 'api.x.ai/v1/chat/completions', errorClass: 'server-5xx' }], totalMs: 420 }) }));
-await ctx.addInitScript(() => { try { localStorage.setItem('v26_briefingAutoAt', String(Date.now())); } catch {} }); // auto tried 0 min ago
+await ctx.addInitScript(() => { try { localStorage.setItem('v26_hub', '{\"briefing\":{\"pin\":\"morning\"}}'); localStorage.setItem('v26_briefingAutoAt', String(Date.now())); } catch {} }); // auto tried 0 min ago
 const p = await ctx.newPage();
 await p.goto(BASE, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(2500);
 await p.evaluate(() => window.__nav('briefing')); await p.waitForTimeout(2500);

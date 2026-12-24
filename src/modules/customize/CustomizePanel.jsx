@@ -8,6 +8,7 @@
 import { useState } from 'react';
 import { ChevronDown, X as XIcon, CheckSquare, Square } from 'lucide-react';
 import { VOICE_PLATFORMS } from '../voices/model';
+import { SourcePicker, CategoryPicker } from '../briefing/Controls.jsx'; // R103: one copy of the two pickers
 import './CustomizePanel.css'; // DIET: the .cp-/.cz- rules moved out of App.jsx GLOBAL_CSS load here (lazy chunk)
 import { SOCIAL_META } from '../page-footer/index.jsx'; // R83
 import { rankOf } from '../ranking'; // AG1.3: source rank for the Test-all report
@@ -707,40 +708,9 @@ export function CustomizePanel({feeds, kw, alerts, urgent, social, watchlist, te
             <div className="cp-sec">
               <div className="cp-lbl">Briefing anchor sources</div>
               <div className="cp-desc">Pick the specific sources that anchor your Morning Briefing. Leave all unchecked to use the defaults ({BRIEFING_PRIORITY_SOURCES.join(', ')}).</div>
-              <div className="cp-briefing-src-grid">
-                {[...new Set(Object.values(lf).flat().map(f=>f.name))].sort((a,b)=>a.localeCompare(b)).map(name=>{
-                  const on = lbs.includes(name);
-                  return (
-                    <label key={name} className={`cp-briefing-src${on?' on':''}`}>
-                      <input type="checkbox" style={{accentColor:'var(--accent)'}} checked={on}
-                        onChange={()=>setLbs(prev=>on?prev.filter(s=>s!==name):[...prev,name])}/>
-                      <span>{name}</span>
-                    </label>
-                  );
-                })}
-              </div>
-              <div style={{marginTop:'8px',fontSize:'var(--fs-label)',color:'var(--text3)'}}>
-                {lbs.length ? `${lbs.length} source${lbs.length===1?'':'s'} selected` : `Using defaults: ${BRIEFING_PRIORITY_SOURCES.join(', ')}`}
-              </div>
+              <SourcePicker names={Object.values(lf).flat().map(f=>f.name)} value={lbs} onChange={setLbs} defaults={BRIEFING_PRIORITY_SOURCES}/>
               <div className="cp-lbl" style={{marginTop:'14px'}}>Categories included in briefing</div>
-              <div style={{display:'flex',flexWrap:'wrap',gap:'8px',marginTop:'8px'}}>
-                {Object.entries(CAT_LABELS).map(([cat,label])=>{
-                  const excluded = lbe.includes(cat);
-                  return (
-                    <label key={cat} style={{display:'flex',alignItems:'center',gap:'6px',cursor:'pointer',
-                      background:excluded?'var(--surface2)':'var(--surface)',
-                      border:`1px solid ${excluded?'var(--border)':'var(--accent)'}`,
-                      borderRadius:'20px',padding:'5px 12px',fontSize:'var(--fs-meta)',fontWeight:600,
-                      color:excluded?'var(--text3)':'var(--text)',transition:'all 0.15s'}}>
-                      <input type="checkbox" style={{accentColor:'var(--accent)'}}
-                        checked={!excluded}
-                        onChange={()=>setLbe(prev=>excluded?prev.filter(c=>c!==cat):[...prev,cat])}
-                      />
-                      {label}
-                    </label>
-                  );
-                })}
-              </div>
+              <CategoryPicker cats={Object.entries(CAT_LABELS)} on={Object.keys(CAT_LABELS).filter(c=>!lbe.includes(c))} onToggle={(cat,on)=>setLbe(prev=>on?[...prev,cat]:prev.filter(c=>c!==cat))}/>
               <div style={{marginTop:'12px',fontSize:'var(--fs-label)',color:'var(--text3)'}}>
                 Currently excluded: {lbe.length===0?'none':lbe.map(c=>CAT_LABELS[c]||c).join(', ')}
               </div>
