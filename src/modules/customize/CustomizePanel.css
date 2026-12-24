@@ -153,3 +153,4 @@
 .cp-owner-ok { font-size: var(--fs-meta); font-weight: 600; color: var(--green); }
 .cp-owner-clear { width: auto; padding: 4px 12px; font-size: var(--fs-label); }
 .cp-owner-input { margin-top: 10px; }
+.cp-hub{min-height:44px;width:100%;}

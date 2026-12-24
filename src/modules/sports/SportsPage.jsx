@@ -30,6 +30,7 @@ import { dekIsRedundant } from '../../../lib/titles.js'; // AV.2 A6: summary nev
 import { TopHeadlines } from '../top-headlines/TopHeadlines.jsx';
 import { isCore } from '../ranking/rank.js';
 import { sameStory } from '../clustering/index.js';
+import { R105_TOPICS } from '../hub/flags.js';
 import { selectForMe } from '../interests/forMe.js'; // AV.2 A3: For Me (followed topics + teams) in the Sports rail
 import { selectAlsoMoving } from '../also-moving/select.js';
 import { ForYouLane } from '../interests/ForYouLane.jsx';
@@ -60,8 +61,10 @@ const SPORT_KWS = {
   golf:  ['golf','pga tour','masters','us open golf','british open','ryder cup','tiger woods','golfer','birdie','bogey','fairway','tee shot','pga championship','lpga'],
 };
 
+// R102: CB's own order of the league tabs. "All" stays first; the ones CB never moved keep today's order.
+const leagueTabs = (tabs, { leagues }) => { if (!leagues) return tabs; const at = t => (t.key === 'all' ? -1 : leagues.indexOf(t.key) + 1 || 99); return [...tabs].sort((a, b) => at(a) - at(b)); };
 export function SportsPage({ ctx }) {
-  const { tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, SportsScoreStrip, usePhoneWidth, TEAM_CHIPS, TeamBadge, TrendingPills, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
+  const { hubCtx, TopicSlot, tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, SportsScoreStrip, usePhoneWidth, TEAM_CHIPS, TeamBadge, TrendingPills, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
     dbgRender('SportsPage'); // D8: ?debug=1 render counter (no-op when off)
     useEffect(() => dbgMount('SportsPage'), []); // J1: remount counter (no-op when off)
     // I3: SportsPage no longer subscribes to the scores store — the live-score tile strip
@@ -452,8 +455,9 @@ export function SportsPage({ ctx }) {
             showIcons={SHOW_CHIP_ICONS}
             active={sportTab}
             onSelect={(k)=>{ setSportTab(k); setActiveTeam(null); setTimeout(scrollToFeed,80); }}
-            items={SPORT_TABS.filter(t => {
+            items={leagueTabs(SPORT_TABS, hubCtx).filter(t => {
               if (t.key === 'all' || sportTab === t.key) return true;
+              if ((hubCtx.hideL || []).includes(t.key)) return false; // R102: hidden in Edit my hub
               const n = leagueCounts[t.key] || 0;
               if (t.minCount && n < t.minCount) return false; // T3: thin league hidden until it fills
               return n > 0;                                    // 0-count leagues hidden (except selected)
@@ -669,6 +673,7 @@ export function SportsPage({ ctx }) {
                       </>
                     : <EmptyState message={activeTeam ? `No stories for ${activeTeam.team} yet.` : `Sports feeds are slow right now.`} actionLabel="Retry" onAction={()=>loadCat('sports')}/>)
                 : <>
+                    {R105_TOPICS && !activeTeam && !activeSrc && !activeKw && !search && <TopicSlot ctx={hubCtx} page="sports"/>}
                     {(cut ? (showOlder ? [...cut[0], ...cut[1]] : cut[0]) : listItems).map((a, i) => (
                       <Fragment key={a.link||i}>
                         {cut && showOlder && i === cut[0].length && <CaughtUp label={sinceLabel()} n={cut[1].length} open/>}

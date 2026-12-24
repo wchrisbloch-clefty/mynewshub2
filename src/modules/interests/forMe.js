@@ -8,7 +8,7 @@ import { BETTING_RE } from '../lanes/index.js';
 // articles: candidate items (cluster reps). opts.excludeKeys: keys a higher-precedence surface placed.
 // opts.extraMatch(a) → label|null: an additional follow source (e.g. Sports followed teams).
 export function selectForMe(articles, { interests = [], excludeKeys, storyKey, now = Date.now(), max = 5, maxAgeH = 72, extraMatch, diag } = {}) {
-  const followed = (interests || []).filter(i => i && !i.muted);
+  const followed = (interests || []).filter(i => i && !i.muted && i.type !== 'entity'); // R102: a followed voice is a person, not a topic: names rarely appear in headlines
   // R6: For Me HIDES when empty by design (AV.2 A3). `diag` (optional) records WHY, for the report.
   const d = diag || {};
   Object.assign(d, { followed: followed.length, teamFollows: !!extraMatch, scanned: 0, matched: 0, placedHigher: 0, stale: 0, rows: 0, hiddenReason: null });
@@ -27,7 +27,7 @@ export function selectForMe(articles, { interests = [], excludeKeys, storyKey, n
       if (r.muted) continue;
       if (r.matched.length) because = r.matched[0];
     }
-    if (!because && extraMatch) because = extraMatch(a);
+    if (!because && extraMatch) because = extraMatch(a) || null;
     if (!because) continue;
     d.matched++;
     const k = key(a);

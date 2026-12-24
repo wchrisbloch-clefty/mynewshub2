@@ -83,5 +83,22 @@ export const CURATED = [
   { type: 'topic', label: 'Online business', group: 'Mailbox money', cb: true },
   { type: 'topic', label: 'Newsletters', group: 'Mailbox money', cb: true },
   { type: 'topic', label: 'Digital products', group: 'Mailbox money', cb: true },
+  // R105: Business and Pop Culture had no topics of their own
+  { type: 'topic', label: 'Small business', group: 'Business' },
+  { type: 'topic', label: 'Real estate', group: 'Business' },
+  { type: 'topic', label: 'Retail', group: 'Business' },
+  { type: 'topic', label: 'Jobs', group: 'Business' },
+  { type: 'topic', label: 'Airlines', group: 'Business' },
+  { type: 'topic', label: 'Banking', group: 'Business' },
+  { type: 'topic', label: 'Manufacturing', group: 'Business' },
+  { type: 'topic', label: 'Restaurants', group: 'Business' },
+  { type: 'topic', label: 'Movies', group: 'Pop Culture' },
+  { type: 'topic', label: 'TV shows', group: 'Pop Culture' },
+  { type: 'topic', label: 'Music', group: 'Pop Culture' },
+  { type: 'topic', label: 'Celebrities', group: 'Pop Culture' },
+  { type: 'topic', label: 'Streaming', group: 'Pop Culture' },
+  { type: 'topic', label: 'Books', group: 'Pop Culture' },
+  { type: 'topic', label: 'Awards', group: 'Pop Culture' },
+  { type: 'topic', label: 'Video games', group: 'Pop Culture' },
 ];
 export const CURATED_GROUPS = [...new Set(CURATED.map((c) => c.group))];
