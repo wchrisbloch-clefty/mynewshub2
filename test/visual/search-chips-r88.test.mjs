@@ -12,7 +12,7 @@ const arts = { general: [
 const rows = topicRows(Object.values(arts).flat(), { now }); const chips = drain(searchChipsGen(rows, arts)), t = chips.map(c => c.text);
 console.log('    rows:', rows.map(r => r.term).join(' | ')); console.log('    chips:', JSON.stringify(chips));
 ok(t.some(x => x === 'clint eastwood') && !t.includes('eastwood'), '"clint eastwood", and no "eastwood" beside it');
-ok(t.some(x => /christmas/.test(x)), '"christmas" (or its label)');
+ok(!t.some(x => /^christmas$/.test(x)), 'R112: a holiday alone is no chip');
 ok(t.includes('transfer portal') && !t.some(x => x === 'transfer' || /enter/.test(x)), '"transfer portal"; no "transfer", no "enter transfer"');
 ok(t.length <= 6 && t.every((a, i) => t.every((b, j) => i === j || !b.includes(a))), `≤6 chips (${t.length}), none inside another`);
 const all = Object.values(arts).flat().map(a => a.title.toLowerCase()); ok(t.every(x => all.filter(a => a.includes(x)).length >= 2), 'every chip finds ≥2 stories in the plain "contains" search');

@@ -214,7 +214,9 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   const post = laneCat || topicRes.wait ? null : topPost(voicesNow().posts, { muted }), max = Math.min(cap, TRENDING_MAX);
   const stripShown = laneCat || variant !== 'strip' ? stripRows.slice(0, max) : keepVoice(stripRows, post, { cap: max }); // R45: cap ≤ TRENDING_MAX
   if (variant === 'strip') for (const t of stripRows) if (!stripShown.includes(t)) logRej(t, 'over-cap');
-  const lanesShown = variant === 'page' ? pageLanes({ home: HOME && Date.now() - HOME.at < 9e5 ? HOME.rows.filter((t) => !muted.has(t.compact || t.term)) : [], topics: topicRows, voiced, voiceRows, inside: inLaneOwn, outside: beyondOwn, post, laneOf: (t) => assignLane({ term: t.term, matchedTitle: t.lead || t.matchedTitle }, { interests }) }) : null;
+  const warm = !!HOME && Date.now() - HOME.at < 9e5, opened = useRef({}); if (opened.current.interests !== interests) opened.current = { interests, n: 0 }; // R110: opened from Home, the first lane never grows under the reader; a thinner topic waits for the next visit
+  const lanesShown = variant === 'page' ? pageLanes({ capIn: opened.current.n || TRENDING_MAX, home: HOME && Date.now() - HOME.at < 9e5 ? HOME.rows.filter((t) => !muted.has(t.compact || t.term)) : [], topics: topicRows, voiced, voiceRows, inside: inLaneOwn, outside: beyondOwn, post, laneOf: (t) => assignLane({ term: t.term, matchedTitle: t.lead || t.matchedTitle }, { interests }) }) : null;
+  if (lanesShown && warm && !topicRes.wait && !opened.current.n) opened.current.n = lanesShown.in.length;
   const pageRows = lanesShown ? [...lanesShown.in, ...lanesShown.beyond] : stripShown;
   // X6: publish exactly what the strip RENDERS (term + real category + why), scoped to this lane, so
   // the report's trendingRendered reconciles against the DOM (vs the raw __tv2debug pool).

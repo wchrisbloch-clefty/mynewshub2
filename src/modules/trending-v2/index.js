@@ -296,12 +296,12 @@ export function keepVoice(rows, post, { cap = TRENDING_MAX, first = TRENDING_PHO
 }
 // R100: the Trending page = the topics Home shows + the other topics of every category + outside signals that passed
 // the gates, split by what CB follows. One row per topic; a voice's row is always "In your world".
-export function pageLanes({ home = [], topics = [], voiced = new Map(), voiceRows = [], inside = [], outside = [], post = null, laneOf, cap = TRENDING_MAX }) {
+export function pageLanes({ home = [], topics = [], voiced = new Map(), voiceRows = [], inside = [], outside = [], post = null, laneOf, cap = TRENDING_MAX, capIn = cap }) {
   const list = [], names = new Set(), titles = new Set();
   const add = t => { const k = termKey(t.term); if (names.has(k) || (t.titles && [...t.titles].some(x => titles.has(x)))) return; names.add(k); for (const x of t.titles || []) titles.add(x); list.push(t); };
   const v = t => { const x = voiced.get(termKey(t.term)); return x ? { ...t, via: 'voices', voices: x.voices, alt: x.alt, why: `${x.voices[0]} · ${t.why}` } : t; };
   for (const t of home) add(v(t)); for (const t of topics) if (t.cat !== 'sports' || laneVerdict({ title: t.lead, cat: t.cat }, 'general', { families: t.outlets }).ok || laneOf(t) === 'in') add(v(t));
   for (const t of voiceRows) add(t); const near = t => t.via === 'voices' || laneOf(t) === 'in';
   const a = list.filter(near), b = list.filter(t => !near(t)); for (const t of inside) { const n = list.length; add(t); if (list.length > n) a.push(t); } for (const t of outside) { const n = list.length; add(t); if (list.length > n) b.push(t); }
-  return { in: keepVoice(a, post, { cap }), beyond: b.slice(0, cap) };
+  return { in: keepVoice(a, post, { cap: capIn }), beyond: b.slice(0, cap) };
 }

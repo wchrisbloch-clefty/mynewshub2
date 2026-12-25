@@ -3379,6 +3379,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
   transition:opacity 0.12s;white-space:nowrap;
 }
 .sources-manage-btn:hover{opacity:0.88;}
+.sources-gone{margin-bottom:var(--s3);} .sources-gone .sources-manage-btn{min-height:44px;margin-left:auto;}
 .sources-search{
   width:100%;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);
   padding:11px 14px;font-size:var(--fs-body);font-family:inherit;color:var(--text);margin-bottom:22px;
@@ -3599,6 +3600,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
    with no games collapses — never a blank reserved band. */
 @media(min-width:1101px){ .page:has(> .home-scores-band){padding-top:0;} } /* same offset as the Sports strip on desktop (they already match <1101) */
 .home-scores-band{margin:0 0 var(--s3);}
+.scores-room{display:flex;align-items:center;font-size:var(--fs-meta);color:var(--text3);} .scores-room .score-tile{visibility:hidden;width:1px;min-width:0;flex:0 0 1px;overflow:hidden;}
 .home-scores-band:not(:has(.home-scores)){min-height:0;border-bottom:0;margin:0;}
 /* AV.2 A5 (D8): one nav height on touch widths too (was 54 ≤1280) — iPad-portrait chrome ≤124px. */
 @media(max-width:1280px){ .nav-bar-inner{height:44px;} }

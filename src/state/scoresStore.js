@@ -37,12 +37,12 @@ export function getScoresSnapshot() { return state; }
 export async function loadScores() {
   if (!fetcher || inFlight) return;
   inFlight = true;
-  state = { scores: state.scores, loading: true, logos: state.logos }; emit();
+  state = { ...state, loading: true }; emit();
   try {
     const scores = await fetcher();
-    state = { scores: scores || {}, loading: false, logos: state.logos };
+    state = { scores: scores || {}, loading: false, logos: state.logos, done: true }; // R112: done = the first answer is in, games or not
   } catch {
-    state = { scores: state.scores, loading: false, logos: state.logos };
+    state = { ...state, loading: false, done: true };
   } finally {
     inFlight = false;
     emit();

@@ -14,6 +14,18 @@ const COMMON = new Set(('the a an of to in on at for and or but with from by as 
 // AV.2 J1c (B1): spelling variants of one name → one token (transliterations differ by outlet).
 const ALIAS = { zelenskyy: 'zelensky', zelenskiy: 'zelensky', zelenskyi: 'zelensky', zelenskii: 'zelensky', zelenski: 'zelensky' };
 import { memo1 } from './memo.js'; // R68
+import { isShow } from '../importance/formats.js';
+// R113: what two headlines may be compared on. A holiday ("Christmas Eve") or a set phrase ("Wall Street") names no event,
+// and a show or issue title (R109: "X & Y | 12.23.26") covers several, so none of it is evidence that two stories are one.
+const SET_PHRASE = /\b(?:(?:merry |happy )?(?:christmas|xmas|thanksgiving|halloween|easter|hanukkah|kwanzaa|new year(?:[’']?s)?|(?:independence|labor|memorial|veterans|presidents?|boxing|valentine|mother|father)(?:[’']?s)?(?= day))(?:[’']s)?(?: (?:eve|day|week(?:end)?))?|holidays?(?: (?:recess|season|break|week(?:end)?))?|wall street|white house|(?:upper-?|lower-?|\b)(?:[- ])?middle[- ]class|supreme court)\b/gi;
+const linkable = t => (isShow(t) ? '' : String(t || ''));
+export const markPhrases = t => linkable(t).replace(SET_PHRASE, m => m.replace(/[a-z]+/gi, '$&zq')); // for word pairs, see bigrams
+export const linkText = memo1(t => linkable(t).replace(SET_PHRASE, ' ').replace(/ {2,}/g, ' '));
+// …but two headlines about what one institution did ("Supreme Court") are one event when they share two real words besides it.
+export const phraseOf = memo1(t => (/\b(?:supreme court|white house)\b/i.exec(linkable(t)) || [''])[0].toLowerCase());
+const DULL = /^(hears?|heard|cases?|rules?|rulings?|appeals?|plans?|challenges?|judges?|justices?|officials?|agrees|takes|before|sources|reports?|tuesday|latest)$/;
+const restOf = memo1(t => [...topicTokens(linkText(t))].filter(w => !DULL.test(w)));
+export const samePhraseEvent = (ta, tb) => { const p = phraseOf(ta); if (!p || p !== phraseOf(tb)) return false; const a = restOf(ta), b = restOf(tb), n = a.filter(w => b.includes(w)).length; return n > 1 && n * 3 >= Math.min(a.length, b.length); };
 const HONORIFICS = new Set(['sir', 'mr', 'mrs', 'ms', 'dr', 'sen', 'rep', 'gov', 'pres', 'president']);
 
 // Named-entity tokens: capitalised, length > 1, not a common word or honorific. "BAJA" (all-caps) and
@@ -23,6 +35,7 @@ const HONORIFICS = new Set(['sir', 'mr', 'mrs', 'ms', 'dr', 'sen', 'rep', 'gov',
 // the returned Sets.
 const _memo = fn => { const f = memo1(fn); return title => f(String(title || '')); };
 export const entityTokens = _memo(_entityTokensRaw);
+export const linkNames = title => entityTokens(linkText(title)); // the names that may join two stories
 function _entityTokensRaw(title) {
   const caps = (String(title || '').match(/\b[A-Z][a-zA-Z.'’-]*\b/g) || [])
     .map(w => w.replace(/[.'’-]+$/, '').toLowerCase().replace(/['’]s$/, '')) // AV.2 J1c: "Trump's" = "trump"
@@ -65,7 +78,7 @@ function sharedCount(a, b) { let n = 0; for (const x of a) if (b.has(x)) n++; re
 // event-class verbs themselves. "Trump signs order on federal hiring freeze" → order/federal/hiring/freeze.
 const VERB_WORD = new RegExp(VERB_CLASSES.map(v => v.re.source).join('|'), 'i');
 export const contentTokens = memo1((title) => {
-  const ents = entityTokens(title);
+  title = linkText(title); const ents = entityTokens(title);
   const out = new Set();
   for (const t of topicTokens(title)) if (!ents.has(t) && !VERB_WORD.test(t)) out.add(t);
   return out;
@@ -74,7 +87,7 @@ export const contentTokens = memo1((title) => {
 // IR" vs "Lions place Amon-Ra St. Brown on IR" — same team, same verb, different players).
 // A shared full two-word name ("Drew Mestemaker") means the same subject — never a conflict.
 const namePairs = memo1((title) => {
-  const words = String(title || '').split(/[\s—–:;,]+/);
+  const words = linkText(title).split(/[\s—–:;,]+/);
   const out = new Set();
   for (let i = 0; i + 1 < words.length; i++) {
     const x = (words[i].match(/^[A-Z][a-zA-Z.'’-]*$/) || [])[0], y = (words[i + 1].match(/^[A-Z][a-zA-Z.'’-]*$/) || [])[0];
@@ -87,7 +100,7 @@ const namePairs = memo1((title) => {
 export const sharesFullName = (ta, tb) => { const pb = namePairs(tb); for (const p of namePairs(ta)) if (pb.has(p)) return true; return false; };
 export function entityConflict(a, b) {
   if (sharesFullName(a && a.title, b && b.title)) return false;
-  const ea = entityTokens(a && a.title), eb = entityTokens(b && b.title);
+  const ea = linkNames(a && a.title), eb = linkNames(b && b.title);
   let ua = 0, ub = 0;
   for (const x of ea) if (!eb.has(x)) ua++;
   for (const x of eb) if (!ea.has(x)) ub++;
@@ -120,7 +133,7 @@ export function strongEntityMatch(a, b, { hours = 12, timeChecked = false } = {}
     const ta = new Date(a.pubDate).getTime(), tb = new Date(b.pubDate).getTime();
     if (Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) > hours * 3600e3) return false;
   }
-  const ea = entityTokens(a.title), eb = entityTokens(b.title);
+  const ea = linkNames(a.title), eb = linkNames(b.title);
   const sharedEnt = sharedCount(ea, eb);
   if (sharedEnt >= 2 && !entityConflict(a, b)) return true;
   const evA = eventClass(a.title), evB = eventClass(b.title);

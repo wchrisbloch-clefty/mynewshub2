@@ -1,4 +1,5 @@
 // R9 — Top Stories freshness floor (+ R2a carry-over) and the Top Headlines quality gate.
+// R109: the obscure-outlet rows are worded as news (their old title is a stock tip now, which is rejected first).
 // Live titles/sources quoted from the booth report; member spreads RECONSTRUCTED.
 import { freshTopStories, rankHomeTop, TOP_FRESH_H } from '../../src/modules/top-stories/select.js';
 import { selectTopHeadlines, headlineQuality } from '../../src/modules/top-headlines/select.js';
@@ -36,7 +37,7 @@ for (const t of ['Houthis strike Jeddah gas company, CNBC reports', 'Oil Surges 
 let n = 0; const it = (title, source, min) => ({ title, source, pubDate: ago(min), cat: 'bloom', link: `https://ex.com/${++n}` });
 const items = [
   it('3 Stocks to Buy Before 2027 That Can Power AI Data Centers', 'Yahoo Finance', 40), it('3 Stocks to Buy Before 2027 That Can Power AI Data Centers', 'The Globe and Mail', 50),
-  it('Why TIKR thinks this refiner is undervalued', 'TIKR.com', 30), it('Why TIKR thinks this refiner is undervalued', 'Brief IA', 35),
+  it('TIKR says refiner Tolland cuts output after fire', 'TIKR.com', 30), it('TIKR says refiner Tolland cuts output after fire', 'Brief IA', 35),
   it('Oil Surges as Iran Intensifies Attacks', 'Reuters', 20), it('Oil Surges as Iran Intensifies Attacks', 'CNBC Energy', 25), it('Oil Surges as Iran Intensifies Attacks', 'Bloomberg', 28),
 ];
 const known = new Set(['Yahoo Finance', 'Reuters', 'CNBC Energy', 'Bloomberg']);
@@ -46,6 +47,6 @@ const titles = rows.map(r => r.title);
 ok(titles.includes('Oil Surges as Iran Intensifies Attacks'), 'hard energy news keeps its slot');
 ok(!titles.some(t => /Stocks to Buy/.test(t)) && rej.some(r => r.reason === 'quality:listicle'), 'listicle rejected with reason quality:listicle');
 ok(!titles.some(t => /TIKR/.test(t)) && rej.some(r => r.reason === 'obscure-outlet'), 'obscure outlet with 2 families rejected (obscure-outlet)');
-const rows3 = selectTopHeadlines([...items, it('Why TIKR thinks this refiner is undervalued', 'Seeking Alpha', 33)], { now, lane: 'bloom', isCore: s => rankOf(s) === 'core', isKnown: s => known.has(s), fillTo: 3 });
+const rows3 = selectTopHeadlines([...items, it('TIKR says refiner Tolland cuts output after fire', 'Seeking Alpha', 33)], { now, lane: 'bloom', isCore: s => rankOf(s) === 'core', isKnown: s => known.has(s), fillTo: 3 });
 ok(rows3.some(r => /TIKR/.test(r.title)), 'an obscure outlet confirmed by ≥3 families may take a slot');
 console.log(fail ? `\nFAIL (${fail})` : '\nR9 FRESHNESS + QUALITY: ALL PASS'); process.exit(fail ? 1 : 0);

@@ -10,6 +10,14 @@ import { importanceScore, storyBreadth } from '../importance/index.js';
 import { linkVia } from '../top-stories/event.js'; // R54 (6): distinct EVENTS, same matcher as merging
 import { isPromoItem, isJunkTitle } from '../breaking/index.js';
 import { headlineQuality } from '../top-headlines/select.js';
+import { joinEntriesGen, settle, softForm, leadOf } from '../top-stories/entries.js'; // R108
+import { adviceKind, commerceText } from '../importance/index.js';
+import { hasVerb } from './check.js';
+
+// R108: what may be a briefing story at all, in every type. A statistics page names a number series and says nothing
+// happened ("US natural gas storage"); a short title with no verb is a label unless three outlets carry it.
+const SERIES = /\b(storage|inventor(?:y|ies)|prices?|production|consumption|statistics|stats|data|index|rates?|rig count|outlook|figures|balances|imports|exports|futures|yields|calendar|dashboard|tracker|monitor)(?: (?:report|summary|table|by (?:state|country|region|month)))?\s*$/i;
+export const notAStory = (title, outlets = 1) => softForm(title) || headlineQuality(title) || adviceKind(title) || (commerceText(title) ? 'shopping' : null) || (hasVerb(title) ? null : SERIES.test(title) ? 'statistics' : outlets < 3 && String(title).trim().split(/\s+/).length < 4 ? 'label' : null);
 
 const H = 3600e3;
 const fresh = (a, now, maxH) => { const t = new Date(a && a.pubDate).getTime(); return Number.isFinite(t) && now - t <= maxH * H && t - now <= 10 * 60e3; };
@@ -18,36 +26,45 @@ const fresh = (a, now, maxH) => { const t = new Date(a && a.pubDate).getTime(); 
 // [{ item, cat, score, members }] in importance order.
 export function rankBriefing(arts, opts) { return drain(rankBriefingGen(arts, opts)); }
 export function* rankBriefingGen(arts, { // R68/R70: sliced
-  exclude = [], now = Date.now(), maxH = 24 } = {}) {
+  exclude = [], now = Date.now(), maxH = 24, ctx = {} } = {}) {
   const flat = []; let _f = 0;
   for (const [cat, list] of Object.entries(arts || {})) {
     if (exclude.includes(cat)) continue;
     for (const a of list || []) if ((++_f % 40 === 0 && (yield), true) && a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && fresh(a, now, maxH)) flat.push({ ...a, cat: a.cat || cat });
   }
-  const out = [];
+  const out = [], scored = (item, cat, members) => ({ item, cat, score: importanceScore({ title: item.title, desc: item.desc, cat, pubDate: item.pubDate, _clusterMembers: members }, { ...ctx, now, cat }).score, members });
   yield; let _n = 0;
   for (const c of yield* clusterStoriesGen(flat)) {
     if (++_n % 15 === 0) yield;
-    if (headlineQuality(c.title)) continue; // listicles / newsletters / advice never brief
-    const members = c._clusterMembers || [c];
-    const imp = importanceScore({ title: c.title, desc: c.desc, cat: c.cat, pubDate: c.pubDate, _clusterMembers: members }, { now, cat: c.cat });
-    out.push({ item: c, cat: c.cat, score: imp.score, members });
+    const members = c._clusterMembers || [c], wide = c._clusterSize || 1;
+    let item = c; if (notAStory(c.title, wide)) { const good = members.filter(m => !notAStory(m.title, wide)); if (!good.length) continue; item = leadOf(good) || good[0]; } // the news headline leads, or nothing does
+    out.push(scored(item, c.cat, members));
   }
-  out.sort((x, y) => (y.score - x.score) || (new Date(y.item.pubDate) - new Date(x.item.pubDate)));
+  const order = (x, y) => (y.score - x.score) || (new Date(y.item.pubDate) - new Date(x.item.pubDate)); out.sort(order);
+  // R108: the same-event join Home does before it gives out slots (R98): one storm, one truce
+  const all = out.map(r => ({ title: r.item.title, cat: r.cat, pubDate: r.item.pubDate, members: r.members })), gone = new Set();
+  for (const g of yield* joinEntriesGen(all)) {
+    if (g.idx.length < 2) continue; yield;
+    const xs = g.idx.map(i => out[i]), { members, lead } = settle(g.idx.map(i => all[i])), n = scored(lead && !notAStory(lead.title, 3) ? lead : xs[0].item, xs[0].cat, members);
+    Object.assign(xs[0], n, { score: Math.max(n.score, ...xs.map(x => x.score)) }); for (const x of xs.slice(1)) gone.add(x);
+  }
+  if (gone.size) { const live = out.filter(r => !gone.has(r)); out.splice(0, out.length, ...live); out.sort(order); }
   // belt-and-braces: a near-identical headline that escaped clustering (6 h window) still shows once
   const kept = new Set(yield* onePerClusterGen(out.map(r => r.item)));
   return out.filter(r => kept.has(r.item));
 }
 
-// "The Briefing": the 5 most important stories across every category (≤2 per category so one beat
-// can't fill it). Deterministic — renders with no AI.
+// "The Briefing": the 5 most important stories across every category. Deterministic — renders with no AI.
 export function fiveThings(arts, opts = {}) { return pickFive(rankBriefing(arts, opts)); }
 export function* fiveThingsGen(arts, opts = {}) { return yield* pickFiveGen(yield* rankBriefingGen(arts, opts)); }
 
 // R54 (6): the five must be the day's corroborated stories. Live they were Trump Accounts (8 outlets) +
 // four single-outlet items (ESPN NBA, BBC, Data Center Frontier, On3 Recruiting) while 3-outlet
 // Netanyahu/Hormuz and Starship stories were Breaking. Rule: slots 1–3 need ≥3 outlets, 4–5 need ≥2;
-// at most ONE sports item; never a single-outlet story; five DISTINCT events (linkVia); ≤2 per category.
+// at most ONE sports item; never a single-outlet story; five DISTINCT events (linkVia).
+// R108: ≤4 News, ≤2 from any other category (the old "≤2 per category" kept real News out for a sports quote). A fifth
+// News story gives up its slot only to a story of another category that scores within 10 points of it.
+export const NEWS_MAX = 4, OTHER_MAX = 2, GIVE_WAY = 10, SPORTS_OUTLETS = 5;
 // Fewer than five qualify → fewer render (never padded with single-source items).
 export const FIVE_MIN_OUTLETS = [3, 3, 3, 2, 2];
 const outletsOfRow = r => (r && Number.isFinite(r.outlets)) ? r.outlets : storyBreadth({ ...(r && r.item), _members: (r && r.members) || [] }).n;
@@ -59,14 +76,18 @@ function* pickFiveGen(ranked) {
   const fits = (r, slot) => {
     const n = outletsOfRow(r);
     if (n < FIVE_MIN_OUTLETS[slot]) return false;
-    if (r.cat === 'sports' && sports >= 1) return false;
-    if ((per.get(r.cat) || 0) >= 2) return false;
+    if (r.cat === 'sports' && (sports >= 1 || (slot < 3 ? n < SPORTS_OUTLETS : n < 4))) return false;
+    if (r.cat !== 'general' && (per.get(r.cat) || 0) >= OTHER_MAX) return false;
     if (out.some(o => o === r || linkVia(asEventRow(o), asEventRow(r)))) return false;
     return true;
   };
+  // the fifth News story: is there a story of another category close enough to take its place?
+  // …and a two-outlet story of another category waits for a News story just as strong that three outlets carry
+  const other = (r, slot) => { if (r.cat !== 'general' && outletsOfRow(r) < 3 && (per.get('general') || 0) < NEWS_MAX) return ranked.find(x => x.cat === 'general' && !out.includes(x) && (x.score || 0) >= (r.score || 0) - GIVE_WAY && fits(x, 0)) || r;
+    if (r.cat !== 'general' || (per.get('general') || 0) < NEWS_MAX) return r; return ranked.find(x => x.cat !== 'general' && !out.includes(x) && (x.score || 0) >= (r.score || 0) - GIVE_WAY && fits(x, slot)) || r; };
   const take = r => { out.push(r); per.set(r.cat, (per.get(r.cat) || 0) + 1); if (r.cat === 'sports') sports++; };
-  for (const r of ranked || []) { if (++_n % 20 === 0) yield; if (out.length >= 3) break; if (!out.includes(r) && fits(r, 0)) take(r); }   // slots 1–3: ≥3 outlets
-  for (const r of ranked || []) { if (++_n % 20 === 0) yield; if (out.length >= 5) break; if (!out.includes(r) && fits(r, 3)) take(r); }   // slots 4–5: ≥2 outlets
+  for (const r of ranked || []) { if (++_n % 20 === 0) yield; if (out.length >= 3) break; if (!out.includes(r) && fits(r, 0)) take(other(r, 0)); }   // slots 1–3: ≥3 outlets
+  for (const r of ranked || []) { if (++_n % 20 === 0) yield; if (out.length >= 5) break; if (!out.includes(r) && fits(r, 3)) take(other(r, 3)); }   // slots 4–5: ≥2 outlets
   return out;
 }
 // The violations an old five would have (for the report + tests).

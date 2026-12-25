@@ -6,6 +6,8 @@
 import { drain } from '../perf/sliced.js'; // R76
 import { linkVia, readableVia } from '../top-stories/event.js';
 import { entityTokens } from '../clustering/entity.js';
+import { weatherOf, sameWeather } from '../top-stories/entries.js'; // R98
+import { isWeather } from '../weather/words.js';
 import { formatOf, sharesName } from '../importance/formats.js';
 import { familySet } from '../ranking/family.js';
 export const THREAD_TOPICS = [
@@ -48,18 +50,23 @@ export function* buildThreadsGen(topStories, pageItems, { keyOf }) { let n = 0;
   }
   const via = new Map(); const threadLeads = new Set([...leadOf.values()]); const idOf = new Map([...leadOf.entries()].map(([th, a]) => [a, th]));
   const names = shown.map(a => entityTokens(a.title));
+  const link = (a, b, k, how, id) => { const lk = keyOf(a); if (!related.has(lk)) related.set(lk, []); related.get(lk).push(b); hiddenKeys.add(k); via.set(k, how); threadLeads.add(a); if (!idOf.has(a)) idOf.set(a, id); };
+  const storms = shown.map(a => [a, weatherOf({ ...a, members: membersOf(a) })]).filter(x => x[1]); // R111
   for (const b of pageItems || []) { if (++n % 12 === 0) yield;
     if (!b || !b.title || isBreaking(b)) continue; const k = keyOf(b); if (placed.has(k) || hiddenKeys.has(k)) continue;
     // R79: a gallery / video / quiz about a lead's subject is a link under that lead, not a row of its own
     const g = formatOf(b.title) ? shown.find(a => !formatOf(a.title) && sharesName(a.title, b.title)) : null;
-    if (g) { const lk = keyOf(g); if (!related.has(lk)) related.set(lk, []); related.get(lk).push(b); hiddenKeys.add(k); via.set(k, `format:${formatOf(b.title)}`); threadLeads.add(g); if (!idOf.has(g)) idOf.set(g, 'rel:gallery'); continue; }
+    if (g) { link(g, b, k, `format:${formatOf(b.title)}`, 'rel:gallery'); continue; }
+    // R111: the storm a Top Story is about shows once on the page; its other write-ups are links under that story
+    if (storms.length && isWeather(b.title)) { const w = weatherOf({ ...b, members: membersOf(b) }), hit = w && storms.map(([a, s]) => [a, sameWeather(s, w) || (w.wide && !w.area.size && !w.local && !s.local && Math.abs(s.at - w.at) <= 864e5 && 'weather:holiday-travel')]).find(x => x[1]);
+      if (hit) { link(hit[0], b, k, hit[1], 'rel:weather'); continue; } }
     let eb = null;
     for (let i = 0; i < shown.length; i++) {
       const a = shown[i]; if (!names[i].size) continue; eb = eb || entityTokens(b.title);
       let hit = false; for (const e of names[i]) if (eb.has(e)) { hit = true; break; }
       if (!hit || !near(a, b) || (related.get(keyOf(a)) || []).length >= RELATED_MAX) continue;
       const l = linkVia(row(a), row(b), { related: true }); if (!l || !l.related) continue;
-      const lk = keyOf(a); if (!related.has(lk)) related.set(lk, []); related.get(lk).push(b); hiddenKeys.add(k); via.set(k, l.via); threadLeads.add(a); if (!idOf.has(a)) idOf.set(a, `rel:${l.entity}`); break;
+      link(a, b, k, l.via, `rel:${l.entity}`); break;
     }
   }
   const report = [...threadLeads].map(lead => { const rel = related.get(keyOf(lead)) || []; const mem = membersOf(lead); const th = idOf.get(lead);

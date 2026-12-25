@@ -43,7 +43,7 @@ function Names({ list, n, render }) {
 const WHY = { 'not-found': 'YouTube says this channel does not exist', 'no-feed': 'YouTube gave no video list for this channel', 'rate-limited': 'YouTube is busy. Retry in a minute', timeout: 'YouTube took too long', unreachable: 'YouTube could not be reached' };
 const Sec = ({ title, note, children, ...rest }) => <section className="vp-sec" {...rest}><h2 className="section-label">{title}</h2>{note && <p className="vp-note">{note}</p>}{children}</section>;
 
-export function VoicesPage({ voices, artsByCat, seeds = [], isTracked, onTrack, onResolve, onImport, onRemove, onRadar, interests, onSave, isSaved }) {
+export function VoicesPage({ voices, artsByCat, seeds = [], isTracked, onTrack, onResolve, onImport, onRemove, onDropYouTube, onRadar, interests, onSave, isSaved }) {
   const [, bump] = useReducer(x => x + 1, 0); useEffect(() => subscribe(bump), []);
   const arts = useMemo(() => Object.values(artsByCat || {}).flat(), [artsByCat]);
   useEffect(() => { sync({ voices, arts, isTracked }); }, [voices, arts]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -83,7 +83,7 @@ export function VoicesPage({ voices, artsByCat, seeds = [], isTracked, onTrack, 
       {L.also.length > 0 && <Sec title="Also moving">{L.also.map(p => <Post key={p.id} p={p} ctx={linkCtx}/>)}</Sec>}
       {ok.length > 0 && !posts.length && (!plat || plat === 'youtube') && s.status !== 'loading' && <p className="vp-note">{s.status === 'error' ? `YouTube could not be read (${s.error}).` : 'No posts loaded for this filter.'}</p>}
 
-      {bad.length > 0 && s.status !== 'loading' && <Sec title={`Needs attention (${bad.length})`} data-vp="attention">{bad.map(({ v, a }) => <Voice key={v.id} v={v}><span className="vp-note">{WHY[(a && a.code) || 'unreachable']}</span>{a && (a.code === 'not-found' || a.code === 'no-feed') && <button type="button" className="vp-btn" onClick={() => onResolve(v)}>Fix handle</button>}</Voice>)}</Sec>}
+      {bad.length > 0 && s.status !== 'loading' && <Sec title={`Needs attention (${bad.length})`} data-vp="attention">{bad.map(({ v, a }) => <Voice key={v.id} v={v}><span className="vp-note">{WHY[(a && a.code) || 'unreachable']}</span>{a && (a.code === 'not-found' || a.code === 'no-feed') && <button type="button" className="vp-btn" onClick={() => onResolve(v)}>Fix handle</button>}{a && a.code === 'not-found' && onDropYouTube && <button type="button" className="vp-btn" onClick={() => onDropYouTube(v)}>Remove</button>}</Voice>)}</Sec>}
       {on('x').length > 0 && <Sec title={`On X (${on('x').length})`} note="Nothing loads from X until you tap.">{on('x').map(v => <Voice key={v.id} v={v}><RecentPosts url={profileUrl('x', v.handles.x)} name={v.name}/></Voice>)}</Sec>}
       {['linkedin', 'instagram'].map(p => on(p).length > 0 && <Sec key={p} title={`On ${PL[p].l} (${on(p).length})`} note="Link only.">{on(p).map(v => <Voice key={v.id} v={v}><a className="vp-btn" href={profileUrl(p, v.handles[p])} target="_blank" rel="noreferrer">Open on {PL[p].l}</a></Voice>)}</Sec>)}
 

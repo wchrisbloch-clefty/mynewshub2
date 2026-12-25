@@ -131,11 +131,12 @@ async function cell([pname, route, sub, chip, feedPage], [w, h, mobile, touch], 
     }
     // A2: Top Headlines on every category feed page.
     if (feedPage && !document.querySelector('.th-mod .th-row')) out.push('no-top-headlines');
-    // A3: no story twice across main + rail (Trending rows included).
+    // A3: no story twice across main + rail. R110: a Trending label IS its topic's own headline, so it may match a story row; no two labels may match.
     const norm = t => (t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').slice(0, 7).join(' ');
-    const titles = [...document.querySelectorAll('.th-title, .toh-lead-title, .toh-compact-title, .toh-text-title, .toh-title, .snap-title, .foryou-title, .almv-title, .conn-title, .tv2-row-term, .gn-card-title, .sports-hero-title, .srail-move-title')].filter(vis).map(e => norm(e.textContent)).filter(t => t.split(' ').length >= 4);
+    const titles = [...document.querySelectorAll('.th-title, .toh-lead-title, .toh-compact-title, .toh-text-title, .toh-title, .snap-title, .foryou-title, .almv-title, .conn-title, .gn-card-title, .sports-hero-title, .srail-move-title')].filter(vis).map(e => norm(e.textContent)).filter(t => t.split(' ').length >= 4);
     const seen = {}; for (const t of titles) seen[t] = (seen[t] || 0) + 1;
-    const dup = Object.entries(seen).filter(([, c]) => c > 1);
+    const labels = [...document.querySelectorAll('.tv2-row-term')].filter(vis).map(e => norm(e.textContent));
+    const dup = [...Object.entries(seen).filter(([, c]) => c > 1), ...labels.filter((t, i) => labels.indexOf(t) !== i)];
     if (dup.length) out.push('duplicate-story:' + dup.length);
     // A4: density.
     const tallRow = [...document.querySelectorAll('.snap-card.snap-row:not(.snap-lead)')].filter(vis).some(e => { const th = e.querySelector('.snap-thumb'); return e.getBoundingClientRect().height > (th && th.getBoundingClientRect().width > 0 ? 108 : 88) + 0.5; });

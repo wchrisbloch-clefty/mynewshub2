@@ -1,7 +1,7 @@
 // R103 — three briefings: windows, default type, contents, honest notes, saved copies. Node only, Houston time.
 process.env.TZ = 'America/Chicago';
 import { readFileSync } from 'node:fs';
-import { windowStart, defaultType, industries, buildBrief, changedSince, cacheOk, anchorsFor, promptFor } from '../../src/modules/briefing/types.js';
+import { windowStart, defaultType, industries, buildBrief, changedSince, cacheOk, anchorsFor, aiItems, promptFor } from '../../src/modules/briefing/types.js';
 let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
 const T = (d, h, m) => new Date(2026, 8, d, h, m).getTime(), show = t => new Date(t).toString().slice(4, 21);
 for (const [h, m, def] of [[6, 0, 'morning'], [11, 59, 'morning'], [12, 0, 'LAST'], [15, 59, 'LAST'], [16, 1, 'full'], [23, 59, 'full']]) {
@@ -36,10 +36,10 @@ for (const c of opts.filter(x => x !== 'mailbox')) { const b = buildBrief('indus
 const three = buildBrief('industry', arts, { now, picks: ['bloom', 'tech', 'business'], labels }); ok(three.items.length === 7 && three.groups.length === 3, 'three picks: three sections, at most 8 items');
 const mb = Array.from({ length: 12 }, (_, i) => ({ title: `Dividend lesson ${i}`, link: `https://m.example.com/${i}`, source: 'Net Lease Observer', label: 'Newsletter', cat: 'mailbox', claim: i === 0, pubDate: new Date(now - i * 36e5).toISOString() }));
 const m = buildBrief('industry', arts, { now, picks: ['mailbox'], mailbox: mb, labels }); ok(m.items.length === 8 && m.items.every(a => a.label === 'Newsletter' && a.cat === 'mailbox') && m.items[0].claim && !m.watch.length, 'Mailbox Money keeps its labels and claim chip, at most 8');
-ok(/never present a claim as fact/.test(promptFor('industry', m, [], labels)) && !/never present/.test(promptFor('industry', en, [], labels)), 'the AI is told Mailbox Money is opinion');
+ok(/never present a claim as fact/.test(promptFor('industry', aiItems('industry', { items: m.items.map(a => ({ ...a, title: `Host says ${a.title} works` })) }))) && !/never present/.test(promptFor('industry', aiItems('industry', en))), 'the AI is told Mailbox Money is opinion');
 ok(buildBrief('industry', {}, { now, picks: ['comedy'], labels }).notes[0] === 'Not enough new stories in Comedy.', 'nothing new → it says so');
 ok(![...titles(am), ...titles(full)].some(t => /Dividend lesson/.test(t)), 'Mailbox Money is in no other briefing');
 const an = anchorsFor('industry', arts, ['Reuters'], { now, picks: ['bloom'] }); ok(an.length === 2 && an.every(a => a.cat === 'bloom'), 'anchor sources stay inside the picks');
-const day = 'Thu Sep 10 2026', c = { date: day, body: 'x', items: [], picks: ['bloom'] };
+const day = 'Thu Sep 10 2026', c = { date: day, checked: true, body: 'x', items: [], picks: ['bloom'] }; ok(!cacheOk({ ...c, checked: undefined }, 'industry', day, ['bloom']), 'a copy saved before its sentences were checked is not shown');
 ok(cacheOk(c, 'industry', day, ['bloom']) && !cacheOk(c, 'industry', day, ['tech']) && !cacheOk(c, 'full', 'Fri Sep 11 2026') && !cacheOk(null, 'full', day), 'a saved copy is for its own day and its own picks');
 console.log(`\nBRIEFING-TYPES-R103 — ${fail} failure(s)`); process.exit(fail ? 1 : 0);

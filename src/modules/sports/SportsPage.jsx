@@ -546,7 +546,7 @@ export function SportsPage({ ctx }) {
                       {teamItems.slice(0,20).map((a,i)=>(
                         <Fragment key={a.link||i}>
                           <SnapshotCard a={a} meta={CATS.sports} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={i>=3}/>
-                          {i===2 && <XPulse topic={teamName} variant="feed"/>}
+                          {i===2 && <XPulse topic={teamItems[0].title} variant="feed"/>}
                         </Fragment>
                       ))}
                     </div>}

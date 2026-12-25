@@ -68,11 +68,13 @@ function attr(block, tagName, attrName) {
   const m = block.match(new RegExp(`<${tagName}[^>]*\\b${attrName}=["']([^"']+)["']`, 'i'));
   return m ? m[1] : '';
 }
+// R114: an address in a feed is written for HTML ("?w=1&amp;s=2"); decoded once, here, so a signed picture (Guardian) opens
+const imgUrl = u => decodeOnce(String(u || '')).trim();
 function extractImg(block) {
   let m = block.match(/<(?:media:content|media:thumbnail|enclosure)[^>]*url=["']([^"']+)["']/i);
-  if (m) return m[1];
+  if (m) return imgUrl(m[1]);
   m = block.match(/<img[^>]*src=["']([^"']+)["']/i);
-  return m ? m[1] : '';
+  return m ? imgUrl(m[1]) : '';
 }
 // Byline at ingestion: Atom <author><name>, WordPress <dc:creator>, or RSS <author>
 // (often "email (Name)" or a bare name — never surface a raw email). Empty when none.
@@ -119,13 +121,13 @@ function parseJsonFeed(body) {
       link: String(link || ''),
       desc: decodeEntities(String(descRaw).replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim().slice(0, 300),
       pubDate: it.published || it.date_published || it.pubDate || it.updated || '',
-      img: typeof imgRaw === 'string' ? imgRaw : '',
+      img: typeof imgRaw === 'string' ? imgUrl(imgRaw) : '',
       duration: '',
     });
   }
   return out;
 }
-function parseFeed(body, maxItems = 20) {
+export function parseFeed(body, maxItems = 20) {
   const s = (body || '').replace(/^﻿/, '').trimStart();
   if (s[0] === '{' || s[0] === '[') return parseJsonFeed(s);        // JSON feed
   // XML: accept RSS <item> AND Atom <entry>, in whatever order they appear.

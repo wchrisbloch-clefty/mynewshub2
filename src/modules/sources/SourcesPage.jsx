@@ -3,11 +3,13 @@
 // the openCustomize/handleTabChange handlers, and the CATS / IconGear
 // references) is passed in as a prop, so it never reaches into App's closure. Styles are
 // the global .sources-* / .source-* rules. Lazy-loaded + idle/hover-prefetched by App.
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useReducer, useEffect } from 'react';
 import { ExternalLink } from 'lucide-react';
+import { missing, subscribe } from '../voices-page/store.js'; // R114
 import { SOURCE_URLS } from '../page-footer/index.jsx'; // R83
 
-export function SourcesPage({ arts, feeds, openCustomize, handleTabChange, CATS, IconGear }) {
+export function SourcesPage({ arts, feeds, openCustomize, handleTabChange, CATS, IconGear, voices = [], onDropYouTube }) {
+  const [, bump] = useReducer(x => x + 1, 0); useEffect(() => subscribe(bump), []); const gone = missing().map(m => voices.find(v => v.id === m.id && v.handles.youtube)).filter(Boolean);
   const [q, setQ] = useState('');
   const counts = useMemo(() => {
     const m = {};
@@ -27,6 +29,9 @@ export function SourcesPage({ arts, feeds, openCustomize, handleTabChange, CATS,
         </div>
         <button className="sources-manage-btn" onClick={() => openCustomize('sources', 'general')}><IconGear/> Manage feeds</button>
       </div>
+      {gone.length > 0 && <div className="sources-gone" role="status">{gone.map(v => (
+        <div key={v.id} className="source-row"><span className="source-status off"/><span className="source-name">{v.name}: YouTube channel not found</span>
+          {onDropYouTube && <button type="button" className="sources-manage-btn" onClick={() => onDropYouTube(v)} aria-label={`Remove the YouTube channel of ${v.name}`}>Remove</button>}</div>))}</div>}
       <input className="sources-search" placeholder="Filter sources…" value={q} onChange={e => setQ(e.target.value)}/>
       <div className="sources-cat-grid">
         {CAT_ORDER.map(c => {

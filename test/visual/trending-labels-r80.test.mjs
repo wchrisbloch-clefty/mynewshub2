@@ -1,5 +1,6 @@
+// R110 replaced the label rules here: a label is a curated name or a whole headline (trending-headlines-r110.test.mjs). What stays: which stories make a topic.
 // R80 — Trending labels read like a headline (node; stories built around the Dec 22 report's labels).
-import { topicRows, clipHeadline } from '../../src/modules/threads/topics.js';
+import { topicRows } from '../../src/modules/threads/topics.js';
 let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
 const now = Date.now(); let i = 0; const OUT = ['ESPN', 'CBS Sports', 'Yahoo Sports', 'Reuters', 'AP', 'CNN'];
 const T = (...titles) => titles.map((title, k) => ({ title, source: OUT[k % OUT.length], cat: 'general', link: 'https://x/' + (++i), pubDate: new Date(now - (k + 1) * 3600e3).toISOString() }));
@@ -19,14 +20,8 @@ const L = {};
 for (const [k, items] of Object.entries(FIX)) { const r = topicRows(items, { now }); L[k] = r.map(x => x.term); console.log(`    ${k}: ${r.map(x => `"${x.term}" (was "${x.compact}")`).join(' · ') || 'no row'}`); }
 const all = Object.values(L).flat();
 ok(Object.values(L).every(x => x.length >= 1), 'every topic still makes a row');
-ok(all.every(l => l.split(/\s+/).length <= 6 && l.split(/\s+/).length >= 2), 'labels are 2 to 6 words');
-ok(all.every(l => /^[A-Z0-9$“]/.test(l)), 'start with a capital');
-ok(all.every(l => !/\b(U\.?S\.?|U\.?K\.?|D\.?C\.?)$/.test(l) && !/\b(of|to|in|the|a|as|for|with|and|after|by|at)$/i.test(l)), 'never end on a country abbreviation or a dangling word');
+ok(Object.keys(FIX).every(k => L[k].every(l => l === 'Red Cross HQ sale' || FIX[k].some(a => a.title === l))), 'every label is a whole headline or a curated name');
 ok(!all.some(l => /James Durant|DeVito Stellato|Bucks Horst|Caribbean U\.?S/.test(l)), 'two names are never glued together');
 ok(L.Portal.every(l => !/florida state/.test(l)) && all.every(l => !/\b(lebron|durant|devito|horst|eastwood|vegas|caribbean)\b/.test(l)), 'names keep their capitals (Florida State)');
 ok(/Eastwood/.test(L.Eastwood[0]) && /dies/.test(L.Eastwood[0]), `Eastwood: "${L.Eastwood[0]}"`);
-ok(/^(American )?Red Cross HQ sale$/.test(L['Red Cross'][0]) && L.CDC[0] === 'CDC measles plan' && L.Eisenkot[0] === 'Trump-Eisenkot meeting', 'the compact form stays when it is clean');
-ok(L.LeBron.every(l => !/^[A-Z][\w ]+, [A-Z][\w ]+$/.test(l)), 'a label is more than a list of names');
-for (const [t, want] of [['Breaking: Texas Governor Signs Water Bill, Ending Long Fight', /^Texas Governor Signs Water Bill$/], ['Report: Port strike ends — cranes move again', /^Port strike ends$/], ['Oil prices slip as OPEC weighs more supply in the new year', /^Oil prices slip$/], ['Navy moves two carriers toward the U.S. coast', /^Navy moves two carriers$/]]) { const got = clipHeadline(t); ok(want.test(got), `"${t}" → "${got}"`); }
-{ const m = await import('../../src/modules/threads/topics.js'), l = m.clipHeadline('City Council Approves Sweeping Flood-Control Bond After Nine Hours of Testimony'); ok(l.split(/[\s-]+/).length <= 6, `a hyphenated word counts as two, so a label is never a whole headline: "${l}"`); }
 console.log(fail ? `\nFAIL (${fail})` : '\nTRENDING LABELS R80: ALL PASS'); process.exit(fail ? 1 : 0);

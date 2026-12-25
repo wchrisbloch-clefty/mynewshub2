@@ -4,7 +4,7 @@
 // Pure, node-tested (test/visual/one-event-r83.test.mjs).
 import { linkVia, contentWords, NOT_A_NAME } from './event.js';
 import { threadOf } from '../threads/index.js';
-import { formatOf } from '../importance/formats.js';
+import { formatOf, thinForm } from '../importance/formats.js';
 import { outletFamily } from '../ranking/family.js';
 import { rankOf } from '../ranking/rank.js';
 import { memo1 } from '../clustering/memo.js';
@@ -17,7 +17,7 @@ const SOFT = [
   ['service', /^(where|how|why|what|who|when)\b(?!.{0,80}\b(dies|died|dead|killed)\b)|\b(what|things|everything) (you need )?to know\b|\bhow to (watch|stream)\b|\bexplained\b|\bexplainer\b/i],
 ];
 // 'retrospective' | 'reaction' | 'service' | 'gallery' | 'video' | … | null (= a news headline)
-export const softForm = memo1(t => { for (const [k, re] of SOFT) if (re.test(t)) return k; return formatOf(t); });
+export const softForm = memo1(t => { for (const [k, re] of SOFT) if (re.test(t)) return k; return formatOf(t) || thinForm(t); }); // R109: shows and stock tips too
 const EVENT_VERB = /\b(dies|died|dead|kill(s|ed)|sa(ys|id)|signs?|signed|strikes?|struck|announce[sd]?|pass(es|ed)|charged|arrest(s|ed)|approve[sd]|vote[sd]?|wins?|won|sue[sd]?|buy(s|ing)|sells?|sold|files?|filed|orders?|ordered|resign(s|ed)|fire[sd]|names?|named|hits?|launch(es|ed)|reject(s|ed)|warn(s|ed)|agree[sd]?|bans?|banned|blocks?|blocked|rule[sd]|cuts?|raise[sd]|closes?|closed|beats?|pardon(s|ed)|sentenced|convicted|indicted|recalls?|crash(es|ed)|collapse[sd]?)\b/i;
 // "Clint Eastwood, tough-guy movie star, dies at 96" → "clint eastwood" (the person right before the verb)
 const DEATH = /([A-Z][\w'’.-]+ (?:[A-Z]\. )?[A-Z][\w'’-]+)(?:,[^,]+(?:,[^,]+)?,)? (?:has |is )?(?:[Dd]ies|[Dd]ied|[Dd]ead)\b(?! (?:down|out|off|in (?:[Cc]ommittee|(?:the )?(?:[Hh]ouse|[Ss]enate))|heat|end))/;
@@ -30,7 +30,7 @@ const titlesOf = ms => { const m = new Map(); for (const x of ms || []) if (x &&
 
 // Are these two entries one event? → the reason, or null. Two stories that only share a name never are.
 export function sameEntry(a, b) {
-  const x = String(a.title || ''), y = String(b.title || '');
+  const x = String(a.title || ''), y = String(b.title || ''); if (thinForm(x) === 'show' || thinForm(y) === 'show') return null; // R109: one issue covers several events
   const th = threadOf(x); if (th && th === threadOf(y)) return `thread:${th}`;
   const dx = deathOf(x), dy = deathOf(y);
   if ((dx && about(y, dx) && (dy === dx || softForm(y))) || (dy && about(x, dy) && softForm(x))) return `death:${(dx || dy).replace(/ /g, '-')}`;
@@ -53,7 +53,7 @@ const WIDE = /\b(nationwide|coast[ -]to[ -]coast|cross-country|(?:across|much of
 const placesOf = t => [...t.matchAll(/\b([A-Z][\w'’.-]+ (?:County|Parish))\b|\b((?:(?:San|Los|Las|New|Fort|St\.) )?[A-Z][a-z]+)\b/g)].filter(m => m[1] || (CITIES.test(m[2]) && !/^New [MJ]/.test(m[2])) || /^(Houston|Dallas|Austin|Chicago)$/.test(m[2])).map(m => m[0]);
 const often = (ts, of, share) => { const n = new Map(); for (const t of ts) for (const x of new Set(of(t))) n.set(x, (n.get(x) || 0) + 1); return new Set([...n].filter(([, c]) => c >= ts.length * share).map(([x]) => x)); };
 export function weatherOf(e) {
-  const m = titlesOf([e, ...(e.members || [])]), ts = [...m.values()].map(x => String(x.title)); if (!ts.length || ts.filter(isWeather).length < ts.length / 2 || !ts.some(isStorm)) return null;
+  const m = titlesOf([e, ...(e.members || [])]), ts = [...m.values()].map(x => String(x.title)).filter(t => thinForm(t) !== 'show'); if (!ts.length || ts.filter(isWeather).length < ts.length / 2 || !ts.some(isStorm)) return null;
   const area = often(ts, t => (t.toLowerCase().match(AREA) || []).filter(x => !/^travel/.test(x)), 0.3), wide = often(ts, t => (WIDE.test(t) ? [1] : []), 0.3).size > 0, spot = often(ts, placesOf, 0.5);
   return { ms: [...m.values()], area, wide, local: spot.size > 0 && !(ts.length < 2 && (wide || area.size)), both: spot.size > 0, at: Math.max(...[e, ...(e.members || [])].map(x => new Date(x.pubDate).getTime() || 0)) };
 }

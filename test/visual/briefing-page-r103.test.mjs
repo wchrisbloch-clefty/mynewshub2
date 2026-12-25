@@ -3,18 +3,22 @@ import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
 import { installRealFixtures } from './realfix.mjs';
 const BASE = (process.env.BASE || 'http://localhost:8137') + '/?debug=1';
 let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
+// R107: the mock writes one line per numbered story: the headline itself, an invention for [1]; bad = inventions only
+let bad = false; const said = c => [...String(c).matchAll(/^\[(\d+)\] (.+) \([^()]+\)$/gm)].map(m => `[${m[1]}] ${bad || m[1] === '1' ? 'Zorblatt sparked a reckless record feud.' : m[2]}`).join('\n');
 const b = await chromium.launch(), today = new Date().toDateString();
 for (const [w, h] of [[390, 844], [1194, 834]]) {
   const open = async (seed, aiOk = true) => {
     const ctx = await b.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: w < 500 }), calls = [], errs = [];
     await installRealFixtures(ctx, { distinctImages: true });
-    await ctx.route('**/api/summarize**', r => { const d = r.request().postDataJSON() || {}; if (d.mode !== 'briefing-gen') return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); calls.push(String(d.content || '')); return aiOk ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ summary: 'markets moved and the story kept going.\n- a stray bullet', provider: 'Groq', model: 'openai/gpt-oss-120b', attempts: [] }) }) : r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"All providers failed","attempts":[]}' }); });
+    await ctx.route('**/api/summarize**', r => { const d = r.request().postDataJSON() || {}; if (d.mode !== 'briefing-gen') return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); calls.push(String(d.content || '')); return aiOk ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ summary: said(d.content), provider: 'Groq', model: 'openai/gpt-oss-120b', attempts: [] }) }) : r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"All providers failed","attempts":[]}' }); });
     await ctx.addInitScript(s => { try { if (!localStorage.getItem('seeded')) { localStorage.setItem('seeded', '1'); for (const [k, v] of Object.entries(s)) localStorage.setItem('v26_' + k, JSON.stringify(v)); } } catch { /* */ } }, seed);
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto(BASE, { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => typeof window.__nav === 'function'); await p.waitForTimeout(2000); await p.evaluate(() => window.__nav('briefing')); await p.waitForSelector('.tb-tabs'); await p.waitForTimeout(1800); return { ctx, p, calls, errs };
   };
   { const { ctx, p, calls, errs } = await open({ hub: { briefing: { pin: 'morning' } } });
     ok(await p.getAttribute('#tb-morning', 'aria-selected') === 'true' && calls.length === 1, `${w}: the pinned type opens and writes itself once (${calls.length} AI call)`);
-    ok(/markets moved/.test(await p.textContent('.tb')) && !/stray bullet/.test(await p.textContent('.tb')) && /generated just now/.test(await p.textContent('.tb')) && await p.locator('.briefing-five li').count() > 0, `${w}: one paragraph, the five things, its own time`);
+    const body = await p.textContent('.briefing-inline-body'), firstOne = await p.textContent('.briefing-five li a'); ok(!/Zorblatt/.test(await p.textContent('.tb')) && body.startsWith(firstOne) && /generated just now/.test(await p.textContent('.tb')) && await p.locator('.briefing-five li').count() > 0, `${w}: one paragraph, the five things, its own time; the invented sentence became its headline`);
+    const said1 = await p.evaluate(() => window.__dbg.briefingAi.sentences); ok(said1.length > 1 && said1[0].replaced && /Zorblatt|sparked/.test(said1[0].why) && said1.slice(1).every(x => !x.replaced && x.item), `${w}: the debug report lists each sentence, its story and why it was replaced (${said1.length})`);
+    { const shown = await p.$$eval('.briefing-five li a', e => e.map(x => x.textContent)); ok(said1.every(x => shown.some(t => t.startsWith(x.item.slice(0, 60)))), `${w}: every sentence belongs to a headline under it`); }
     await p.click('#tb-full'); await p.waitForTimeout(500);
     ok(calls.length === 1 && /Generate briefing/.test(await p.textContent('.tb')) && await p.locator('.briefing-quick-label').count() > 0, `${w}: Full day shows its sections and waits for a tap (no AI call)`);
     ok(await p.locator('[data-tb=changed]').count() === 1, `${w}: "What changed since this morning" is there, a morning briefing exists`);
@@ -35,6 +39,8 @@ for (const [w, h] of [[390, 844], [1194, 834]]) {
     ok(!errs.length, `${w}: no page errors ${errs.slice(0, 2).join(' | ')}`); await ctx.close(); }
   { const { ctx, p, calls } = await open({ hub: { briefing: { pin: 'full' } }, briefingCache: { date: today, body: 'Saved before the update.', bullets: ['Old bullet one.'], ts: Date.now() - 20 * 6e4 } });
     const t = await p.textContent('.tb'); ok(/Saved before the update/.test(t) && /Old bullet one/.test(t) && /generated 20m ago/.test(t) && !calls.length, `${w}: today's briefing saved before the update still opens`); await ctx.close(); }
+  { bad = true; const { ctx, p, calls } = await open({ hub: { briefing: { pin: 'morning' } } }); bad = false;
+    const t = await p.textContent('.tb'); ok(/Headlines only/.test(t) && !/did not match|Retry/.test(t) && await p.locator('.briefing-inline-body').count() === 0 && await p.locator('.briefing-five li').count() > 0 && calls.length === 1, `${w}: everything invented → the list alone, "Headlines only", one AI call`); await ctx.close(); }
   { const { ctx, p } = await open({ hub: { briefing: { pin: 'morning' } } }, false);
     ok(/AI summary unavailable/.test(await p.textContent('.tb')) && await p.locator('.briefing-five li').count() > 0, `${w}: AI down → the list still shows, and says so`); await ctx.close(); }
 }
