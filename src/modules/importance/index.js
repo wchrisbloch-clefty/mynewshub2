@@ -7,7 +7,7 @@
 //   score = breadth(35) + category(15) + hub(20) + market(15) + velocity(10) + recency(≤15) − penalties
 //
 // Each part is returned under `parts` for the ?debug=1 `importance` block.
-import { formatOf, sharesName } from './formats.js';
+import { formatOf, sharesName, isLabel } from './formats.js';
 import { outletFamily } from '../ranking/family.js';
 import { teamMatchEvidence } from '../sports/team-match.js'; // R37
 import { rankOf } from '../ranking/rank.js';
@@ -295,16 +295,19 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
 // above a one-outlet story that is not more than six hours newer.
 const wideOf = x => (x._impParts || {}).outlets || 1, agedMs = (x, now) => Math.min(...(x._members || [x]).map(m => now - new Date(m.pubDate) || 0)), SIMILAR = 216e5;
 const outranks = (m, s, now) => wideOf(m) > 1 && wideOf(s) < 2 && agedMs(m, now) - agedMs(s, now) <= SIMILAR;
+// a title that names a thing and says nothing happened, from one outlet, does not lead while the page has a story that does
+const labelOnly = x => wideOf(x) < 2 && isLabel(x.title);
 export function newsFirst(rows, now = Date.now()) {
   const news = rows.filter(x => !softOf(x)), out = [];
   for (const x of (news.length ? news : rows).sort((a, b) => b.importance - a.importance)) { let i = out.length; while (i && outranks(x, out[i - 1], now)) i--; out.splice(i, 0, x); }
+  const i = out.findIndex(x => !labelOnly(x)); if (i > 0) out.unshift(...out.splice(i, 1));
   return out;
 }
 export function leadFirst(rows, now = Date.now()) {
   const h = rows[0], up = rows.filter(x => Math.round(x.importance) > Math.round(h.importance)).sort((a, b) => b.importance - a.importance); if (!up.length) return rows;
   const ms = x => x._members || [x], age = x => Math.min(...ms(x).map(m => (now - new Date(m.pubDate)) / 36e5 || 0)), wide = x => (x._impParts || {}).outlets || 1, _heroSkipped = [];
   for (const x of up) {
-    const f = softOf(x), no = f ? `format:${f}` : outranks(h, x, now) ? `one outlet, the lead has ${wide(h)}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? 'one outlet, 5+ core outlets have the lead' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? 'over 12 h old, the lead is fresh' : '';
+    const f = softOf(x), no = f ? `format:${f}` : labelOnly(x) && !labelOnly(h) ? 'says nothing happened' : outranks(h, x, now) ? `one outlet, the lead has ${wide(h)}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? 'one outlet, 5+ core outlets have the lead' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? 'over 12 h old, the lead is fresh' : '';
     if (!no) return [{ ...x, _heroSkipped }, ...rows.filter(r => r !== x)];
     _heroSkipped.push({ title: x.title.slice(0, 90), reason: `score ${Math.round(x.importance)}, ${no}` });
   }

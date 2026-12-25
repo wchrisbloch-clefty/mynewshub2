@@ -10,7 +10,7 @@
 // Lane-aware: the module is scoped to the page (see LANE rules below). Rows >3h drop unless the
 // cluster has ≥6 core outlets.
 import { memo1 } from '../clustering/memo.js';
-import { thinForm } from '../importance/formats.js';
+import { thinForm, HAPPENED, EVENT_RE } from '../importance/formats.js';
 import { softOf, leadOf } from '../top-stories/entries.js';
 import { drain } from '../perf/sliced.js';
 import { clusterStoriesGen } from '../clustering/index.js';
@@ -25,7 +25,6 @@ import { excludeFromBreadth } from '../opinion/index.js';
 import { laneVerdict, isSportsContent, CELEB_RE, GAMETHREAD_RE, BETTING_RE } from '../lanes/index.js';
 export { CELEB_RE, GAMETHREAD_RE, BETTING_RE };
 const CASE_FOLLOWUP_RE = /\b(sentenced|trial|arraigned|plea\w*|lawsuit|verdict|convicted|acquitted|mistrial)\b/i;
-const EVENT_RE = /\b(explosions?|explodes?|blasts?|evacuat\w*|earthquake|shooting|shooter|gunman|airstrikes?|missiles?|hostages?|wildfire|hurricane|tornado|derail\w*|collapse[sd]?|crash(?:es|ed)?|terror\w*|attacks?|outbreak|manhunt|assassinat\w*|coup|killed|dies|died|dead|resigns?|fired|arrested|indicted|ceasefire|invasion|strikes?|sanctions?|talks|summit|deal|election|vote|ruling|ruled|out for|placed on ir|injured reserve|traded|trade|signs?|hired)\b/i;
 
 // R9: Top Headlines quality gate — listicles, newsletters/reading lists and advice/fluff never take a
 // slot (live: "Bookmarked: News Stories On Our Reading List", "3 Stocks to Buy Before 2027…",
@@ -59,8 +58,6 @@ function qualityRaw(title) {
 }
 
 const H = 3600e3;
-// R117: a lone outlet's headline fills a slot only when it says something happened ("… Christmas carols" does not)
-const HAPPENED = /\b(?:warn|urge|sue|compromise|unveil|award|secure|open|begin|start|complete|delay|halt|face|set|join|build|add|report|rise|fall|jump|drop|surge|slip|gain|climb|cut|raise|plan|seek|buy|sell|launch|release|expand|agree|approve|reject|block|order|charge|file|name|hire|lose|beat|hit|say|get|take|make|move|shut|close|end|stop|pass|pause|double|recall|settle|test|find|show|sign|announce|acquire|raise|invest|propose|scrap|restart|reopen|deepen|conclude|widen|spread|grow|return|resign|arrest|kill|strike|collapse|vote|rule|extend|suspend|resume|threaten|accuse|deny|den(?:ie)|back|slow|speed|ease|tighten|unlock)(?:s|es|d|ed)?\b|\b(?:sued|wins?|ban(?:s|ned)|won|fell|rose|built|bought|sold|said|found|lost|took|made|began|is|are|was|were|will|to [a-z]{3,})\b/i;
 // R17 (b): outlet families whose LONE report may hold a Top Headlines slot (names = outletFamily()).
 const HARD_LANES = /^(general|business|finance)$/;
 const HARD_NEWS_SINGLE = new Set(['Reuters', 'AP', 'Bloomberg', 'CNBC', 'WSJ', 'FT', 'Axios', 'BBC']);

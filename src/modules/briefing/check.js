@@ -26,7 +26,8 @@ export function stem(w) {
   w = w.replace(/ies$|ied$/, 'y').replace(/(ss|sh|ch|x|z)es$/, '$1').replace(/([^s])s$/, '$1').replace(/ly$/, ''); if (w.length > 5) w = w.replace(/(ing|ed|er)$/, ''); else w = w.replace(/([^e])ed$/, '$1');
   return w.replace(/([bdgklmnprt])\1$/, '$1').replace(/e+$/, '');
 }
-const tokens = s => flat(s).match(/\d+(?:\.\d+)?|[\p{L}][\p{L}']*/gu) || [];
+// a word never keeps the quote mark beside it: 'Likely' is likely, adversaries' is adversaries
+const tokens = s => flat(s).match(/\d+(?:\.\d+)?|[\p{L}]+(?:'[\p{L}]+)*/gu) || [];
 const near = (a, b) => a === b || (Math.min(a.length, b.length) > 4 && Math.abs(a.length - b.length) < 5 && (a.startsWith(b) || b.startsWith(a)));
 const NO = /\b(not|no|neither|never|none|den(?:y|ies|ied)|cannot)\b|n't\b/i;
 const MAYBE = /\b(may|might|could|alleg\w+|reportedly|consider\w*|weigh\w*|plans?|planning|propos\w+|seeks?|seeking|accus\w+|suspect\w*|threat\w*|expect\w*|likely|if|would|will|set to|aims?|wants?|possible|possibly|eyes)\b/i;
@@ -54,7 +55,7 @@ export const sendable = a => !!(a && a.title) && !!(a.about || (hasVerb(a.title)
 export function whyNot(sentence, item, { extra = [] } = {}) {
   const src = `${item.title} . ${item.about || ''}`, S = tokens(sentence), T = tokens(`${src} . ${item.source || ''}`), have = [...new Set([...T, ...extra.flatMap(tokens)].map(stem))], nums = new Set(have.filter(x => /^\d/.test(x))), base = x => have.some(h => near(h, x)), has = x => base(x) || ALIKE.some(g => [...g].some(y => stem(y) === x) && [...g].some(y => have.includes(stem(y))));
   if (!S.length) return 'empty';
-  const f = flat(sentence), starts = new Set([...f.matchAll(/(?:^|[.!?:]\s+["'(]*|^["'(]+)([\p{L}][\p{L}']*)/gu)].map(m => m[1])), out = [];
+  const f = flat(sentence), starts = new Set([...f.matchAll(/(?:^|[.!?:]\s+["'(]*|^["'(]+)([\p{L}]+(?:'[\p{L}]+)*)/gu)].map(m => m[1])), out = [];
   for (const w of S) {
     const s = stem(w), l = w.toLowerCase(); if (/^\d/.test(s)) { if (!nums.has(s)) return `number not in the story: ${w}`; continue; }
     if (PLAIN.has(l) || l.length < 2 || has(s)) continue;
@@ -96,7 +97,7 @@ export function whyNot(sentence, item, { extra = [] } = {}) {
 // and quoted words not counted (they have to be said as they are). More than eight is the outlet's sentence, not ours.
 export const COPY_MAX = 8;
 const ROLE = set('president vice prime minister secretary senator governor mayor king queen prince princess pope judge justice coach general chief executive ceo chairman chairwoman chair director attorney representative rep sen gov dr mr mrs ms sir officer admiral captain ambassador commissioner spokesman spokeswoman spokesperson');
-const marks = s => { const f = flat(s), out = []; let q = false; for (const m of f.matchAll(/"|\d+(?:\.\d+)?|[\p{L}][\p{L}']*/gu)) { const w = m[0]; if (w === '"') { q = !q; continue; } out.push({ w: w.toLowerCase(), free: q || /^\d/.test(w) || ROLE.has(w.toLowerCase()) || (NAME.test(w) && !/(^|[.!?]["')]?\s+)["'(]*$/.test(f.slice(0, m.index))) }); } return out; };
+const marks = s => { const f = flat(s), out = []; let q = false; for (const m of f.matchAll(/"|\d+(?:\.\d+)?|[\p{L}]+(?:'[\p{L}]+)*/gu)) { const w = m[0]; if (w === '"') { q = !q; continue; } out.push({ w: w.toLowerCase(), free: q || /^\d/.test(w) || ROLE.has(w.toLowerCase()) || (NAME.test(w) && !/(^|[.!?]["')]?\s+)["'(]*$/.test(f.slice(0, m.index))) }); } return out; };
 export function copyRun(sentence, about) {
   const S = marks(sentence), A = marks(about); let best = 0;
   for (let i = 0; i < S.length; i++) for (let j = 0; j < A.length; j++) { if (S[i].w !== A[j].w || (i && j && S[i - 1].w === A[j - 1].w)) continue; let n = 0; for (let k = 0; S[i + k] && A[j + k] && S[i + k].w === A[j + k].w; k++) if (!S[i + k].free && !A[j + k].free) n++; best = Math.max(best, n); }

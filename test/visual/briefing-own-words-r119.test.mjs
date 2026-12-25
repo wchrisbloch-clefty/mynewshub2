@@ -22,6 +22,11 @@ ok(n === 720 && rep === 55, 'the fact check decides exactly as in Round 11 (55 o
 // 80 stories written for this round by somebody who never saw the check; scored once, never tuned on
 let let80 = 0, hon80 = 0; for (const [title, source, desc, honest, invented] of J('briefing-unseen-r119')) { const item = { title, source, about: cleanDesc(desc, title) }; if (!whyNot(invented, item)) let80++; if (whyNot(honest, item)) hon80++; }
 console.log(`    unseen: ${let80} of 80 inventions let through; ${hon80} of 80 freely reworded honest sentences replaced`); ok(let80 <= 3, 'at most 3 of 80 unseen inventions let through');
+// quote marks beside a word (live, 25 December: 8 of 23 good sentences were thrown out for them)
+const Q = { title: "Norvania Says Downed Object Was ‘Likely’ a Kelland Cruise Missile", source: 'Harbor Times', about: 'It fell near the border.' }, H = { title: 'Marlowe to sign bill on AI chips', source: 'Daily Ledger', about: 'The bill is designed to keep powerful AI chips out of the hands of adversaries.' };
+ok(!whyNot('Norvania says the downed object was likely a Kelland cruise missile.', Q) && !whyNot('Marlowe says he will sign a bill to keep powerful AI chips out of adversaries’ hands.', H), 'a word beside a quote mark is that word');
+ok(whyNot('Norvania says the downed object was a Kelland cruise missile.', Q), 'a sentence that drops "likely" still fails'); ok(whyNot("Marlowe won't sign the bill on AI chips.", H), '"won\'t" is still one word, and still a "not"');
+ok(copyRun('the city council plans to close all of the old ferry docks', "the 'city' council plans' to close all of the 'old' ferry docks") > COPY_MAX, 'quote marks do not hide a copied run');
 const cutAt = cleanDesc('Marlowe has questioned suggestions that Norvania was behind huge and deadly blasts at an explosives plant in Kelland this month, after reports that U.S. and allied agencies had found evidence tying Norvania to the incident, officials told reporters on Friday.', 'Blast probe widens');
 ok(!/U\.S\.$/.test(cutAt) && cutAt.length > 200, `a description is not cut at "U.S.": …${cutAt.slice(-40)}`);
 console.log(`\nBRIEFING-OWN-WORDS-R119 — ${fail} failure(s)`); process.exit(fail ? 1 : 0);

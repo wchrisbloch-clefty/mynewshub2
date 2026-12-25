@@ -70,7 +70,8 @@ export const INPUT_CAP = 4900; // api/summarize.js cuts a briefing prompt at 5,0
 // description). A story without a description borrows one from an anchor source that carries the same story.
 export function aiItems(type, brief, anchors = []) {
   const all = brief.items.map((a, i) => { const own = cleanDesc(a.desc, a.title), m = own ? null : anchors.find(x => x.link !== a.link && sameStory(x, a)); return { title: tidyTitle(a.title), link: a.link, source: a.source, cat: a.cat, about: own || (m ? cleanDesc(m.desc, a.title) : ''), rank: a.rank ?? i, i }; });
-  return all.filter(sendable).sort((x, y) => x.rank - y.rank).slice(0, ASK[type][1]).sort((x, y) => x.i - y.i);
+  let sports = 0; const one = a => type !== 'full' || a.cat !== 'sports' || !sports++; // the paragraph has one Sports line at most
+  return all.filter(sendable).sort((x, y) => x.rank - y.rank).filter(one).slice(0, ASK[type][1]).sort((x, y) => x.i - y.i);
 }
 const tidyTitle = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 220);
 const write = (type, items) => `Write a short news briefing about ${ASK[type][0]}. Below are ${items.length} numbered stories: headline, outlet, and the feed's own description when there is one.

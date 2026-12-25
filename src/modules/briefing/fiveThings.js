@@ -18,8 +18,18 @@ import { isSportsContent } from '../lanes/index.js'; // R116.2: sports by what i
 // R108: what may be a briefing story at all, in every type. A statistics page names a number series and says nothing
 // happened ("US natural gas storage"); a short title with no verb is a label unless three outlets carry it.
 const SERIES = /\b(storage|inventor(?:y|ies)|prices?|production|consumption|statistics|stats|data|index|rates?|rig count|outlook|figures|balances|imports|exports|futures|yields|calendar|dashboard|tracker|monitor)(?: (?:report|summary|table|by (?:state|country|region|month)))?\s*$/i;
+// Fantasy advice, betting lines, outfits and arrivals, all-time rankings: never a briefing story, in any type. A law about
+// betting, a record high and tourist arrivals are news and stay.
+const FILLER = [
+  ['fantasy', /\bfantasy (?:football|baseball|basketball|hockey|golf|rankings?|plays?|line-?ups?|advice|picks|waivers?|start|flex)\b|\b(?:dfs|cash game plays|waiver wire|start (?:'em|or sit)|sit 'em|superflex)\b/i],
+  ['betting', /\b(?:best bets?|parlays?|player props?|prop bets?|moneyline|over\/under|promo code|expert picks|against the spread)\b|\bodds\b.{0,30}\b(?:lines?|spreads?|picks?|predictions?)\b|\b(?:lines?|spreads?|picks?|predictions?(?! markets?))\b.{0,30}\bodds\b|\bpicks (?:and|&) predictions?\b|\bvs?\.? .{2,60}\b(?:predictions?|picks|odds|betting)\b|\bbetting (?:lines?|picks?|tips?|guide|preview|odds|trends)\b/i],
+  ['outfits', /\b(?:top|best|pre-?game|player|tunnel|game ?day|star|celebrity) arrivals\b|\b(?:best|worst)[- ]dressed\b|\b(?:red carpet|tunnel|pre-?game) (?:looks|fits?|fashion|outfits?)\b|\b(?:day|game|holiday|pre-?game) (?:drip|fits|outfits?)\b|\boutfits\s*$/i],
+  ['highlight reel', /\b(?:nfl|nba|wnba|mlb|nhl|mls|week \d+|full|game|match)\b.{0,24}\bhighlights\b\s*(?:$|[:|–—-])/i],
+  ['all-time ranking', /^(?:the )?(?:ranking|ranked|top \d+|\d+ |best|greatest|every)\b.{0,80}\b(?:all[- ]time|in history)\b|\ball[- ]time (?:\w+ ){0,3}(?:rankings?|ranked|top \d+)\b|\ball[- ]time list\b|\bgreatest \w+ ever\b/i],
+];
+export const fillerForm = t => { const s = String(t || '').replace(/[‘’]/g, "'"); for (const [k, re] of FILLER) if (re.test(s)) return k; return null; };
 // a headline, or the whole article: then an address under /opinion/ counts too (R116.3)
-export const notAStory = (a, outlets = 1) => { const title = typeof a === 'string' ? a : String((a && a.title) || ''); return (typeof a === 'string' ? softForm(a) : softOf(a)) || headlineQuality(title) || adviceKind(title) || (commerceText(title) ? 'shopping' : null) || (hasVerb(title) ? null : SERIES.test(title) ? 'statistics' : outlets < 3 && String(title).trim().split(/\s+/).length < 4 ? 'label' : null); };
+export const notAStory = (a, outlets = 1) => { const title = typeof a === 'string' ? a : String((a && a.title) || ''); return (typeof a === 'string' ? softForm(a) : softOf(a)) || fillerForm(title) || headlineQuality(title) || adviceKind(title) || (commerceText(title) ? 'shopping' : null) || (hasVerb(title) ? null : SERIES.test(title) ? 'statistics' : outlets < 3 && String(title).trim().split(/\s+/).length < 4 ? 'label' : null); };
 
 const H = 3600e3;
 const fresh = (a, now, maxH) => { const t = new Date(a && a.pubDate).getTime(); return Number.isFinite(t) && now - t <= maxH * H && t - now <= 10 * 60e3; };

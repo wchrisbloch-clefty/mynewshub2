@@ -111,3 +111,43 @@ The round's own code pushed the first load over the limit. To pay for it: the sa
 ## Not proven here
 - Real iPhone behaviour, and what tomorrow morning's five look like.
 - Whether X has useful posts for a given story: that depends on the day.
+
+# Follow-up merge: five faults the live check found
+
+The live check after #308 found four faults in this round's own units, and the booth found a fifth (1:14 pm CT). One merge, same limits. Base `main` @ `b74bf61`.
+
+| # | Fault on the live site | Cause | Now |
+|---|---|---|---|
+| 1 | 9 of 23 good Briefing sentences replaced | A word kept the quote mark beside it, so ‘Likely’ was not "likely". The same pattern was in three places: the fact check, its sentence-start test, and the copy count (`marks`) | All three read the word alone. Nothing else was loosened |
+| 2 | "NFL Week 16 Christmas Day Games discussion" in the Morning five | Talk threads were not a known form | "… thread", "Game Thread: …", "… Games discussion", "live discussion" are forum posts. "House panel opens discussion on Medicaid cuts" stays news |
+| 3 | "Target's Agent Autonomy Ladder" led AI & Tech | A label could lead on score alone | A title that says nothing happened, from one outlet, stays on the page but does not lead while a story with a verb is there |
+| 4 | X Pulse empty on two of three stories | The search words were a holiday, "Day", or a verb | Who, the thing, what happened: "Christmas storm power", "Trump chip bill", "Meta glasses ban" |
+| 5 | Full day's paragraph ended on fantasy plays and an outfits page; the Finland missile story was left out | Those rows were ranked as Sports stories above it | Fantasy, betting, outfits and arrivals, all-time rankings and highlight reels are never briefing stories, in any type. The paragraph takes the six best-ranked, one Sports at most |
+
+## Proof
+- **Fact check, scored again:** 55 of 720 honest sentences replaced and 0 of 240 inventions through, both unchanged. Unseen set: 3 of 80 inventions through (limit 3), 75 of 80 freely reworded honest sentences replaced, both unchanged. A sentence that drops "likely" still fails.
+- **New tests fail on the code that was live:** 12 checks in `live-faults-r15b`, 19 in `x-pulse-r120` (the 20-headline table), 2 in `briefing-own-words-r119`.
+- **Same feeds, same minute, real AI, before the merge.** Live's fifth line: "Cash games are about consistency, value and avoiding costly lineup mistakes." Its sixth: the NBA arrivals page. The new build's six: the chip bill, the Serbia blasts, the storms, the Pope, the King's church service, Wembanyama's injury. One of six sentences was replaced ("asking" is not in that story).
+- **1,926 recorded headlines read by eye for wrong catches.** That found two before the merge: a lawsuit over daily fantasy contests, and a story on prediction market odds. Both stay now. Plain verbs the label rule did not know ("Trump Taps Agen", "Storm Lashes Northeastern US") now count as verbs.
+
+## Gates
+| gate | result |
+|---|---|
+| Non-browser suites | PASS, 191 of 191 |
+| Browser suites | PASS, 95 of 101. Four fails are the four allowed. The other two, `houston-phone-r46` and `home-phone-r70`, each caught one 0.0036 movement on Home under load and both pass on their own. Rule 2 numbers: at normal speed 42 loads per build, alternating, worst value 0.0070 on both (live 7 loads, new 5); at 3x slowdown 12 loads per build, worst value 0.0074 on both (live 3 loads, new 1). This merge touches nothing that moves there |
+| Consistency sweep | PASS, 410 of 410 cells |
+| Startup race | PASS on every limit, 14 loads per build per device, machine-speed filter off. Live → new: tap 95th percentile phone 115 → 113 ms, iPad 129 → 130; median tap 61 → 60.5 and 47 → 47; longest block of work 35 → 36.5 and 35.5 → 36 |
+| Longest freeze at startup | Phone 667 → 658.5 ms, iPad 208.5 → 217 ms (limit +25%) |
+| First paint, 4x slowdown | PASS, 24 pairs per device: phone 574 → 580 ms, iPad 562 → 566 ms; limit +50 |
+| Initial JS | PASS, 178,897 B of 179,000 (live 178,696). About 100 B are left: the next round has to free space first |
+| `ls api` | 12 |
+
+## Decisions I made
+- **Christmas in the search words.** The round asks for no holidays and also for "Christmas storm power". A holiday is used only when the headline names nobody.
+- **Highlight reels** ("Week 16 NFL highlights: Best plays …") were not on the list. They took a Sports place on the new build, so they are out of the Briefing too.
+- **One Sports line** applies to Full day only. Industry keeps its Sports when Sports is the pick.
+- **A label that three outlets carry**, or a page with nothing but labels, may still lead with it.
+- The verb pattern moved from Top Headlines to the shared title rules, so it is not in the app twice.
+
+## Live, after the merge
+The three Briefing loads, the AI & Tech top three and the two X Pulse answers are in this merge's pull request description. Every push to this repository costs a deploy, a docs-only one too, and this merge had one preview and one production. The next round copies them here with its first push.
