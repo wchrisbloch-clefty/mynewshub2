@@ -10,3 +10,4 @@ Set by CB after Round 13, merge A. They replace any "stop", "ask CB" or "fresh s
 6. If production breaks after a merge (blank page, crash on load, no stories), revert at once, confirm it is back, then fix.
 7. If context runs low, save state in the batch report, compact and continue. If the round file is no longer in context, read the saved unit text. Save the round's unit text to a local notes file before anything else.
 8. Stop and ask only for: secrets, env vars, Vercel settings, Supabase or SQL; new spending; deleting user data; anything on the parked list; or a decision that cannot be undone and could go either way.
+9. If the live check after a merge finds faults in that round's own units, fix them without asking, with at most one follow-up merge (1 preview + 1 production). Anything still wrong after that goes in the report for the next round.
