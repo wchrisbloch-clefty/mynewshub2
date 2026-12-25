@@ -8,20 +8,30 @@ Labels: PASS = checked by node tests. MOCKED = passes against fixtures in a real
 | gate | result |
 |---|---|
 | Non-browser suites | PASS, 184 of 184 |
-| Browser suites | 94 of 100 on the final code (third full run). Six fail: the four allowed (alt-governance, images-ap3, metric-images-t5, top-stories-images-s1) and two old ones that meet rule 2, `houston-phone-r46` and `startup-taps-r68`; numbers below |
+| Browser suites | PASS, 96 of 100 on the final code. The four that fail are the four allowed (alt-governance, images-ap3, metric-images-t5, top-stories-images-s1) |
 | Consistency sweep | PASS, 410 of 410 cells |
-| Startup race | @@RACE@@ |
-| Initial JS | PASS, **178,293 B** (limit 178,500, base 178,053) |
+| Startup race | PASS on every limit, 32 alternating loads per build per device, with the machine-speed filter OFF (see below) |
+| Initial JS | PASS, **178,405 B** (limit 178,500, base 178,053) |
 | `ls api` | PASS, 12 |
-| First paint | PASS on 60 loads per build at 4x slowdown: iPad 890 → 896 ms, phone 888 → 896 ms (limit +50). Load by load the new build is 18 and 26 ms slower at the median. A first run of 15 loads read +76 ms on iPad (824 → 900) and +12 on phone; the 60 was fixed before looking |
+| First paint | PASS on the final code, 60 loads per build at 4x slowdown: iPad 792 → 828 ms (+36), phone 780 → 802 ms (+22); limit +50. Load by load the new build is 42 and 34 ms slower at the median, so this is inside the limit but not free. Before the startup fix the same check read +6 and +8 ms |
 
-**The two old browser failures (standing rule 2), live / new, alternating loads**
-| test | normal speed | 3x slowdown |
-|---|---|---|
-| houston-phone-r46, page movement on phone Home | 0 on 10 of 10 / 0 on 10 of 10 (an earlier run under load: 0.0037 on 2-3 of 10 / 1-2 of 10) | 0.0071 on 10 of 10 / 0.0071 on 10 of 10 |
-| startup-taps-r68, loads with no Home feed | 2 of 40 / 6 of 40 | 2 of 10 / 1 of 10 |
+## Startup race: what happened
+The race normally counts a load only when a neutral speed reading of the machine is 300 ms or less. This shared machine read 300-600 ms all evening: the first full race counted 0 loads, and a patient retry counted 11 of 56 in two hours.
 
-The second one is the test's own doing. It taps "More" every 250 ms, and now and then a tap lands on an item of the menu that just opened, so the app goes to Saved, Sources or Briefing, where there is no Home feed. In the 30 loads per build that recorded the page, all 6 empty loads (2 live, 4 new) had left Home and every load that stayed had its feed. The counts differ by chance-sized amounts.
+1. **First 32 alternating loads per build, judged with the tie-break: a real slowdown.** The longest block of startup work on iPad went from 44.5 to 53 ms (+19%). Cause: the new set-phrase, show and stock-tip patterns were all set up and run on 16 headlines in one step.
+2. **Fixed, with identical output.** The checks run in smaller steps and skip headlines they cannot match. 0 differences over 400,000 generated titles; the same story groups on the recorded pool.
+3. **Raced again on the fixed build**, 32 loads per build per device, filter off (both builds share the same slow machine, turn by turn):
+
+| live → new | iPad | phone | limit |
+|---|---|---|---|
+| tap, 95th percentile | 141 → 140 ms | 143 → 143 ms | +25% |
+| tap, median | 66 → 64 ms | 85 → 84 ms | +25% |
+| longest block of work | 42.5 → 44 ms | 43 → 44.5 ms | +16% |
+| longest frame gap | 300 → 317 ms | 900 → 1,100 ms (+17% by the race's own measure) | +25% |
+
+**The phone frame gap was checked further.** It passes the limit, but the new build was worse in 23 of 32 pairs, which would fail the stricter tie-break. The race always loads live first, so a control ran three builds in rotating order, 30 rounds: live, an identical copy of live, and new. Longest gap: 933, 933 and 1,000 ms. New was worse than live in 16 of 30 and worse than the copy in 19 of 30; the typical difference is about 30 ms, the same size as between the two identical copies. Total stalled time is equal (1,167, 1,150, 1,175 ms), and a script profile shows no new work in that frame. A small slowdown, up to about 7% in that one frame, cannot be ruled out.
+
+**Two old browser tests that fail now and then** (`houston-phone-r46`, `startup-taps-r68`) passed in the final run. They failed in an earlier one and do the same on live: movement 0.0071 on 10 of 10 loads of both builds at 3x slowdown; empty Home 4 of 50 live, 7 of 50 new, because the test's own taps sometimes leave Home.
 
 ## Units
 | unit | label | proof |
@@ -93,11 +103,15 @@ On the recorded pools, for example: "Red Cross HQ sale" stays (curated); "Clint 
 | | change |
 |---|---|
 | Trending topics file, label-cutting code deleted | 31,539 → 25,901 B, or 13,612 → 11,137 B compressed (not in the first load) |
-| First load | 178,053 → **178,293 B** |
+| First load | 178,053 → **178,405 B** |
 
 The round's own code took the first load to 180,119 B. To pay for it, the Connections logic (a block below the fold) and the Voices post ranking now load on demand.
 
 ## Decisions I made
+**Gates**
+- The race ran with its machine-speed filter off, because the machine never held the limit. The test file and its limits are unchanged.
+- I merged with the phone frame gap inside the race limit although my own stricter pair check was missed; the control above is why.
+
 **Briefing**
 - The fifth News story keeps its place when no other category is within 10 points.
 - A story from another category with only two outlets waits behind a News story of similar score with three or more.
