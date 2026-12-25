@@ -19,7 +19,7 @@ for (const w of [360, 393, 820, 1366]) jobs.push(async () => {
   const p = await open('/?debug=1', w, { pool: true }); await p.waitForFunction(() => document.querySelectorAll('.tv2-strip-rows > .tv2-row').length >= 5, null, { timeout: 45000 }).catch(() => {}); await p.waitForTimeout(800);
   const r = await p.evaluate(() => [...document.querySelectorAll('.tv2-strip-rows > .tv2-row')].filter(e => e.offsetParent).map(e => { const t = e.querySelector('.tv2-row-term'), x = t.getBoundingClientRect(), c = e.querySelector('.tv2-row-ctx').getBoundingClientRect(), R = e.getBoundingClientRect(), lh = parseFloat(getComputedStyle(t).lineHeight); return { h: Math.round(R.height), left: Math.round(x.left - R.left), th: x.height / lh, gap: Math.round(c.top - x.bottom), text: t.textContent, over: x.right > innerWidth }; }));
   const same = k => new Set(r.map(x => x[k])).size === 1;
-  ok(r.length >= 5 && same('left') && same('gap') && r.every(x => Math.abs(x.th - 2) < 0.08 && !x.over) && Math.max(...r.map(x => x.h)) - Math.min(...r.map(x => x.h)) <= 1, `${w}: ${r.length} Trending rows line up, two lines each (${r[0] && r[0].h} px)`);
+  ok(r.length >= 5 && same('left') && same('gap') && r.every(x => [1, 2].some(n => Math.abs(x.th - n) < 0.08) && !x.over), `${w}: ${r.length} Trending rows line up, each as tall as its own label, one or two lines (R121: ${r.map(x => x.h).join(' ')} px)`);
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && !p.errs.length, `${w}: no sideways scroll, no error ${p.errs[0] || ''}`); await p.context().close(); });
 // R112-1
 for (const w of [393, 1024]) jobs.push(async () => { for (const [path, sel] of [['trending', '.tv2-page, .trending-page'], ['radar', '.radar-page, .radar-row, .radar']]) {

@@ -33,11 +33,12 @@ const MAYBE = /\b(may|might|could|alleg\w+|reportedly|consider\w*|weigh\w*|plans
 const SPEAK = /^(says?|said|warns?|warned|tells?|told|reports?|reported|expect\w*)$/i;
 const NAME = /^\p{Lu}/u;
 // tags, entities, "The post … appeared first on …" and a description that only repeats the headline all go
+const SHORT = /(?:^|[^A-Za-z])(?:[A-Z]|Mrs?|Ms|Dr|St|Sen|Rep|Gov|Gen|Lt|Col|Sgt|Rev|Prof|Jr|Sr|No|vs|Inc|Corp|Co|Ltd)$/; // R119: "… after reports that U.S." is not where a sentence ends
 export function cleanDesc(desc, title = '', max = 240) {
   let d = String(desc || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/<[^>]*(?:>|$)/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;|&#34;|&ldquo;|&rdquo;/g, '"').replace(/&#0?39;|&apos;|&rsquo;|&lsquo;|&#821[67];/g, "'").replace(/&#?\w+;/g, ' ')
     .replace(/\bThe post .{0,200}appeared first on.*$/i, ' ').replace(/\b(?:continue reading|read more|read the full (?:story|article)|click here)\b.*$/i, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim();
   const T = new Set(tokens(title).map(stem)), extra = tokens(d).filter(w => !PLAIN.has(w.toLowerCase()) && !T.has(stem(w))); if (extra.length < 3) return '';
-  if (d.length > max) { d = d.slice(0, max); const dot = d.lastIndexOf('. '); d = dot > max / 2 ? d.slice(0, dot + 1) : d.replace(/\s+\S*$/, ''); }
+  if (d.length > max) { d = d.slice(0, max); const dot = [...d.matchAll(/(\S+)\. /g)].filter(m => !SHORT.test(m[1])).map(m => m.index + m[1].length).pop() ?? -1; d = dot > max / 2 ? d.slice(0, dot + 1) : d.replace(/\s+\S*$/, ''); }
   return d;
 }
 // Does this headline say that something happened? "US natural gas storage" does not.
@@ -91,16 +92,28 @@ export function whyNot(sentence, item, { extra = [] } = {}) {
   }
   return null;
 }
+// R119 — ITS OWN WORDS. The longest run of words a sentence shares with the feed's description, names, job titles, numbers
+// and quoted words not counted (they have to be said as they are). More than eight is the outlet's sentence, not ours.
+export const COPY_MAX = 8;
+const ROLE = set('president vice prime minister secretary senator governor mayor king queen prince princess pope judge justice coach general chief executive ceo chairman chairwoman chair director attorney representative rep sen gov dr mr mrs ms sir officer admiral captain ambassador commissioner spokesman spokeswoman spokesperson');
+const marks = s => { const f = flat(s), out = []; let q = false; for (const m of f.matchAll(/"|\d+(?:\.\d+)?|[\p{L}][\p{L}']*/gu)) { const w = m[0]; if (w === '"') { q = !q; continue; } out.push({ w: w.toLowerCase(), free: q || /^\d/.test(w) || ROLE.has(w.toLowerCase()) || (NAME.test(w) && !/(^|[.!?]["')]?\s+)["'(]*$/.test(f.slice(0, m.index))) }); } return out; };
+export function copyRun(sentence, about) {
+  const S = marks(sentence), A = marks(about); let best = 0;
+  for (let i = 0; i < S.length; i++) for (let j = 0; j < A.length; j++) { if (S[i].w !== A[j].w || (i && j && S[i - 1].w === A[j - 1].w)) continue; let n = 0; for (let k = 0; S[i + k] && A[j + k] && S[i + k].w === A[j + k].w; k++) if (!S[i + k].free && !A[j + k].free) n++; best = Math.max(best, n); }
+  return best;
+}
+// a sentence we do not print becomes the headline, with the outlet named
+export const headlineLine = a => `${String(a.title || '').replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '')}${a.source ? ` (${a.source})` : ''}.`;
 const tidy = s => String(s || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim(), dot = s => (/[.!?]["”')]?$/.test(s) ? s : `${s}.`);
-// "[1] … [2] …" → checked. Failed sentence → that story's own headline. More than half failed → no paragraph at all.
+// "[1] … [2] …" → checked. Failed or copied sentence → that story's own headline and outlet. More than half invented → no paragraph at all.
 // → { body, headlinesOnly, sentences: [{ n, item, sentence, replaced, why }] }
 export function checkLines(text, items) {
   const parts = String(text || '').split(/\[(\d{1,2})\]\s*[:.)-]?\s*/), by = new Map();
   for (let i = 1; i < parts.length; i += 2) { const n = +parts[i], s = tidy(parts[i + 1]); if (items[n - 1] && s) by.set(n, by.has(n) ? `${by.get(n)} ${s}` : s); }
   if (!by.size) for (const s of tidy(text).split(/(?<=[.!?])\s+(?=[A-Z0-9"“])/)) { const w = new Set(tokens(s).map(stem)); let best = 0, n = 0; items.forEach((a, i) => { const c = tokens(a.title).filter(x => !PLAIN.has(x.toLowerCase()) && w.has(stem(x))).length; if (c > best && !by.has(i + 1)) { best = c; n = i + 1; } }); if (best > 1) by.set(n, s); }
-  const sentences = [...by].sort((a, b) => a[0] - b[0]).map(([n, s]) => { const why = whyNot(s, items[n - 1]); return { n, item: items[n - 1].title, sentence: s, replaced: !!why, why }; });
-  const bad = sentences.filter(x => x.replaced).length, headlinesOnly = !sentences.length || bad > sentences.length / 2;
-  return { body: headlinesOnly ? '' : sentences.map(x => dot(x.replaced ? x.item : x.sentence)).join(' '), headlinesOnly, sentences };
+  const sentences = [...by].sort((a, b) => a[0] - b[0]).map(([n, s]) => { const a = items[n - 1], no = whyNot(s, a), run = no ? 0 : copyRun(s, a.about), why = no || (run > COPY_MAX ? `copied: ${run} of the outlet's words in a row` : null); return { n, item: a.title, link: a.link, sentence: s, text: why ? headlineLine(a) : dot(s), replaced: !!why, copied: !no && !!why, why }; });
+  const bad = sentences.filter(x => x.replaced && !x.copied).length, headlinesOnly = !sentences.length || bad > sentences.length / 2 || sentences.every(x => x.replaced);
+  return { body: headlinesOnly ? '' : sentences.map(x => x.text).join(' '), headlinesOnly, sentences };
 }
 // Answers written from a pile of headlines (the assistant): each sentence must hold up against ONE of them. One that does
 // not becomes the headline it is closest to, or goes when it is close to none.
@@ -112,7 +125,7 @@ export function checkAnswer(text, items, question = '') {
     for (const s of tidy(line.slice(mark.length)).split(/(?<=[.!?])\s+(?=[A-Z0-9"“])/).filter(Boolean)) {
       const S = new Set(tokens(s).map(stem)); let why = 'no story matches', near1 = null, top = 1; if (/\b(not covered|isn't in|aren't in|don't (?:mention|cover|include)|no (?:headline|story|stories|mention))\b/i.test(flat(s))) { kept.push(s); continue; }
       for (const a of items) { const y = whyNot(s, a, { extra }); if (!y) { why = null; break; } const c = tokens(a.title).filter(x => !PLAIN.has(x.toLowerCase()) && S.has(stem(x))).length; if (c > top) { top = c; near1 = a; why = y; } }
-      const t = why ? near1 && dot(near1.title) : s; if (t && !kept.includes(t) && !out.join(' ').includes(t)) kept.push(t); if (why) log.push({ sentence: s, item: near1 && near1.title, why });
+      const t = why ? near1 && headlineLine(near1) : s; if (t && !kept.includes(t) && !out.join(' ').includes(t)) kept.push(t); if (why) log.push({ sentence: s, item: near1 && near1.title, why });
     }
     if (kept.length) out.push(mark + kept.join(' '));
   }

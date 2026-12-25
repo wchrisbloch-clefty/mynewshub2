@@ -11,7 +11,7 @@
 // cluster has ≥6 core outlets.
 import { memo1 } from '../clustering/memo.js';
 import { thinForm } from '../importance/formats.js';
-import { softForm, leadOf } from '../top-stories/entries.js';
+import { softOf, leadOf } from '../top-stories/entries.js';
 import { drain } from '../perf/sliced.js';
 import { clusterStoriesGen } from '../clustering/index.js';
 import { isHardNewsTitle, isOpinionOrAnalysis, hasStrongTerm, isPromoItem, isJunkTitle } from '../breaking/index.js';
@@ -59,6 +59,8 @@ function qualityRaw(title) {
 }
 
 const H = 3600e3;
+// R117: a lone outlet's headline fills a slot only when it says something happened ("… Christmas carols" does not)
+const HAPPENED = /\b(?:warn|urge|sue|compromise|unveil|award|secure|open|begin|start|complete|delay|halt|face|set|join|build|add|report|rise|fall|jump|drop|surge|slip|gain|climb|cut|raise|plan|seek|buy|sell|launch|release|expand|agree|approve|reject|block|order|charge|file|name|hire|lose|beat|hit|say|get|take|make|move|shut|close|end|stop|pass|pause|double|recall|settle|test|find|show|sign|announce|acquire|raise|invest|propose|scrap|restart|reopen|deepen|conclude|widen|spread|grow|return|resign|arrest|kill|strike|collapse|vote|rule|extend|suspend|resume|threaten|accuse|deny|den(?:ie)|back|slow|speed|ease|tighten|unlock)(?:s|es|d|ed)?\b|\b(?:sued|wins?|ban(?:s|ned)|won|fell|rose|built|bought|sold|said|found|lost|took|made|began|is|are|was|were|will|to [a-z]{3,})\b/i;
 // R17 (b): outlet families whose LONE report may hold a Top Headlines slot (names = outletFamily()).
 const HARD_LANES = /^(general|business|finance)$/;
 const HARD_NEWS_SINGLE = new Set(['Reuters', 'AP', 'Bloomberg', 'CNBC', 'WSJ', 'FT', 'Axios', 'BBC']);
@@ -72,7 +74,8 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
     exclude = null, isClaimed = null, followedTeam = null, max = 8, rejected = null, fillTo = 0, celebNames = null,
     isKnown = () => true, // R9: outlet quality tier — an outlet not in our registry needs ≥3 families
   } = opts;
-  const pool = (items || []).filter(a => a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && Number.isFinite(tsOf(a)) && now - tsOf(a) <= 12 * H && tsOf(a) - now <= 10 * 60e3);
+  const late = fillTo > 0 && lane !== 'general'; // R117: today's older hard news may fill a thin category module, never replace a fresher row
+  const pool = (items || []).filter(a => a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && Number.isFinite(tsOf(a)) && now - tsOf(a) <= (late ? 24 : 12) * H && tsOf(a) - now <= 10 * 60e3);
   yield; const clusters = yield* clusterStoriesGen(pool);
   const rows = [];
   for (const c of clusters) {
@@ -94,20 +97,22 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
       if (isCore(m.source)) core.add(s);
       if (t > freshest) freshest = t;
     }
+    if (!Number.isFinite(freshest)) { rej('no-outlet'); continue; } // R117: a forum post or a link list alone (Hacker News, Techmeme) is no outlet's headline
     const outlets = registeredCount(members.map(m => m && m.link)) || clusterBreadth(members, { category: c.cat, repTitle: c.title }).n || 1; // R15 → R35: the registered count first
     const ageMin = Math.max(0, Math.round((now - freshest) / 60000));
     // A headline is corroborated: ≥2 distinct outlets (a lone post stays in Latest).
     // AV.2 J2 (D5): on a thin CATEGORY lane (Energy trade press is mostly single-outlet) a lone outlet
     // may FILL the module up to `fillTo` rows — ranked below every corroborated row, never on Home.
     const single = outlets < 2;
-    if (single && !(fillTo && lane !== 'general' && ageMin <= 360)) { rej('single-outlet'); continue; }
+    const older = ageMin > 180 && core.size < 6;
+    if (single && !late) { rej('single-outlet'); continue; }
     // R17 (b): a lone outlet fills a slot only from the hard-news allowlist (three Motley Fool rows
     // filled the Business rail on single-outlet fill).
     // Scope: the hard-news lanes (Home/general, Business, Markets). Topic lanes (Energy trade press, Tech,
     // Health, Pop, Sports) keep their specialist-press fill — that press IS their hard news (J2).
     const notAllowed = single && HARD_LANES.test(lane) && !HARD_NEWS_SINGLE.has(outletFamily(c.source, c.title));
-    if (ageMin > 180 && core.size < 6) { rej('stale>3h'); continue; }
-    let rep = c; if (softForm(c.title)) { const news = leadOf(members); if (!news || softForm(news.title)) { rej('quality:' + softForm(c.title)); continue; } rep = { ...c, ...news }; } // R109
+    if (older && !late) { rej('stale>3h'); continue; }
+    let rep = c; if (softOf(c)) { const news = leadOf(members); if (!news || softOf(news)) { rej('quality:' + softOf(c)); continue; } rep = { ...c, ...news }; } // R109
     // R42: on Energy, an AI MODEL named after an element (Gemini 4 Hydrogen / Helium / Carbon / Neon) is not energy
     if (lane === 'bloom' && isAiModelTitle(rep.title)) { rej('ai-model-not-energy'); continue; }
     const q = headlineQuality(rep.title); // R9: quality gate (listicle / newsletter / advice / fluff)
@@ -118,7 +123,9 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
     // headline whose only proper noun leads the sentence ("Senate passes …" has no mid-title entity).
     const hard = isHardNewsTitle(rep) || members.some(isHardNewsTitle) || (!/\?\s*$/.test(rep.title || '') && !isOpinionOrAnalysis(rep.title));
     if (lane !== 'popculture' && !hard) { rej('not-hard-news'); continue; }
-    const titles = members.map(m => m.title || '').join('  ·  ');
+    const titles = members.map(m => m.title || '').join('  ·  '), says = HAPPENED.test(titles) || EVENT_RE.test(titles) || members.some(m => String(m.title || '').trim().split(/\s+/).length > 8); // a label is short; nine words and up is a sentence
+    if (older && !(says && isHardNewsTitle(rep))) { rej('stale>3h'); continue; }
+    if (single && !says) { rej('says-nothing-happened'); continue; }
     if (CASE_FOLLOWUP_RE.test(rep.title || '') && core.size < 5) { rej('case-followup'); continue; }
     const strong = members.some(hasStrongTerm) || EVENT_RE.test(titles);
     const breaking = core.size >= 4 && ageMin <= 60 && strong;
@@ -138,11 +145,11 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
     rows.push({
       key: keyOf(rep), memberKeys: members.map(keyOf), item: rep, title: rep.title, source: outletFamily(rep.source, rep.title) || rep.source,
       outlets, core: core.size, ageMin, pubDate: new Date(freshest).toISOString(), breaking, developing,
-      myTeam: !!lanePass.myTeam, score, single, notAllowed, ...(() => { const L = confirmationRung(outlets, members); return { rung: L.rung, rungLabel: L.label, rungWire: L.wire }; })(), // C2 (+R44 wire)
+      myTeam: !!lanePass.myTeam, score, single, older, notAllowed, ...(() => { const L = confirmationRung(outlets, members); return { rung: L.rung, rungLabel: L.label, rungWire: L.wire }; })(), // C2 (+R44 wire)
       why: `${outlets}src·${core.size}core·${ageMin}m${breaking ? '·breaking' : ''}${developing ? '·developing' : ''}${lanePass.myTeam ? '·myteam' : ''}`,
     });
   }
-  rows.sort((a, b) => (a.single - b.single) || b.score - a.score || a.ageMin - b.ageMin);
+  rows.sort((a, b) => (a.older - b.older) || (a.single - b.single) || b.score - a.score || a.ageMin - b.ageMin);
   // R17 (b): max ONE row per outlet in the rail, unless that outlet's rows all carry ≥3 outlet families.
   const perOutlet = new Map(); const capped = [];
   for (const r of rows) {
@@ -158,7 +165,7 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
   const fallback = allowed.length ? [] : capped.filter(r => r.notAllowed).slice(0, 1);
   for (const r of capped) if (r.notAllowed && !fallback.includes(r) && rejected) rejected.push({ title: r.title, reason: 'single-outlet-not-allowlisted' });
   capped.length = 0; capped.push(...allowed, ...fallback);
-  const multi = capped.filter(r => !r.single);
+  const multi = capped.filter(r => !r.single && !r.older);
   return (multi.length >= (fillTo || 0) ? multi : capped.slice(0, Math.max(multi.length, fillTo))).slice(0, max);
 }
 

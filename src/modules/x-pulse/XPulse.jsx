@@ -11,6 +11,7 @@
 //
 // Props:
 //   topic     (string)  required — the headline of the story to read the room on (R112), or a plain subject
+//   story     (object?)  the article itself: its outlet count goes along (R120)
 //   variant   (string?) 'reader' tightens spacing for use inside a modal
 //   endpoint  (string?) serverless route; defaults to the unified '/api/signals?kind=xpulse'
 //
@@ -20,9 +21,10 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { xHidden, xTap, xResult, X_CAP_MSG } from '../links/xstate.js'; // R106: one device count, one "hidden" state
+import { registeredCount } from '../importance/index.js'; // R120: the outlet number the page shows for this story
 import './XPulse.css';
 
-export function XPulse({ topic, variant, endpoint = '/api/signals?kind=xpulse' }) {
+export function XPulse({ topic, story, variant, endpoint = '/api/signals?kind=xpulse' }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState(null);
@@ -47,9 +49,10 @@ export function XPulse({ topic, variant, endpoint = '/api/signals?kind=xpulse' }
     const to = setTimeout(() => ctrl.abort(), 50000);
     try {
       const sep = endpoint.includes('?') ? '&' : '?'; // endpoint may already carry ?kind=xpulse
-      const r = await fetch(`${endpoint}${sep}about=story&topic=${encodeURIComponent(about)}`, { signal: ctrl.signal });
+      const n = story ? registeredCount(story) || story.clusterSize || story._clusterSize || 0 : 0;
+      const r = await fetch(`${endpoint}${sep}about=story&outlets=${n}&topic=${encodeURIComponent(about)}`, { signal: ctrl.signal });
       const d = r.ok ? await r.json() : { error: `The server answered with an error (${r.status})` };
-      xResult(d);
+      xResult(d); if (window.__dbg) window.__dbg.xPulse = { story: about, outlets: n, searched: d.searched || null, found: d.found ?? null, shown: (d.takes || []).length, reason: d.reason || null, refused: d.refused || [] };
       if (Array.isArray(d.takes) && d.takes.length) { setData(d); ok = true; } else setErr(`${d.error || 'No matching posts were found'}.`);
     } catch (e) { setErr(e && e.name === 'AbortError' ? 'X took too long to answer.' : 'No connection to the server.'); }
     finally { clearTimeout(to); setLoading(false); setDone(ok); }

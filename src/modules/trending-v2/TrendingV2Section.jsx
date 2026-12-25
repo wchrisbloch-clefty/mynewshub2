@@ -35,14 +35,14 @@ function clustersFromArticles(articles) {
   const by = new Map();
   for (const a of articles || []) {
     const k = clusterKey ? clusterKey(a.title) : (a.title || '').slice(0, 48).toLowerCase();
-    const c = by.get(k) || { key: k, title: a.title || '', outlets: new Set(), cat: a.cat || null };
+    const c = by.get(k) || { key: k, title: a.title || '', outlets: new Set(), cat: a.cat || null, at: 0 };
     // AV.2 J2: outlets = OUTLET FAMILIES (ESPN NFL + ESPN NBA = ESPN; aggregators count 0), incl. a
     // cluster rep's members and same-title copies.
-    for (const m of [a, ...(a._clusterMembers || []), ...(a._dups || [])]) { const f = outletFamily(m && m.source, m && m.title); if (f) c.outlets.add(f); }
+    for (const m of [a, ...(a._clusterMembers || []), ...(a._dups || [])]) { const f = outletFamily(m && m.source, m && m.title); if (f) c.outlets.add(f); const at = Date.parse(m && m.pubDate); if (at > c.at && at < Date.now() + 36e5) c.at = at; }
     if (!c.cat && a.cat) c.cat = a.cat; // V2.4: carry the cluster's category so a trend shows its lane
     by.set(k, c);
   }
-  return [...by.values()].map((c) => ({ key: c.key, title: c.title, outlets: c.outlets.size, cat: c.cat || null }));
+  return [...by.values()].map((c) => ({ key: c.key, title: c.title, outlets: c.outlets.size, cat: c.cat || null, newestAt: c.at }));
 }
 
 // Time one signal fetch → { ok, count, ms }.

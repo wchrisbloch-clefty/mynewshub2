@@ -13,6 +13,7 @@
 import { outletFamily } from './family.js';
 import { rankOf } from './rank.js';
 import { freshWindow } from './freshness.js';
+import { newest } from '../freshness-gate.js';
 
 // Half-life (hours) per category — how fast importance decays with age.
 export const HALF_LIFE = { general: 6, business: 6, bloom: 6, finance: 6, sports: 3, tech: 12, health: 24, popculture: 24, comedy: 24 };
@@ -29,7 +30,7 @@ export function clusterMembers(c) {
 
 function hoursSince(pubDate, now) {
   const t = new Date(pubDate).getTime();
-  if (!Number.isFinite(t)) return 0;
+  if (!Number.isFinite(t)) return 999; // R118: was 0, so a story without a date counted as brand new (above "Last hour", first in Top now)
   return Math.max(0, ((now || Date.now()) - t) / 3_600_000);
 }
 
@@ -225,9 +226,10 @@ export function splitTopNowLatest(clusters, ctx = {}) {
   // more than 3 in a row (Motley Fool x4 → broken up, nothing dropped).
   const inTop = new Set(topNow.map(c => c.link || c));
   const latestChrono = scored.filter(s => !inTop.has(s.c.link || s.c))
-                       .sort((a, b) => a.ageHours - b.ageHours)
                        .map(s => s.c);
-  const latest = interleaveByPublisher(latestChrono, ctx.maxConsecutive || 3);
+  // R118: a story without a date never moves up through the interleave: dated ones first, then those after today's
+  newest(latestChrono); const hasDate = c => Number.isFinite(new Date(c.pubDate).getTime()), at = latestChrono.findIndex(c => !hasDate(c)), n = ctx.maxConsecutive || 3;
+  const latest = at < 0 ? interleaveByPublisher(latestChrono, n) : [...interleaveByPublisher(latestChrono.slice(0, at), n), ...interleaveByPublisher(latestChrono.slice(at), n)];
   return { topNow, latest };
 }
 

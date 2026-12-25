@@ -15,7 +15,7 @@ ok(downStreak('Real Feed') === 0, 'a good load resets the streak');
 ok(unavailableCount([{ name: 'S', status: 'stale' }]) === 1, 'stale still counts (unchanged)');
 const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
 ok(!/\{ name:'Watcher Guru'/.test(app), 'Watcher Guru removed from the default sources');
-ok(/export const REMOVED_FEEDS = new Set\(\['Watcher Guru'\]\)/.test(app) && /return dropRemovedFeeds\(saved\)/.test(app) && /return dropRemovedFeeds\(ae\.feeds\)/.test(app), 'saved source lists drop it on every load path (no crash, no down entry)');
+ok(/export const REMOVED_FEEDS = new Set\(\['Watcher Guru'\]\)/.test(app) && /return dropRemovedFeeds\(saved\)/.test(app) && /next = dropRemovedFeeds\(ae\.feeds\)/.test(app), 'saved source lists drop it on every load path (no crash, no down entry)');
 const fn = new Function('REMOVED_FEEDS', 'return ' + app.match(/export function dropRemovedFeeds\(feeds\) \{([\s\S]*?)\n/)[0].replace('export ', ''))(new Set(['Watcher Guru']));
 const saved = { business: [{ name: 'Watcher Guru', on: true }, { name: 'CNBC', on: true }], general: [{ name: 'BBC News', on: true }] };
 const out = fn(saved);

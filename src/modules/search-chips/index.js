@@ -28,22 +28,28 @@ export function chipOf(row) {
   const top = Math.max(0, ...cand.map(c => c.n)); for (const c of cand) if (c.n >= top * 0.6 && (!best || c.w > best.w || (c.w === best.w && c.n > best.n))) best = c;
   return best && best.p;
 }
+// R121: a chip is printed the way the headlines print it ("Pope Leo", "OpenAI"); one inside a sentence-case headline knows best
+export function asPrinted(p, titles) {
+  if (!p) return p; const re = new RegExp(`(?<![\\p{L}\\p{N}])${p.split(' ').map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]")).join("(?:['’]s)?[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, 'iu'), n = new Map();
+  for (const t of titles) { const s = String(t || ''), m = re.exec(s); if (!m) continue; const w = s.split(/\s+/), k = m[0].replace(/\s+/g, ' '); n.set(k, (n.get(k) || 0) + (w.filter(x => /^[A-Z]/.test(x)).length > w.length * 0.7 ? 0.01 : m.index ? 1 : 0.1)); }
+  return ([...n].sort((a, b) => b[1] - a[1])[0] || [p])[0];
+}
 // names in the news: runs of capitalised words inside sentence-case headlines, counted by outlet
 export function* namesGen(arts) {
-  const by = new Map(); let n = 0;
+  const by = new Map(), shown = new Map(); let n = 0;
   for (const a of Object.values(arts || {}).flat()) {
     if (++n % 40 === 0) yield;
     const t = String((a && a.title) || '').replace(/[’]/g, "'"), ws = t.split(/\s+/); if (ws.length < 4) continue;
     if (ws.filter(w => /^[A-Z]/.test(w)).length > ws.length * 0.7) continue; // Title Case says nothing about names
     const fam = outletFamily(a.source, t); if (!fam) continue;
-    for (const m of t.matchAll(/(?:^|\s)((?:[A-Z][\w.&'-]*)(?:\s[A-Z][\w.&'-]*){0,2})/g)) { const p = plain(m[1]).trim(); if (m.index === 0 && !p.includes(' ')) continue; if (p.length < 3 || !p.split(' ').every(word)) continue; let s = by.get(p); if (!s) by.set(p, s = new Set()); s.add(fam); }
+    for (const m of t.matchAll(/(?:^|\s)((?:[A-Z][\w.&'-]*)(?:\s[A-Z][\w.&'-]*){0,2})/g)) { const p = plain(m[1]).trim(); if (m.index === 0 && !p.includes(' ')) continue; if (p.length < 3 || !p.split(' ').every(word)) continue; let s = by.get(p); if (!s) by.set(p, s = new Set()); s.add(fam); if (!shown.has(p)) shown.set(p, m[1].replace(/'s$|[.,:;]+$/g, '')); }
   }
-  yield; return [...by].filter(([p, s]) => s.size >= 3 && usable(p)).sort((x, y) => y[1].size - x[1].size).slice(0, 30).map(([p]) => p);
+  yield; return [...by].filter(([p, s]) => s.size >= 3 && usable(p)).sort((x, y) => y[1].size - x[1].size).slice(0, 30).map(([p]) => shown.get(p));
 }
-const inside = (a, b) => ` ${b} `.includes(` ${a} `) || b.includes(a);
+const inside = (a, b) => b.toLowerCase().includes(a.toLowerCase());
 export function* searchChipsGen(rows, arts) {
   phase('search-chips'); const out = []; const add = (text, from) => { if (!text || out.length >= CHIPS_MAX || out.some(c => inside(text, c.text) || inside(c.text, text))) return; out.push({ text, from }); };
-  for (const r of rows || []) { add(chipOf(r), `thread:${r.threadId}`); yield; }
+  for (const r of rows || []) { add(asPrinted(chipOf(r), r.printed || [r.lead, r.term]), `thread:${r.threadId}`); yield; }
   if (out.length < CHIPS_MAX) for (const p of yield* namesGen(arts)) add(p, 'entity');
   return out;
 }

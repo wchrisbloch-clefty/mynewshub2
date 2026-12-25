@@ -54,7 +54,7 @@ const SocialFollows = later('SocialFollows', rested), SourceFooter = later('Sour
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
 // R4 bundle: ShareControl is only handed to the (lazy) Podcasts page — load it lazily too
 const ShareControl = lazy(() => import('./modules/share').then(m => ({ default: m.ShareControl })));
-import { gateAncient, isAncient } from './modules/freshness-gate.js'; // R71
+import { gateAncient, isAncient, newest, whenMs } from './modules/freshness-gate.js'; // R71
 import { useSliced, useSlicedMemo } from './modules/perf/useSliced.js'; // R68
 import { useKept, markBackground, once } from './modules/perf/useKept.js';
 import { publishImages } from './modules/perf/imageBatch.js';
@@ -101,12 +101,14 @@ import { VoicesStrip } from './modules/voices/VoicesStrip';
 const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: m.XPulse })));
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
-import { rankHomeTop, freshTopStories, TOP_FRESH_H } from './modules/top-stories/select';
+import { freshTopStories } from './modules/top-stories/select';
+import { rankHomeGen, leadVerdictFor, storyKey } from './modules/top-stories/home.js'; // R116
+import { softOf } from './modules/top-stories/entries.js';
+import { feedsIn } from './modules/feed-fetch/feeds-in.js'; // R115
 import { dropBadScript } from './modules/title-script/index.js'; // R12
 const turn = f => yieldToBrowser(f).then(afterTap); // R76: feed loading lets a tap be answered first
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
-import { mergeSameEventGen, topicKeyOf, collapseRendered, readableVia } from './modules/top-stories/event.js';
-import { joinEntriesGen, needsSettle, settle, softForm } from './modules/top-stories/entries.js'; // R83
+import { collapseRendered } from './modules/top-stories/event.js';
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { buildThreadsGen } from './modules/threads/index.js'; // R57
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
@@ -114,15 +116,14 @@ import { registerSpeakable, listen as listenCmd } from './modules/listen/registr
 import { setSessionLastVisit, pillLabel, pillShort, sinceText, isNewSince, getSessionLastVisit, useSeenAfterView, appliedLinks, scrollToFirstNew, splitSeen, sinceLabel } from './modules/since/index.js'; // C3
 import { NewStoriesPill, CaughtUp } from './modules/since/NewPill.jsx'; // R49/R63
 import { hook } from './modules/today/hook.js';
-import { isEvergreen, subjectName } from './modules/evergreen/index.js'; // R41
-import { importanceScore, whyItMatters as impWhyRaw, pickHeroGen, leadFirst, newsFirst, expandMembers, coreFamilies, storyBreadth, clusterBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
+import { importanceScore, whyItMatters as impWhyRaw, pickHeroGen, leadFirst, newsFirst, expandMembers, storyBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, merged: a._merged, outlets: countOutlets(a) } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { selectForMe } from './modules/interests/forMe.js'; // AV.2 A3
-import { familySet, outletFamily } from './modules/ranking/family.js'; // AV.2 J1b / B6
+import { outletFamily } from './modules/ranking/family.js'; // AV.2 J1b / B6
 import { laneVerdict, isSportsContent, celebNamesFrom } from './modules/lanes/index.js'; // AV.2 J1c / B3
 import { composePage, composeUsedSet, composeLayout, storyKeysOf } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
@@ -144,7 +145,7 @@ import { useMarkets } from './modules/markets-surface/useMarkets.js';
 const MarketsSurfaceLazy = lazy(() => import('./modules/markets-surface/MarketsSurface.jsx').then(m => ({ default: m.MarketsSurface })));
 function MarketsSurface(props) { return <Suspense fallback={null}><MarketsSurfaceLazy {...props} /></Suspense>; }
 import { parseRoute, buildPath } from './modules/routing';
-import { migrateFeedsZ2, migrateFeedsAE, FEEDS_MIG_V } from './modules/feeds-migrate';
+import { FEEDS_MIG_V } from './modules/feeds-migrate/version.js';
 import { PROMPT_VERSION } from '../lib/ai-models.js';
 import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
 import { createLastGood } from './modules/source-health/lastGood.js'; // R8
@@ -1014,7 +1015,7 @@ function fmtKickoff(d) {
 // AQ10.3: coarse recency band for the Latest-list dividers ("Last hour" / "Earlier today" /
 // "Yesterday" / "Older"). Uses the trustworthy freshMs so a bad/epoch-0 date groups as null (no divider).
 function timeGroup(d) {
-  const t = freshMs(d); if (!Number.isFinite(t)) return null;
+  const t = freshMs(d); if (!Number.isFinite(t)) return d ? null : 'Date not given'; // R118
   const now = new Date(); const dt = new Date(t);
   if (now.getTime() - t < 3_600_000) return 'Last hour';
   if (dt.toDateString() === now.toDateString()) return 'Earlier today';
@@ -1140,9 +1141,6 @@ function isGameActive(g) {
   return Math.abs(now - t) < 36 * 3600 * 1000;
 }
 // Returns only the LEAGUES that currently have at least one active game.
-function activeLeagues(scores) {
-  return LEAGUES.filter(L => (scores[L.key] || []).some(isGameActive));
-}
 
 // URL routing primitives (parseRoute / buildPath / ROUTE_CATS) now live in
 // ./modules/routing; App keeps only the stateful navigate/applyRoute orchestration.
@@ -1162,11 +1160,6 @@ function teamTermMatches(haystack, term) {
   catch { return haystack.includes(t); }
 }
 
-function favoriteIn(game) {
-  if (!game) return null;
-  const txt=((game.homeName||'')+' '+(game.awayName||'')+' '+(game.short||'')+' '+(game.name||'')).toLowerCase();
-  return DEFAULT_TEAMS.find(t=>teamTermMatches(txt, t.match))||null;
-}
 
 // v23: parameterized variant accepting any team list (typically the user's
 // customized `teams` state). Used by SportsScoreStrip + SportsPage for
@@ -1767,6 +1760,7 @@ function ScoreTile({ g }) {
 
 // R102: a league CB hid is out of the scores strips; a followed team's game always stays.
 const leagueShown = favs => { const h = (R102_EDITOR && ld('hub', {}).hideL) || []; return g => !h.includes(g._league) || !!favoriteInList(g, favs || []); };
+const STRIP_PARTS = { ScoreTile, isGameActive, leagueShown, favoriteInList, SCORE_LEAGUE_LABEL };
 function ActiveScoresBar({ onGoToSports, favTeams, hold }) {
   // I1: scores come from the store, not props — this subscribes ActiveScoresBar alone, so
   // a score tick on Home re-renders only this bar, never App or the feed.
@@ -1834,14 +1828,12 @@ function ActiveScoresBar({ onGoToSports, favTeams, hold }) {
 // Generates its own copy independently from the full briefing — they auto-
 // share state via the same fetchAISummary cache when the prompt matches.
 // Time-aware: regenerates if >90min stale, like the full version.
-function BriefingTeaser({arts, excludeCats, onOpenFull, compact}) {
-  const effectiveExclude = excludeCats || BRIEFING_EXCLUDE_CATS;
+function BriefingTeaser({onOpenFull}) {
   const [body, setBody]       = useState('');
   const [bullets, setBullets] = useState([]);
   const [ts, setTs]           = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
-  const dateStr = new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
 
   // F4: the Home teaser NEVER generates — it reflects the SAME cached briefing the
   // Briefing page produces on its button press (no auto-generation, no double-spend).
@@ -1853,15 +1845,6 @@ function BriefingTeaser({arts, excludeCats, onOpenFull, compact}) {
     return () => window.removeEventListener('focus', load);
   }, []);
 
-  const tsLabel = useMemo(() => {
-    if (!ts) return null;
-    const age = (Date.now() - ts) / 60000;
-    if (age < 1) return 'Just now';
-    if (age < 60) return `${Math.floor(age)}m ago`;
-    return `${Math.floor(age/60)}h ago`;
-  }, [ts]);
-
-  if (compact) {
     // L3: "Today's Briefing (only when one exists)" — the sidebar module renders ONLY
     // when there's a cached briefing (or one is actively loading). When none exists it
     // renders nothing, instead of a standing "No briefing yet" placeholder row.
@@ -1891,152 +1874,12 @@ function BriefingTeaser({arts, excludeCats, onOpenFull, compact}) {
         }
       </div>
     );
-  }
-
-  return (
-    <section className="briefing-teaser">
-      <div className="briefing-teaser-head">
-        <div className="briefing-teaser-label-row">
-          <span className="briefing-teaser-label">Today's Briefing</span>
-          <span className="briefing-teaser-date">{dateStr}</span>
-          {tsLabel && <span className="briefing-teaser-ts">Updated {tsLabel}</span>}
-        </div>
-        <button className="briefing-teaser-cta" onClick={onOpenFull}>
-          View full briefing →
-        </button>
-      </div>
-      {body
-        ? <p className="briefing-teaser-body" dangerouslySetInnerHTML={{__html: body.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')}}/>
-        : error
-          ? <p className="briefing-teaser-empty">{error}</p>
-          : <p className="briefing-teaser-empty">{loading ? 'Synthesizing today\'s headlines…' : 'Loading briefing…'}</p>}
-      {bullets.length > 0 && (
-        <ul className="briefing-teaser-bullets">
-          {bullets.map((b, i) => (
-            <li key={i} dangerouslySetInnerHTML={{__html: b.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')}}/>
-          ))}
-        </ul>
-      )}
-      <div className="briefing-teaser-footer">
-        <span className="briefing-teaser-sources">
-          {briefingSourceList().join(' · ')}
-        </span>
-        <button className="briefing-teaser-cta-link" onClick={onOpenFull}>Full briefing →</button>
-      </div>
-    </section>
-  );
 }
-
-// ─── SCOREBOARD ───────────────────────────────────────────────────────────────
-function Scoreboard({compact=false, favTeams}) {
-  // I1: scores come from the store, not props — this subscribes Scoreboard alone.
-  const { scores, loading } = useScores();
-  const [collapsed, setCollapsed] = useState(false);
-  const [expanded, setExpanded] = useState(() => {
-    const init={};
-    LEAGUES.forEach(L=>{init[L.key]=['nfl','nba','mlb'].includes(L.key);});
-    return init;
-  });
-  // 4b: respect the user's customized teams. Fall back to the hardcoded DEFAULT_TEAMS
-  // (via favoriteIn) only when the reader has no custom teams at all.
-  const hasCustom = Array.isArray(favTeams) && favTeams.length > 0;
-  const favOf = (g, lk) => hasCustom ? favoriteInList(g, favTeams, lk) : favoriteIn(g);
-
-  const renderGame = (g, isFav) => {
-    const live=g.state==='in', final=g.state==='post';
-    const h=parseInt(g.homeScore)||0, aw=parseInt(g.awayScore)||0;
-    const homeWin=final&&h>aw, awayWin=final&&aw>h;
-    return (
-      <div key={g.id} className={`sb-game ${isFav?'fav':''} ${live?'live':''}`} onClick={()=>g.link&&window.open(g.link,'_blank')}>
-        <div className="sb-game-row">
-          <div className="sb-side">
-            {g.awayLogo&&<img className="sb-logo" src={g.awayLogo} alt="" loading="lazy" onError={e=>e.target.style.display='none'}/>}
-            <span className="sb-abbr">{g.awayAbbr||g.awayName}</span>
-          </div>
-          <span className={`sb-num ${awayWin?'winner':final?'loser':''}`}>{g.awayScore||'—'}</span>
-        </div>
-        <div className="sb-game-row">
-          <div className="sb-side">
-            {g.homeLogo&&<img className="sb-logo" src={g.homeLogo} alt="" loading="lazy" onError={e=>e.target.style.display='none'}/>}
-            <span className="sb-abbr">{g.homeAbbr||g.homeName}</span>
-          </div>
-          <span className={`sb-num ${homeWin?'winner':final?'loser':''}`}>{g.homeScore||'—'}</span>
-        </div>
-        <div className={`sb-status ${live?'live':final?'final':'pre'}`}>
-          {isFav&&<Star className="sb-fav-star" size={10} fill="currentColor" aria-hidden="true"/>}
-          {live ? (liveClock(g) || fmtDate(g.date)) : (final ? 'Final' : (fmtDate(g.date) || g.status || ''))}
-        </div>
-      </div>
-    );
-  };
-
-  if (loading&&(!scores||Object.keys(scores).length===0)) {
-    return <div className="sb-box"><div className="sb-box-head"><span className="sb-box-title">Scoreboard</span></div><div className="sb-empty">Loading scores…</div></div>;
-  }
-
-  // v46: Only in-season leagues with active games (live / recent final / upcoming).
-  const leaguesToShow = activeLeagues(scores);
-  const totalLive = leaguesToShow.reduce((n,L)=>n+(scores[L.key]||[]).filter(g=>g.state==='in').length,0);
-
-  if (leaguesToShow.length === 0) {
-    return (
-      <div className="sb-box">
-        <div className="sb-box-head"><span className="sb-box-title">Scoreboard</span></div>
-        <div className="sb-empty">No live or upcoming games right now.</div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="sb-box">
-      <button className="sb-box-head sb-box-head-btn" onClick={()=>setCollapsed(c=>!c)}>
-        <span className="sb-box-title">Scoreboard</span>
-        <span className="sb-box-sub">
-          <span className="sb-collapse-chev"><ChevronDown size={11} aria-hidden="true" style={{transform:collapsed?'rotate(-90deg)':'none',transition:"transform .15s"}}/></span>
-        </span>
-      </button>
-      {!collapsed && leaguesToShow.map(L => {
-        const games = (scores[L.key]||[]).filter(isGameActive);
-        const isFavG = g => !!favOf(g, L.key);
-        const sorted = [...games].sort((a,b)=>{
-          const fa=isFavG(a)?0:1, fb=isFavG(b)?0:1;
-          return fa!==fb ? fa-fb : 0;
-        });
-        const favCount = sorted.filter(isFavG).length;
-        const liveCount = sorted.filter(g=>g.state==='in').length;
-        const isOpen = expanded[L.key];
-        const visible = compact
-          ? sorted.filter(isFavG).concat(sorted.filter(g=>!isFavG(g)).slice(0,2)).slice(0,4)
-          : sorted;
-        return (
-          <div key={L.key} className="sb-league">
-            <button className="sb-league-head" onClick={()=>setExpanded(s=>({...s,[L.key]:!s[L.key]}))}>
-              <span style={{color:L.accent,fontWeight:700}}>{L.emoji} {L.label}</span>
-              <span className="sb-league-meta">
-                <span>{sorted.length} {sorted.length===1?'game':'games'}</span>
-                {favCount>0&&<span className="sb-league-fav">★ {favCount}</span>}
-              </span>
-              <span className="sb-chevron"><ChevronDown size={11} aria-hidden="true" style={{transform:isOpen?'none':'rotate(-90deg)',transition:"transform .15s"}}/></span>
-            </button>
-            {isOpen&&sorted.length>0&&(
-              <div className="sb-games">
-                {visible.map(g=>renderGame(g,isFavG(g)))}
-                {compact&&sorted.length>visible.length&&<div className="sb-more">+{sorted.length-visible.length} more games</div>}
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-
 
 function GithubSignal() { return <Suspense fallback={<div className="ghs-trigger" aria-hidden="true" style={{ visibility: 'hidden' }}>&nbsp;</div>}><GithubSignalLazy/></Suspense>; }
 
 // ─── GHOST SIDEBAR ────────────────────────────────────────────────────────────
-function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, setActiveSource, onRead, showScoreboard, recommended, showBriefing, onOpenBriefing, briefingExcludeCats, onTopicOpen, trendingItems, isTopicFollowed, toggleTopic, onTrendingOpen,
+function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, setActiveSource, onRead, recommended, showBriefing, onOpenBriefing, briefingExcludeCats, onTopicOpen, trendingItems, isTopicFollowed, toggleTopic, onTrendingOpen,
   formatDate, followingModule, feeds, onToggleFeed, favTeams, onAsk, voicesNode, connItems: connItemsProp, railTop}) {
   const cc = CATS[cat]||CATS.general;
   const catKws = kw[cat]||[];
@@ -2116,7 +1959,6 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
         </div>
       )}
 
-      {showScoreboard && <Scoreboard favTeams={favTeams}/>}
 
       {/* T1: on Home (desktop) Developing + Trending live at the TOP of the rail, out of the main
           column. Passed in as a node (only when ≥1101px) so narrow screens render them inline. */}
@@ -2168,7 +2010,7 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
             morning-email/newsletter sources, distinct from State of Play. BriefingTeaser
             already renders a consistent .sidebar-section with its own label. */}
       {showBriefing && (
-        <BriefingTeaser arts={arts} excludeCats={briefingExcludeCats||[]} onOpenFull={onOpenBriefing} compact={true}/>
+        <BriefingTeaser onOpenFull={onOpenBriefing}/>
       )}
 
       {/* 4) ACROSS MYNEWSHUB — cross-category recirculation, moved into the sidebar
@@ -2335,61 +2177,6 @@ function PtrIndicator({ distance, threshold, refreshing }) {
 // score tile strip. Sits at the top of SportsPage. Each tile shows a game
 // (live → recent → upcoming priority). Favorites starred + pinned first.
 // Click any tile → opens ESPN game page.
-function SportsScoreStrip({ sportTab = 'all', teams }) {
-  // I3: the strip subscribes to the scores store ITSELF and does the per-tab filtering,
-  // so a live-score tick re-renders ONLY this strip — not the whole SportsPage (feed,
-  // rails, State of Play). It also hosts the 120s live poll (the single live-scores
-  // interval, moved here from SportsPage — no new setInterval).
-  const { scores: allScores } = useScores();
-  const scores = useMemo(
-    () => sportTab === 'all' ? allScores : { [sportTab]: allScores[sportTab] || [] },
-    [allScores, sportTab]);
-  const hasLiveGame = anyLiveGame(allScores);
-  useEffect(() => {
-    if (!hasLiveGame) return;
-    let stopped = false;
-    const tick = () => { if (typeof document !== 'undefined' && document.hidden) return; dbgPoll('live-scores'); loadScoresStore(); };
-    const iv = setInterval(tick, 120000);
-    const onVis = () => { if (!document.hidden && !stopped) loadScoresStore(); };
-    document.addEventListener('visibilitychange', onVis);
-    return () => { stopped = true; clearInterval(iv); document.removeEventListener('visibilitychange', onVis); };
-  }, [hasLiveGame]);
-  const tiles = useMemo(() => {
-    // Keep each game's league key so the shared tile can show a consistent badge.
-    const all = Object.entries(scores || {})
-      .flatMap(([key, gs]) => (gs || []).map(g => ({ ...g, _league: key })))
-      .filter(isGameActive).filter(leagueShown(teams));
-    if (!all.length) return [];
-    const isFav  = g => !!favoriteInList(g, teams);
-    // Chronological: live first, upcoming by start time, finals by recency; favs float up within each group
-    return [...all].sort((a, b) => {
-      const favDiff = (isFav(b)?1:0) - (isFav(a)?1:0);
-      if (favDiff !== 0) return favDiff;
-      const stateOrd = g => g.state === 'in' ? 0 : g.state === 'pre' ? 1 : g.state === 'post' ? 2 : 3;
-      const soDiff = stateOrd(a) - stateOrd(b);
-      if (soDiff !== 0) return soDiff;
-      const ta = a.date ? new Date(a.date).getTime() : 0;
-      const tb = b.date ? new Date(b.date).getTime() : 0;
-      return stateOrd(a) === 2 ? tb - ta : ta - tb; // finals newest first; live/upcoming earliest first
-    }).slice(0, 14)
-      .map(g => ({ ...g, _fav: isFav(g), _leagueLabel: SCORE_LEAGUE_LABEL[g._league] || (g._league || '').toUpperCase() }));
-  }, [scores, teams]);
-
-  if (tiles.length === 0) return (
-    <div className="sports-score-strip empty" data-no-swipe>
-      <span className="sports-score-strip-empty">No games today across selected leagues</span>
-    </div>
-  );
-
-  return (
-    <div className="sports-score-strip" data-no-swipe>
-      <div className="score-strip-scroll sports-score-strip-inner" data-no-swipe>
-        {tiles.map(g => <ScoreTile key={g.id} g={g}/>)}
-      </div>
-    </div>
-  );
-}
-
 // HERO BAND — v19 — Yahoo News / NBC News two-column top band.
 // Desktop: hero left (~60%) with gradient overlay + serif title sitting
 // on the photo, vertical stack of 5 secondary headlines on right (~40%).
@@ -3264,7 +3051,6 @@ const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1
 // Cross-module dedup identity: a normalized title key (same convention as dedupe()),
 // so the same story is caught across modules even when different sources give it
 // different URLs (e.g. a clustered State-of-Play item vs the raw Houston-source item).
-const storyKey = a => (((a && a.title) || '').slice(0, 60).toLowerCase().replace(/\s+/g, ''));
 
 // R2: hold an above-the-fold list stable once it has first rendered in full. `reconcileHeld`
 // is the pure rule (unit-tested in heldList.test.mjs); this hook keeps the committed list in a
@@ -3550,7 +3336,7 @@ function FeedPage({ cat, ctx }) {
     const prep = useSlicedMemo(function* () {
       let raw;
       if (isMergedBiz) raw = bizFilter === 'business' ? yield* sortedGen('business')
-        : [...(yield* sortedGen('business')), ...(yield* sortedGen('finance'))].sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
+        : newest([...(yield* sortedGen('business')), ...(yield* sortedGen('finance'))]);
       else raw = yield* sortedGen(cat);
       // AF2.2: hide `alt` sources entirely when the "Show alternative perspective" switch is off.
       if (!showAlt) raw = raw.filter(a => !isAltSource(a.source));
@@ -3751,15 +3537,7 @@ function FeedPage({ cat, ctx }) {
     // AV.2 B3: celebrity names learned from the Pop Culture feeds' recent titles (≥2 headlines).
     const celebNames = keep('celebNames', () => celebNamesFrom((arts.popculture || []).slice(0, 200).map(a => a.title)), [arts.popculture]);
     const leadLane = laneForPage(cat, cat === 'general');
-    const teamWords = (teams || []).map(t => String((t && (t.match || t.name)) || '').trim().split(/\s+/).pop().toLowerCase()).filter(w => w.length > 3).map(w => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i'));
-    const leadVerdict = (a, members) => {
-      const mem = members || expandMembers(a);
-      const fam = familySet(mem).size;
-      const t = new Date(a && a.pubDate).getTime();
-      const ageMin = Number.isFinite(t) ? (_heroNow - t) / 60000 : null;
-      const myTeam = isSportsContent(a) && teamWords.some(re => re.test(a.title || ''));
-      return laneVerdict(a, leadLane, { families: fam, ageMin, myTeam, celebNames, sportsBreaking: myTeam && hasStrongTerm(a) && fam >= 2 && ageMin != null && ageMin <= 120 });
-    };
+    const leadVerdict = leadVerdictFor({ lane: leadLane, teams, celebNames, now: _heroNow });
     const _leadPool = keep('leadPool', () => activeFilteredItems.filter(a => !isAltSource(a.source) && leadVerdict(a).ok), [activeFilteredItems, celebNames, teams, cat]);
     const catLead = keep.steps('catLead', function* () {
     const _heroPick = yield* pickHeroGen(_leadPool.length ? _leadPool : activeFilteredItems.filter(a => !isAltSource(a.source)),
@@ -3783,146 +3561,8 @@ function FeedPage({ cat, ctx }) {
     const leadKey = catLead ? `${catLead.link}|${catLead.img || ''}|${catLead.title}` : '';
     const liveTopStoryItems = useSlicedMemo(function* () {
       if (isHome) {
-        // Home Top Stories = TopOfHourStrip picks (catLead + cross-category images).
-        // Mirror its selection exactly so State of Play + the feed exclude what it
-        // actually shows — otherwise the hero repeats as State of Play #1.
-        // L2: Top Stories = hero (image) + up to 6 more (2-3 text headlines + 3 compact
-        // rows). The hero needs an image; the rest may be text-only.
-        const picks = catLead && catLead.img ? [catLead] : [];
-        // Dedup by storyKey (title), not link: two syndicated copies of one story carry
-        // different links but the same title, so a link-only guard let the hero reappear as
-        // a text/compact row below it. storyKey matches what every downstream module dedupes on.
-        const used = new Set(catLead ? [storyKey(catLead)] : []);
-        // S7: rank the WHOLE cross-category pool by how widely the cluster is covered (distinct
-        // outlets carrying the same title), then recency — and allow at most ONE non-general
-        // category story (only when it is >=2 outlets or breaking). Replaces the old category
-        // round-robin that let a niche single-outlet trade/sports item take a national slot. K4's
-        // per-category balance still governs the SECTIONS below, not these 4-6.
-        // U1: importance context — the reader's own lanes/keywords + followed teams (never hard-coded).
-        // marketTrigger is false here (the live S&P quote lives in the ticker component, out of this
-        // scope) — breadth+category still lift a widely-covered macro story; the +15 market boost and
-        // the market banner are NEEDS-DEVICE until the quote is plumbed through.
-        const impCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] };
-        phase('collect'); const flat = [];
-        for (const [c, list] of Object.entries(arts)) { for (const a of list || []) if (!isAncient(a)) { flat.push({ ...a, cat: a.cat || c }); if (flat.length % 100 === 0) yield; } }
-        // AV.2 J1b (D2): the pool is CLUSTERED across categories (clusterStories, indexed — cheap), and
-        // every cluster scores importance on its REAL members. Before, members were grouped by exact
-        // title key, so a story carried under 7 different headlines scored as 7 one-outlet stories
-        // (every booth importance row read `breadth:11, outlets:1`).
-        const orig = new WeakMap(), heroMems = [], hero0 = picks[0]; // R83: member → its article
-        const toMember = a => { const m = { source: a.source, pubDate: a.pubDate, cat: a.cat, title: a.title, link: a.link, _opinion: excludeFromBreadth(a), _stale: a._stale || undefined }; orig.set(m, a); return m; };
-        const membersByKey = new Map();
-        for (const k of expandMembers(catLead || {}).map(m => m && m.title ? storyKey(m) : null)) if (k) used.add(k);
-        if (catLead && catLead._gallery) used.add(storyKey(catLead._gallery)); // R79: it is a related link under the lead
-        const byKey = new Map();
-        const impByKey = new Map(); // U4c: key → {score, parts} so the picks carry importance for the chip + __dbg
-        const pool = [];
-        if (!flat.length || prep === PREP_PENDING) return TOP_PENDING; // nothing loaded yet is not a finished ranking
-        yield; const homeClusters = yield* clusterStoriesGen(flat);
-        const omittedTop = []; // R2 (a): agreement stories not shown, each with its reason
-        const topDropped = []; // R9: stories over the 24 h freshness floor
-        // R1: clusters whose members span lanes (sports / culture / hard news) — must be 0.
-        dlog('laneMix', homeClusters); // R16
-        // R41: stories about ONE person split across clusters (news + archive + look-back) share ONE lane
-        // verdict — the news cluster's, judged on all their members together — so the archive piece can't
-        // pass while the news is dropped (Valli). Only applies when an evergreen cluster shares the subject.
-        phase('importance'); yield; const subjVerdict = new Map();
-        { const bySubj = new Map();
-          let _k = 0; for (const c of homeClusters) { if (++_k % 20 === 0) yield; const sn = subjectName(c.title); if (sn) { if (!bySubj.has(sn)) bySubj.set(sn, []); bySubj.get(sn).push(c); } }
-          for (const [sn, cs] of bySubj) {
-            if (cs.length < 2 || !cs.some(c => isEvergreen(c.title))) continue;
-            const news = cs.find(c => !isEvergreen(c.title)); if (!news) continue;
-            yield; subjVerdict.set(sn, leadVerdict(news, cs.flatMap(c => expandMembers(c))));
-          } }
-        let _n = 0;
-        for (const c of homeClusters) {
-          if (++_n % 2 === 0) yield;
-          const mems = expandMembers(c);
-          const memKeys = mems.map(storyKey);
-          // one story, one place: any member the hero already holds drops the whole cluster.
-          if (memKeys.some(k => used.has(k))) { const u = [...new Set(memKeys)]; if (u.filter(k => used.has(k)).length >= u.length * 0.6) for (const m of mems) heroMems.push(toMember(m)); continue; } // R83: mostly the hero's own headlines → its outlets count for the hero
-          // the cluster's lead: the highest-tier NON-alt, non-promo member (AF2.3: alt never leads).
-          const a = [c, ...mems].find(m => m && !isPromoItem(m) && !isAltSource(m.source) && !softForm(m.title)); // R109: a show, a stock tip or any other soft form is never a Top Story
-          if (!a) continue;
-          const k = storyKey(a);
-          if (used.has(k) || byKey.has(k)) continue;
-          // R9: freshness floor — the story's NEWEST member must be ≤24 h old (no 6-day-old Top Story).
-          const newest = mems.reduce((x, m) => { const t = new Date(m && m.pubDate).getTime(); return Number.isFinite(t) && t > x ? t : x; }, 0);
-          if (!freshTopStories([{ title: a.title, pubDate: newest ? new Date(newest).toISOString() : a.pubDate }], { dropped: topDropped }).length) continue;
-          const members = mems.map(toMember);
-          membersByKey.set(k, members);
-          // AV.2 J1c (D3/B3): the shared lane rule — routine sports, game threads, auto pages, listings,
-          // memes, betting, celebrity never take a Top Stories slot on Home (they stay in Latest).
-          const _sn = subjectName(a.title); const lv = (_sn && subjVerdict.has(_sn)) ? subjVerdict.get(_sn) : leadVerdict(a, mems); // R41
-          if (!lv.ok) { // R2 (a): an agreement story (≥4 families ≤2 h) never vanishes silently
-            const fam = familySet(mems).size, t = new Date(a.pubDate).getTime();
-            if (fam >= 4 && Number.isFinite(t) && Date.now() - t <= TOP_FRESH_H * 3600e3) omittedTop.push({ key: k, title: (a.title || '').slice(0, 70), families: fam, reason: `lane:${lv.reason || 'rule'}` });
-            continue;
-          }
-          // S1.3: adopt a usable https image from any member (a wire copy often leads image-less).
-          const img = hasUsableImage(a.img) ? a.img : (mems.find(m => hasUsableImage(m.img) && /^https:\/\//i.test(m.img)) || {}).img;
-          byKey.set(k, img && img !== a.img ? { ...a, img } : a);
-          const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat, pubDate: a.pubDate, _clusterMembers: members, _breaking: !!(a.isAlert || a._breaking) }, impCtx); // R33: a Breaking item never takes the commerce penalty
-          impByKey.set(k, { score: imp.score, parts: imp.parts });
-          pool.push({ key: k, cat: a.cat, source: a.source, title: a.title, clusterSize: familySet(members).size || 1, pubDate: a.pubDate, breaking: !!(a.isAlert || a._breaking), importance: imp.score, _impParts: imp.parts, _members: members });
-        }
-        // R2 (c): angles of ONE event (the Lutnick Senate Banking hearing showed up as three rows) merge
-        // into the highest-importance angle with the COMBINED breadth; the other angles leave Top Stories.
-        const mergedEvents = []; const inPool = new Map(pool.map((p, i) => [p.key, i])), gone = new Set();
-        for (const g of yield* mergeSameEventGen(pool.map(p => ({ key: p.key, title: p.title, pubDate: p.pubDate, members: p._members, cat: p.cat, source: p.source })))) { // R22: lanes; DF over the pool's STORIES (one row each — a story's own repeats don't count as generic)
-          if (g.keys.length < 2) continue;
-          phase('merge-scoring'); yield;
-          const rows = g.keys.map(k => inPool.get(k)).sort((x, y) => x - y).map(i => pool[i]).sort((x, y) => y.importance - x.importance);
-          const lead = rows[0]; const seenM = new Set(); const mems = [];
-          for (const m of g.members) { const id = `${m.source}|${m.title}`; if (!seenM.has(id)) { seenM.add(id); mems.push(m); } }
-          const imp = importanceScore({ title: lead.title, cat: lead.cat, pubDate: lead.pubDate, _clusterMembers: mems }, impCtx);
-          Object.assign(lead, { importance: imp.score, _impParts: imp.parts, _members: mems, clusterSize: familySet(mems).size || 1, _angles: rows.slice(1).map(r => r.title) });
-          impByKey.set(lead.key, { score: imp.score, parts: imp.parts }); membersByKey.set(lead.key, mems);
-          mergedEvents.push({ lead: lead.title, entity: (g.links[0] || {}).entity || null, topicKey: topicKeyOf(lead.title) || null, links: g.links.map(l => ({ ...l, via: readableVia(l.via) })), memberTitles: rows.map(r => r.title), members: mems.length, families: clusterBreadth(mems, { category: lead.cat, repTitle: lead.title }).n }); // R22: the ONE breadth function // R7
-          for (const r of rows.slice(1)) gone.add(r);
-        }
-        // R83: entries about ONE event that two LEAD headlines could not show (the hero included) become one entry
-        // here, before slots are given out; its best NEWS headline leads. (top-stories/entries.js)
-        { const es = pool.filter(p => !gone.has(p)).sort((x, y) => y.importance - x.importance);
-          if (hero0) es.unshift({ hero: 1, key: storyKey(hero0), title: hero0.title, cat: hero0.cat, importance: 0, _members: [...expandMembers(hero0).map(toMember), ...heroMems] });
-          const all = es.map(e => ({ title: e.title, cat: e.cat, members: e._members }));
-          for (const g of yield* joinEntriesGen(all)) {
-            yield; if (!needsSettle(g.idx.map(i => all[i])) && !(es[g.idx[0]].hero && heroMems.length)) continue;
-            const xs = g.idx.map(i => es[i]), x = xs[0], many = xs.length > 1, { members, lead, passed, hard } = settle(g.idx.map(i => all[i]));
-            if (!many && !lead && !(x.hero && heroMems.length)) continue;
-            yield; const was = x.hero ? hero0 : byKey.get(x.key), a = lead ? orig.get(lead) : was;
-            const art = { ...was, ...a, cat: a.cat || was.cat, img: [a, was, ...xs.map(e => byKey.get(e.key)), ...members.map(m => orig.get(m))].map(m => m && m.img).find(hasUsableImage), _clusterMembers: members.map(m => orig.get(m) || m), _dups: undefined, _merged: many || was._merged };
-            const imp = importanceScore({ title: art.title, desc: art.desc, cat: art.cat, pubDate: art.pubDate, _clusterMembers: members, _hard: hard }, impCtx), k = storyKey(art), n = familySet(members).size || 1;
-            const score = Math.max(imp.score, ...xs.map(e => e.importance)); impByKey.set(k, { score, parts: imp.parts }); membersByKey.set(k, members); byKey.set(k, art);
-            for (const e of xs) if (e !== x) gone.add(e);
-            if (x.hero) { picks[0] = { ...art, _heroWhy: `${imp.parts.outlets} outlets covering · ${(was._heroWhy || "top importance").replace(/^\d+ outlets covering · /, "")}`, _heroSkipped: [...passed, ...(was._heroSkipped || [])] }; for (const m of members) used.add(storyKey(m)); }
-            else Object.assign(x, { key: k, title: art.title, cat: art.cat, source: art.source, importance: score, _impParts: imp.parts, _members: members, clusterSize: n });
-            if (many) mergedEvents.push({ lead: art.title, entity: null, topicKey: topicKeyOf(art.title) || null, links: g.via.map((via, i) => ({ a: x.title.slice(0, 90), b: xs[i + 1].title.slice(0, 90), entity: null, via })), memberTitles: all.filter((_, i) => g.idx.includes(i)).map(e => e.title), members: members.length, families: imp.parts.outlets, familiesSum: xs.reduce((t, e) => t + familySet(e._members).size, 0) });
-          } }
-        phase('sort'); yield; if (gone.size) pool.splice(0, pool.length, ...pool.filter(p => !gone.has(p)));
-        const lead1 = picks[0] || catLead, leadNonGen = lead1 && (lead1.cat || 'general') !== 'general' ? 1 : 0;
-        // AA4.5: seed the ≤2/publisher cap with the hero's publisher so lead + rows ≤ 2 per source.
-        const seedSources = lead1 && lead1.source ? [lead1.source] : [];
-        for (const k of rankHomeTop(pool, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, seedTitles: lead1 && lead1.title ? [lead1.title] : [], rankV2, omitted: omittedTop })) {
-          const it = byKey.get(k);
-          if (it && !used.has(k)) { picks.push({ ...it, cat: it.cat || 'general' }); used.add(k); }
-        }
-        dlog('omitted', cat, omittedTop, mergedEvents, topDropped);
-        // U4c: carry each pick's importance score + parts onto the rendered item (the hero/catLead
-        // is excluded from the pool, so compute it here) — the why-it-matters chip and the
-        // window.__dbg.importance block read `_impParts` off the Top Story items.
-        phase('render-prep'); yield; const _ts = picks.slice(0, 6).map(p => {
-          const k = storyKey(p);
-          const known = impByKey.get(k);
-          const pm = membersByKey.get(k) || expandMembers(p).map(toMember); // the hero's real members (J1b)
-          if (known) return { ...p, importance: known.score, _impParts: known.parts, _members: pm };
-          const imp = importanceScore({ title: p.title, desc: p.desc, cat: p.cat, pubDate: p.pubDate, _clusterMembers: pm }, impCtx);
-          return { ...p, importance: imp.score, _impParts: imp.parts, _members: pm };
-        });
-        // R14 (c): two rendered Top Stories sharing ≥3 content words or a member URL are one row.
-        const _col = collapseRendered(_ts, { membersOf: p => p._members || [p] });
-        dlog('set', 'collapsedRows', _col.collapsed);
-        return leadFirst(_col.kept);
+        const r = prep === PREP_PENDING ? null : yield* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV2, dlog });
+        return r ? r.top : TOP_PENDING; // nothing loaded yet is not a finished ranking
       }
       if (!catLead) return [];   // category Top Stories = hero + 5 secondaries (6 shown total)
       // U4c2: rank the category's secondaries by IMPORTANCE (the same scorer as Home), not raw feed
@@ -3935,12 +3575,16 @@ function FeedPage({ cat, ctx }) {
       const withImp = a => { const k = storyKey(a); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
       const lead = withImp(catLead);
       const seen = new Set([catLead, ...expandMembers(catLead)].map(storyKey)); if (catLead._gallery) seen.add(storyKey(catLead._gallery));
-      const ranked = [];
+      const ranked = [], rest = [];
       // R109: the newest 20, and any older story of today that two outlets carry (it used to be out of reach behind 20 newer posts)
-      for (const [i, a] of feedItems.entries()) { if (i > 19 && (expandMembers(a).length < 2 || Date.now() - new Date(a.pubDate) > 864e5)) continue; const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); if (i % 20 === 19) yield; if (!leadVerdict(a).ok) continue; ranked.push(withImp(a)); } // J1c: lane rule
+      for (const [i, a] of feedItems.entries()) { if (i > 19 && (expandMembers(a).length < 2 || Date.now() - new Date(a.pubDate) > 864e5)) { rest.push(a); continue; } const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); if (i % 20 === 19) yield; if (!leadVerdict(a).ok) continue; ranked.push(withImp(a)); } // J1c: lane rule
       // R9: freshness floor — every Top Story (lead included) ≤24 h; fewer rows beat a 6-day-old one.
       const catDropped = [];
-      const fresh = newsFirst(freshTopStories([lead, ...ranked], { dropped: catDropped }));
+      const rows = freshTopStories([lead, ...ranked], { dropped: catDropped });
+      // R117: places a soft form left empty go to today's hard news from further down the page (Also moving and Top now included)
+      const room = 6 - rows.filter(a => !softOf(a)).length, more = []; if (room > 0) for (const a of rest) { if (more.length > 59) break; const k = storyKey(a); if (seen.has(k) || !(Date.now() - new Date(a.pubDate) < 864e5) || !isHardNewsTitle(a) || softOf(a) || isAltSource(a.source) || !leadVerdict(a).ok) continue; seen.add(k); more.push(withImp(a)); if (more.length % 10 === 0) yield; }
+      if (more.length) rows.push(...more.sort((a, b) => b.importance - a.importance).slice(0, room));
+      const fresh = newsFirst(rows);
       dlog('set', 'topStoriesDropped', catDropped);
       return leadFirst(collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept.slice(0, 6));
     }, [isHome, leadKey, isHome ? prep === PREP_PENDING : activeFilteredItems, isHome ? arts : null, kw, teams, mkt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome, pending: TOP_PENDING, pause: keep.pause });
@@ -4416,7 +4060,7 @@ function FeedPage({ cat, ctx }) {
             : null;
           let _grp = null;
           const latestBlock = latestCards.length
-            ? <div className="snap-feed home-latest" data-no-swipe>{latestCards.map((a,i)=>{ const g=timeGroup(a.pubDate); const show=g&&g!==_grp; if(g)_grp=g; return <Fragment key={a.link||i}>{show&&<span className="eyebrow feed-rank-eyebrow feed-time-group">{g}</span>}{card(a,i,true)}{i===2 && <XPulse topic={(topStoryItems[0] || a).title} variant="feed"/>}</Fragment>; })}</div>
+            ? <div className="snap-feed home-latest" data-no-swipe>{latestCards.map((a,i)=>{ const g=timeGroup(a.pubDate); const show=g&&g!==_grp; if(g)_grp=g; return <Fragment key={a.link||i}>{show&&<span className="eyebrow feed-rank-eyebrow feed-time-group">{g}</span>}{card(a,i,true)}{i===2 && <XPulse story={topStoryItems[0] || a} topic={(topStoryItems[0] || a).title} variant="feed"/>}</Fragment>; })}</div>
             : null;
           // W5: AcrossOutlets ("Across MyNewsHub") retired — Connections (the locked cross-category
           // component, in the rail) is the single cross-category surface now.
@@ -4607,7 +4251,7 @@ function FeedPage({ cat, ctx }) {
                           ("Last hour" / "Earlier today" / "Yesterday") label the Latest stream. */}
                       {showGrp && <span className="eyebrow feed-rank-eyebrow feed-time-group">{grp}</span>}
                       <SnapshotCard a={a} meta={CATS[cat]||CATS.general} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={i>=3} lead={false} newSince={newSince.keys.has(a.link||a)} local={houstonLocalSignal(a) || /\b(louisville|kentucky)\b/i.test(a.title||'')}/>
-                      {i===2 && <XPulse topic={(topStoryItems[0] || a).title} variant="feed"/>}
+                      {i===2 && <XPulse story={topStoryItems[0] || a} topic={(topStoryItems[0] || a).title} variant="feed"/>}
                     </Fragment>
                     );
                   }); })()}
@@ -4726,7 +4370,7 @@ function FeedPage({ cat, ctx }) {
             activeKw={activeKw} setActiveKw={k=>{setActiveKw(k);setActiveSrc(null);}}
             activeSource={activeSrc} setActiveSource={s=>{setActiveSrc(s);setActiveKw(null);}}
             onRead={onRead}
-            showScoreboard={cat==='sports'} recommended={recommended}
+            recommended={recommended}
             favTeams={[...teams, ...myTeams.map(t=>({match:t.name, league:t.league}))]}
             onTopicOpen={label => navigate(cat, 'topic', teamSlug(label))}
             isTopicFollowed={isTopicFollowed} toggleTopic={toggleTopic}
@@ -4809,17 +4453,17 @@ export default function App() {
   const [feeds, setFeeds]       = useState(()=>{
     const saved = ld('feeds', null);
     if (saved == null) return DEFAULT_FEEDS;              // fresh browser — already Z2-tagged
-    if (ld('feedsMigV', 0) >= FEEDS_MIG_V) return dropRemovedFeeds(saved);  // migrated already; respect later user edits (R60: minus removed feeds)
-    // AF1: Z2 (category moves) then AE (add-only new defaults + de-dup) — chained, both idempotent.
-    const z2 = migrateFeedsZ2(saved);
-    const ae = migrateFeedsAE(z2.feeds, DEFAULT_FEEDS);
-    try { sv('feeds', ae.feeds); sv('feedsMigV', FEEDS_MIG_V); sv('feedsAEAdded', ae.added); } catch {}
-    if (DEBUG && typeof console !== 'undefined') console.log('[feedsMigrationAE] applied; added:', ae.added, 'z2 moved:', z2.changed);
-    return dropRemovedFeeds(ae.feeds);
+    return dropRemovedFeeds(saved);  // respect later user edits (R60: minus removed feeds); an older saved list is brought up to date below
   });
   // AH2: after first paint, lazily patch saved feeds with the dead-feed fallbacks (idempotent; the
   // patch module is in its own lazy chunk, out of the initial bundle). Applies the next refresh.
-  useEffect(() => {
+  useEffect(() => { (async () => {
+    // AF1: Z2 (category moves) then AE (add-only new defaults + de-dup) — chained, both idempotent, once per device.
+    if (ld('feeds', null) && ld('feedsMigV', 0) < FEEDS_MIG_V) await import('./modules/feeds-migrate').then(m => setFeeds(prev => {
+      const z2 = m.migrateFeedsZ2(prev), ae = m.migrateFeedsAE(z2.feeds, DEFAULT_FEEDS), next = dropRemovedFeeds(ae.feeds);
+      try { sv('feeds', next); sv('feedsMigV', FEEDS_MIG_V); sv('feedsAEAdded', ae.added); } catch {}
+      return next;
+    })).catch(() => {});
     import('./modules/feeds-migrate/ah').then(m => setFeeds(prev => {
       const r = m.migrateFeedsAH(prev, DEFAULT_FEEDS);
       if (r.changed) { try { sv('feeds', r.feeds); } catch {} return r.feeds; }
@@ -4831,7 +4475,7 @@ export default function App() {
       if (r.changed) { try { sv('feeds', r.feeds); } catch {} return r.feeds; }
       return prev;
     })).catch(() => {});
-  }, []);
+  })(); }, []);
   // AF2.2: "Show alternative perspective" — default ON. When off, items from `alt` sources
   // (Daily Wire / ZeroHedge / Watcher Guru) are hidden on every page/band. Stored with prefs.
   const [showAlt, setShowAlt] = useState(() => ld('showAlt', true));
@@ -5365,7 +5009,7 @@ export default function App() {
       if (cat==='general' && ((a.link&&specificCatKeys.has(a.link)) || specificCatKeys.has(a.title.slice(0,60).toLowerCase().replace(/\s+/g,'')))) continue;
       keep.push({...a,matchedKw:kwMatch(a,cat)});
     }
-    const ts=new Map(keep.map(a=>[a,new Date(a.pubDate).getTime()])); // each story's words and date once, not per comparison
+    const now=Date.now(),ts=new Map(keep.map(a=>[a,whenMs(a,now)]));for(const a of keep)if(!a.pubDate)a.matchedKw=[]; // R118 // each story's words and date once, not per comparison
     return keep.sort((a,b)=>b.matchedKw.length-a.matchedKw.length||ts.get(b)-ts.get(a));
   // D8: dropped the stale `urgent` dep — after D2 `sorted` no longer reads it, so
   // keeping it only forced needless recomputes (new array identity) whenever urgent changed.
@@ -5385,7 +5029,7 @@ export default function App() {
     const t0=Date.now();
     // R3: slow-lane feeds (hnrss + hosts observed >2 s) merge in AFTER first paint as staged "↑ N new"
     // items (no reorder). If they land before this load commits, they wait for the commit.
-    let committed=false, lateBuf=null, have=new Set();
+    let committed=false, lateBuf=null, have=new Set(); feedsIn(cat, onAll.length-on.length, onAll.length);
     const applyLate=(m)=>{
       const lateItems=[], slowRep=[];
       for (const [f,r] of m) { const name=sourceLabel(f.name); slowRep.push({ name, cat, fetchMs: r.ms||0, ok: !!(r.items&&r.items.length), via: r.via||'' });
@@ -5393,9 +5037,9 @@ export default function App() {
       const fresh=dropBadScript(gateAncient(lateItems, { log: ancientLog() }).filter(a=>!isPromoItem(a)&&!isJunkTitle(a)), scriptLog()); // R12
       const add=fresh.filter(x=>!have.has(x.link)); for (const x of add) have.add(x.link);
       if (add.length) setPendingNew(p=>({...p,[cat]:[...(p[cat]||[]),...add]}));
-      dlog('slowFeeds', cat, slowRep);
+      dlog('slowFeeds', cat, slowRep); if ([...m.keys()].some(f=>(byFeed.get(f)||{}).pending)) feedsIn(cat, onAll.length, onAll.length);
     };
-    const byFeed=await fetchFeedsBatched(on, cat, (m)=>{ if (committed) applyLate(m); else lateBuf=m; });
+    const byFeed=await fetchFeedsBatched(on, cat, (m)=>{ if (committed) applyLate(m); else lateBuf=new Map([...(lateBuf||[]),...m]); });
     const ms=Date.now()-t0;
     let _s1=performance.now(); // R76: a category's feeds in pieces — 12 feeds at once were ~70 ms on an iPad
     for (const f of onAll) { if (performance.now()-_s1>8) { noteSlice(cat, performance.now()-_s1); await turn(cat===activeTabRef.current); _s1=performance.now(); }
@@ -5412,7 +5056,7 @@ export default function App() {
       const ok=used.length>0;
       hUpdates[f.name]=okFresh?(ms<4000?'green':'yellow'):(stale?'yellow':'red');
       const rc=skipped?'skipped':(reason||(okFresh?'':'empty'));
-      fhUpdates[f.name]={code:status||0, ok, reason:rc, usedFallback:!!usedFallback, stale};
+      fhUpdates[f.name]={code:status||0, ok, reason:rc, usedFallback:!!usedFallback, stale, old:!!(byFeed.get(f)||{}).mostlyOld};
       // V5b: QUIET vs DOWN. A source that fetched cleanly (no transport error, HTTP <400) but returned
       // 0 fresh items is QUIET (reachable, nothing new) — not down. Watcher Guru goes quiet for long
       // stretches; conflating that with "down" made the health table cry wolf. Session quiet-tracking
@@ -5430,7 +5074,7 @@ export default function App() {
     // R68: the page on screen commits at once; every other category waits for the shared gate and commits as
     // a low-priority transition, together with whatever else landed meanwhile.
     noteSlice(cat, performance.now()-_s1); await turn(cat===activeTabRef.current);
-    results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
+    newest(results);
     // K3: strip promo/sponsored at the SOURCE so no surface (Top Stories, feed, Houston,
     // State of Play, Across, Briefing, Connections) can ever show them. ?debug=1 tallies.
     await turn(); const _kept = []; { let n = 0; for (const a of gateAncient(results, { log: ancientLog() })) { if (++n % 25 === 0) await turn(); if (!isPromoItem(a) && !isJunkTitle(a)) _kept.push(a); } } // R76: in pieces, and BEFORE the gate — eight categories used to be cleaned in one task
@@ -5450,7 +5094,7 @@ export default function App() {
       setPendingNew(once(p=>({...p,[cat]:[]})));   // fresh load supersedes any staged items
       setLastUpdated(once(prev => ({...prev, [cat]: Date.now()})));
       setLoading(once(l=>({...l,[cat]:false}))); });
-    have=new Set(clean.map(x=>x.link)); committed=true; if (lateBuf) applyLate(lateBuf);
+    feedsIn(cat, onAll.length-[...byFeed.values()].filter(r=>r&&r.pending).length, onAll.length); have=new Set(clean.map(x=>x.link)); committed=true; if (lateBuf) applyLate(lateBuf);
     // R3: first paint of this category = when its fast feeds landed (slow lane excluded).
     { const done = Date.now(); dlog('timing', { cat, t0, done, startMs: Math.round(performance.now() - (done - t0)), ms, srcDbg, on }); }
     // AQ4: AFTER paint, enrich up to 10 image-less items with og:image (skip gnews redirect links).
@@ -5505,7 +5149,7 @@ export default function App() {
       const {items}=await fetchRSS(f.url,f.fallbackUrl,f.mergeFallbackUrl,f); // R28: blocked → fallback only
       items.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,sourceLabel(f.name)),source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
     }));
-    results.sort((a,b)=>new Date(b.pubDate)-new Date(a.pubDate));
+    newest(results);
     const clean = dropBadScript(gateAncient(results, { log: ancientLog() }).filter(a=>!isPromoItem(a)), scriptLog()); // K3: background poll is promo-clean too; R12 script
     const rep = repeatedImageUrls(clean); if (rep.size) clean.forEach(a=>{ if(a.img && rep.has(a.img)) a.img=''; }); // ADD-3.3
     return clean;
@@ -6352,7 +5996,7 @@ export default function App() {
             activeKw={activeKw} setActiveKw={k=>{setActiveKw(k);setActiveSrc(null);}}
             activeSource={activeSrc} setActiveSource={s=>{setActiveSrc(s);setActiveKw(null);}}
             onTopicOpen={label => navigate('finance', 'topic', teamSlug(label))}
-            onRead={onRead} showScoreboard={false}/>
+            onRead={onRead}/>
         </div>
       </div>
     );
@@ -6415,7 +6059,7 @@ export default function App() {
                     openCustomize={openCustomize} onRead={onRead} fetchAISummary={fetchAISummary} fmtDate={fmtDate}
                     CoverImg={CoverImg} ld={ld} sv={sv} ExplainContent={ExplainContent}
                     CATS={CATS} DEFAULT_FEEDS={DEFAULT_FEEDS} BRIEFING_EXCLUDE_CATS={BRIEFING_EXCLUDE_CATS}
-                    PREVIEW_LABEL={PREVIEW_LABEL} LastUpdated={LastUpdated} hub={hub} setHub={setHub} feeds={feeds}/>
+                    PREVIEW_LABEL={PREVIEW_LABEL} LastUpdated={LastUpdated} hub={hub} setHub={setHub} feeds={feeds} loading={loading} pendingNew={pendingNew} kw={kw} teams={teams}/>
                 </Suspense>
               )}
               {tab==='sports'&&<Suspense fallback={<SportsSkeleton/>}><SportsPage ctx={{
@@ -6427,7 +6071,7 @@ export default function App() {
                 followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll,
                 openCustomize, getRelated, voicesStripFor, hubCtx, TopicSlot,
                 CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar,
-                SourceFooter, SourcesDisagree, SportsScoreStrip, usePhoneWidth, TEAM_CHIPS, TeamBadge, TrendingPills,
+                SourceFooter, SourcesDisagree, stripParts: STRIP_PARTS, usePhoneWidth, TEAM_CHIPS, TeamBadge, TrendingPills,
                 storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch,
                 ld, sv, opinionLabel,
               }}/></Suspense>}
@@ -6498,7 +6142,7 @@ export default function App() {
               {tab==='sources'&&(
                 <Suspense fallback={<SourcesSkeleton/>}>
                   <SourcesPage arts={arts} feeds={feeds} openCustomize={openCustomize}
-                    handleTabChange={handleTabChange} CATS={CATS} IconGear={IconGear} voices={voices} onDropYouTube={dropYouTube}/>
+                    handleTabChange={handleTabChange} CATS={CATS} IconGear={IconGear} feedHealth={feedHealth} voices={voices} onDropYouTube={dropYouTube}/>
                 </Suspense>
               )}
               {tab==='saved'&&<SavedPage/>}

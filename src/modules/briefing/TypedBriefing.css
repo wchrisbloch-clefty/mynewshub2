@@ -13,3 +13,16 @@
 .tb .briefing-quick-src{white-space:normal;}
 @media(pointer:coarse){.tb .briefing-inline-refresh-btn,.tb .sport-retry-inline{min-height:44px;}.tb .briefing-quick-list a{min-height:44px;display:flex;align-items:center;}}
 .tb .briefing-inline-head{gap:12px;}
+.briefing-page-tools{min-height:44px;min-width:min(350px,100%);} /* R115: the "updated" chip arrives later; its row is there from the start */
+@media(max-width:559px){.briefing-page-tools{width:100%;}}
+/* R115: room for the paragraph while it is written, and still rows while the feeds are coming in */
+.tb-hold{min-height:calc(14px * 2 + 12 * 1.7 * var(--fs-subhead));margin:0;overflow:hidden;}
+@media(min-width:560px){.tb-hold{min-height:calc(14px * 2 + 8 * 1.7 * var(--fs-subhead));}}
+@media(min-width:760px){.tb-hold{min-height:calc(14px * 2 + 6 * 1.7 * var(--fs-subhead));}}
+@media(min-width:1101px){.tb-hold{min-height:calc(14px * 2 + 7 * 1.7 * var(--fs-subhead));}} /* beside the right column the text is narrower */
+.tb-gather{min-height:260px;}
+.tb .briefing-inline-ts{margin-left:0;white-space:nowrap;}
+.tb-hold .briefing-inline-empty{margin:14px 0;}
+@media(max-width:559px){.tb-wide{display:none;}}
+@media(max-width:759px){.tb .briefing-inline-label-row{flex-direction:column;align-items:flex-start;gap:2px;}}
+.tb .briefing-inline-refresh-btn{min-width:158px;} /* the same width whatever it says */

@@ -21,7 +21,7 @@ import { clusterStoriesGen, clusterKey } from '../clustering/index.js';
 import { memo1, memoStory } from '../clustering/memo.js';
 import { rankOf } from '../ranking/rank.js';
 import { clusterBreadth } from '../importance/index.js'; // R15: one breadth function
-import { leadOf, softForm } from '../top-stories/entries.js'; // R95
+import { leadOf, softOf } from '../top-stories/entries.js'; // R95
 import { isEvergreen } from '../evergreen/index.js'; // R41
 import { breakingKey, entityTokens } from '../clustering/entity.js';
 
@@ -283,7 +283,7 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
     else if (strong && hasCore && FLASH_RX.test(c.title || '')) sig = 'strong';
     else if (trending && outletCount >= 2) sig = 'trending';
     else reason = outletCount < 2 ? 'single-outlet-not-tier1' : (strong ? 'strong-term-under-2-core' : 'below-threshold');
-    if (sig && [c, ...members].every(x => softForm(String(x.title || '')))) { sig = null; reason = 'soft-only'; } // R101: Breaking needs one news headline
+    if (sig && [c, ...members].every(x => softOf(x))) { sig = null; reason = 'soft-only'; } // R101: Breaking needs one news headline
     if (!sig) { if (rejected) rejected.push({ title: c.title, outlets: outletCount, reason: reason || 'below-threshold' }); continue; }
     const ageMin = Math.max(0, Math.round((now - newestT) / 60000));
     const why = (sig === 'multi' || outletCount >= 2) ? `${outletCount} outlets · ${ageMin}m`
@@ -293,7 +293,7 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
     const cue = strong ? 'strong-term' : trending ? 'trending' : 'multi-outlet';
     const whyDetail = { sig, outlets: outletCount, tier: hasCore ? 'core' : 'specialist', within2h, cue, ageMin };
     const { _mem, _src, _many, ...clean } = c;
-    if (_many || (members.length > 1 && softForm(String(c.title)))) leadFrom.set(out.length, members);
+    if (_many || (members.length > 1 && softOf(c))) leadFrom.set(out.length, members);
     out.push({ ...clean, _i: out.length, _clusterSources: [..._src].slice(0, 8), _breakingWhy: why, _breakingWhyDetail: whyDetail, _breakingSig: sig, _breakingOutlets: outletCount });
   }
   // W4d: strip order = outlets desc, then recency — so a 3-outlet 3-minute story leads a 1-outlet one.
@@ -303,7 +303,7 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
   const shown = [];
   for (const { _i, ...b } of out.slice(0, limit)) {
     const ms = leadFrom.get(_i); let l = null; if (ms) { yield; l = leadOf(ms); }
-    shown.push(l && !softForm(l.title) && l.title !== b.title ? { ...b, title: l.title, link: l.link, source: l.source, desc: l.desc, img: l.img || b.img } : b);
+    shown.push(l && !softOf(l) && l.title !== b.title ? { ...b, title: l.title, link: l.link, source: l.source, desc: l.desc, img: l.img || b.img } : b);
   }
   return shown;
 }

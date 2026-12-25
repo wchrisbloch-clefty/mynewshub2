@@ -10,14 +10,16 @@ import { importanceScore, storyBreadth } from '../importance/index.js';
 import { linkVia } from '../top-stories/event.js'; // R54 (6): distinct EVENTS, same matcher as merging
 import { isPromoItem, isJunkTitle } from '../breaking/index.js';
 import { headlineQuality } from '../top-headlines/select.js';
-import { joinEntriesGen, settle, softForm, leadOf } from '../top-stories/entries.js'; // R108
+import { joinEntriesGen, settle, softForm, softOf, leadOf } from '../top-stories/entries.js'; // R108
 import { adviceKind, commerceText } from '../importance/index.js';
 import { hasVerb } from './check.js';
+import { isSportsContent } from '../lanes/index.js'; // R116.2: sports by what it says, not by its feed
 
 // R108: what may be a briefing story at all, in every type. A statistics page names a number series and says nothing
 // happened ("US natural gas storage"); a short title with no verb is a label unless three outlets carry it.
 const SERIES = /\b(storage|inventor(?:y|ies)|prices?|production|consumption|statistics|stats|data|index|rates?|rig count|outlook|figures|balances|imports|exports|futures|yields|calendar|dashboard|tracker|monitor)(?: (?:report|summary|table|by (?:state|country|region|month)))?\s*$/i;
-export const notAStory = (title, outlets = 1) => softForm(title) || headlineQuality(title) || adviceKind(title) || (commerceText(title) ? 'shopping' : null) || (hasVerb(title) ? null : SERIES.test(title) ? 'statistics' : outlets < 3 && String(title).trim().split(/\s+/).length < 4 ? 'label' : null);
+// a headline, or the whole article: then an address under /opinion/ counts too (R116.3)
+export const notAStory = (a, outlets = 1) => { const title = typeof a === 'string' ? a : String((a && a.title) || ''); return (typeof a === 'string' ? softForm(a) : softOf(a)) || headlineQuality(title) || adviceKind(title) || (commerceText(title) ? 'shopping' : null) || (hasVerb(title) ? null : SERIES.test(title) ? 'statistics' : outlets < 3 && String(title).trim().split(/\s+/).length < 4 ? 'label' : null); };
 
 const H = 3600e3;
 const fresh = (a, now, maxH) => { const t = new Date(a && a.pubDate).getTime(); return Number.isFinite(t) && now - t <= maxH * H && t - now <= 10 * 60e3; };
@@ -37,7 +39,7 @@ export function* rankBriefingGen(arts, { // R68/R70: sliced
   for (const c of yield* clusterStoriesGen(flat)) {
     if (++_n % 15 === 0) yield;
     const members = c._clusterMembers || [c], wide = c._clusterSize || 1;
-    let item = c; if (notAStory(c.title, wide)) { const good = members.filter(m => !notAStory(m.title, wide)); if (!good.length) continue; item = leadOf(good) || good[0]; } // the news headline leads, or nothing does
+    let item = c; if (notAStory(c, wide)) { const good = members.filter(m => !notAStory(m, wide)); if (!good.length) continue; item = leadOf(good) || good[0]; } // the news headline leads, or nothing does
     out.push(scored(item, c.cat, members));
   }
   const order = (x, y) => (y.score - x.score) || (new Date(y.item.pubDate) - new Date(x.item.pubDate)); out.sort(order);
@@ -45,7 +47,7 @@ export function* rankBriefingGen(arts, { // R68/R70: sliced
   const all = out.map(r => ({ title: r.item.title, cat: r.cat, pubDate: r.item.pubDate, members: r.members })), gone = new Set();
   for (const g of yield* joinEntriesGen(all)) {
     if (g.idx.length < 2) continue; yield;
-    const xs = g.idx.map(i => out[i]), { members, lead } = settle(g.idx.map(i => all[i])), n = scored(lead && !notAStory(lead.title, 3) ? lead : xs[0].item, xs[0].cat, members);
+    const xs = g.idx.map(i => out[i]), { members, lead } = settle(g.idx.map(i => all[i])), n = scored(lead && !notAStory(lead, 3) ? lead : xs[0].item, xs[0].cat, members);
     Object.assign(xs[0], n, { score: Math.max(n.score, ...xs.map(x => x.score)) }); for (const x of xs.slice(1)) gone.add(x);
   }
   if (gone.size) { const live = out.filter(r => !gone.has(r)); out.splice(0, out.length, ...live); out.sort(order); }
@@ -67,8 +69,8 @@ export function* fiveThingsGen(arts, opts = {}) { return yield* pickFiveGen(yiel
 export const NEWS_MAX = 4, OTHER_MAX = 2, GIVE_WAY = 10, SPORTS_OUTLETS = 5;
 // Fewer than five qualify → fewer render (never padded with single-source items).
 export const FIVE_MIN_OUTLETS = [3, 3, 3, 2, 2];
-const outletsOfRow = r => (r && Number.isFinite(r.outlets)) ? r.outlets : storyBreadth({ ...(r && r.item), _members: (r && r.members) || [] }).n;
-const asEventRow = r => ({ title: r.item.title, cat: r.cat, source: r.item.source, pubDate: r.item.pubDate, members: (r.members || []).map(m => ({ link: m.link, title: m.title, source: m.source })) });
+export const outletsOfRow = r => (r && Number.isFinite(r.outlets)) ? r.outlets : storyBreadth({ ...(r && r.item), _members: (r && r.members) || [] }).n;
+export const asEventRow = r => ({ title: r.item.title, cat: r.cat, source: r.item.source, pubDate: r.item.pubDate, members: (r.members || []).map(m => ({ link: m.link, title: m.title, source: m.source })) });
 export function pickFive(ranked) { return drain(pickFiveGen(ranked)); }
 function* pickFiveGen(ranked) {
   let _n = 0;
@@ -76,7 +78,7 @@ function* pickFiveGen(ranked) {
   const fits = (r, slot) => {
     const n = outletsOfRow(r);
     if (n < FIVE_MIN_OUTLETS[slot]) return false;
-    if (r.cat === 'sports' && (sports >= 1 || (slot < 3 ? n < SPORTS_OUTLETS : n < 4))) return false;
+    if (isSportsContent(r.cat === 'sports' ? r : r.item) && (sports >= 1 || (slot < 3 ? n < SPORTS_OUTLETS : n < 4))) return false;
     if (r.cat !== 'general' && (per.get(r.cat) || 0) >= OTHER_MAX) return false;
     if (out.some(o => o === r || linkVia(asEventRow(o), asEventRow(r)))) return false;
     return true;
@@ -84,8 +86,8 @@ function* pickFiveGen(ranked) {
   // the fifth News story: is there a story of another category close enough to take its place?
   // …and a two-outlet story of another category waits for a News story just as strong that three outlets carry
   const other = (r, slot) => { if (r.cat !== 'general' && outletsOfRow(r) < 3 && (per.get('general') || 0) < NEWS_MAX) return ranked.find(x => x.cat === 'general' && !out.includes(x) && (x.score || 0) >= (r.score || 0) - GIVE_WAY && fits(x, 0)) || r;
-    if (r.cat !== 'general' || (per.get('general') || 0) < NEWS_MAX) return r; return ranked.find(x => x.cat !== 'general' && !out.includes(x) && (x.score || 0) >= (r.score || 0) - GIVE_WAY && fits(x, slot)) || r; };
-  const take = r => { out.push(r); per.set(r.cat, (per.get(r.cat) || 0) + 1); if (r.cat === 'sports') sports++; };
+    if (r.cat !== 'general' || (per.get('general') || 0) < NEWS_MAX) return r; return ranked.find(x => x.cat !== 'general' && !isSportsContent(x.cat === 'sports' ? x : x.item) /* R116 */ && !out.includes(x) && (x.score || 0) >= (r.score || 0) - GIVE_WAY && fits(x, slot)) || r; };
+  const take = r => { out.push(r); per.set(r.cat, (per.get(r.cat) || 0) + 1); if (isSportsContent(r.cat === 'sports' ? r : r.item)) sports++; };
   for (const r of ranked || []) { if (++_n % 20 === 0) yield; if (out.length >= 3) break; if (!out.includes(r) && fits(r, 0)) take(other(r, 0)); }   // slots 1–3: ≥3 outlets
   for (const r of ranked || []) { if (++_n % 20 === 0) yield; if (out.length >= 5) break; if (!out.includes(r) && fits(r, 3)) take(other(r, 3)); }   // slots 4–5: ≥2 outlets
   return out;

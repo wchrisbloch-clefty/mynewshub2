@@ -40,7 +40,7 @@ export function PerspectivesPanel({ article, onClose, fetchAISummary, TakeawaysC
           </section>
           <section className="persp-sec">
             <div className="persp-sec-lbl">On X</div>
-            <XPulse topic={article.title} variant="reader"/>
+            <XPulse topic={article.title} story={article} variant="reader"/>
           </section>
         </div>
       </div>

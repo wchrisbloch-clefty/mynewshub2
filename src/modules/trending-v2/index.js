@@ -55,7 +55,8 @@ export function* buildTrendsGen({ signals = {}, clusters = [], interests = [], r
     // match a Pop Culture (or uncategorised) cluster, and it never wears another lane's label.
     const ent = ENT_KIND_RE.test(t.term);
     const bare = t.term.replace(/\s*\([^)]*\)\s*$/, '');
-    for (const c of clusters) { if ((!ent || !c.cat || c.cat === 'popculture') && trendMatchesCluster(bare, c.title)) { matched = c; break; } }
+    const place = bare.replace(/,\s*[A-Z][\w. ]+$/, ''); // R121: "Carmel-by-the-Sea, California" is about the town, not the state
+    for (const c of clusters) { if ((!ent || !c.cat || c.cat === 'popculture') && trendMatchesCluster(place, c.title)) { matched = c; break; } }
     const nowCount = matched ? (typeof matched.outlets === 'number' ? matched.outlets : (matched.outlets ? matched.outlets.size : 0)) : 0;
     const vel = matched ? velocityFor(ring, matched.key, nowCount, now) : 0;
     const sig = new Set(t.signals);
@@ -74,6 +75,7 @@ export function* buildTrendsGen({ signals = {}, clusters = [], interests = [], r
       why: whyLine(t.detail), signals: [...sig],
       matchedKey: matched ? matched.key : null, matchedTitle: matched ? matched.title : '',
       cat: ent ? 'popculture' : (matched ? (matched.cat || null) : null), // V2.4 lane; J2: entertainment → Pop Culture
+      matchedAt: matched ? matched.newestAt || 0 : 0, // R121
       outlets: nowCount, // J2: outlet FAMILIES of the matched cluster (HN / breadth rules)
       velocity: vel, extCount, wikiOnly,
       // AN2 Beyond ranking score: independent-signal count dominates; then log(views)×ratio; then velocity.
@@ -104,7 +106,7 @@ export function* buildTrendsGen({ signals = {}, clusters = [], interests = [], r
   if (inLane.length < target) {
     const have = new Set(inLane.map((t) => String(t.term).toLowerCase()));
     const seeds = [...inFocusClusters, ...interestClusters]
-      .filter((c) => olOf(c) >= 1 && !have.has(String(c.title).toLowerCase()))
+      .filter((c) => olOf(c) >= 1 && !(c.newestAt && now - c.newestAt > 864e5) && !have.has(String(c.title).toLowerCase()))
       .sort((a, b) => olOf(b) - olOf(a))
       .slice(0, target - inLane.length)
       .map((c) => {
@@ -123,7 +125,7 @@ export function* buildTrendsGen({ signals = {}, clusters = [], interests = [], r
   if (!inLane.some(backedByNews)) {
     const have = new Set(inLane.map((t) => String(t.term).toLowerCase()));
     const top2 = (clusters || [])
-      .filter((c) => c && c.title && !isFilingNoise(c.title) && olOf(c) >= 2 && !have.has(String(c.title).toLowerCase()))
+      .filter((c) => c && c.title && !isFilingNoise(c.title) && olOf(c) >= 2 && !(c.newestAt && now - c.newestAt > 864e5) && !have.has(String(c.title).toLowerCase()))
       .sort((a, b) => olOf(b) - olOf(a))[0];
     if (top2) inLane.unshift({ term: top2.title, tier: 'heating', label: 'Trending', rank: 1,
       why: `${olOf(top2)} outlets`, signals: ['velocity'], matchedKey: top2.key, matchedTitle: top2.title,
@@ -214,6 +216,7 @@ export function trendDropReason(t, { exclude = null, keyOf = null, laneCat = nul
   if (strong && !keepTrend(t)) return 'no-trend-context';
   if (!(t && t.why)) return 'no-context-line';
   if (laneCat) {
+    if (!t.seeded && (t.signals || []).length && t.signals.every(s => s === 'wikipedia') && !(Date.now() - (t.matchedAt || 0) < 48 * 36e5)) return 'wiki-no-recent-news'; // R121
     if (!t.seeded && (t.cat == null || !sameLane(t.cat, laneCat))) return `off-lane:${t.cat || 'none'}`;
     if (t.seeded && t.cat && !sameLane(t.cat, laneCat)) return `off-lane:${t.cat}`;
     // R32: on a non-Home page the row's CONTENT must be in the page's lane. A seeded row's cat can be
@@ -301,7 +304,7 @@ export function pageLanes({ home = [], topics = [], voiced = new Map(), voiceRow
   const add = t => { const k = termKey(t.term); if (names.has(k) || (t.titles && [...t.titles].some(x => titles.has(x)))) return; names.add(k); for (const x of t.titles || []) titles.add(x); list.push(t); };
   const v = t => { const x = voiced.get(termKey(t.term)); return x ? { ...t, via: 'voices', voices: x.voices, alt: x.alt, why: `${x.voices[0]} · ${t.why}` } : t; };
   for (const t of home) add(v(t)); for (const t of topics) if (t.cat !== 'sports' || laneVerdict({ title: t.lead, cat: t.cat }, 'general', { families: t.outlets }).ok || laneOf(t) === 'in') add(v(t));
-  for (const t of voiceRows) add(t); const near = t => t.via === 'voices' || laneOf(t) === 'in';
+  for (const t of voiceRows) add(t); const near = t => !(t._topic && t.newestAgeH > 24) && (t.via === 'voices' || laneOf(t) === 'in'); // R121: "your world" is today's
   const a = list.filter(near), b = list.filter(t => !near(t)); for (const t of inside) { const n = list.length; add(t); if (list.length > n) a.push(t); } for (const t of outside) { const n = list.length; add(t); if (list.length > n) b.push(t); }
   return { in: keepVoice(a, post, { cap: capIn }), beyond: b.slice(0, cap) };
 }
