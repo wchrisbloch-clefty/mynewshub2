@@ -9,6 +9,7 @@ import { clusterStoriesGen, onePerClusterGen } from '../clustering/index.js';
 import { importanceScore, storyBreadth } from '../importance/index.js';
 import { linkVia } from '../top-stories/event.js'; // R54 (6): distinct EVENTS, same matcher as merging
 import { isPromoItem, isJunkTitle } from '../breaking/index.js';
+import { saidNews, nudge } from '../editor/labels.js'; // R123
 import { headlineQuality } from '../top-headlines/select.js';
 import { joinEntriesGen, settle, softForm, softOf, leadOf } from '../top-stories/entries.js'; // R108
 import { adviceKind, commerceText } from '../importance/index.js';
@@ -29,7 +30,7 @@ const FILLER = [
 ];
 export const fillerForm = t => { const s = String(t || '').replace(/[‘’]/g, "'"); for (const [k, re] of FILLER) if (re.test(s)) return k; return null; };
 // a headline, or the whole article: then an address under /opinion/ counts too (R116.3)
-export const notAStory = (a, outlets = 1) => { const title = typeof a === 'string' ? a : String((a && a.title) || ''); return (typeof a === 'string' ? softForm(a) : softOf(a)) || fillerForm(title) || headlineQuality(title) || adviceKind(title) || (commerceText(title) ? 'shopping' : null) || (hasVerb(title) ? null : SERIES.test(title) ? 'statistics' : outlets < 3 && String(title).trim().split(/\s+/).length < 4 ? 'label' : null); };
+export const notAStory = (a, outlets = 1) => { const title = typeof a === 'string' ? a : String((a && a.title) || ''); return (typeof a === 'string' ? softForm(a) : softOf(a, outlets)) || (typeof a !== 'string' && saidNews(a) ? null : fillerForm(title) || headlineQuality(title) || adviceKind(title) || (commerceText(title) ? 'shopping' : null) || (hasVerb(title) ? null : SERIES.test(title) ? 'statistics' : outlets < 3 && String(title).trim().split(/\s+/).length < 4 ? 'label' : null)); };
 
 const H = 3600e3;
 const fresh = (a, now, maxH) => { const t = new Date(a && a.pubDate).getTime(); return Number.isFinite(t) && now - t <= maxH * H && t - now <= 10 * 60e3; };
@@ -52,6 +53,7 @@ export function* rankBriefingGen(arts, { // R68/R70: sliced
     let item = c; if (notAStory(c, wide)) { const good = members.filter(m => !notAStory(m, wide)); if (!good.length) continue; item = leadOf(good) || good[0]; } // the news headline leads, or nothing does
     out.push(scored(item, c.cat, members));
   }
+  nudge(out, r => ({ score: r.score, outlets: outletsOfRow(r) }), (r, to) => { r.score = to; }, r => r.item);
   const order = (x, y) => (y.score - x.score) || (new Date(y.item.pubDate) - new Date(x.item.pubDate)); out.sort(order);
   // R108: the same-event join Home does before it gives out slots (R98): one storm, one truce
   const all = out.map(r => ({ title: r.item.title, cat: r.cat, pubDate: r.item.pubDate, members: r.members })), gone = new Set();

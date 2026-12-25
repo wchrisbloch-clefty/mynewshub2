@@ -5,11 +5,12 @@
 import { linkVia, contentWords, NOT_A_NAME } from './event.js';
 import { threadOf } from '../threads/index.js';
 import { formatOf, thinForm } from '../importance/formats.js';
-import { outletFamily } from '../ranking/family.js';
+import { outletFamily, isAggregator } from '../ranking/family.js';
 import { rankOf } from '../ranking/rank.js';
 import { memo1 } from '../clustering/memo.js';
 import { drain, phase } from '../perf/sliced.js';
 import { contentClass } from '../opinion/index.js';
+import { judged } from '../editor/labels.js'; // R123
 import { AREA, CITIES, isWeather, isStorm } from '../weather/words.js'; // R98
 
 const SOFT = [
@@ -20,7 +21,10 @@ const SOFT = [
 // 'retrospective' | 'reaction' | 'service' | 'gallery' | 'video' | … | null (= a news headline)
 export const softForm = memo1(t => { for (const [k, re] of SOFT) if (re.test(t)) return k; return formatOf(t) || thinForm(t); }); // R109: shows and stock tips too
 // R117: the same question about an ARTICLE: its title, or an address under /opinion/, a labelled section, an opinion outlet
-export const softOf = a => softForm(String((a && a.title) || '')) || (contentClass(a) === 'opinion' ? 'opinion' : null);
+// R123: the AI editor's label, when this headline has one, is asked too (`n` = outlets carrying the story, where the caller knows)
+export const softOf = (a, n) => { const w = softForm(String((a && a.title) || '')) || (contentClass(a) === 'opinion' ? 'opinion' : null); return a ? judged(a, w, n) : w; };
+// R124: the same story by an outlet with a name, when the one that would lead came through Google News without one
+export const named = (a, members, ok = () => true) => (a && isAggregator(a.source) && (members || []).find(m => m && m.title && !isAggregator(m.source) && ok(m))) || a;
 const EVENT_VERB = /\b(dies|died|dead|kill(s|ed)|sa(ys|id)|signs?|signed|strikes?|struck|announce[sd]?|pass(es|ed)|charged|arrest(s|ed)|approve[sd]|vote[sd]?|wins?|won|sue[sd]?|buy(s|ing)|sells?|sold|files?|filed|orders?|ordered|resign(s|ed)|fire[sd]|names?|named|hits?|launch(es|ed)|reject(s|ed)|warn(s|ed)|agree[sd]?|bans?|banned|blocks?|blocked|rule[sd]|cuts?|raise[sd]|closes?|closed|beats?|pardon(s|ed)|sentenced|convicted|indicted|recalls?|crash(es|ed)|collapse[sd]?)\b/i;
 // "Clint Eastwood, tough-guy movie star, dies at 96" → "clint eastwood" (the person right before the verb)
 const DEATH = /([A-Z][\w'’.-]+ (?:[A-Z]\. )?[A-Z][\w'’-]+)(?:,[^,]+(?:,[^,]+)?,)? (?:has |is )?(?:[Dd]ies|[Dd]ied|[Dd]ead)\b(?! (?:down|out|off|in (?:[Cc]ommittee|(?:the )?(?:[Hh]ouse|[Ss]enate))|heat|end))/;
@@ -122,7 +126,7 @@ export function bestHeadline(members, { ok = () => true } = {}) {
   let best = null, bs = -Infinity, bt = 0;
   pool.forEach((m, i) => {
     const same = new Set(); pool.forEach((o, j) => { let c = 0; for (const w of W[i]) if (W[j].has(w)) c++; if (c > 2 || norm(o.title) === norm(m.title)) same.add(fam(o)); });
-    const s = (EVENT_VERB.test(m.title) ? 3 : 0) + (deathOf(m.title) ? 2 : 0) + (rankOf(m.source) === 'core' ? 2 : 0) + 3 * same.size / pool.length + Math.min(2, same.size / 4) - (softForm(m.title) ? 8 : 0);
+    const s = (EVENT_VERB.test(m.title) ? 3 : 0) + (deathOf(m.title) ? 2 : 0) + (rankOf(m.source) === 'core' ? 2 : 0) + 3 * same.size / pool.length + Math.min(2, same.size / 4) - (softForm(m.title) ? 8 : 0) - (fam(m) === m.source && isAggregator(m.source) ? 6 : 0); // R124: a real outlet leads before "Google News"
     const t = new Date(m.pubDate).getTime() || 0;
     if (s > bs + 1e-9 || (s > bs - 1e-9 && t > bt)) { best = m; bs = s; bt = t; }
   });

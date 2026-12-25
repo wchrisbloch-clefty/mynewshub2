@@ -3,6 +3,7 @@
 // only when DEBUG is on, so NONE of this (nor the Y3.1 image-report scan) ships in the initial chunk
 // that every normal pageview downloads. The light counters (DEBUG, dbg, dbgRender…) stay in ./index,
 // eagerly loaded, because they are called synchronously in render paths.
+import { EDITOR_ON, readSaved } from '../editor/labels.js';
 import { useEffect, useRef, useState } from 'react';
 import { labelAgreement, slowFeedsReport, PAGE_KEYS } from './label-agree.js'; // R15, R21
 import { dbg } from './index';
@@ -93,6 +94,7 @@ export function buildDeviceReport() {
       r.importanceOmitted = W.importanceOmitted || [];
       r.titleScriptRejects = W.titleScriptRejects || []; // R12: non-English / mixed-script titles dropped
       r.xPulse = W.xPulse || null; // R120: what was searched, and why each post was not shown
+      r.editor = { on: EDITOR_ON, ...(() => { const s = readSaved(), t = s.day === new Date().toISOString().slice(0, 10); return { callsToday: t ? s.calls : 0, failedToday: t ? s.failed : 0, saved: Object.keys(s.labels).length }; })(), ...(W.editor || {}), changed: W.editorChanged ? [...W.editorChanged.values()].slice(-60) : [] }; // R123: calls today, failures, and every label that changed a slot
       r.briefingGather = W.briefingGather || null; // R115: sources that had answered when the list was chosen and when the AI ran; R116: Home's top four that are not in the five, and why
       r.briefingAi = W.briefingAi || null; // R11: why the AI briefing failed (provider/model/reason/status)
       r.topStoriesDropped = W.topStoriesDropped || []; // R9: freshness floor (>24 h) drops

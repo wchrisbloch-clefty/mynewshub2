@@ -11,7 +11,7 @@ export const PINNED_OUTLETS = {
   finance: ['CNBC Top News', 'WSJ Business', 'Bloomberg', 'MarketWatch', 'Reuters Business (Google News)', 'Yahoo Finance', 'ZeroHedge'],
   bloom: ['Rigzone', 'Oilprice.com', 'EIA Today in Energy', 'American Petroleum Institute (Google News)', 'Utility Dive', 'Natural Gas Intelligence', 'Hydrocarbon Processing', 'Power Magazine'],
   tech: ['TechCrunch', 'The Verge', 'Wired', 'Ars Technica', 'Techmeme', 'OpenAI', 'Google DeepMind'],
-  sports: ['ESPN', 'Yahoo Sports', 'Fox Sports', 'The Athletic', 'NBC Sports', 'Google News — Sports'],
+  sports: ['ESPN', 'Yahoo Sports', 'Fox Sports', 'The Athletic', 'NBC Sports'], // R124: Google News is not an outlet
 };
 
 // Known TOP-STORIES feeds — editorial priority, so the row shows the headline without a "latest" tag.

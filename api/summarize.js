@@ -20,6 +20,8 @@
 import { MODELS, CASCADE_ORDER, CASCADE_TIMEOUTS, PROMPT_VERSION, BRIEFING_BUDGET, REASONING, REASONING_HEADROOM } from '../lib/ai-models.js';
 import { runBudgeted, retiredSteps } from '../lib/ai-budget.js';
 import { readLink } from '../lib/link-read.js'; // R106
+import { cleanItems, editorPrompt, parseEditor, EDITOR_STEPS, EDITOR_BUDGET, EDITOR_TOKENS } from '../lib/editor.js'; // R123
+import { tapTake } from '../lib/tap-budget.js';
 import { clientIp, originAllowed } from '../lib/search-guard.js';
 
 // R106: reading a 30-minute video takes minutes. 300 s is the most this plan allows; every other mode keeps its own shorter limits.
@@ -296,6 +298,17 @@ export default async function handler(req, res) {
     let beat = 0; const timer = typeof res.write === 'function' ? setInterval(() => { if (!beat++) { res.statusCode = 200; res.setHeader('Content-Type', 'application/json; charset=utf-8'); } res.write(' '); }, 8000) : null;
     const out = await readLink(body, { ip: clientIp(req.headers || {}), cascade }).catch(e => ({ ok: false, reason: 'server', error: 'Something went wrong while reading that.', detail: String((e && e.name) || '') }));
     clearInterval(timer); return beat ? res.end(JSON.stringify(out)) : res.status(200).json(out);
+  }
+
+  if (body.mode === 'editor') { // R123: labels for up to 40 headlines. Groq and Gemini only, 60 calls a day; always 200, and only checked labels go out
+    res.setHeader('Cache-Control', 'no-store');
+    if (!originAllowed(req.headers || {})) return res.status(403).json({ ok: false, reason: 'origin' });
+    const items = cleanItems(body.items); if (!items.length) return res.status(200).json({ ok: false, reason: 'no-headlines', labels: [] });
+    const tap = tapTake('editor'); if (!tap.ok) return res.status(200).json({ ok: false, reason: 'cap', labels: [], used: tap.used });
+    const prompt = editorPrompt(items), r = await runBudgeted(EDITOR_STEPS, { call: (step, ms) => callProvider(step, { prompt, maxTokens: EDITOR_TOKENS, mode: 'editor' }, ms), timeouts: TIMEOUTS, envOf: step => MODELS[step] && MODELS[step].env, budget: EDITOR_BUDGET });
+    const attempts = r.attempts.map(toAttempt); if (!r.winner) { console.warn('[summarize/editor] no answer', JSON.stringify(attempts).slice(0, 400)); return res.status(200).json({ ok: false, reason: 'no-answer', labels: [], attempts, used: tap.used }); }
+    const { labels, bad } = parseEditor(r.winner.text, items);
+    return res.status(200).json({ ok: labels.length > 0, ...(labels.length ? null : { reason: 'bad-output' }), labels, bad, provider: r.winner.provider, model: r.winner.model, ms: r.totalMs, attempts, used: tap.used });
   }
 
   const { type = 'article', title = '', content = '', mode = 'summary' } = body;

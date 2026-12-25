@@ -22,6 +22,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { xHidden, xTap, xResult, X_CAP_MSG } from '../links/xstate.js'; // R106: one device count, one "hidden" state
 import { registeredCount } from '../importance/index.js'; // R120: the outlet number the page shows for this story
+import { wordsFor } from '../editor/labels.js'; // R125
 import './XPulse.css';
 
 export function XPulse({ topic, story, variant, endpoint = '/api/signals?kind=xpulse' }) {
@@ -50,7 +51,7 @@ export function XPulse({ topic, story, variant, endpoint = '/api/signals?kind=xp
     try {
       const sep = endpoint.includes('?') ? '&' : '?'; // endpoint may already carry ?kind=xpulse
       const n = story ? registeredCount(story) || story.clusterSize || story._clusterSize || 0 : 0;
-      const r = await fetch(`${endpoint}${sep}about=story&outlets=${n}&topic=${encodeURIComponent(about)}`, { signal: ctrl.signal });
+      const r = await fetch(`${endpoint}${sep}about=story&outlets=${n}&topic=${encodeURIComponent(about)}${wordsFor(about) ? `&find=${encodeURIComponent(wordsFor(about))}` : ''}`, { signal: ctrl.signal });
       const d = r.ok ? await r.json() : { error: `The server answered with an error (${r.status})` };
       xResult(d); if (window.__dbg) window.__dbg.xPulse = { story: about, outlets: n, searched: d.searched || null, found: d.found ?? null, shown: (d.takes || []).length, reason: d.reason || null, refused: d.refused || [] };
       if (Array.isArray(d.takes) && d.takes.length) { setData(d); ok = true; } else setErr(`${d.error || 'No matching posts were found'}.`);

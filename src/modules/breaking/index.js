@@ -283,7 +283,7 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
     else if (strong && hasCore && FLASH_RX.test(c.title || '')) sig = 'strong';
     else if (trending && outletCount >= 2) sig = 'trending';
     else reason = outletCount < 2 ? 'single-outlet-not-tier1' : (strong ? 'strong-term-under-2-core' : 'below-threshold');
-    if (sig && [c, ...members].every(x => softOf(x))) { sig = null; reason = 'soft-only'; } // R101: Breaking needs one news headline
+    if (sig && [c, ...members].every(x => softOf(x, outletCount))) { sig = null; reason = 'soft-only'; } // R101: Breaking needs one news headline
     if (!sig) { if (rejected) rejected.push({ title: c.title, outlets: outletCount, reason: reason || 'below-threshold' }); continue; }
     const ageMin = Math.max(0, Math.round((now - newestT) / 60000));
     const why = (sig === 'multi' || outletCount >= 2) ? `${outletCount} outlets · ${ageMin}m`

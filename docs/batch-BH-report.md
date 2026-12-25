@@ -149,5 +149,14 @@ The live check after #308 found four faults in this round's own units, and the b
 - **A label that three outlets carry**, or a page with nothing but labels, may still lead with it.
 - The verb pattern moved from Top Headlines to the shared title rules, so it is not in the app twice.
 
-## Live, after the merge
-The three Briefing loads, the AI & Tech top three and the two X Pulse answers are in this merge's pull request description. Every push to this repository costs a deploy, a docs-only one too, and this merge had one preview and one production. The next round copies them here with its first push.
+## Live results after the merge (production `d093cc1`, 25 December 2026)
+**Three Briefing loads (Full day), all 118 sources in, all answered by the AI in 5 to 7 seconds.** The fact check replaced 0 of 18 sentences. Three of 18 were replaced for copying (10, 11 and 11 of the outlet's words in a row; the limit is 8). A fourth load, read just before, had 1 of 6 replaced by the fact check ("asking" is not in that story). No "Headlines only". The Finland missile story was in all four.
+
+**AI & Tech top three:** Google finds a year-old backdoor in Linux utility Anacron; Target's Agent Autonomy Ladder; Amazon in talks to connect with OpenAI's and Meta's AI agents.
+
+**X Pulse, two reads:** the chip bill, searched "Trump chip bill": 6 found, 5 shown, 1 refused ("a slogan in capitals"). The storms, searched "storm grasp provide": 0 found, "X search came back empty".
+
+**Still wrong, for the next round:**
+- X words: "Storms continue to disrupt travel as the holidays provide no break from winter's grasp" gives "storm grasp provide". It should be "storm travel" or "winter storm travel".
+- Full day's Sports list still had "NFL Injury Statuses and Fantasy Impact for Week 16", "NFL Expert Panel Partially Backs Bills …" and a "Watch Shaq …" clip. None was in the paragraph.
+- About 100 B are left under the initial JS limit.
