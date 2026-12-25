@@ -7,7 +7,7 @@ import { contentWords, linkVia, GENERIC_WORDS, PLACE_RE, DEMONYM_RE, NAME_WORDS 
 import { outletFamily } from '../ranking/family.js';
 import { threadOf, THREAD_TOPICS } from './index.js';
 import { PROMO_TITLE_RE, STOP_WORDS, reasonLine } from '../trending-v2/entities.js';
-import { softForm, deathOf, weatherOf, sameWeather } from '../top-stories/entries.js'; // R90
+import { softOf, deathOf, weatherOf, sameWeather } from '../top-stories/entries.js'; // R90
 import { registeredCount } from '../importance/index.js'; // R101
 import { isAggregatorSource } from '../breaking/index.js';
 import { memo1 } from '../clustering/memo.js';
@@ -32,6 +32,9 @@ export function isGenericTerm(term) {
 }
 // words that link stories, but are too common to be the evidence on their own
 const WEAK = new Set('stories story season quarterback coach player playoff injury touchdown point night time live start starting game report reveal reacts react reaction fans fan family child woman police death die dies dead kill crash fire need needs know known thing long high back early late good great best free ahead another other because even every five four much next part real right same second seven small three used using week work working worth young years million billion percent thousand hundred dollar cost money'.split(' ').map(stemWord));
+// R121: words of a whole industry. A thousand stories are about AI or a data center, so they never make two stories one topic.
+const INDUSTRY = new Set('ai data center centre datacenter datacentre artificial intelligence machine learning tech technology infrastructure power electricity energy grid chip chipmaker semiconductor model chatbot agent cloud compute software hardware startup company firm industry sector digital robot robotic megawatt gigawatt campus facility project demand invest investment investor spending boom history definition use guide basic'.split(' ').map(stemWord));
+const tells = w => !WEAK.has(w) && !INDUSTRY.has(w); // a word that can say WHICH event
 const specific = memo1(title => {
   const out = new Set(); title = linkText(title).replace(/\bHQ\b/g, 'headquarters');
   for (const w of contentWords(title)) { const s = stemWord(w); if (!isGenericTerm(s) && !STOP_WORDS.has(s)) out.add(s); }
@@ -73,6 +76,8 @@ const top = (m, min) => [...m.entries()].filter(([, v]) => v.n >= min).sort((a, 
 // "meeting between A and B") or with the verb between them ("A hosts B"). A comma in between is another subject; "at / in" is a venue.
 const MEETS = /\b(meets?|met|meeting|talks|summit|hosts?|hosted|welcomes?|welcomed)\b/i;
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// R121: two headlines about the same THING HAPPENING, not only the same person: what happened, or a real word that is no name
+const sameThing = (a, b) => { const A = headsOf(a), n = new Set([...nameToks(a), ...nameToks(b)]), y = specific(b); for (const h of headsOf(b)) if (A.has(h)) return true; for (const w of specific(a)) if (y.has(w) && tells(w) && !n.has(w)) return true; return false; };
 export function saysTheyMet(title, a, b) {
   const re = n => new RegExp(`\\b(?:${esc(n)}|${esc(n.split(' ').pop())})\\b`, 'i'), A = re(a), B = re(b);
   return String(title || '').split(/[;:|—]|\s[–-]\s|\b(?:as|while|when|after|before|ahead of)\b/i).some(c => {
@@ -156,7 +161,7 @@ function* headlineLabel(may, st, lead) {
   const fits = []; let k = 0;
   for (const s of may) {
     if (++k % 5 === 0) yield; const t = printed(s); if (t.length > LABEL_MAX || /\?\s*$/.test(t) || t.split(' ').length < 4) continue;
-    const own = specific(s.title); if (main.filter(w => own.has(w)).length < need || shares(s.title, lead.title) < need) continue;
+    const own = specific(s.title); if (main.filter(w => own.has(w)).length < need || shares(s.title, lead.title) < need || (s.title !== lead.title && !sameThing(s.title, lead.title))) continue;
     if (st.filter(o => o === s || shares(o.title, s.title) >= Math.min(2, own.size)).length >= st.length / 2) fits.push({ t, ageH: s.ageH, two: s.two });
   }
   const ok = lead.two ? fits : fits.filter(x => !x.two), from = Math.min(...may.map(s => s.ageH)) + 6, now = ok.filter(x => x.ageH <= from);
@@ -213,7 +218,7 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
   const row = u => ({ title: u.title, cat: u.cat, source: u.source, members: [] });
   const person = (u, names) => namesIn(u.title).some(x => { const w = x.split(' ').map(stemWord); return w.length > 1 && names.some(n => w.includes(n)) && names.some(n => !w.includes(n)); });
   const linked = (u, v) => {
-    if (u.th && u.th === v.th) return true;
+    if (u.th && u.th === v.th) return true; if (![...u.sp].some(w => tells(w) && v.sp.has(w)) && ![...u.nm].some(w => w[0] === '@' && v.nm.has(w))) return false; // R121
     let s = 0, any = 0, name = false; const names = []; for (const w of u.sp) if (v.sp.has(w)) { any++; if (strong(w)) { s++; if (u.nm.has(w) && v.nm.has(w)) { name = true; names.push(w); } } }
     if (!name) for (const c of u.nm) if (c[0] === '@' && v.nm.has(c)) name = true;
     if ((s >= 2 && (s > names.length || names.length > 2 || person(u, names) || person(v, names))) || (name && [...u.hd].some(h => v.hd.has(h)))) return true; // two real words, or one NAME + the same thing happening
@@ -245,9 +250,10 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
   }
   for (const { st, off, reg, th, from, g } of topics) {
     if (st.length < TOPIC_MIN_STORIES) continue;
+    if (!reg) { const n = new Map(); for (const s of st) for (const w of specific(s.title)) if (tells(w)) n.set(w, (n.get(w) || 0) + 1); yield; if (!(Math.max(0, ...n.values()) >= Math.max(2, st.length * 0.34))) { rej(reasonLine(titleText(st[0].title), 48), 'industry-words-only'); continue; } } // R121
     const fams = new Set(st.map(s => s.fam)); if (fams.size < TOPIC_MIN_OUTLETS) continue;
     // R90: who may name the row: never a bridge; a reaction / retrospective / listicle only when there is no news; a death first
-    const own = st.filter(s => !off.has(s)), news = []; let dead = null, k = 0; for (const s of own) { if (++k % 5 === 0) yield; if (!softForm(s.title)) news.push(s); if (k < 3) yield; dead = dead || deathOf(s.title); } const who = dead && dead.split(' ').pop(); yield;
+    const own = st.filter(s => !off.has(s)), news = []; let dead = null, k = 0; for (const s of own) { if (++k % 5 === 0) yield; if (!softOf(s)) news.push(s); if (k < 3) yield; dead = dead || deathOf(s.title); } const who = dead && dead.split(' ').pop(); yield;
     const death = who && st.filter(s => s.title.toLowerCase().includes(who)).length >= st.length / 2 ? own.filter(s => deathOf(s.title) === dead) : null, may = new Set(reg ? st : death || (news.length ? news : own));
     const base = [...(news.length > 2 ? news : own)], lb = reg ? { label: reg.label, q: reg.q || reg.label.split(' ')[0], reg: true } : (yield* labelOfGen(base.map(s => s.title), base.map(s => s.fam))) || (death ? { label: `${cap(who)} death`, q: cap(who), head: 'death' } : null); yield;
     const short = reasonLine(titleText(st[0].title), 48);
@@ -303,9 +309,9 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
   }
   // R101: a topic made of one page story carries that story's own outlet number (importance: registerCount)
   for (const r of out) { const n = r.st.map(s => registeredCount([s.src.link])), m = Math.max(...n.map(x => x || 0)); if (m && n.filter(x => x === m).length >= n.length * 0.6) r.outlets = m; }
-  return out.slice(0, max).map(r => ({ term: r.show, compact: r.term, key: r.q.toLowerCase(), q: r.q, cat: r.cat, stories: r.stories, outlets: r.outlets, newestAgeH: r.newestAgeH, threadId: r.threadId, mergedFrom: r.mergedFrom, lead: r.lead, words: r.words, titles: new Set(r.st.map(s => titleText(s.title).toLowerCase())),
+  return out.slice(0, max).map(r => ({ term: r.show, compact: r.term, key: r.q.toLowerCase(), q: r.q, cat: r.cat, stories: r.stories, outlets: r.outlets, newestAgeH: r.newestAgeH, threadId: r.threadId, mergedFrom: r.mergedFrom, lead: r.lead, words: r.words, printed: r.st.slice(0, 30).map(s => s.title), titles: new Set(r.st.map(s => titleText(s.title).toLowerCase())),
     _topic: true, signals: ['news'], extCount: 2, matchedKey: r.threadId, matchedTitle: r.lead, _score: score(r), why: topicWhy(r), reason: topicWhy(r) }));
 }
 export const ageText = h => h < 1 ? 'just now' : `${Math.round(h)}h`;
-export function topicWhy(r) { return `${r.outlets} outlets · ${ageText(r.newestAgeH)}${r.same ? '' : ` · lead: ${titleText(r.lead)}`}`; } // R110: the label is the lead → not twice
+export function topicWhy(r) { return `${r.outlets} ${r.outlets === 1 ? 'outlet' : 'outlets'} · ${ageText(r.newestAgeH)}${r.same ? '' : ` · lead: ${titleText(r.lead)}`}`; } // R110: the label is the lead → not twice
 export function topicRows(items, opts) { return drain(topicRowsGen(items, opts)); }

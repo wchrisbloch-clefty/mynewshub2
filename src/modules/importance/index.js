@@ -15,7 +15,7 @@ import { isAggregatorSource } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 import { drain } from '../perf/sliced.js';
 import { memo1 } from '../clustering/memo.js'; // R68
-import { joinEntriesGen, needsSettle, settle, softForm } from '../top-stories/entries.js'; // R83
+import { joinEntriesGen, needsSettle, settle, softOf } from '../top-stories/entries.js'; // R83
 
 // V2.3: significant title tokens (lowercased words ≥4 chars, minus a few fillers) for the breadth
 // cluster-purity check. A member counts toward breadth only if it shares ≥2 of these with the cluster
@@ -272,10 +272,10 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
     if (freshStrong.length) { freshStrong.sort((a, b) => b.score - a.score || a.ageH - b.ageH); win = freshStrong[0]; }
   }
   // R109: a gallery, retrospective, show, stock tip or any other soft form leads only a page that has no news story at all.
-  const kind = softForm(win.c.rep.title); // R83: retrospectives, reactions and service pieces too
+  const kind = softOf(win.c.rep); // R83: retrospectives, reactions and service pieces too
   if (kind) {
     const outletsOf = x => realOutlets({ _clusterMembers: x.c.members }, { category: x.c.rep && x.c.rep.cat }).size;
-    const news = pool.filter(x => !softForm(x.c.rep.title));
+    const news = pool.filter(x => !softOf(x.c.rep));
     const next = news.find(x => sharesName(x.c.rep.title, win.c.rep.title)) || news[0];
     if (next) {
       const g = win.c.rep, same = sharesName(next.c.rep.title, g.title);
@@ -296,7 +296,7 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
 const wideOf = x => (x._impParts || {}).outlets || 1, agedMs = (x, now) => Math.min(...(x._members || [x]).map(m => now - new Date(m.pubDate) || 0)), SIMILAR = 216e5;
 const outranks = (m, s, now) => wideOf(m) > 1 && wideOf(s) < 2 && agedMs(m, now) - agedMs(s, now) <= SIMILAR;
 export function newsFirst(rows, now = Date.now()) {
-  const news = rows.filter(x => !softForm(x.title)), out = [];
+  const news = rows.filter(x => !softOf(x)), out = [];
   for (const x of (news.length ? news : rows).sort((a, b) => b.importance - a.importance)) { let i = out.length; while (i && outranks(x, out[i - 1], now)) i--; out.splice(i, 0, x); }
   return out;
 }
@@ -304,7 +304,7 @@ export function leadFirst(rows, now = Date.now()) {
   const h = rows[0], up = rows.filter(x => Math.round(x.importance) > Math.round(h.importance)).sort((a, b) => b.importance - a.importance); if (!up.length) return rows;
   const ms = x => x._members || [x], age = x => Math.min(...ms(x).map(m => (now - new Date(m.pubDate)) / 36e5 || 0)), wide = x => (x._impParts || {}).outlets || 1, _heroSkipped = [];
   for (const x of up) {
-    const f = softForm(x.title), no = f ? `format:${f}` : outranks(h, x, now) ? `one outlet, the lead has ${wide(h)}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? 'one outlet, 5+ core outlets have the lead' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? 'over 12 h old, the lead is fresh' : '';
+    const f = softOf(x), no = f ? `format:${f}` : outranks(h, x, now) ? `one outlet, the lead has ${wide(h)}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? 'one outlet, 5+ core outlets have the lead' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? 'over 12 h old, the lead is fresh' : '';
     if (!no) return [{ ...x, _heroSkipped }, ...rows.filter(r => r !== x)];
     _heroSkipped.push({ title: x.title.slice(0, 90), reason: `score ${Math.round(x.importance)}, ${no}` });
   }

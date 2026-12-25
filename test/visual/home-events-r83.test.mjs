@@ -13,7 +13,7 @@ for (const [w, h] of [[393, 852], [1194, 834]]) {
   ok(!/Eastwood|Red Cross/.test(JSON.stringify(r.om || [])), `[${w}] neither Eastwood nor Red Cross is in importanceOmitted`);
   const T = r.tr.rows.map(x => x.term); ok(T.filter(x => /Eastwood/.test(x)).length === 1 && T.filter(x => /Eisenkot/.test(x)).length === 1 && T.filter(x => /storm|snow|blizzard|wind/i.test(x)).length === 1 && T.includes('Red Cross HQ sale'), `[${w}] Trending: each event once (${T.length} rows)`);
   ok(r.tr.rows.every(x => x.via || (Array.isArray(x.mergedFrom) && x.mergedFrom.length)), `[${w}] every row says which threads it holds`);
-  ok(r.chips.length <= 6 && r.chips.some(c => c.text === 'clint eastwood') && r.chips.every(c => c.from), `[${w}] search chips from those rows`);
+  ok(r.chips.length <= 6 && r.chips.some(c => c.text === 'Clint Eastwood' /* R121: as printed */) && r.chips.every(c => c.from), `[${w}] search chips from those rows`);
   ok(!errs.length, `[${w}] no page errors ${errs[0] || ''}`); await ctx.close();
 }
 await b.close(); console.log(fail ? `\nFAIL (${fail})` : '\nHOME EVENTS R83/R84/R88: ALL PASS'); process.exit(fail ? 1 : 0);

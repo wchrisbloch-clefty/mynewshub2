@@ -217,8 +217,11 @@ export function primaryErrorOf(status, err) {
 // never counts as an outlet; the source stays in the list and the report names it. An item without a date is not proof.
 const DEAD_MS = 30 * 864e5;
 export function markDead(res, now = Date.now()) {
-  for (const [f, r] of res) {
-    if (!r || !r.usedFallback || !(r.items || []).length) continue;
+  for (const [f, got] of res) {
+    let r = got; if (!r || !(r.items || []).length) continue;
+    // R118: most of the feed is more than 30 days old → its items without a date are most likely as old. They are left out, and Sources says so.
+    { const when = r.items.map(i => new Date(i.pubDate).getTime()), old = when.filter(t => now - t > DEAD_MS).length; if (old * 2 > r.items.length) { const items = r.items.filter((_, i) => Number.isFinite(when[i])); r = { ...r, items, mostlyOld: true }; res.set(f, r); } }
+    if (!r.usedFallback) continue;
     const newest = Math.max(...r.items.map(i => { const t = new Date(i.pubDate).getTime(); return Number.isFinite(t) ? t : Infinity; }));
     if (now - newest > DEAD_MS) res.set(f, { ...r, items: [], reason: 'dead-feed', newestAgeH: Math.round((now - newest) / 3600e3) });
   }

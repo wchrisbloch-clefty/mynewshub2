@@ -108,7 +108,7 @@ export function ArticleReader({ article, onClose, onAskInChat, related = [], onO
               {aiMode === 'takeaways' && TakeawaysContent ? <TakeawaysContent text={aiResult}/> : aiResult}
             </div>
           )}
-          <XPulse topic={article.title} variant="reader"/>
+          <XPulse topic={article.title} story={article} variant="reader"/>
           {related && related.length > 0 && (
             <div className="article-reader-related">
               <div className="section-label" style={{ color: 'var(--text3)', marginBottom: '8px' }}>Related</div>

@@ -21,6 +21,7 @@ export const PODCAST_RE = /\b(podcast|episode \d+|48 hours|case by case)\b/i;
 export const SPORTS_RE = new RegExp('\\b(?:' + [
   'nfl|nba|mlb|nhl|mls|wnba|ncaa|big ten|big 12|premier league|champions league|la liga|serie a|bundesliga|ligue 1|fifa|uefa',
   'relegation|touchdown|quarterback|qb|wide receiver|linebacker|running back|head coach|coordinator|playoffs?|postseason|super bowl|world series|stanley cup|march madness|bowl game|fake punt|field goal|hat[- ]trick|midfielder|goalkeeper|transfer window|draft pick|injured reserve|halftime|coin toss|tailgat\\w*|army-navy game|game day|starting lineup',
+  '(?:catch|receptions?|rushing|receiving|passing|sacks?|strikeout|home run) (?:record|yards)|franchise (?:record|tag)|(?:eagles|falcons|vikings|bears|dolphins|saints|browns|lions|panthers) (?:win|beat|lose|coach|fans|offense|defense)', // R116: "… denied franchise catch record"
   'man(?:chester)? united|man(?:chester)? city|tottenham|real madrid|fc barcelona|bayern munich',
   // team nicknames that are NOT ordinary news words ("rockets", "bills", "heat", "giants", "commanders",
   // "cardinals"… are left out on purpose — a war story about rockets must never read as sports).

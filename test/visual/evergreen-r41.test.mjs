@@ -28,6 +28,6 @@ ok(q1.length === 0 && rej.some(r => r.reason === 'retrospective-only'), 'archive
 const LIVE = 'Watch: Live coverage as storm hits Houston';
 const rej2 = []; qualifyBreaking([{ ...arch(LIVE)[0], _clusterMembers: arch(LIVE), _clusterSources: arch(LIVE).map(m => m.source) }], { now, rejected: rej2 });
 ok(!rej2.some(r => r.reason === 'retrospective-only'), 'the live storm "Watch:" stays eligible for Breaking');
-const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
+const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8') + readFileSync(new URL('../../src/modules/top-stories/home.js', import.meta.url), 'utf8'); // R116: Home's ranking moved there
 ok(/subjVerdict\.set\(sn, leadVerdict\(news, cs\.flatMap/.test(app), 'Home: one lane verdict per subject (news cluster, all members) — the archive piece cannot pass alone');
 console.log(fail ? `\n${fail} FAILED` : '\nALL PASS'); process.exit(fail ? 1 : 0);

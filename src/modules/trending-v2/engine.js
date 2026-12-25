@@ -56,7 +56,7 @@ export function whyLine(signalDetail = {}) {
   if (signalDetail.wikipedia) parts.push(`Wikipedia ${signalDetail.wikipedia}`);
   if (signalDetail.hn) parts.push('Hacker News');
   if (signalDetail.gdelt) parts.push('GDELT spike');
-  if (signalDetail.velocity) parts.push(`${signalDetail.velocity} outlets`);
+  if (signalDetail.velocity) parts.push(`${signalDetail.velocity} outlet${signalDetail.velocity === 1 ? '' : 's'}`);
   return parts.join(' + ');
 }
 

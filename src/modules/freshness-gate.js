@@ -5,6 +5,9 @@
 export const ANCIENT_MS = 7 * 86400e3;
 export const ARCHIVE_SOURCES = new Set(['Huberman Lab', 'Peter Attia — The Drive', 'FoundMyFitness']);
 export const isAncient = (a, now = Date.now()) => { const t = new Date(a && a.pubDate).getTime(); return Number.isFinite(t) && now - t > ANCIENT_MS; };
+// R118: where a story without a date goes: after everything dated today (and never inside the last hour), before yesterday.
+export const whenMs = (a, now = Date.now()) => { const t = new Date(a && a.pubDate).getTime(); return Number.isFinite(t) ? t : Math.min(new Date(now).setHours(0, 0, 0, 0), now - 36e5) - 1; };
+export const newest = list => { const now = Date.now(), t = new Map(list.map(a => [a, whenMs(a, now)])); return list.sort((a, b) => t.get(b) - t.get(a)); };
 // → the items to keep. `log` (a plain object) collects { source: { count, oldestAgeH } } for the report.
 export function gateAncient(items, { now = Date.now(), log = null } = {}) {
   return (items || []).filter(a => {

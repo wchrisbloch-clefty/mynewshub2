@@ -1,0 +1,34 @@
+// R117 — opinion, tips, forum threads, reviews of the year and bloggers' notes are soft; news is not. Node only.
+// The soft half has the shapes CB saw on Dec 25; the news half has the shapes most like them. Invented names.
+import { softForm, softOf } from '../../src/modules/top-stories/entries.js';
+import { newsFirst } from '../../src/modules/importance/index.js';
+import { selectTopHeadlines } from '../../src/modules/top-headlines/select.js';
+let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
+export const SOFT = {
+  opinion: ['Dana Voss and the dark side of the founder myth', "In defense of Zephyrchip's anti-capitalist poet AI agents", "Marlowe: Coach Pellham's Tate Renwick Oversight Could Be His Downfall With Hawks", 'Why I left my job at a robot lab', 'Is it fair to ask a family member for a loan right before Christmas?', 'The most popular Moneyist column of 2026', 'I tried the new Kelland phone for a month', "It's time to rethink the four-day week", "Renwick: Here's why the Bears are better off without Lund", 'The case for a smaller grid', 'My quiet year without a phone', "Dear Abby: Neighbor's dog keeps visiting", 'In praise of slow software', 'Calloway: Hawks need to move on from their quarterback', 'The folly of building data centers in space'],
+  tips: ['This Is What a Quantum Fiddle Sounds Like', '4 Tips to Get the Most Out of Your New OLED Touchscreen Laptop', 'Everything to Look for When Buying a Heat Pump', 'How to get the most from your new tablet', 'Five simple tricks for faster charging', 'Tips for a safer holiday drive', "The beginner's guide to home batteries", '7 mistakes people make with a first loan'],
+  video: ['Watch King Aldren’s full 2026 midwinter message'],
+  forum: ['The Cave Developer (2022)', 'Ask HN: Does Quantel use your code for training?', 'Show HN: I built a tiny database in a weekend', '[D] What happened to neural search?'],
+  year: ['The year every company became an AI company', 'How solar storage finally broke through in 2026', 'The year in review: chips, storms and strikes', 'The 10 biggest deals of 2026', 'Our bold predictions for energy in 2027'],
+  notes: ['Notes on running a model at home', 'Thoughts on the new compiler', 'Building a keyboard from scratch', 'AI Q&A Part 1: Artificial intelligence history, definitions and uses', 'The Gift That Keeps on Giving For the Harwick Astros', 'A short history of the transistor'],
+};
+export const NEWS = ['Watch recall widens after battery fires hurt three', 'Filing: Quantel staff discussed how AI answers could hurt sites used for training', "Zephyrchip's Marlowe warns AI has reached a turning point, urges stronger federal oversight", 'Suspected AI hack compromises data of 860,000 travellers to Norvania', 'Investors sue Quantel over chips sale', 'Zelnik: Russia must leave the port before talks', 'Police: Man killed in Harwick shooting', 'Report: Zephyrchip in talks to buy Quantel',
+  "The year's first blizzard kills three in Ohio", 'The case against a former officer is dismissed', 'I-10 closed in both directions after tanker crash', 'My Chemical Harbor announce reunion tour', 'Bridge to finally open in 2027 after long delay', 'FBI seeks tips on missing Tolland girl', 'Police ask for tips on bank robbery', '4 hostages freed after overnight raid', 'Five killed in storm as snow hits the Midwest',
+  'Fed lowers growth outlook for 2027', 'OPEC cuts demand predictions for 2027', 'The biggest merger of 2026 closes', 'Magazine names Pellham person of the year', 'Pellham says court ruling could be appealed', 'Defense secretary to testify on boat strikes', 'Show host Lund arrested in Reno', 'Tate Renwick: grid operator to cut 400 jobs', 'Dark money group fined $2 million', 'Building collapse kills six in Selby',
+  'Using a phone while driving is banned in Norvania', 'History teacher wins $1 million prize', 'Two hackers charged over tricks used on banks', 'President: truce will hold through Sunday', 'Thirty steps to safety: miners freed after 40 hours', 'Lessons canceled as storm closes schools', 'Writing test scores fall for a third year', 'Guide killed in avalanche on Mount Kell', 'Kelland gift tax bill passes 51-49', 'Top trends regulator quits over leak'];
+const soft = Object.entries(SOFT).flatMap(([k, v]) => v.map(t => [k, t]));
+for (const [k, t] of soft) ok(softForm(t), `${k}: ${t} → ${softForm(t)}`);
+for (const t of NEWS) ok(!softForm(t), `news: ${t}${softForm(t) ? ` → ${softForm(t)}` : ''}`);
+ok(soft.length + NEWS.length >= 60 && soft.length >= 30 && NEWS.length >= 30, `${soft.length} soft, ${NEWS.length} news`);
+ok(softOf({ title: 'Kelland budget cut goes too far', link: 'https://ex.test/opinion/2026/budget' }) === 'opinion' && !softOf({ title: 'Kelland budget passes', link: 'https://ex.test/news/budget' }), 'a link under /opinion/ is opinion, whatever the title');
+// the AI & Tech page of Dec 25
+const now = Date.now(), at = (title, source, min, importance) => ({ title, source, cat: 'tech', link: 'https://ex.test/' + encodeURIComponent(title), pubDate: new Date(now - min * 6e4).toISOString(), importance, _impParts: { outlets: 1 } });
+const page = [at(SOFT.opinion[0], 'Harbor Tech', 30, 70), at(SOFT.tips[0], 'Harbor Tech', 40, 65), at(SOFT.opinion[1], 'Kelland Review', 50, 64), at(SOFT.forum[0], 'Hacker News', 20, 60), at(NEWS[0], 'CNBC', 300, 50), at(NEWS[1], 'BBC', 400, 48), at(NEWS[2], 'Reuters', 500, 45)];
+const got = newsFirst(page, now).map(a => a.title); ok(got.length === 3 && NEWS.slice(0, 3).includes(got[0]), `the page leads with news: ${got[0]}`);
+ok(newsFirst(page.slice(0, 4), now).length === 4, 'a page with no news at all keeps what it has');
+const th = selectTopHeadlines([at('Pelican brass band Christmas carols', "Marlowe's Weblog", 30, 0), ...page], { now, lane: 'tech', fillTo: 3 }).map(r => r.title); console.log('  top headlines: ' + th.join(' | '));
+ok(!th.some(t => /Pelican|defense|Tips|HN|dark side/.test(t)) && th.length === 3, 'Top Headlines: no carols, no soft form, filled with the news of the last 24 hours');
+// Dec 25, live: a story only Hacker News or a link list carried has no outlet; it once stopped the whole AI & Tech page
+const lone = selectTopHeadlines([at('Quantel says regulators approve its chip merger', 'Hacker News', 30, 0), at('Quantel in talks with Marlowe over a chip merger', 'Techmeme', 30, 0)], { now, lane: 'tech', fillTo: 3 }); ok(Array.isArray(lone) && !lone.length, 'a story no outlet carries is not a headline, and does not stop the page');
+const long = selectTopHeadlines([at('Statewide Teacher Shortage Deepens as Districts Compete for a Shrinking Pool', 'Harbor Health', 90, 0), at('Historic Harbor Courthouse Reopens', 'Harbor Health', 95, 0)], { now, lane: 'health', fillTo: 3 }); ok(long.length === 2, 'a lone outlet\'s fresh story still fills a thin page');
+console.log(`\nSOFT-FORMS-R117 — ${fail} failure(s)`); process.exit(fail ? 1 : 0);

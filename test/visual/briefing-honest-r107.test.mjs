@@ -10,7 +10,7 @@ const B = it('US propane gas storage'), C = it("The Assembly's new Photogram cel
 const bad = [[A, 'Norvania moved to criminally charge Zephyrchip for its reckless speed-hacking tech.'], [B, 'US propane-gas storage hit record levels.'], [C, "The Assembly's Photogram-savvy members sparked a fresh social-media feud."]];
 for (const [a, s] of bad) ok(whyNot(s, a), `invented → caught (${whyNot(s, a)})`);
 const r = checkLines(`[1] ${bad[0][1]}\n[2] Kelland and Norvania agreed to extend their trade truce by 90 days, with tariffs at 10%.\n[3] The storm closed three airports.`, [A, D, it('Storm closes three airports in Tolland')]);
-ok(r.sentences[0].replaced && r.body.startsWith('Norvania to bring criminal charges against Zephyrchip. ') && /trade truce by 90 days, with tariffs/.test(r.body) && !r.headlinesOnly, 'the failed sentence becomes that story\'s own headline, the others stay, in story order');
+ok(r.sentences[0].replaced && r.body.startsWith('Norvania to bring criminal charges against Zephyrchip (Reuters). ') && /trade truce by 90 days, with tariffs/.test(r.body) && !r.headlinesOnly, 'the failed sentence becomes that story\'s own headline and outlet, the others stay, in story order');
 ok(!whyNot('Prosecutors allege Zephyrchip diverted AI chips to Kelland through shell firms.', A), 'an honest sentence that uses the description passes');
 ok(!whyNot('Norvania plans to charge Zephyrchip, alleging it diverted AI chips to Kelland.', A), 'word endings are allowed');
 ok(whyNot('Norvania will charge Zephyrchip as Kelland extends its trade truce by 90 days.', A), 'a sentence that mixes two stories fails');
@@ -39,7 +39,7 @@ const one = await run({ summary: `[1] ${bad[0][1]}\n[2] It ends a reckless war.`
 ok((await run({ summary: '', error: 'x' })).error === 'AI summary unavailable', 'no AI answer still says so');
 // the other two places that write from headlines
 const pile = [A, D, it('Storm closes three airports in Tolland')], q = checkAnswer('The biggest story here is that Kelland and Norvania agree to extend their trade truce. Norvania charged Zephyrchip for reckless hacking. Gold rose 3%.', pile, "What's the biggest story here?");
-ok(/biggest story here is that Kelland/.test(q.text) && /Norvania to bring criminal charges against Zephyrchip\./.test(q.text) && !/reckless|Gold/.test(q.text) && q.log.length === 2, 'the assistant: an invented line becomes its headline, one with no story goes');
+ok(/biggest story here is that Kelland/.test(q.text) && /Norvania to bring criminal charges against Zephyrchip \(Reuters\)\./.test(q.text) && !/reckless|Gold/.test(q.text) && q.log.length === 2, 'the assistant: an invented line becomes its headline, one with no story goes');
 const cf = checkConflicts({ consensus: 'A reckless storm hit.', conflicts: [{ issue: 'toll', positions: [{ claim: 'Two killed in Tolland storm' }, { claim: 'Five killed in Tolland storm' }] }, { issue: 'x', positions: [{ claim: 'Two killed in Tolland storm' }, { claim: 'Nobody died' }] }] }, [{ title: 'Two killed in Tolland storm', source: 'AP' }, { title: 'Five killed in Tolland storm', source: 'BBC' }]);
 ok(cf.consensus === '' && cf.conflicts.length === 1, '"Sources disagree": an invented side is no side');
 console.log(`\nBRIEFING-HONEST-R107 — ${fail} failure(s)`); process.exit(fail ? 1 : 0);

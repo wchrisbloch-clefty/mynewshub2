@@ -9,6 +9,7 @@ import { outletFamily } from '../ranking/family.js';
 import { rankOf } from '../ranking/rank.js';
 import { memo1 } from '../clustering/memo.js';
 import { drain, phase } from '../perf/sliced.js';
+import { contentClass } from '../opinion/index.js';
 import { AREA, CITIES, isWeather, isStorm } from '../weather/words.js'; // R98
 
 const SOFT = [
@@ -18,6 +19,8 @@ const SOFT = [
 ];
 // 'retrospective' | 'reaction' | 'service' | 'gallery' | 'video' | … | null (= a news headline)
 export const softForm = memo1(t => { for (const [k, re] of SOFT) if (re.test(t)) return k; return formatOf(t) || thinForm(t); }); // R109: shows and stock tips too
+// R117: the same question about an ARTICLE: its title, or an address under /opinion/, a labelled section, an opinion outlet
+export const softOf = a => softForm(String((a && a.title) || '')) || (contentClass(a) === 'opinion' ? 'opinion' : null);
 const EVENT_VERB = /\b(dies|died|dead|kill(s|ed)|sa(ys|id)|signs?|signed|strikes?|struck|announce[sd]?|pass(es|ed)|charged|arrest(s|ed)|approve[sd]|vote[sd]?|wins?|won|sue[sd]?|buy(s|ing)|sells?|sold|files?|filed|orders?|ordered|resign(s|ed)|fire[sd]|names?|named|hits?|launch(es|ed)|reject(s|ed)|warn(s|ed)|agree[sd]?|bans?|banned|blocks?|blocked|rule[sd]|cuts?|raise[sd]|closes?|closed|beats?|pardon(s|ed)|sentenced|convicted|indicted|recalls?|crash(es|ed)|collapse[sd]?)\b/i;
 // "Clint Eastwood, tough-guy movie star, dies at 96" → "clint eastwood" (the person right before the verb)
 const DEATH = /([A-Z][\w'’.-]+ (?:[A-Z]\. )?[A-Z][\w'’-]+)(?:,[^,]+(?:,[^,]+)?,)? (?:has |is )?(?:[Dd]ies|[Dd]ied|[Dd]ead)\b(?! (?:down|out|off|in (?:[Cc]ommittee|(?:the )?(?:[Hh]ouse|[Ss]enate))|heat|end))/;

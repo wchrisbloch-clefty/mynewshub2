@@ -17,7 +17,7 @@ import { R103_BRIEFINGS } from '../hub/flags.js';
 
 export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourceList, loadCat, handleTabChange,
   openCustomize, onRead, fetchAISummary, fmtDate, CoverImg, ld, sv,
-  ExplainContent, CATS, DEFAULT_FEEDS, BRIEFING_EXCLUDE_CATS, PREVIEW_LABEL, LastUpdated, hub, setHub, feeds }) {
+  ExplainContent, CATS, DEFAULT_FEEDS, BRIEFING_EXCLUDE_CATS, PREVIEW_LABEL, LastUpdated, hub, setHub, feeds, loading, pendingNew, kw, teams }) {
   const BriefingArticleItem = ({ a }) => {
     const [showSum,setShowSum]     = useState(false);
     const [sum,setSum]             = useState('');
@@ -112,7 +112,7 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
     // R47: Briefing digest = the five things, in order.
     const t1Ref = useRef(tier1.items); t1Ref.current = tier1.items;
     const [view, setView] = useState(null), viewRef = useRef(null); viewRef.current = view; // R103: Listen and Share read the type on screen
-    const shown = view && (view.items.length || view.body), tail = !R103_BRIEFINGS || !view || view.type === 'morning';
+    const shown = view && (view.items.length || view.body), tail = !R103_BRIEFINGS || (view && view.ready && view.type === 'morning'); // R115: what comes after the list waits until the list is chosen, so nothing moves under a thumb
     useEffect(() => registerSpeakable('page:briefing', 'The Briefing', 'page', () => (viewRef.current && (viewRef.current.items.length || viewRef.current.body) ? { title: viewRef.current.title, max: 13,
       items: [...(viewRef.current.body ? [{ id: 'body', kind: 'story', text: viewRef.current.body.replace(/\*\*/g, '') }] : []), ...viewRef.current.items.map((a, i) => ({ id: a.link || String(i), kind: 'story', text: `${a.title}.${a.source ? ` ${a.source}.` : ''}${a.label ? ` ${a.label}.` : ''}` }))] } : { title: 'The Briefing', max: 5,
       items: (t1Ref.current || []).slice(0, 5).map((a, i) => ({ id: a.link || String(i), kind: 'story', text: `${a.title}.${a.source ? ` ${a.source}.` : ''}` })) })), []);
@@ -122,7 +122,7 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
           <header className="briefing-page-head">
             <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'10px',flexWrap:'wrap'}}>
               <h1 className="briefing-page-title">The Briefing</h1>
-              <div style={{display:'flex',alignItems:'center',gap:'8px'}}>
+              <div className="briefing-page-tools" style={{display:'flex',alignItems:'center',gap:'8px'}}>
                 <ListenButton target="page:briefing"/>
                 {/* G2: share a plain-text briefing excerpt (same ShareControl, text override). */}
                 <ShareControl label="Share briefing" title={shown ? `MyNewsHub — ${view.title}` : 'MyNewsHub — The Briefing'}
@@ -142,7 +142,7 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
           </header>
 
           {/* The synthesized briefing itself (paragraph + bullets) */}
-          {R103_BRIEFINGS ? <TypedBriefing arts={arts} excludeCats={briefingExclude || BRIEFING_EXCLUDE_CATS} CATS={CATS} briefingSourceList={briefingSourceList} allSources={feeds} fetchAISummary={fetchAISummary} loadCat={loadCat} onRead={onRead} ld={ld} sv={sv} hub={hub} setHub={setHub} onView={setView}/>
+          {R103_BRIEFINGS ? <TypedBriefing arts={arts} excludeCats={briefingExclude || BRIEFING_EXCLUDE_CATS} CATS={CATS} briefingSourceList={briefingSourceList} allSources={feeds} fetchAISummary={fetchAISummary} loadCat={loadCat} loading={loading} late={pendingNew} kw={kw} teams={teams} onRead={onRead} ld={ld} sv={sv} hub={hub} setHub={setHub} onView={setView}/>
             : <MorningBriefingInline arts={arts} excludeCats={briefingExclude} CATS={CATS} BRIEFING_EXCLUDE_CATS={BRIEFING_EXCLUDE_CATS} briefingSourceList={briefingSourceList} fetchAISummary={fetchAISummary} ld={ld} sv={sv}/>}
 
           {tail && <>
@@ -184,13 +184,13 @@ export function BriefingPage({ arts, briefingExclude, lastUpdated, briefingSourc
           })}
           </>}
 
-          <div style={{textAlign:'center',padding:'32px 0 16px',fontSize:'var(--fs-label)',color:'var(--text3)'}}>
+          {(!R103_BRIEFINGS || (view && view.ready)) && <div style={{textAlign:'center',padding:'32px 0 16px',fontSize:'var(--fs-label)',color:'var(--text3)'}}>
             Customize the briefing input by adding sources to General feeds.
             <br/>
             <button className="today-section-link" style={{marginTop:'8px'}} onClick={()=>openCustomize('sources','general')}>
               Customize feeds →
             </button>
-          </div>
+          </div>}
         </div>
       </div>
     );

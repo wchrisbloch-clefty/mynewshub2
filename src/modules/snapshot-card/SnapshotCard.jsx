@@ -116,7 +116,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
               {persp && <span className={`snap-persp snap-persp-${persp}`}>{perspLabel}</span>}
               {opinionLabel && <span className="snap-opinion">{opinionLabel}</span>}
               {a.isAlert && <span className="snap-live">● LIVE</span>}
-              <span className="snap-hero-time">{formatDate(a.pubDate)}</span>
+              <span className="snap-hero-time">{formatDate(a.pubDate) || (a.pubDate ? '' : 'date not given')}</span>
             </div>
             {/* AL7: long hero headlines step the font down one token (CSS .is-long) so the WHOLE
                 title shows within the 16/9 overlay — never a clipped line or ellipsis. */}
@@ -156,7 +156,7 @@ export function SnapshotCard({ a, meta = {}, isSaved, onSave, onRead, onPerspect
             {!lead && a.isAlert && <span className="snap-live">● LIVE</span>}
             {!lead && persp && <span className={`snap-persp snap-persp-${persp}`}>{perspLabel}</span>}
             {!lead && opinionLabel && <span className="snap-opinion">{opinionLabel}</span>}
-            {!heroImg && formatDate(a.pubDate) && <span className={`snap-time${isNew ? ' snap-time-new' : ''}`}>{formatDate(a.pubDate)}</span>}{/* B6: a feed with no date (CNN) shows no empty time + dangling '·' */}
+            {!heroImg && (formatDate(a.pubDate) || !a.pubDate) && <span className={`snap-time${isNew ? ' snap-time-new' : ''}`}>{formatDate(a.pubDate) || 'date not given'}</span>}{/* B6: a feed with no date (CNN) shows no empty time + dangling '·' */}
             {multi &&
               <button className="snap-sources snap-sources-btn"
                 onClick={e => { e.stopPropagation(); onPerspectives?.(a); }}>

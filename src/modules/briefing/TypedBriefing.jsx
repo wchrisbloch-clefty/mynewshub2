@@ -4,19 +4,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { briefingAutoPlan } from './fiveThings.js';
-import { TYPES, MAX_PICKS, defaultType, industries, buildBrief, changedSince, anchorsFor, aiItems, promptFor, cacheOk } from './types.js';
+import { TYPES, MAX_PICKS, defaultType, industries, buildBriefGen, topRanked, changedSince, anchorsFor, aiItems, promptFor, cacheOk } from './types.js';
 import { runBriefing, noteSkipped } from './run.js';
+import { gather, withLate, relist, fiveMoved, MOVED, GATHER_MS } from './wait.js'; // R115
+import { feedCounts, onFeedsIn } from '../feed-fetch/feeds-in.js';
+import { useSlicedMemo } from '../perf/useSliced.js';
 import { SourcePicker, CategoryPicker } from './Controls.jsx';
 import { R104_MAILBOX } from '../hub/flags.js';
 import '../customize/CustomizePanel.css';
 import './TypedBriefing.css';
 
+const EMPTY = { items: [], groups: [], watch: [], notes: [] };
 const LIST = { morning: '5 things', full: 'Since midnight' }, KEY = t => `briefing_${t}`;
 const Bold = ({ text }) => String(text).split(/\*\*([^*]+)\*\*/g).map((s, i) => (i % 2 ? <strong key={i}>{s}</strong> : s));
 const Row = ({ a, onRead }) => <li><a href={a.link} target="_blank" rel="noopener noreferrer" onClick={onRead && a.cat !== 'mailbox' ? e => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); onRead(a); } } : undefined}>{a.title}</a> <span className="briefing-quick-src">{a.source}{a.label ? ` · ${a.label}` : ''}{a.claim ? ' · Check this claim' : ''}</span></li>;
 const ageText = ts => { const m = (Date.now() - ts) / 6e4; return m < 1 ? 'just now' : m < 60 ? `${Math.floor(m)}m ago` : `${Math.floor(m / 60)}h ago`; };
 
-export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, allSources, fetchAISummary, loadCat, onRead, ld, sv, hub, setHub, onView }) {
+export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, allSources, fetchAISummary, loadCat, loading: feedsBusy, late, kw, teams, onRead, ld, sv, hub, setHub, onView }) {
   const cfg = (hub && hub.briefing) || {}, save = p => setHub({ briefing: { ...cfg, ...p } }), today = new Date().toDateString();
   const first = useRef(null); if (!first.current) first.current = defaultType(Date.now(), { pin: cfg.pin, last: ld('briefingLast', '') });
   const [type, setType] = useState(first.current), [edit, setEdit] = useState(false), [ver, setVer] = useState(0), [busy, setBusy] = useState(''), [errs, setErrs] = useState({}), [slow, setSlow] = useState(false), [mail, setMail] = useState(null), tried = useRef(false);
@@ -28,31 +32,54 @@ export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, all
 
   useEffect(() => { if (!busy) { setSlow(false); return undefined; } const id = setTimeout(() => setSlow(true), 8000); return () => clearTimeout(id); }, [busy]);
   useEffect(() => { if (type !== 'industry') return; for (const c of picks) if (c === 'mailbox') { if (!mail) import('../mailbox/MailboxPage.jsx').then(async m => { const d = await m.loadMailbox(), f = await import('../mailbox/feeds.js'), r = f.mailRows(d.byUrl, 'all'); setMail([...r.rows, ...r.rest]); }).catch(() => setMail([])); } else if (!(arts[c] || []).length) loadCat(c); }, [type, picks.join()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const live = useMemo(() => buildBrief(type, arts, { exclude, picks, mailbox: mail || [], labels, ctx: { keywords: Object.values(ld('kw', {}) || {}).flat(), followedTeams: ld('teams', []) || [] } }), [type, arts, exclude.join(), picks.join(), mail, labels]); // eslint-disable-line react-hooks/exhaustive-deps
+  // R115: the list is worked out again as feeds arrive (in slices, off the render path); it is CHOSEN once they are in.
+  const [, tick] = useState(0), t0 = useRef(Date.now()), ck = `${type}|${type === 'industry' ? picks.join() : ''}`, chosen = useRef({}), redone = useRef({}), held = useRef({});
+  useEffect(() => { const on = () => tick(n => n + 1), off = onFeedsIn(on), id = setTimeout(on, GATHER_MS + 20); return () => { off(); clearTimeout(id); }; }, []);
+  const all = useMemo(() => withLate(arts, late), [arts, late]), exKey = exclude.join(), pickKey = picks.join();
+  const made = useSlicedMemo(function* () { return { of: all, brief: yield* buildBriefGen(type, all, { exclude, picks, mailbox: mail || [], labels, ctx: { kw, teams, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] } }) }; }, [type, all, exKey, pickKey, mail, labels, kw, teams], { label: 'briefing', resetKey: `${type}|${exKey}|${pickKey}` });
+  const live = made ? made.brief : EMPTY, g = gather({ cats: type === 'industry' ? picks.filter(c => c !== 'mailbox') : Object.keys(CATS).filter(c => !exclude.includes(c)), counts: feedCounts(), loading: feedsBusy, waitedMs: Date.now() - t0.current }), current = !!made && made.of === all;
+  if (g.ready && current && !chosen.current[ck]) chosen.current[ck] = { in: g.in, of: g.of, all: g.all, waitedMs: Date.now() - t0.current };
+  const ready = !!chosen.current[ck], report = p => { if (typeof window !== 'undefined' && window.__dbg) window.__dbg.briefingGather = { ...(window.__dbg.briefingGather || {}), ...p }; };
+  useEffect(() => { if (ready) report({ type, list: chosen.current[ck], homeTopNotInFive: live.missed || null }); }, [ready, type, live]); // eslint-disable-line react-hooks/exhaustive-deps
   const brief = saved || live, changed = useMemo(() => (type === 'full' && brief.items ? changedSince(brief.items, read('morning')) : null), [type, brief, ver]); // eslint-disable-line react-hooks/exhaustive-deps
   const none = type === 'industry' && !picks.length;
 
+  const keep = c => { // one copy, one set of stories: the paragraph and the list are saved together
+    sv(KEY(c.type), c); const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); // Home's "Today's Briefing" box reads this copy as HTML
+    // R116.5: before noon the box shows the Morning five; after it, the five highest-ranked of the briefing that opens by itself
+    const am = new Date().getHours() < 12, box = am && c.type !== 'morning' ? cacheOk(ld(KEY('morning'), null), 'morning', today) : false;
+    if ((c.type === first.current && !box) || (am && c.type === 'morning')) sv('briefingCache', { type: c.type, date: today, ts: c.ts, body: esc(c.body), bullets: topRanked(c.items).map(a => esc(a.title)) });
+  };
   const generate = async (trigger = 'manual') => {
-    if (busy || none) return; const t = type, startedAt = Date.now(), dateStr = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    if (busy || none || !ready || !current) return; const t = type, at = { in: g.in, of: g.of, all: g.all, trigger }, startedAt = Date.now(), dateStr = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
     if (!live.items.length) { noteSkipped('no-new-stories'); return; }
+    report({ ai: at });
     setBusy(t); setErrs(e => ({ ...e, [t]: '' }));
-    const items = aiItems(t, live, anchorsFor(t, arts, sources, { picks })), prompt = promptFor(t, items), sortMs = Date.now() - startedAt;
+    const items = aiItems(t, live, anchorsFor(t, all, sources, { picks })), prompt = promptFor(t, items), sortMs = Date.now() - startedAt;
     const out = !items.length ? (noteSkipped('headlines-say-it-all'), { body: '', headlinesOnly: true }) : await runBriefing({ type: t, trigger, prompt, items, dateStr, fetchAISummary, startedAt, sortMs, stories: live.items.length });
     if (!out.error) {
-      const c = { type: t, date: today, ts: Date.now(), checked: true, body: out.body, headlinesOnly: out.headlinesOnly, groups: live.groups, items: live.items, watch: live.watch, notes: live.notes, picks }; sv(KEY(t), c);
-      const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); // Home's "Today's Briefing" box reads this copy as HTML
-      if (t === first.current) sv('briefingCache', { type: t, date: today, ts: c.ts, body: esc(out.body), bullets: c.items.slice(0, 5).map(a => esc(a.title)) });
+      keep({ type: t, date: today, ts: Date.now(), checked: true, partial: !at.all, sources: [at.in, at.of], body: out.body, lines: out.lines, headlinesOnly: out.headlinesOnly, groups: live.groups, items: live.items, watch: live.watch, notes: live.notes, picks });
     } else setErrs(e => ({ ...e, [t]: out.error }));
     setBusy(''); setVer(v => v + 1);
   };
-  const has = live.items.length > 0; // the feeds may still be on their way when the page opens
+  const has = ready && current && live.items.length > 0;
   useEffect(() => {
     if (tried.current || type !== first.current || none) return; const c = read(type), plan = briefingAutoPlan({ cache: c && { ...c, body: c.body || 'x' }, today, now: Date.now(), lastAutoAt: Number(ld('briefingAutoAt', 0)) || 0 });
     if (!plan.run) { tried.current = true; noteSkipped(plan.reason); } else if (has) { tried.current = true; sv('briefingAutoAt', Date.now()); generate('auto'); }
   }, [has, type, none]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Written from what had arrived after 12 s, and now the rest is in: the list is chosen again without AI. Two or more of
+  // the five changed → the AI writes it once more, once.
+  useEffect(() => {
+    if (busy || !saved || !saved.partial || saved.type !== type || !g.all || !current || !live.items.length) return;
+    const moved = fiveMoved(saved.items || [], live.items); report({ redo: { moved, in: g.in, of: g.of } }); keep(relist(saved, live, type)); setVer(v => v + 1);
+    if (moved >= MOVED && !redone.current[type]) { redone.current[type] = true; generate('rest-arrived'); }
+  }, [busy, saved, g.all, current, live, type]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const name = type === 'industry' && picks.length ? picks.map(p => labels[p] || p).join(' + ') : TYPES.find(x => x[0] === type)[1], err = errs[type], loading = busy === type, title = `${name} briefing`;
-  useEffect(() => { onView({ type, title, body: brief.body || '', items: brief.items || [] }); }, [type, title, brief]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onView({ type, title, body: brief.body || '', items: brief.items || [], ready: ready || !!saved }); }, [type, title, brief, ready, !!saved]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The paragraph's place is kept from the start, so the list never jumps when it arrives.
+  const coming = !saved && type === first.current && !err && (!tried.current || loading); if (coming || loading) held.current[type] = true; else if (err || brief.headlinesOnly) held.current[type] = false;
+  const listKey = (brief.items || []).map(a => a.link).join('|');
   const src = [...new Set(Object.values(allSources || {}).flat().map(f => f.name))];
   return (
     <section className="briefing-inline tb" data-type={type}>
@@ -70,16 +97,16 @@ export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, all
         {!none && <>
           <div className="briefing-inline-head">
             <div className="briefing-inline-label-row"><span className="briefing-inline-label">{name}</span>
-              {saved && saved.ts && <span className="briefing-inline-ts"><span className={`briefing-inline-ts-dot ${Date.now() - saved.ts >= 18e5 ? 'stale' : ''}`}/>Briefing generated {ageText(saved.ts)}</span>}</div>
+              {saved && saved.ts && <span className="briefing-inline-ts"><span className={`briefing-inline-ts-dot ${Date.now() - saved.ts >= 18e5 ? 'stale' : ''}`}/><span><span className="tb-wide">Briefing </span>generated {ageText(saved.ts)}</span></span>}{!saved && held.current[type] && <span className="briefing-inline-ts">not written yet</span>}</div>
             <button type="button" className="briefing-inline-refresh-btn" onClick={() => generate('manual')} disabled={!!busy || !has}>{loading ? 'Generating…' : saved ? <><RefreshCw size={12} aria-hidden="true"/> Refresh briefing</> : 'Generate briefing'}</button>
           </div>
-          {brief.body && <p className="briefing-inline-body"><Bold text={brief.body}/></p>}
+          {held.current[type] ? <div className="tb-hold">{brief.body ? <p className="briefing-inline-body"><Bold text={brief.body}/></p> : <p className="briefing-inline-empty" role="status">{ready ? 'Writing the summary...' : 'Gathering the news...'}</p>}</div> : brief.body && <p className="briefing-inline-body"><Bold text={brief.body}/></p>}
           {!brief.items && (brief.bullets || []).length > 0 && <ul className="briefing-inline-bullets">{brief.bullets.map((b, i) => <li key={i}><Bold text={b}/></li>)}</ul>}
           {(brief.items || !saved) && <div className="briefing-quick">
-            <div className="briefing-quick-head">{type === 'industry' ? 'Top stories' : LIST[type]}{loading ? (slow ? ' — AI summary still generating…' : '') : err ? ` — ${err}` : ''}{err && !loading && <button type="button" className="sport-retry-inline" onClick={() => generate('manual')}>Retry</button>}</div>
+            <div className="briefing-quick-head">{type === 'industry' ? 'Top stories' : LIST[type]}{!saved && !ready && !held.current[type] ? ' — Gathering the news...' : loading ? (slow ? ' — AI summary still generating…' : '') : err ? ` — ${err}` : ''}{err && !loading && <button type="button" className="sport-retry-inline" onClick={() => generate('manual')}>Retry</button>}</div>
             {brief.headlinesOnly && <p className="briefing-inline-empty" role="status">Headlines only</p>}
-            {(brief.groups || []).map(g => <div key={g.cat || 'all'} className="briefing-quick-cat" data-cat={g.cat}>{g.cat && <span className="briefing-quick-label">{labels[g.cat] || g.cat}</span>}<ol className="briefing-quick-list briefing-five">{g.items.map(a => <Row key={a.link} a={a} onRead={onRead}/>)}</ol></div>)}
-            {(brief.notes || []).map(n => <p key={n} className="briefing-inline-empty" role="status">{n}</p>)}
+            <div key={listKey} className={!saved && !ready ? 'tb-gather' : undefined}>{(brief.groups || []).map(g => <div key={g.cat || 'all'} className="briefing-quick-cat" data-cat={g.cat}>{g.cat && <span className="briefing-quick-label">{labels[g.cat] || g.cat}</span>}<ol className="briefing-quick-list briefing-five">{g.items.map(a => <Row key={a.link} a={a} onRead={onRead}/>)}</ol></div>)}</div>
+            {(saved || ready ? brief.notes || [] : []).map(n => <p key={n} className="briefing-inline-empty" role="status">{n}</p>)}
           </div>}
           {type === 'industry' && brief.items && brief.items.length > 0 && <div className="briefing-quick" data-tb="watch"><div className="briefing-quick-head">What to watch</div>{(brief.watch || []).length ? <ol className="briefing-quick-list">{brief.watch.map(a => <Row key={a.link} a={a} onRead={onRead}/>)}</ol> : <p className="briefing-inline-empty">No dated event in these stories.</p>}</div>}
           {changed && <div className="briefing-quick" data-tb="changed"><div className="briefing-quick-head">What changed since this morning</div>{changed.length ? <ol className="briefing-quick-list">{changed.map(a => <Row key={a.link} a={a} onRead={onRead}/>)}</ol> : <p className="briefing-inline-empty">Nothing new since the morning briefing.</p>}</div>}

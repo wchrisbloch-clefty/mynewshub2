@@ -8,7 +8,7 @@ import { ExternalLink } from 'lucide-react';
 import { missing, subscribe } from '../voices-page/store.js'; // R114
 import { SOURCE_URLS } from '../page-footer/index.jsx'; // R83
 
-export function SourcesPage({ arts, feeds, openCustomize, handleTabChange, CATS, IconGear, voices = [], onDropYouTube }) {
+export function SourcesPage({ arts, feeds, openCustomize, handleTabChange, CATS, IconGear, voices = [], onDropYouTube, feedHealth }) {
   const [, bump] = useReducer(x => x + 1, 0); useEffect(() => subscribe(bump), []); const gone = missing().map(m => voices.find(v => v.id === m.id && v.handles.youtube)).filter(Boolean);
   const [q, setQ] = useState('');
   const counts = useMemo(() => {
@@ -56,6 +56,7 @@ export function SourcesPage({ arts, feeds, openCustomize, handleTabChange, CATS,
                       onClick={e => { if (!url) e.preventDefault(); }}>
                       <span className={`source-status ${f.on ? 'on' : 'off'}`} title={f.on ? 'Active' : 'Disabled'}/>
                       <span className="source-name">{f.name}</span>
+                      {f.on && feedHealth && (feedHealth[f.name] || {}).old && <span className="source-ext" style={{ fontSize: 'var(--fs-label)' }}>mostly old stories</span>}{/* R118 */}
                       {n > 0 && <span className="source-count" title={`${n} articles loaded`}>{n}</span>}
                       {url && <span className="source-ext"><ExternalLink size={11} aria-hidden="true"/></span>}
                     </a>

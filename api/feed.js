@@ -15,6 +15,7 @@ import { stripPublisherSuffix } from '../lib/titles.js'; // ADD-7.8: strip " - <
 import { isSafeHttpUrl } from '../lib/url-guard.js'; // AN6: SSRF-guard every batched URL
 import { fetchTextGuarded } from '../lib/guarded-fetch.js'; // AO1: manual-redirect SSRF guard + 2MB body cap
 import { makeThrottle, clientIp } from '../lib/search-guard.js'; // AN6: per-IP batch throttle (as discover)
+import { dated } from '../lib/url-date.js'; // R118
 import { feedHeaders, hostTimeoutMs } from '../lib/feed-hosts.js'; // AR3/S5: per-host header overrides + timeout caps
 
 // AN6: batch mode limits — keep one serverless invocation bounded.
@@ -127,7 +128,8 @@ function parseJsonFeed(body) {
   }
   return out;
 }
-export function parseFeed(body, maxItems = 20) {
+export const parseFeed = (body, maxItems = 20) => dated(readFeed(body, maxItems)); // R118: no date in the feed → the one in the address
+function readFeed(body, maxItems) {
   const s = (body || '').replace(/^﻿/, '').trimStart();
   if (s[0] === '{' || s[0] === '[') return parseJsonFeed(s);        // JSON feed
   // XML: accept RSS <item> AND Atom <entry>, in whatever order they appear.

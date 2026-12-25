@@ -92,6 +92,8 @@ export function buildDeviceReport() {
       r.rivalDelta = W.rivalDelta || null; // C1: reference top-10 vs our page (missing = not on your radar)
       r.importanceOmitted = W.importanceOmitted || [];
       r.titleScriptRejects = W.titleScriptRejects || []; // R12: non-English / mixed-script titles dropped
+      r.xPulse = W.xPulse || null; // R120: what was searched, and why each post was not shown
+      r.briefingGather = W.briefingGather || null; // R115: sources that had answered when the list was chosen and when the AI ran; R116: Home's top four that are not in the five, and why
       r.briefingAi = W.briefingAi || null; // R11: why the AI briefing failed (provider/model/reason/status)
       r.topStoriesDropped = W.topStoriesDropped || []; // R9: freshness floor (>24 h) drops
       r.headlineRejects = W.headlineRejects || []; // R9: Top Headlines quality gate + obscure outlets

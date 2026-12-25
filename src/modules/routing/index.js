@@ -13,11 +13,14 @@
 // or the More sheet), but a valid route so /design resolves instead of falling back to general.
 export const ROUTE_CATS = ['general','business','finance','bloom','tech','sports','health','popculture','comedy','briefing','podcasts','sources','saved','voices','trending','radar','stateofplay','design'];
 
+// R121: the names readers type for pages whose real address is another word
+const ALSO = { energy: 'bloom', markets: 'finance', ai: 'tech' };
+
 export function parseRoute(pathname) {
   const path = pathname != null ? pathname
     : (typeof window === 'undefined' ? '/' : window.location.pathname);
   const parts = path.split('/').filter(Boolean);
-  let category = (parts[0] || 'general').toLowerCase();
+  let category = (parts[0] || 'general').toLowerCase(); category = ALSO[category] || category;
   if (!ROUTE_CATS.includes(category)) category = 'general';
   const subcategory = parts[1] ? decodeURIComponent(parts[1]).toLowerCase() : null;
   const tertiary = parts[2] ? decodeURIComponent(parts[2]).toLowerCase() : null;
