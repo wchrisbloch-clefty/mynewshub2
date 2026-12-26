@@ -21,6 +21,21 @@ export const CONNECTION_STOPLIST = new Set([
 import { isTopic, isName, reOf } from '../names/index.js'; // R128
 // names so common on any day that they connect only together with another name
 const EVERYWHERE = /^(?:trump|white house|congress|senate|house|texas?|texans?|houston|america|americans?|washington|democrats?|republicans?|u\.?s\.?|us|new york)$/;
+// Only the stories that carry a shared real name in their own headline belong to the connection. A film list that says
+// "pre-Anthropic" in its summary does not.
+export function carriers(shared, members, known) {
+  const texts = members.flatMap(m => [m.title || '', m.desc || '']), res = shared.filter(e => !EVERYWHERE.test(e) && isName(e, texts, known)).map(e => reOf(e, true));
+  return members.filter(m => res.some(re => re.test(m.title || '')));
+}
+// One story told in two sections is not a connection.
+// A game report in the News feed is still a sports story.
+const sideOf = m => (m.cat === 'general' && SPORTS_RE.test(m.title || '') ? 'sports' : laneOf(m.cat)), sides = l => new Set(l.map(sideOf)).size;
+// Same story = the headlines share the names AND what happened: 4 in 10 of the shorter one's other words.
+const bag = (m, res) => new Set(res.reduce((t, re) => t.replace(re, ' '), String(m.title || '')).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 3 && !/^(?:says?|said|after|with|from|this|that|their|they|what|when|have|will|about|over|into|christmas|here|watch)$/.test(w)).map(w => w.slice(0, 5)));
+function oneStory(l, shared) {
+  const res = shared.map(e => new RegExp('(?:\\p{Lu}\\p{Ll}+ )?(?:' + reOf(e, true).source + '|' + reOf(e, false).source + ')', 'gu')), b = l.map(m => bag(m, res)), near = (i, j) => { let n = 0; for (const w of b[i]) if (b[j].has(w)) n++; return n > 0 && n >= 0.4 * Math.min(b[i].size, b[j].size); };
+  const seen = new Set([0]), q = [0]; while (q.length) { const i = q.pop(); for (let j = 0; j < l.length; j++) if (!seen.has(j) && near(i, j)) { seen.add(j); q.push(j); } } return seen.size === l.length;
+}
 // A connection shares a company, a person, a product, or a place with an event: one real name at least, and a second thing that is not its twin.
 export function goodPair(shared, members, known) {
   const [a, b] = shared; if (a.startsWith(b.slice(0, 4)) && Math.abs(a.length - b.length) < 3 || (isTopic(a) && isTopic(b))) return false;
@@ -33,7 +48,7 @@ export function goodPair(shared, members, known) {
 import { labelOf } from '../editor/labels.js';
 import { drain } from '../perf/sliced.js';
 import { isSatire } from '../satire/index.js';
-import { CELEB_RE } from '../lanes/index.js';
+import { CELEB_RE, SPORTS_RE } from '../lanes/index.js';
 
 const OBIT_RE = /\b(dies|died|dead at|obituary|passes away|passed away|death of)\b/i;
 const laneOf = c => (/^(business|finance)$/.test(String(c)) ? 'business' : c);
@@ -63,7 +78,7 @@ export function canonEntity(e) {
   const stripped = s.replace(TITLE_PREFIX, '');
   const words = stripped.split(' ').filter(Boolean);
   // "First Last" person name -> surname (shared across "trump" / "president trump" / "donald trump")
-  if (words.length === 2 && /^[a-z]+$/.test(words[0]) && /^[a-z]+$/.test(words[1])) return isTopic(words[1]) ? stripped : words[1]; // R128: "Bloom Energy" is a company, not the word "energy"
+  if (words.length === 2 && /^\p{L}+$/u.test(words[0]) && /^\p{L}+$/u.test(words[1])) return isTopic(words[1]) ? stripped : words[1]; // R128: "Bloom Energy" is a company, not the word "energy"
   return stripped || s;
 }
 
@@ -80,7 +95,7 @@ export function articleEntities(a, { kwMulti, kwSingle, singles = null }) {
   if (singles) { const low = text.toLowerCase(); for (const [kw, re] of singles) if (low.includes(kw) && re.test(text)) ents.add(kw); }
   else for (const kw of kwSingle) { const re = new RegExp('\\b' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i'); if (re.test(text)) ents.add(kw); }
   // (3) multi-word Capitalised phrases (proper nouns)
-  const re2 = /\b([A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+)+)\b/g;
+  const re2 = /(?<![\p{L}\p{N}])(\p{Lu}[\p{L}\p{N}]+(?:\s+\p{Lu}[\p{L}\p{N}]+)+)/gu; // letters with accents too: 'El Niño' is not 'El Ni'
   let m;
   while ((m = re2.exec(text))) { const p = norm(m[1]); if (p && !CONNECTION_STOPLIST.has(p)) ents.add(p); }
   // drop anything stoplisted
@@ -91,7 +106,7 @@ export function articleEntities(a, { kwMulti, kwSingle, singles = null }) {
   const kwSet = new Set(kwMulti);
   const canonOf = e => kwSet.has(e) ? e : canonEntity(e);
   const out = new Set();
-  for (const e of ents) { const c = canonOf(e); if (c && !/^[ivxl]+$/.test(c) && !CONNECTION_STOPLIST.has(c)) out.add(c); }
+  for (const e of ents) { const c = canonOf(e); if (c && !/^[ivxl]+$|\b(?:christmas|thanksgiving|new year)\b/.test(c) && !CONNECTION_STOPLIST.has(c)) out.add(c); }
   return out;
 }
 
@@ -126,7 +141,8 @@ export function* findConnectionsGen(items, { // R68: sliced
 
   const connections = [];
   const seen = new Set();
-  for (const [pair, members] of byPair) {
+  for (const [pair, all] of byPair) {
+    let members = all;
     if (++_n % 80 === 0) yield;
     // AV.2 B5: Business and Markets are ONE nav tab ("Business & Markets") — never a bridge between them.
     const cats = [...new Set(members.map(m => laneOf(m.cat)))];
@@ -140,6 +156,7 @@ export function* findConnectionsGen(items, { // R68: sliced
     if (members.some(m => /^(popculture|comedy|entertainment)$/.test(String(m.cat)) && (OBIT_RE.test(m.title || '') || CELEB_RE.test(m.title || '')))) continue;
     if (!shared.some(e => kwMultiSet.has(e) || members.some(m => properIn(e, m.title)))) continue; // a tracked multi-word topic counts too
     if (!goodPair(shared, members, known)) continue; // R128
+    members = carriers(shared, members, known); if (sides(members) < 2 || new Set(members.map(m => laneOf(m.cat))).size < 2 || new Set(members.map(m => m.source)).size < 2 || oneStory(members, shared)) continue;
     // dedup by member-set signature
     const sig = members.map(m => m.link).sort().join('|');
     if (seen.has(sig)) continue; seen.add(sig);
@@ -177,7 +194,7 @@ export function* findConnectionsGen(items, { // R68: sliced
     const cats = [...new Set(freeMembers.map(m => laneOf(m.cat)))];
     const outlets = [...new Set(freeMembers.map(m => m.source).filter(Boolean))];
     if (freeMembers.length < 2 || cats.length < 2 || outlets.length < 2) continue;
-    if (freeMembers.length < c.members.length && !goodPair(c.shared, freeMembers, known)) continue;
+    if (freeMembers.length < c.members.length && (!goodPair(c.shared, freeMembers, known) || sides(freeMembers) < 2 || oneStory(freeMembers, c.shared))) continue;
     const lead = freeMembers.slice().sort((x, y) => new Date(y.pubDate) - new Date(x.pubDate))[0];
     const catsByCount = cats.slice().sort((c1, c2) => freeMembers.filter(m => laneOf(m.cat) === c2).length - freeMembers.filter(m => laneOf(m.cat) === c1).length);
     kept.push({

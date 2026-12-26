@@ -3218,7 +3218,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 /* over a photo the meta line is white; keep the why legible there (on-media), accent on surface cards. */
 .toh-card-lead .toh-why-inline{color:var(--on-media);}
 .toh-n-short{display:none;}
-@media(max-width:640px){.toh-why-long{display:none;}.toh-n-short{display:inline;}.toh-card-lead .toh-meta{white-space:normal;overflow:visible;text-overflow:clip;}} /* R70: the outlet count is never cut on a phone */
+@media(max-width:640px){.toh-why-long{display:none;}.toh-n-short{display:inline;}.toh-card-lead .toh-meta{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.4;min-height:2.8em;}} /* R70: the outlet count is never cut on a phone. R126: room for two lines from the start; the second fills when more outlets arrive */
 /* A1: a no-image lead is ink on white — the why chip returns to the accent text (was white-on-white). */
 .toh-card-lead.toh-card-noimg .toh-why-inline{color:var(--accent);}
 /* G7f item 2: no-image lead — typographic (D5 style), NOT a giant watermark. Surface

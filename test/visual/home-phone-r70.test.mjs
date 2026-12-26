@@ -46,6 +46,9 @@ for (const [w, h] of [[390, 844], [430, 932]]) {
   ok(r.hook.ringLabels.length === 0 && r.hook.todayRings === 0 && r.hook.stripHidden === 'retired-r12', `[${w}] mobileHook says the strip is retired`);
   ok(r.y.ho > r.y.top && (r.y.th == null || r.y.ho < r.y.th), `[${w}] Houston Local sits under Top Stories, above Top Headlines (${Math.round(r.y.top)} < ${Math.round(r.y.ho)} < ${Math.round(r.y.th)})`);
   ok(r.iw === w, `[${w}] nothing is wider than the phone (page width ${r.iw})`);
+  // R126: on the live site the hero line grew from one line to two when more outlets arrived, and everything under it moved 18 px
+  const grow = await p.evaluate(() => { const m = document.querySelector('.toh-card-lead .toh-meta'), c = document.querySelector('.toh-card-lead'), was = m.innerHTML; m.textContent = 'BBC'; const a = c.offsetHeight; m.textContent = 'NEWS · BBC · 19m ago · 5 outlets · Confirmed · DEVELOPING FAST'; const b = c.offsetHeight; m.innerHTML = was; return [a, b]; });
+  ok(grow[0] === grow[1], `[${w}] the lead card keeps its height when its source line grows to two lines (${grow.join(' → ')} px)`);
   if (r.cls >= 0.001) console.log('    shifts', JSON.stringify(await p.evaluate(() => window.__sh)));
   ok(r.cls < 0.001, `[${w}] CLS ${r.cls.toFixed(4)}`);
   // the phone can send its own report
