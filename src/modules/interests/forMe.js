@@ -3,6 +3,8 @@
 // topics / teams / places / keywords, fresh within 72 h, each with the interest that matched it
 // ("because you follow X"). Muted interests never surface. Empty → [] (the module hides).
 import { interestBoost } from './model.js';
+let known = new Map(), knownFor = ''; // which topic each story matched, so a second look costs nothing
+let matcher = null; export const setMatcher = m => { matcher = m; }; // R129: the word list (words.js) arrives with the feed reader, before the first fresh story
 import { BETTING_RE } from '../lanes/index.js';
 
 // articles: candidate items (cluster reps). opts.excludeKeys: keys a higher-precedence surface placed.
@@ -15,20 +17,17 @@ export function selectForMe(articles, { interests = [], excludeKeys, storyKey, n
   if (!followed.length && !extraMatch) { d.hiddenReason = 'no-follows'; return []; }
   const key = storyKey || (a => (a.title || '').slice(0, 48).toLowerCase());
   const ex = excludeKeys || new Set();
-  const seen = new Set();
-  const out = [];
+  const seen = new Set(), wide = i => matcher && (i.type === 'topic' || i.type === 'keyword'), topics = followed.filter(wide).map(i => [i.label, matcher(i.label)]), rest = followed.filter(i => !wide(i));
+  const sig = topics.map(t => t[0]).join('|'); if (sig !== knownFor || known.size > 5000) { known = new Map(); knownFor = sig; }
+  const out = [], extra = [], per = {}; // R129: at most two rows a topic while another topic still has one
   for (const a of articles || []) {
     if (!a || !a.title) continue;
-    if (BETTING_RE.test(a.title)) continue; // AV.2 A6: betting never rides a follow into the rail
     d.scanned++;
     let because = null;
-    if (followed.length) {
-      const r = interestBoost(a, followed);
-      if (r.muted) continue;
-      if (r.matched.length) because = r.matched[0];
-    }
+    if (topics.length) { let hit = known.get(a.title); if (hit === undefined) { const text = `${a.title} ${a.desc || ''}`, t = topics.find(([, m]) => m(text)); known.set(a.title, hit = t ? t[0] : null); } because = hit; }
+    if (!because && rest.length) because = interestBoost(a, rest).matched[0] || null;
     if (!because && extraMatch) because = extraMatch(a) || null;
-    if (!because) continue;
+    if (!because || BETTING_RE.test(a.title)) continue; // AV.2 A6: betting never rides a follow into the rail
     d.matched++;
     const k = key(a);
     if (ex.has(k)) { d.placedHigher++; continue; }
@@ -36,9 +35,11 @@ export function selectForMe(articles, { interests = [], excludeKeys, storyKey, n
     const t = a.pubDate ? new Date(a.pubDate).getTime() : NaN;
     if (!Number.isFinite(t) || now - t > maxAgeH * 3_600_000) { d.stale++; continue; }
     seen.add(k);
+    if ((per[because] = (per[because] || 0) + 1) > 2) { if (extra.length < max) extra.push({ item: a, because }); continue; }
     out.push({ item: a, because });
     if (out.length >= max) break;
   }
+  while (out.length < max && extra.length) out.push(extra.shift());
   d.rows = out.length;
   if (!out.length) d.hiddenReason = !d.matched ? `no-match-in-${maxAgeH}h` : (d.placedHigher && !d.stale ? 'all-placed-higher' : (d.stale && !d.placedHigher ? `matches-older-than-${maxAgeH}h` : 'placed-higher-or-stale'));
   return out;

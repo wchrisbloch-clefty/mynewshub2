@@ -502,7 +502,7 @@ const DEFAULT_FEEDS = {
     { name:'Bleacher Report',      url:'https://feeds.bleacherreport.com/articles',                             on:true, _ae:true }, // T4: real feed (704 items verified) — was bleacherreport.com/articles/feed (404)
     { name:'Google News — Sports', url:'https://news.google.com/rss/headlines/section/topic/SPORTS?hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, tier:'inferred' },
     // AG2.2: general top-headline sports outlets for the "Across outlets" glance.
-    { name:'ESPN',                 url:'https://www.espn.com/espn/rss/news',                                   on:true, _ae:true },
+    { name:'ESPN',                 url:'https://news.google.com/rss/search?q=when:2d%20site:espn.com&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true }, // R127: espn.com/espn/rss/news answers with nothing
     { name:'NBC Sports',           url:'https://news.google.com/rss/search?q=when:2d%20site:nbcsports.com&hl=en-US&gl=US&ceid=US:en', on:true, _ae:true, tier:'inferred' },
   ],
   business: [
@@ -1947,7 +1947,7 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
     const flat = Object.entries(arts).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c }))).filter(a => !isPromoItem(a) && !isAncient(a)); // K3
     const all = connM.findConnections(flat, { kw: DEFAULT_KW, max: 12, catLabel: c => (CATS[c]?.label) || c });
     const scoped = cat === 'general' ? all : all.filter(c => c.categories.includes(cat));
-    return scoped.slice(0, 3);
+    return scoped.length < 2 ? NO_ROWS : scoped.slice(0, 3); // R128: one is not a list
   }, [connItemsProp, arts, cat, connM]);
 
   const visibleSrcs = showAllSrcs ? sources : sources.slice(0, 10);
@@ -3753,11 +3753,11 @@ function FeedPage({ cat, ctx }) {
     const forMeRows = keep('forMeRows', () => {
       // R6: the report says why For Me is hidden (it hides when empty by design, AV.2 A3).
       const diag = {};
-      const rows = (activeKw || activeSrc || search) ? [] : selectForMe(srcTopics ? [...pageItems, ...Object.values(arts).flat().filter(srcTopics)] : pageItems, { interests, excludeKeys: trendExcludeKeys, storyKey, diag, extraMatch: srcTopics });
+      const rows = (activeKw || activeSrc || search) ? [] : selectForMe(isHome ? [...pageItems, ...Object.entries(arts).flatMap(([c, l]) => (c === 'general' || !l ? NO_ROWS : l))] : pageItems, /* R129: a topic followed on Home is looked for on every page */ { interests, excludeKeys: trendExcludeKeys, storyKey, diag, extraMatch: srcTopics });
       if (activeKw || activeSrc || search) Object.assign(diag, { rows: 0, hiddenReason: 'filter-active' });
       dlog('set', 'forMe', { page: cat, ...diag });
       return rows;
-    }, [pageItems, interests, trendExcludeKeys, activeKw, activeSrc, search, srcTopics]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [pageItems, isHome && arts, interests, trendExcludeKeys, activeKw, activeSrc, search, srcTopics]); // eslint-disable-line react-hooks/exhaustive-deps
     const forMeKeys = keep('forMeKeys', () => new Set(forMeRows.flatMap(r => storyKeysOf(r.item, storyKey))), [forMeRows]);
     // The main feed excludes everything already placed above it (by title key, so
     // the same story from a different source can't slip back in).
@@ -3952,7 +3952,7 @@ function FeedPage({ cat, ctx }) {
       // placed surfaces + the deduped feed — so the rail excludes everything the column placed.
       const used = composeUsedSet({ placed: [topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys], dedupedFeed, storyKey });
       // W5: Connections is the single cross-category surface (Across MyNewsHub retired).
-      const railConnections = claimConnections(railConnCandidates, used, storyKey).slice(0, 3);
+      const conn = claimConnections(railConnCandidates, used, storyKey), railConnections = conn.length < 2 ? NO_ROWS : conn.slice(0, 3); // R128
       return { railConnections };
     }, [topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, dedupedFeed, railConnCandidates]);
     // W7: "Across MyNewsHub" is still LOADING while any of its source categories is fetching. While
@@ -4474,8 +4474,8 @@ export default function App() {
       return prev;
     })).catch(() => {});
     // R26: booth-verified feed URL changes + Axios Markets removal, patched onto SAVED feeds by name
-    import('./modules/feeds-migrate/r26').then(m => setFeeds(prev => {
-      const r = m.migrateFeedsR26(prev, DEFAULT_FEEDS);
+    if (ld('feeds', null)) import('./modules/feeds-migrate/later').then(m => setFeeds(prev => { // R26, R127
+      const r = m.laterMoves(prev, DEFAULT_FEEDS);
       if (r.changed) { try { sv('feeds', r.feeds); } catch {} return r.feeds; }
       return prev;
     })).catch(() => {});

@@ -6,7 +6,9 @@ import { addTopic, removeTopic, notInterested, move, addTeam, removeTeam, orderT
 import { norm, pageOf, PAGES } from './catalog.js';
 import { useHub, useOpens } from './useHub.jsx';
 import { SourcesFor, sourceCount } from './SourcesFor.jsx';
+import { quietTopic } from '../interests/topic-watch.js'; // R129
 import { R105_TOPICS } from './flags.js';
+import { nameTopics } from '../names/index.js'; // R130
 import './hub.css';
 
 const TABS = [['topics', 'Topics'], ['teams', 'Teams'], ['leagues', 'Leagues'], ['bar', 'Bottom bar']];
@@ -21,7 +23,7 @@ export function HubEditor({ ctx, initialTab, page, onClose }) {
   const team = t => { if (act(addTeam(ctx.get(), t, key), `${t.name} added`)) setFresh(t.name); };
   const back = e => { const el = e.currentTarget; requestAnimationFrame(() => el.focus()); }; // the row moves, the finger or the keyboard stays on its button
   const arrows = (name, i, n, on) => <span className="cp-reorder-group"><button type="button" className="cp-reorder" disabled={!i} aria-label={`Move ${name} up`} onClick={e => { on(-1); back(e); }}>↑</button><button type="button" className="cp-reorder" disabled={i === n - 1} aria-label={`Move ${name} down`} onClick={e => { on(1); back(e); }}>↓</button></span>;
-  const followed = ({ id, label, sub, league, i, n, onMove, onRemove }) => { const c = R105_TOPICS && fresh === label ? sourceCount(label, league, ctx) : 0; return <li key={id}><div className="hb-row">{arrows(label, i, n, onMove)}<span className="hb-n">{label}<small>{sub}</small></span>{R105_TOPICS && <button type="button" className="hb-l" aria-expanded={src === label} aria-label={`Sources for ${label}`} onClick={() => setSrc(src === label ? '' : label)}>Sources</button>}<button type="button" className="hb-b" aria-label={`Remove ${label}`} onClick={onRemove}>Remove</button></div>{c > 0 && src !== label && <button type="button" className="hb-l" onClick={() => { setSrc(label); setFresh(''); }}>{c} suggested source{c === 1 ? '' : 's'}</button>}{src === label && <SourcesFor label={label} league={league} ctx={ctx} page={page} act={act}/>}</li>; };
+  const followed = ({ id, label, sub, league, i, n, onMove, onRemove }) => { const c = R105_TOPICS && fresh === label ? sourceCount(label, league, ctx) : 0, quiet = !league && quietTopic(label); return <li key={id}><div className="hb-row">{arrows(label, i, n, onMove)}<span className="hb-n">{label}<small>{sub}</small></span>{R105_TOPICS && <button type="button" className="hb-l" aria-expanded={src === label} aria-label={`Sources for ${label}`} onClick={() => setSrc(src === label ? '' : label)}>Sources</button>}<button type="button" className="hb-b" aria-label={`Remove ${label}`} onClick={onRemove}>Remove</button></div>{quiet && src !== label && <p className="hb-m">No story in 14 days. <button type="button" className="hb-l" onClick={() => setSrc(label)}>Suggest sources</button></p>}{c > 0 && !quiet && src !== label && <button type="button" className="hb-l" onClick={() => { setSrc(label); setFresh(''); }}>{c} suggested source{c === 1 ? '' : 's'}</button>}{src === label && <SourcesFor label={label} league={league} ctx={ctx} page={page} act={act}/>}</li>; };
   const suggested = (rows, onAdd) => rows.length > 0 && <><h3 className="hb-h">Suggested</h3><ul>{rows.map(r => <li key={r.label} className="hb-row"><span className="hb-n">{r.label}<small>{r.why}</small></span>{r.no !== false && <button type="button" className="hb-l" aria-label={`Not interested in ${r.label}`} onClick={() => act(notInterested(ctx.get(), r.label), `${r.label} will not be suggested again`, true)}>Not interested</button>}<button type="button" className="hb-b" aria-label={`Add ${r.label}`} onClick={() => onAdd(r)}>Add</button></li>)}</ul></>;
   const pool = Object.values(ctx.arts || {}).flat().filter(a => a && ctx.opened.has(a.link)), no = s.hub.no || [];
   const teamSug = Object.entries(ctx.TEAM_CHIPS).flatMap(([league, names]) => names.map(name => ({ label: name, name, league }))).filter(t => !ctx.isTeamFollowed(t.name, t.league) && !teams.some(f => f.league === t.league && norm(t.name).endsWith(norm(f.name))) && !no.includes(norm(t.name)))
@@ -36,7 +38,7 @@ export function HubEditor({ ctx, initialTab, page, onClose }) {
           {tab === 'topics' && <>
             <h3 className="hb-h">You follow {s.myTopics.length}</h3>
             {s.myTopics.length ? <ul>{s.myTopics.map((l, i) => followed({ id: l, label: l, sub: (PAGES.find(p => p[0] === (pageOf(l, s.hub.tc) || 'general')) || [0, ''])[1], i, n: s.myTopics.length, onMove: d => act({ myTopics: move(ctx.get().myTopics, i, d) }, `${l} moved`), onRemove: () => act(removeTopic(ctx.get(), l), `${l} removed`, true) }))}</ul> : <p className="hb-m">No topics yet.</p>}
-            {suggested(suggestTopics(s, null, { opened, trending: ctx.trending, max: 6 }), r => topic(r.label))}
+            {suggested(suggestTopics(s, null, { opened, trending: nameTopics(ctx.trending, ctx.arts), max: 6 }), r => topic(r.label))}
             <h3 className="hb-h">Search or type your own</h3>
             <FollowAdd inline TEAM_CHIPS={{}} placeholder="Type a topic…" isTopicFollowed={t => s.myTopics.some(x => norm(x) === norm(t))} onAddTopic={topic} onClose={() => {}}/>
           </>}

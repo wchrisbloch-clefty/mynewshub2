@@ -18,6 +18,19 @@ export const CONNECTION_STOPLIST = new Set([
   'times', 'cup', 'nba', 'nfl', 'mlb', 'nhl', 'ncaa', 'energy', 'says', 'said',
 ]);
 
+import { isTopic, isName, reOf } from '../names/index.js'; // R128
+// names so common on any day that they connect only together with another name
+const EVERYWHERE = /^(?:trump|white house|congress|senate|house|texas?|texans?|houston|america|americans?|washington|democrats?|republicans?|u\.?s\.?|us|new york)$/;
+// A connection shares a company, a person, a product, or a place with an event: one real name at least, and a second thing that is not its twin.
+export function goodPair(shared, members, known) {
+  const [a, b] = shared; if (a.startsWith(b.slice(0, 4)) && Math.abs(a.length - b.length) < 3 || (isTopic(a) && isTopic(b))) return false;
+  const texts = members.flatMap(m => [m.title || '', m.desc || '']), n = shared.filter(e => isName(e, texts, known)), strong = n.filter(e => !EVERYWHERE.test(e));
+  // and the headlines themselves say it, on both sides
+  if (!strong.some(e => { const re = reOf(e, true); return new Set(members.filter(m => re.test(m.title || '')).map(m => laneOf(m.cat))).size > 1; })) return false;
+  return n.length > 1 ? true : strong.length > 0 && !EVERYWHERE.test(shared.find(e => !n.includes(e)));
+}
+
+import { labelOf } from '../editor/labels.js';
 import { drain } from '../perf/sliced.js';
 import { isSatire } from '../satire/index.js';
 import { CELEB_RE } from '../lanes/index.js';
@@ -50,7 +63,7 @@ export function canonEntity(e) {
   const stripped = s.replace(TITLE_PREFIX, '');
   const words = stripped.split(' ').filter(Boolean);
   // "First Last" person name -> surname (shared across "trump" / "president trump" / "donald trump")
-  if (words.length === 2 && /^[a-z]+$/.test(words[0]) && /^[a-z]+$/.test(words[1])) return words[1];
+  if (words.length === 2 && /^[a-z]+$/.test(words[0]) && /^[a-z]+$/.test(words[1])) return isTopic(words[1]) ? stripped : words[1]; // R128: "Bloom Energy" is a company, not the word "energy"
   return stripped || s;
 }
 
@@ -78,7 +91,7 @@ export function articleEntities(a, { kwMulti, kwSingle, singles = null }) {
   const kwSet = new Set(kwMulti);
   const canonOf = e => kwSet.has(e) ? e : canonEntity(e);
   const out = new Set();
-  for (const e of ents) { const c = canonOf(e); if (c && !CONNECTION_STOPLIST.has(c)) out.add(c); }
+  for (const e of ents) { const c = canonOf(e); if (c && !/^[ivxl]+$/.test(c) && !CONNECTION_STOPLIST.has(c)) out.add(c); }
   return out;
 }
 
@@ -90,10 +103,10 @@ export function* findConnectionsGen(items, { // R68: sliced
   const flatKw = [...new Set(Object.values(kw).flat().map(norm).filter(Boolean))];
   const kwMulti = flatKw.filter(k => k.includes(' '));
   const kwSingle = flatKw.filter(k => !k.includes(' ') && k.length >= 2);
-  const kwMultiSet = new Set(kwMulti);
+  const kwMultiSet = new Set(kwMulti), known = new Set(Object.values(kw).flat().filter(k => /^[A-Z]/.test(k)).map(norm));
 
   // Satire (The Onion, Babylon Bee, …) never bridges — excluded by rule (I0.8).
-  yield; const src = []; let _s = 0; for (const a of items || []) { if (++_s % 40 === 0) yield; if (a && a.link && a.cat && !isSatire(a)) src.push(a); }
+  yield; const src = []; let _s = 0; for (const a of items || []) { if (++_s % 40 === 0) yield; const l = a && labelOf(a); if (a && a.link && a.cat && !isSatire(a) && (!l || l[0] === 'news')) src.push(a); }
   const singles = kwSingle.map(kw => [kw, new RegExp('\\b' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i')]); // compiled once, not per article
   const arts = []; for (const a of src) { arts.push({ ...a, _ents: articleEntities(a, { kwMulti, kwSingle, singles }) }); if (arts.length % 5 === 0) yield; }
 
@@ -126,6 +139,7 @@ export function* findConnectionsGen(items, { // R68: sliced
     // Culture ↔ Sports "connection"), and ≥1 shared entity must be a PROPER NOUN in a member's title.
     if (members.some(m => /^(popculture|comedy|entertainment)$/.test(String(m.cat)) && (OBIT_RE.test(m.title || '') || CELEB_RE.test(m.title || '')))) continue;
     if (!shared.some(e => kwMultiSet.has(e) || members.some(m => properIn(e, m.title)))) continue; // a tracked multi-word topic counts too
+    if (!goodPair(shared, members, known)) continue; // R128
     // dedup by member-set signature
     const sig = members.map(m => m.link).sort().join('|');
     if (seen.has(sig)) continue; seen.add(sig);
@@ -163,6 +177,7 @@ export function* findConnectionsGen(items, { // R68: sliced
     const cats = [...new Set(freeMembers.map(m => laneOf(m.cat)))];
     const outlets = [...new Set(freeMembers.map(m => m.source).filter(Boolean))];
     if (freeMembers.length < 2 || cats.length < 2 || outlets.length < 2) continue;
+    if (freeMembers.length < c.members.length && !goodPair(c.shared, freeMembers, known)) continue;
     const lead = freeMembers.slice().sort((x, y) => new Date(y.pubDate) - new Date(x.pubDate))[0];
     const catsByCount = cats.slice().sort((c1, c2) => freeMembers.filter(m => laneOf(m.cat) === c2).length - freeMembers.filter(m => laneOf(m.cat) === c1).length);
     kept.push({

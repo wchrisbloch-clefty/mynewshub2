@@ -116,6 +116,7 @@ export function buildDeviceReport() {
       r.mobileHook = W.mobileHook || null; // R49
       r.voicesReport = W.voicesReport || null; // R48
       r.searchChips = W.searchChips || null; // R88
+      r.followedTopics = W.topics || null; // R129
       r.categoryTiming = W.categoryTiming || null; // R64
       // R68: startup work — ms per category / job in slices, the longest slice, the longest frame gap in the first 8 s
       // R76: startupPhases — which PART of each job the time went to, slowest first (the culprit has a name)
@@ -548,7 +549,7 @@ export default function DebugOverlayInner() {
 
   const row = (k, v) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-      <span style={{ opacity: 0.7 }}>{k}</span><strong>{v}</strong>
+      <span style={{ opacity: 0.7 }}>{k}</span><strong style={{ width: 120, flex: 'none', textAlign: 'left' }}>{v}</strong>
     </div>
   );
   return (

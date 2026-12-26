@@ -83,6 +83,7 @@
 .cp-health{width:6px;height:6px;border-radius:50%;flex-shrink:0;}
 .cp-h-green{background:var(--green);}.cp-h-yellow{background:var(--amber);}.cp-h-red{background:var(--red);}.cp-h-gray{background:var(--gray-mid);}
 .cp-src-name{flex:1;font-size:var(--fs-meta);color:var(--text);}
+.cp-src-why{display:block;font-size:var(--fs-label);color:var(--text3);}
 .cp-src-count{font-size:var(--fs-label);color:var(--text3);}
 .cp-test-btn{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-md);padding:3px 8px;font-size:var(--fs-label);cursor:pointer;font-family:inherit;color:var(--text2);white-space:nowrap;}
 .cp-tog{width:30px;height:17px;border-radius:var(--radius-md);border:none;cursor:pointer;position:relative;transition:background 0.2s;flex-shrink:0;}

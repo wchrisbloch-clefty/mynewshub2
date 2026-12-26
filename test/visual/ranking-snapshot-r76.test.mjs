@@ -1,3 +1,4 @@
+// R128 re-recorded fixtures · connections: pairs that shared only trade words are gone (docs/batch-BJ-report.md).
 // R113 re-recorded live · clusters/importance/merges: two joins that rested on "before holiday recess" are gone (docs/batch-BG-report.md).
 // R84 changed ONE recorded part on purpose: live · trending (rows about one event merge; see docs/batch-BC-report.md).
 // R96/R90 changed the LIVE pool on purpose (two-event headlines no longer fuse clusters; fused topics split; see

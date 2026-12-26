@@ -1,0 +1,22 @@
+// R129 — For Me finds something: seven ordinary topics against 340 stories; known other names, word forms, the description;
+// whole words only. And the 14-day note. Node only; invented stories.
+const store = {}; globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } };
+const { selectForMe } = await import('../../src/modules/interests/forMe.js'), { matcher } = await import('../../src/modules/interests/words.js'), { topicReport, noteHits, quietTopic } = await import('../../src/modules/interests/topic-watch.js');
+let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
+const now = Date.now(), at = i => new Date(now - i * 6e5).toISOString(), V = ['opens', 'closes', 'repairs', 'paints', 'moves'], O = ['a bridge', 'the library', 'its main hall', 'a ferry', 'the old mill', 'a chair maker', 'the rain gauge'], P = ['Harlow', 'Marrowick', 'Tessen', 'Oakmere', 'Dunvale'];
+const filler = Array.from({ length: 333 }, (_, i) => ({ title: `${P[i % 5]} ${V[(i >> 2) % 5]} ${O[i % 7]} for the ${i + 1}th time`, desc: 'The mayor said it was planned; again and again they waited on the main stairs.', source: 'Paper ' + (i % 9), pubDate: at(i % 300) }));
+const hit = ['Exporters of liquefied natural gas book more ships', 'Home prices fall in Dunvale', 'Reactor restart approved in Oakmere', 'Refineries cut output after the cold snap', 'Two chatbots pass the bar exam', 'Migrant shelter closes in Tessen'].map((title, i) => ({ title, desc: '', source: 'Desk', pubDate: at(i) }));
+hit.push({ title: 'Oakmere county signs a big power contract', desc: 'It will feed two data centres.', source: 'Desk', pubDate: at(9) });
+const T = ['LNG', 'Housing market', 'Nuclear', 'Refining', 'Artificial intelligence', 'Immigration', 'Data centers'], all = [...filler, ...hit], I = l => l.map(label => ({ type: 'topic', label })), key = a => a.title, d = {};
+const rows = selectForMe(all, { interests: I(T), storyKey: key, now, max: 20, diag: d });
+ok(all.length === 340 && rows.length === 7 && T.every(t => rows.some(r => r.because === t)), `7 topics, ${all.length} stories: ${rows.length} rows, one for each topic, and no filler`);
+ok(!matcher('AI')('They said the main chair waited in the rain') && !matcher('AI')('ai is lower case here') && matcher('AI')('New AI rules') && !matcher('EV')('Every event') && !matcher('Grid')('Gridlock on Main Street') && !matcher('Interest rates')('He was fed up'), 'short names match whole words, in capitals only');
+ok(matcher('Pipelines')('A pipeline leaks') && matcher('Oil prices')('Oil price slips') && matcher('Elections')('The election is over'), 'word forms');
+const six = selectForMe([...Array.from({ length: 8 }, (_, i) => ({ title: `AI story number ${i}`, pubDate: at(i) })), hit[2]], { interests: I(['AI', 'Nuclear']), storyKey: key, now });
+ok(six.length === 5 && six.some(r => r.because === 'Nuclear'), 'one busy topic does not push the others out');
+const rep = topicReport([...T, 'Falconry'], all); ok(rep.every(r => r.words.length && (r.found || r.nearestMiss || r.topic === 'Falconry')) && rep[0].words.includes('liquefied natural gas'), 'the report lists each topic, its words and what it found');
+ok(topicReport(['Mill repairs'], filler)[0].nearestMiss, 'a topic with no story shows its nearest miss');
+noteHits(['LNG', 'Falconry'], all, now - 15 * 864e5); noteHits(['LNG', 'Falconry'], all, now - 864e5);
+ok(!quietTopic('LNG', now) && quietTopic('Falconry', now) && !quietTopic('Never seen', now), 'no story in 14 days: only that topic says so');
+noteHits(['Falconry'], [...all, { title: 'Falconry returns to Harlow' }], now); ok(!quietTopic('Falconry', now), 'one story clears it');
+console.log(`\nFOR-ME-R129 — ${fail} failure(s)`); process.exit(fail ? 1 : 0);

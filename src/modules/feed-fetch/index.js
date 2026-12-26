@@ -1,3 +1,4 @@
+import '../interests/words.js'; // R129: For Me's word list travels with the feed reader
 // AH2: one fetch-with-fallback rule, pure + unit-tested (inject doFetch(url)→{items,status}).
 // Trigger: the fallback runs when the primary yields NO items — whether that is a non-200, a 200 with
 // 0 items, or a timeout/error (status 0). A "thin" primary (a few items) plus a mergeFallbackUrl
@@ -147,12 +148,14 @@ export const BLOCKED_BY_PUBLISHER = {
   'EIA Today in Energy': 'blocks datacenter requests',
   '247Sports': 'bot challenge (406)',
   'Watcher Guru': 'no public feed',
+  'Kentucky Sports Radio': 'blocks us (403)', // R127: and Google News has nothing from it, so nothing is asked at all
 };
+const NO_SECOND = new Set(['Kentucky Sports Radio']);
 export function blockedReason(f) { return (f && (BLOCKED_BY_PUBLISHER[f.name] || (f.blocked === 'publisher' && (f.blockedReason || 'blocked by publisher')))) || ''; }
 const isGNewsUrl = u => /news\.google\.com\//i.test(String(u || ''));
 // the fallback a blocked source is served from ('' = none): its own fallback, or a primary that is
 // ALREADY a Google News fallback (Watcher Guru), or the derived Google News site: search.
-export function blockedFallbackUrl(f, gnews) { return (f && (f.fallbackUrl || f.mergeFallbackUrl || (isGNewsUrl(f.url) ? f.url : (gnews ? gnews(f.url) : '')))) || ''; }
+export function blockedFallbackUrl(f, gnews) { return (f && !NO_SECOND.has(f.name) && (f.fallbackUrl || f.mergeFallbackUrl || (isGNewsUrl(f.url) ? f.url : (gnews ? gnews(f.url) : '')))) || ''; }
 export async function loadBlocked(feeds, { doFetch, gnews } = {}) {
   const out = new Map();
   await Promise.all((feeds || []).map(async f => {
@@ -183,15 +186,16 @@ export function startCooldown(url, status, now = Date.now()) {
 }
 // R87: a primary that fails with `network` on 3 page loads in a row is not asked again for 24 h (one try after
 // that). Only a source with a fallback, counted once per page load; any other answer resets the count.
-const NET_KEY = 'mnh_feed_netfail_v1', NET_LOADS = 3, NET_SKIP_MS = 24 * 3600e3;
+// R127: the same for an address that refuses or is gone (401, 402, 403, 404, 410, 451): not asked for 7 days.
+const NET_KEY = 'mnh_feed_netfail_v1', NET_LOADS = 3, NET_SKIP_MS = 24 * 3600e3, GONE = new Set([401, 402, 403, 404, 410, 451]), GONE_SKIP_MS = 7 * 864e5;
 let LOAD_ID = String(typeof performance !== 'undefined' ? Math.round(performance.timeOrigin) : Date.now());
 export function __newLoad(id) { LOAD_ID = String(id); }
-export function noteNetwork(url, failed, now = Date.now()) {
+export function noteNetwork(url, failed, now = Date.now(), status = 0) {
   const m = _load(NET_KEY), e = m[url];
   if (!failed) { if (e) { delete m[url]; _save(NET_KEY); } return 0; }
   if (e && e.load === LOAD_ID) return e.n;
   const n = ((e && e.n) || 0) + 1; m[url] = { n, load: LOAD_ID }; _save(NET_KEY);
-  if (n >= NET_LOADS) { const cd = _load(CD_KEY); cd[url] = { until: now + NET_SKIP_MS, status: 'network' }; _save(CD_KEY); }
+  if (n >= NET_LOADS) { const cd = _load(CD_KEY); cd[url] = GONE.has(status) ? { until: now + GONE_SKIP_MS, status } : { until: now + NET_SKIP_MS, status: 'network' }; _save(CD_KEY); }
   return n;
 }
 export function cooldownLeft(url, now = Date.now()) { const e = _load(CD_KEY)[url]; if (!e) return 0; const left = e.until - now; if (left <= 0) { delete _load(CD_KEY)[url]; _save(CD_KEY); return 0; } return Math.ceil(left / 60e3); }
@@ -280,11 +284,12 @@ export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCap
     chunk.forEach(f => {
       const r = res && res.get(f.url);
       if (r && r.ms) learnSlowHost(f.url, r.ms);
-      noteNetwork(f.url, !!r && r.error === 'network' && !!(f.fallbackUrl || (gnews && gnews(f.url)))); // R87
-      if (r && r.items && r.items.length) out.set(f, { items: r.items, status: r.status || 200, usedFallback: false, reason: '', ms: (r && r.ms) || 0 });
+      const gone = !!r && !(r.items || []).length && GONE.has(Number(r.status)); // R127
+      if (r && r.items && r.items.length) { noteNetwork(f.url, false); out.set(f, { items: r.items, status: r.status || 200, usedFallback: false, reason: '', ms: (r && r.ms) || 0 }); }
       else {
         empties.push({ f, primaryStatus: (r && r.status) || 0, primaryErr: (r && r.error) || '', primaryMs: (r && r.ms) || 0 });
         startCooldown(f.url, r && r.status); // R43 (a)
+        noteNetwork(f.url, (gone || (!!r && r.error === 'network')) && !!(f.fallbackUrl || (gnews && gnews(f.url))), Date.now(), gone ? Number(r.status) : 0); // R87: after the 30-minute rule, so the longer wait stands
         if (/timeout|abort/i.test(String((r && r.error) || '')) && noteTimeout(f.url) >= 2) secondChance.push(f); // R43 (b)
       }
     });
