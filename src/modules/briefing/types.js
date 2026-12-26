@@ -55,6 +55,13 @@ export function* buildBriefGen(type, arts, { now = Date.now(), exclude = [], pic
 }
 // Home's "Today's Briefing" box: the Morning five before noon, the five highest-ranked of the saved briefing after it.
 export const topRanked = (items, n = 5) => [...(items || [])].map((a, i) => [a, a.rank ?? i]).sort((x, y) => x[1] - y[1]).slice(0, n).map(x => x[0]);
+// R124: Home's "Today's Briefing" box. The stories the paragraph is about, in its order; without a paragraph the list, best
+// first, with one sports story at most. Always five when there are five.
+export function boxItems(c) {
+  const items = c.items || [], out = c.body ? (c.lines || []).map(l => items.find(a => a.link === l.link)).filter(Boolean).slice(0, 5) : [], sport = a => a.cat === 'sports';
+  for (const a of topRanked(items, items.length)) if (out.length < 5 && !out.includes(a) && !(sport(a) && out.some(sport))) out.push(a);
+  return out;
+}
 // Full day's last block: what is on it now that the morning briefing did not have. null = there was no morning briefing.
 export const changedSince = (items, morning) => (morning && (morning.items || []).length ? items.filter(a => !morning.items.some(m => sameStory(a, m))).slice(0, 4) : null);
 

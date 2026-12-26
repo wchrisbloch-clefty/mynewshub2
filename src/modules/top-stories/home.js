@@ -6,9 +6,10 @@ import { isAncient } from '../freshness-gate.js';
 import { isPromoItem, hasStrongTerm } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 import { hasUsableImage } from '../source-image/detect.js';
-import { rankHomeTop, freshTopStories, TOP_FRESH_H } from './select.js';
+import { rankHomeTop, isWideHard, isLone, freshTopStories, TOP_FRESH_H } from './select.js';
 import { mergeSameEventGen, topicKeyOf, collapseRendered, readableVia } from './event.js';
-import { joinEntriesGen, needsSettle, settle, softOf } from './entries.js';
+import { joinEntriesGen, needsSettle, settle, softOf, named } from './entries.js';
+import { nudge } from '../editor/labels.js';
 import { isEvergreen, subjectName } from '../evergreen/index.js';
 import { importanceScore, leadFirst, expandMembers, clusterBreadth } from '../importance/index.js';
 import { isAlt as isAltSource } from '../ranking/index.js';
@@ -84,15 +85,15 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
       const news = cs.find(c => !isEvergreen(c.title)); if (!news) continue;
       yield; subjVerdict.set(sn, leadVerdict(news, cs.flatMap(c => expandMembers(c))));
     } }
-  let _n = 0;
+  let _n = 0; const carried = []; // R124: every cluster two or more outlets carry, also those Top Stories leaves out
   for (const c of homeClusters) {
     if (++_n % 2 === 0) yield;
     const mems = expandMembers(c);
-    const memKeys = mems.map(storyKey);
+    const memKeys = mems.map(storyKey), famN = familySet(mems).size; if (famN > 1) carried.push({ title: c.title, clusterSize: famN });
     // one story, one place: any member the hero already holds drops the whole cluster.
     if (memKeys.some(k => used.has(k))) { const u = [...new Set(memKeys)]; if (u.filter(k => used.has(k)).length >= u.length * 0.6) for (const m of mems) heroMems.push(toMember(m)); continue; } // R83: mostly the hero's own headlines → its outlets count for the hero
     // the cluster's lead: the highest-tier NON-alt, non-promo member (AF2.3: alt never leads).
-    const a = [c, ...mems].find(m => m && !isPromoItem(m) && !isAltSource(m.source) && !softOf(m)); // R109, R117: a show, a stock tip, an opinion piece or any other soft form is never a Top Story
+    const may = m => m && !isPromoItem(m) && !isAltSource(m.source) && !softOf(m, famN), a = named([c, ...mems].find(may), mems, may); // R109, R117: a show, a stock tip, an opinion piece or any other soft form is never a Top Story
     if (!a) continue;
     const k = storyKey(a);
     if (used.has(k) || byKey.has(k)) continue;
@@ -150,10 +151,11 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
       if (many) mergedEvents.push({ lead: art.title, entity: null, topicKey: topicKeyOf(art.title) || null, links: g.via.map((via, i) => ({ a: x.title.slice(0, 90), b: xs[i + 1].title.slice(0, 90), entity: null, via })), memberTitles: all.filter((_, i) => g.idx.includes(i)).map(e => e.title), members: members.length, families: imp.parts.outlets, familiesSum: xs.reduce((t, e) => t + familySet(e._members).size, 0) });
     } }
   phase('sort'); yield; if (gone.size) pool.splice(0, pool.length, ...pool.filter(p => !gone.has(p)));
+  nudge(pool, p => ({ score: p.importance, outlets: (p._impParts || {}).outlets || 1 }), (p, to) => { p.importance = to; const k = impByKey.get(p.key); if (k) k.score = to; }); // R123
   const lead1 = picks[0] || catLead, leadNonGen = lead1 && (lead1.cat || 'general') !== 'general' ? 1 : 0;
   // AA4.5: seed the ≤2/publisher cap with the hero's publisher so lead + rows ≤ 2 per source.
   const seedSources = lead1 && lead1.source ? [lead1.source] : [];
-  for (const k of rankHomeTop(pool, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, seedTitles: lead1 && lead1.title ? [lead1.title] : [], rankV2, omitted: omittedTop, now })) {
+  for (const k of rankHomeTop(pool, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, seedTitles: lead1 && lead1.title ? [lead1.title] : [], rankV2, omitted: omittedTop, now, all: carried })) {
     const it = byKey.get(k);
     if (it && !used.has(k)) { picks.push({ ...it, cat: it.cat || 'general' }); used.add(k); }
   }
@@ -167,10 +169,13 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
     const pm = membersByKey.get(k) || expandMembers(p).map(toMember); // the hero's real members (J1b)
     if (known) return { ...p, importance: known.score, _impParts: known.parts, _members: pm };
     const imp = importanceScore({ title: p.title, desc: p.desc, cat: p.cat, pubDate: p.pubDate, _clusterMembers: pm }, impCtx);
-    return { ...p, importance: imp.score, _impParts: imp.parts, _members: pm };
+    const [row] = nudge([{ ...p, importance: imp.score, _impParts: imp.parts, _members: pm }, ...pool.map(x => ({ importance: x.importance, _impParts: x._impParts }))], x => ({ score: x.importance, outlets: (x._impParts || {}).outlets || 1 }), (x, to) => { x.importance = to; }); // R123: the lead too
+    return row;
   });
   // R14 (c): two rendered Top Stories sharing ≥3 content words or a member URL are one row.
   const _col = collapseRendered(_ts, { membersOf: p => p._members || [p] });
   dlog('set', 'collapsedRows', _col.collapsed);
-  return { top: leadFirst(_col.kept, now), pool, byKey, membersByKey };
+  // R124: on Home a story one outlet carries never stands above, or instead of, today's hard news that three or more carry
+  const rows = _col.kept, wideHard = rows.some(p => isWideHard({ title: p.title, clusterSize: (p._impParts || {}).outlets, pubDate: p.pubDate }, now)), lone = p => isLone(p, carried);
+  return { top: leadFirst(wideHard ? [...rows.filter(p => !lone(p)), ...rows.filter(lone)] : rows, now, { home: true }), pool, byKey, membersByKey };
 }

@@ -22,5 +22,5 @@ ok(live.refSource === 'live' && !live.why, 'live reference → refSource:"live"'
 // Business / Sports unaffected
 ok(rivalDelta({ cat: 'business', items: feed('CNBC Top News', 10), ours: [], now }).refSource === 'live', 'Business keeps its live reference');
 const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
-ok(/_tier:feedTier\(f\),_feedName:f\.name,_feedPos:ix,_lastGoodAt:pc\.at/.test(app), 'paced last-good copy keeps feed order (+_lastGoodAt)');
+ok(/results\.push\(fromFeed\(i,f,cat,name,\{_feedPos:ix,_lastGoodAt:pc\.at\}\)\)/.test(app) && /_feedName: f\.name/.test(app), 'paced last-good copy keeps feed order (+_lastGoodAt)');
 console.log(fail ? `\n${fail} FAILED` : '\nALL PASS'); process.exit(fail ? 1 : 0);

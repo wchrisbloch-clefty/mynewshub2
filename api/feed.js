@@ -11,7 +11,7 @@
 // but come from the runtime, not our code.
 process.noDeprecation = true;
 
-import { stripPublisherSuffix } from '../lib/titles.js'; // ADD-7.8: strip " - <Publisher>" from GNews titles
+import { stripPublisherSuffix, realDesc } from '../lib/titles.js'; // ADD-7.8: strip " - <Publisher>" from GNews titles
 import { isSafeHttpUrl } from '../lib/url-guard.js'; // AN6: SSRF-guard every batched URL
 import { fetchTextGuarded } from '../lib/guarded-fetch.js'; // AO1: manual-redirect SSRF guard + 2MB body cap
 import { makeThrottle, clientIp } from '../lib/search-guard.js'; // AN6: per-IP batch throttle (as discover)
@@ -120,7 +120,7 @@ function parseJsonFeed(body) {
       author: decodeEntities(String(authorRaw || '')).replace(/<[^>]*>/g, '').trim().slice(0, 80),
       title,
       link: String(link || ''),
-      desc: decodeEntities(String(descRaw).replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim().slice(0, 300),
+      desc: realDesc(decodeEntities(String(descRaw).replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim().slice(0, 300)),
       pubDate: it.published || it.date_published || it.pubDate || it.updated || '',
       img: typeof imgRaw === 'string' ? imgUrl(imgRaw) : '',
       duration: '',
@@ -142,9 +142,9 @@ function readFeed(body, maxItems) {
     const title = stripPublisherSuffix(tag(b, 'title'));
     if (!title) continue;                                            // title is the only hard requirement
     const link = pickLink(b);
-    const desc = (tag(b, 'description') || tag(b, 'summary') || tag(b, 'content')).slice(0, 300);
+    const desc = realDesc((tag(b, 'description') || tag(b, 'summary') || tag(b, 'content')).slice(0, 300));
     const pubDate = tag(b, 'pubDate') || tag(b, 'published') || tag(b, 'updated');
-    items.push({ title, link, desc, pubDate, img: extractImg(b), duration: tag(b, 'itunes:duration'), author: extractAuthor(b) });
+    items.push({ title, link, desc, pubDate, img: extractImg(b), duration: tag(b, 'itunes:duration'), author: extractAuthor(b), ...(/^https?:\/\/news\.google\.com\//i.test(link) && tag(b, 'source') ? { outlet: tag(b, 'source').slice(0, 60) } : null) }); // R124: Google News says which outlet it is
   }
   return items;
 }

@@ -13,7 +13,7 @@ const TABLE = [
   ["Orvane ordered to stop selling smart glasses in the Netherlands", "Orvane glasses Netherlands"],
   ["King Aldric says tech must not eclipse humanity, compassion", "King Aldric tech"],
   ["King Aldric Warns of A.I. Dangers in Christmas Address", "King Aldric address"],
-  ["Norvania says downed object was likely a Kelland cruise missile", "Norvania missile cruise"],
+  ["Norvania says downed object was likely a Kelland cruise missile", "Norvania missile"],
   ["Pope Aurelio calls for peace in first Christmas blessing", "Pope Aurelio peace"],
   ["Pope Aurelio Urges Peace in First Christmas Blessing", "Pope Aurelio peace"],
   ["Heavy snow storm slams Midwest ahead of holiday travel", "Midwest storm snow"],

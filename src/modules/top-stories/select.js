@@ -2,7 +2,7 @@ import { topicKeyOf } from './event.js';
 // Z1: selectTopStories (below) composes these with the shared clustering + filter helpers.
 import { capByPublisher, rankClusters, sameStory } from '../clustering/index.js';
 import { isSatire } from '../satire/index.js';
-import { isPromoItem, isJunkTitle, isLocalOnlySource } from '../breaking/index.js';
+import { isPromoItem, isJunkTitle, isLocalOnlySource, isHardNewsTitle } from '../breaking/index.js';
 import { rankOf } from '../ranking/rank.js';
 import { outletFamily } from '../ranking/family.js';
 import { entityTokens } from '../clustering/entity.js';
@@ -37,7 +37,13 @@ export function freshTopStories(items, { now = Date.now(), maxH = TOP_FRESH_H, d
   }
   return out;
 }
-export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = [], seedTitles = [], rankV2 = true, now = Date.now(), omitted = null } = {}) {
+// one outlet, and no story others carry shares two real words with it (then it is a piece of that event, not a lone story)
+const wordsIn = t => new Set((String(t || '').toLowerCase().match(/[a-z]{4,}/g) || []).filter(w => !/^(?:trump|with|from|that|this|after|over|says|have|will|into|more|than|their|amid|about|first|year)$/.test(w)));
+const outletsOf = p => (p._impParts || {}).outlets || p.clusterSize || 1;
+export const isLone = (a, all) => { if (outletsOf(a) > 1) return false; const w = wordsIn(a.title); return !all.some(b => outletsOf(b) > 1 && [...wordsIn(b.title)].filter(x => w.has(x)).length > 1); };
+// R124: hard news under twelve hours old that three or more outlets carry
+export const isWideHard = (a, now = Date.now()) => !!a && (a.clusterSize || 1) >= 3 && now - new Date(a.pubDate || 0) < 432e5 && isHardNewsTitle(a);
+export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = [], seedTitles = [], rankV2 = true, now = Date.now(), omitted = null, all = items } = {}) {
   const seen = new Set();
   const dedup = [];
   for (const a of items || []) { if (!a || seen.has(a.key)) continue; seen.add(a.key); dedup.push(a); }
@@ -124,6 +130,13 @@ export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = 
     const drop = [...out].reverse().find(k => !agree(byKey.get(k)) && (!capped || tkOf(k) === tk));
     if (drop) out.splice(out.indexOf(drop), 1, a.key);
     else if (omitted) omitted.push({ key: a.key, title: a.title, families: a.clusterSize, reason: capped ? 'topic-cap:' + tk : 'slots-held-by-agreement-stories' });
+  }
+  // R124: a story one outlet carries (and that is no piece of a wider one) gives its place to hard news three or more carry (a topic still gets two places at most)
+  for (const a of dedup) {
+    if (out.includes(a.key) || /^(sports|popculture|comedy)$/.test(a.cat || '') || !isWideHard(a, now)) continue;
+    const drop = [...out].reverse().find(k => isLone(byKey.get(k), all)); if (!drop) break;
+    const tk = topicKeyOf(a.title); if (tk && out.filter(k => k !== drop && tkOf(k) === tk).length + (seedTitles.some(t => topicKeyOf(t) === tk) ? 1 : 0) >= TOPIC_MAX) continue;
+    out.splice(out.indexOf(drop), 1, a.key);
   }
   const pos = new Map(dedup.map((a, i) => [a.key, i]));
   out.sort((x, y) => pos.get(x) - pos.get(y));

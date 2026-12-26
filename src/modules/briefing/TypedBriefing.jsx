@@ -4,9 +4,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { briefingAutoPlan } from './fiveThings.js';
-import { TYPES, MAX_PICKS, defaultType, industries, buildBriefGen, topRanked, changedSince, anchorsFor, aiItems, promptFor, cacheOk } from './types.js';
+import { TYPES, MAX_PICKS, defaultType, industries, buildBriefGen, boxItems, changedSince, anchorsFor, aiItems, promptFor, cacheOk } from './types.js';
 import { runBriefing, noteSkipped } from './run.js';
 import { gather, withLate, relist, fiveMoved, MOVED, GATHER_MS } from './wait.js'; // R115
+import { EDITOR_ON, adopt } from '../editor/labels.js'; // R123
 import { feedCounts, onFeedsIn } from '../feed-fetch/feeds-in.js';
 import { useSlicedMemo } from '../perf/useSliced.js';
 import { SourcePicker, CategoryPicker } from './Controls.jsx';
@@ -33,12 +34,14 @@ export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, all
   useEffect(() => { if (!busy) { setSlow(false); return undefined; } const id = setTimeout(() => setSlow(true), 8000); return () => clearTimeout(id); }, [busy]);
   useEffect(() => { if (type !== 'industry') return; for (const c of picks) if (c === 'mailbox') { if (!mail) import('../mailbox/MailboxPage.jsx').then(async m => { const d = await m.loadMailbox(), f = await import('../mailbox/feeds.js'), r = f.mailRows(d.byUrl, 'all'); setMail([...r.rows, ...r.rest]); }).catch(() => setMail([])); } else if (!(arts[c] || []).length) loadCat(c); }, [type, picks.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   // R115: the list is worked out again as feeds arrive (in slices, off the render path); it is CHOSEN once they are in.
-  const [, tick] = useState(0), t0 = useRef(Date.now()), ck = `${type}|${type === 'industry' ? picks.join() : ''}`, chosen = useRef({}), redone = useRef({}), held = useRef({});
+  const [, tick] = useState(0), t0 = useRef(Date.now()), ck = `${type}|${type === 'industry' ? picks.join() : ''}`, chosen = useRef({}), redone = useRef({}), held = useRef({}), [ed, setEd] = useState(EDITOR_ON ? 0 : 2);
   useEffect(() => { const on = () => tick(n => n + 1), off = onFeedsIn(on), id = setTimeout(on, GATHER_MS + 20); return () => { off(); clearTimeout(id); }; }, []);
   const all = useMemo(() => withLate(arts, late), [arts, late]), exKey = exclude.join(), pickKey = picks.join();
-  const made = useSlicedMemo(function* () { return { of: all, brief: yield* buildBriefGen(type, all, { exclude, picks, mailbox: mail || [], labels, ctx: { kw, teams, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] } }) }; }, [type, all, exKey, pickKey, mail, labels, kw, teams], { label: 'briefing', resetKey: `${type}|${exKey}|${pickKey}` });
-  const live = made ? made.brief : EMPTY, g = gather({ cats: type === 'industry' ? picks.filter(c => c !== 'mailbox') : Object.keys(CATS).filter(c => !exclude.includes(c)), counts: feedCounts(), loading: feedsBusy, waitedMs: Date.now() - t0.current }), current = !!made && made.of === all;
-  if (g.ready && current && !chosen.current[ck]) chosen.current[ck] = { in: g.in, of: g.of, all: g.all, waitedMs: Date.now() - t0.current };
+  const made = useSlicedMemo(function* () { return { of: all, ed, brief: yield* buildBriefGen(type, all, { exclude, picks, mailbox: mail || [], labels, ctx: { kw, teams, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] } }) }; }, [type, all, exKey, pickKey, mail, labels, kw, teams, ed], { label: 'briefing', resetKey: `${type}|${exKey}|${pickKey}` });
+  const live = made ? made.brief : EMPTY, g = gather({ cats: type === 'industry' ? picks.filter(c => c !== 'mailbox') : Object.keys(CATS).filter(c => !exclude.includes(c)), counts: feedCounts(), loading: feedsBusy, waitedMs: Date.now() - t0.current }), current = !!made && made.of === all && made.ed === ed;
+  // R123: the news is in. Up to six more seconds for the AI editor's labels, then the list is chosen with or without them.
+  useEffect(() => { if (ed || !g.ready || !current) return; setEd(1); const next = () => { adopt(); setEd(2); }; import('../editor/run.js').then(m => m.judgeSoon(all, { first: live.items, cats: Object.keys(CATS).filter(c => !exclude.includes(c)) })).then(next, next); }, [ed, g.ready, current]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (g.ready && ed > 1 && current && !chosen.current[ck]) chosen.current[ck] = { in: g.in, of: g.of, all: g.all, waitedMs: Date.now() - t0.current };
   const ready = !!chosen.current[ck], report = p => { if (typeof window !== 'undefined' && window.__dbg) window.__dbg.briefingGather = { ...(window.__dbg.briefingGather || {}), ...p }; };
   useEffect(() => { if (ready) report({ type, list: chosen.current[ck], homeTopNotInFive: live.missed || null }); }, [ready, type, live]); // eslint-disable-line react-hooks/exhaustive-deps
   const brief = saved || live, changed = useMemo(() => (type === 'full' && brief.items ? changedSince(brief.items, read('morning')) : null), [type, brief, ver]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -48,7 +51,7 @@ export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, all
     sv(KEY(c.type), c); const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); // Home's "Today's Briefing" box reads this copy as HTML
     // R116.5: before noon the box shows the Morning five; after it, the five highest-ranked of the briefing that opens by itself
     const am = new Date().getHours() < 12, box = am && c.type !== 'morning' ? cacheOk(ld(KEY('morning'), null), 'morning', today) : false;
-    if ((c.type === first.current && !box) || (am && c.type === 'morning')) sv('briefingCache', { type: c.type, date: today, ts: c.ts, body: esc(c.body), bullets: topRanked(c.items).map(a => esc(a.title)) });
+    if ((c.type === first.current && !box) || (am && c.type === 'morning')) sv('briefingCache', { type: c.type, date: today, ts: c.ts, body: esc(c.body), bullets: boxItems(c).map(a => esc(a.title)) });
   };
   const generate = async (trigger = 'manual') => {
     if (busy || none || !ready || !current) return; const t = type, at = { in: g.in, of: g.of, all: g.all, trigger }, startedAt = Date.now(), dateStr = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });

@@ -104,6 +104,7 @@ function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props}
 import { freshTopStories } from './modules/top-stories/select';
 import { rankHomeGen, leadVerdictFor, storyKey } from './modules/top-stories/home.js'; // R116
 import { softOf } from './modules/top-stories/entries.js';
+import { EDITOR_ON, adopt as adoptLabels } from './modules/editor/labels.js'; // R123
 import { feedsIn } from './modules/feed-fetch/feeds-in.js'; // R115
 import { dropBadScript } from './modules/title-script/index.js'; // R12
 const turn = f => yieldToBrowser(f).then(afterTap); // R76: feed loading lets a tap be answered first
@@ -139,15 +140,14 @@ import { SnapshotCard, CoverageList } from './modules/snapshot-card';
 // desktop). The Suspense fallback reserves full height so the chunk swap causes no layout shift.
 const MobileHome = lazy(() => import('./modules/mobile-home').then(m => ({ default: m.MobileHome })));
 import { FollowSourceContext, FollowSourceChip } from './modules/follow-source';
-import { useMarkets } from './modules/markets-surface/useMarkets.js';
 // AE2 bundle offset: the ~6KB MarketsSurface component renders only on the Markets tab, so it is
-// split off the initial chunk; the tiny useMarkets hook stays eager. Self-wrapping lazy.
+// split off the initial chunk; Self-wrapping lazy.
 const MarketsSurfaceLazy = lazy(() => import('./modules/markets-surface/MarketsSurface.jsx').then(m => ({ default: m.MarketsSurface })));
 function MarketsSurface(props) { return <Suspense fallback={null}><MarketsSurfaceLazy {...props} /></Suspense>; }
 import { parseRoute, buildPath } from './modules/routing';
 import { FEEDS_MIG_V } from './modules/feeds-migrate/version.js';
 import { PROMPT_VERSION } from '../lib/ai-models.js';
-import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
+import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes, outletOf, realDesc } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
 import { createLastGood } from './modules/source-health/lastGood.js'; // R8
 import { isRetiredFeed, hostBackoffMs } from '../lib/feed-hosts.js'; // AR3: retired-feed hiding + 429 backoff
 import { selectTopHeadlinesGen, laneForPage, headlineQuality } from './modules/top-headlines/select.js'; // AV.2 A2
@@ -160,6 +160,7 @@ const PredictionMarketsLazy = lazy(() => import('./modules/prediction/Prediction
 function PredictionMarkets(props) { return <Suspense fallback={null}><PredictionMarketsLazy {...props} ld={ld} sv={sv}/></Suspense>; }
 const GithubSignalLazy = lazy(() => import('./modules/analyze/GithubSignal.jsx').then(m => ({ default: m.GithubSignal })));
 const SourcesDisagreeLazy = lazy(() => import('./modules/analyze/SourcesDisagree.jsx').then(m => ({ default: m.SourcesDisagree })));
+const SIDE_WAIT = <div className="page" style={{minHeight:'100vh'}} aria-busy="true"/>;
 function SourcesDisagree(props) { return <Suspense fallback={null}><SourcesDisagreeLazy {...props}/></Suspense>; }
 const FollowAdd = lazy(() => import('./modules/interests/FollowAdd.jsx').then(m => ({ default: m.FollowAdd })));
 const AnalyzePanel = lazy(() => import('./modules/analyze/AnalyzePanel').then(m => ({ default: m.AnalyzePanel })));
@@ -176,8 +177,9 @@ const MailboxPage = lazy(() => import('./modules/mailbox/MailboxPage').then(m =>
 const BriefingPage = lazy(() => import('./modules/briefing/BriefingPage').then(m => ({ default: m.BriefingPage })));
 const SportsPage = lazy(() => import('./modules/sports/SportsPage').then(m => ({ default: m.SportsPage })));
 const StateOfPlayPage = lazy(() => import('./modules/state-of-play-page/StateOfPlayPage').then(m => ({ default: m.StateOfPlayPage })));
+const sidePages = () => import('./modules/side-pages/index.jsx'), sidePage = n => lazy(() => sidePages().then(m => ({ default: m[n] }))), EntityHub = sidePage('EntityHub'), SavedPage = sidePage('SavedPage'), FinancePage = sidePage('FinancePage'); // R122
 const DesignPage = lazy(() => import('./modules/design-page/DesignPage').then(m => ({ default: m.DesignPage }))); // U7: URL-only /design
-const PAGE_IMPORTERS = { podcasts: () => import('./modules/podcasts/PodcastsPage'), sources: () => import('./modules/sources/SourcesPage'), briefing: () => import('./modules/briefing/BriefingPage'), sports: () => import('./modules/sports/SportsPage'),
+const PAGE_IMPORTERS = { finance: sidePages, saved: sidePages, podcasts: () => import('./modules/podcasts/PodcastsPage'), sources: () => import('./modules/sources/SourcesPage'), briefing: () => import('./modules/briefing/BriefingPage'), sports: () => import('./modules/sports/SportsPage'),
   // AL3: More-menu destinations prefetch too (were missing → first open paid the chunk cost).
   trending: () => import('./modules/trending-v2/TrendingV2Section'), radar: () => import('./modules/radar/RadarPage'), voices: () => import('./modules/voices-page/VoicesPage') };
 export const prefetchPage = (name) => { const f = PAGE_IMPORTERS[name]; return f ? Promise.resolve().then(f).catch(() => {}) : Promise.resolve(); };
@@ -229,7 +231,7 @@ const prefetchLazy = () => { import('./modules/concierge'); import('./modules/vo
 // Icons: single set (lucide-react), fixed size per context — item 7.
 import { Settings, RefreshCw, Moon, Sun, User,
   Zap, Droplet, Leaf, TrendingUp, Scale, LayoutGrid, Film, Music, BookOpen, Laugh, Trophy,
-  ChevronDown, X as XIcon, ExternalLink, Sparkles, Star, Check, ArrowRight,
+  ChevronDown, X as XIcon, Sparkles, Star, Check, ArrowRight,
   Home as HomeIcon, Search as SearchIcon, Menu as MenuIcon, FileText } from 'lucide-react';
 import { isCloudSyncEnabled, hasCloudSession, getUserId, signInWithEmail, signOut, onAuthStateChange, loadProfileFromCloud, saveProfileToCloud, emitEvent } from './lib/cloudSync';
 
@@ -3047,6 +3049,8 @@ function isKnownOutlet(name) {
 export const REMOVED_FEEDS = new Set(['Watcher Guru']);
 export function dropRemovedFeeds(feeds) { if (!feeds || typeof feeds !== 'object') return feeds; const out = {}; for (const [c, list] of Object.entries(feeds)) out[c] = Array.isArray(list) ? list.filter(f => !(f && REMOVED_FEEDS.has(f.name))) : list; return out; }
 const feedTier = f => { const t = (f && f.tier) || 'reported'; if (t === 'inferred') { const r = rankOf((f && f.name) || ''); if (r === 'core' || r === 'specialist') return 'reported'; } return t; };
+// One feed entry as a story: its cleaned title, and the outlet it is by (R124: never "Google News" when the entry names one).
+const fromFeed = (i, f, cat, name, extra) => { const source = outletOf(i, f, name); return { ...i, title: cleanTitle(i.title, source, i.link), source, desc: realDesc(i.desc), cat, _tier: feedTier(source === name ? f : { ...f, name: source }), _feedName: f.name, ...extra }; };
 const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1) >= 2;
 // Cross-module dedup identity: a normalized title key (same convention as dedupe()),
 // so the same story is caught across modules even when different sources give it
@@ -4649,65 +4653,7 @@ export default function App() {
   // E3: per-category Voices signals (tiles). Loads ONCE per category open (cached), and
   // only reloads when the page refresh runs (loadCat clears the cache entry). No polling.
   const [voiceSignals, setVoiceSignals] = useState({}); // { [cat]: {tiles,failures,loading,loaded} }
-  const loadVoiceSignals = useCallback(async (cat, opts = {}) => {
-    // Top-3 cap (E5 cost): only the first 3 confirmed voices per category (user's order)
-    // drive the lanes. E3/E6: server lanes (search/YouTube/RSSHub) + the EXISTING Reddit
-    // lane (/api/signals?kind=discussions) are auto; the EXISTING X lane (x-pulse) is
-    // click-to-load only (opts.includeX). All tiles are ranked together and promo-filtered
-    // (reusing isPromoItem from the breaking module). No AI, no polling.
-    const relevant = (voices || [])
-      .filter(v => v.category === cat && v.status === 'confirmed' && v.handles && Object.keys(v.handles).length)
-      .slice(0, 3);
-    if (!relevant.length) { setVoiceSignals(s => ({ ...s, [cat]: { tiles: [], failures: [], loading: false, loaded: true } })); return; }
-    setVoiceSignals(s => ({ ...s, [cat]: { ...(s[cat] || {}), loading: true, loaded: true, xLoaded: opts.includeX || (s[cat] && s[cat].xLoaded) } }));
-    const failures = [];
-    const tiles = [];
-    // Free server lanes (YouTube + RSSHub). Lane 1 search is a separate GET below.
-    try {
-      const r = await fetchWithTimeout('/api/signals?kind=voice-signals', 10000, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voices: relevant, category: cat, limit: 8 }) });
-      const d = r.ok ? await r.json() : { tiles: [], failures: [{ source: 'voices', reason: `HTTP ${r.status}` }] };
-      (d.tiles || []).forEach(t => tiles.push(t));
-      (d.failures || []).forEach(f => failures.push(f));
-    } catch { failures.push({ source: 'voices', reason: 'unreachable' }); }
-    // item 1: Lane 1 (search) via the edge-cacheable GET /api/voice-search, with a 24h
-    // per-voice localStorage cache — a repeat load within 24h makes ZERO search calls.
-    await Promise.all(relevant.map(async v => {
-      const ck = `vsearch_${v.id}`;
-      const cached = ld(ck, null);
-      if (cached && cached.t && (Date.now() - cached.t) < 86400000) { if (cached.tile) tiles.push(cached.tile); return; }
-      try {
-        const pk = Object.keys(v.handles)[0] || 'x';
-        const r = await fetchWithTimeout(`/api/signals?kind=voice-search&q=${encodeURIComponent(v.name)}&handle=${encodeURIComponent(v.handles[pk] || '')}&platform=${encodeURIComponent(pk)}`, 9000);
-        if (r.ok) { const d = await r.json(); if (d.tile) tiles.push(d.tile); sv(ck, { t: Date.now(), tile: d.tile || null }); }
-        else failures.push({ source: `${v.name} · search`, reason: `HTTP ${r.status}` });
-      } catch { failures.push({ source: `${v.name} · search`, reason: 'unreachable' }); }
-    }));
-    // E6 Reddit lane (auto, free) — the EXISTING /api/signals?kind=discussions endpoint.
-    await Promise.all(relevant.filter(v => v.handles.reddit || true).map(async v => {
-      try {
-        const r = await fetchWithTimeout(`/api/signals?kind=discussions&q=${encodeURIComponent(v.name)}`, 8000);
-        if (r.ok) { const d = await r.json(); (d.reddit || []).slice(0, 2).forEach(p => tiles.push({ platform: 'reddit', who: v.name, url: p.url || p.link, title: p.title, ageHours: p.ageHours ?? 18, tier: 'inferred', source_class: 'social' })); }
-        else failures.push({ source: `${v.name} · reddit`, reason: `HTTP ${r.status}` });
-      } catch { failures.push({ source: `${v.name} · reddit`, reason: 'unreachable' }); }
-    }));
-    // E6 X lane — click-to-load ONLY (x-pulse costs money). Fetched only when requested.
-    if (opts.includeX) {
-      const X = await import('./modules/links/xstate.js'); // R106: one device count for every X reader
-      await Promise.all(relevant.filter(v => v.handles.x).map(async v => {
-        try {
-          if (!X.xTap()) return failures.push({ source: 'x', reason: X.X_CAP_MSG });
-          const r = await fetchWithTimeout(`/api/signals?kind=xpulse&topic=${encodeURIComponent(v.name)}`, 5e4);
-          if (r.ok) { const d = await r.json(); if (d.error) failures.push({ source: `${v.name} · x`, reason: d.error }); (d.takes || []).slice(0, 2).forEach(p => tiles.push({ platform: 'x', who: v.name, url: p.url || p.link, title: p.text || p.title || '', ageHours: p.ageHours ?? 12, tier: 'inferred', source_class: 'social' })); }
-          else failures.push({ source: `${v.name} · x`, reason: `HTTP ${r.status}` });
-        } catch { failures.push({ source: `${v.name} · x`, reason: 'unreachable' }); }
-      }));
-    }
-    // Item 8: strip promos/sportsbook; rank all lanes together; cap 4.
-    const clean = tiles.filter(t => t && t.title && !isPromoItem({ title: t.title, source: t.who, link: t.url }));
-    const { rankByVelocity, signalFor } = await import('../lib/voices/velocity').catch(() => ({ rankByVelocity: l => l.slice(0, 4), signalFor: () => 0 }));
-    const ranked = rankByVelocity(clean.map(t => ({ ...t, signal: t.signal || signalFor(t) })), { limit: 4 });
-    setVoiceSignals(s => ({ ...s, [cat]: { tiles: ranked, failures, loading: false, loaded: true, xLoaded: opts.includeX || (s[cat] && s[cat].xLoaded), hasX: relevant.some(v => v.handles.x) } }));
-  }, [voices]);
+  const loadVoiceSignals = useCallback((cat, opts = {}) => import('./modules/voices/load-signals.js').then(m => m.loadSignals(cat, opts, { voices, setVoiceSignals, fetchWithTimeout, ld, sv })).catch(() => {}), [voices]);
   // Load-once per category open (no polling). A ref guards against re-firing when the
   // voices list changes identity; the page refresh button clears the entry to reload.
   const voicesLoadedRef = useRef(new Set());
@@ -5000,7 +4946,7 @@ export default function App() {
     let arr=arts[cat]||[];
     if(search) arr=arr.filter(a=>(a.title+' '+(a.desc||'')+' '+(a.source||'')).toLowerCase().includes(search));
     if(activeKw) arr=arr.filter(a=>(a.title+(a.desc||'')).toLowerCase().includes(activeKw.toLowerCase()));
-    if(activeSrc) arr=arr.filter(a=>a.source===activeSrc);
+    if(activeSrc) arr=arr.filter(a=>a.source===activeSrc||a._feedName===activeSrc);
     arr=dedupe(arr); yield;
     const keep=[]; let n=0;
     for (const a of arr) { // K3 defense-in-depth (arts is already promo-clean at load)
@@ -5033,7 +4979,7 @@ export default function App() {
     const applyLate=(m)=>{
       const lateItems=[], slowRep=[];
       for (const [f,r] of m) { const name=sourceLabel(f.name); slowRep.push({ name, cat, fetchMs: r.ms||0, ok: !!(r.items&&r.items.length), via: r.via||'' });
-        if (r.items&&r.items.length) { lgcSet(f.name, r.items.map(i=>({...i,source:name}))); for (const i of r.items) if (i.title&&i.link) lateItems.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f)}); } }
+        if (r.items&&r.items.length) { lgcSet(f.name, r.items.map(i=>({...i,source:name}))); for (const i of r.items) if (i.title&&i.link) lateItems.push(fromFeed(i,f,cat,name)); } }
       const fresh=dropBadScript(gateAncient(lateItems, { log: ancientLog() }).filter(a=>!isPromoItem(a)&&!isJunkTitle(a)), scriptLog()); // R12
       const add=fresh.filter(x=>!have.has(x.link)); for (const x of add) have.add(x.link);
       if (add.length) setPendingNew(p=>({...p,[cat]:[...(p[cat]||[]),...add]}));
@@ -5045,7 +4991,7 @@ export default function App() {
     for (const f of onAll) { if (performance.now()-_s1>8) { noteSlice(cat, performance.now()-_s1); await turn(cat===activeTabRef.current); _s1=performance.now(); }
       const name=sourceLabel(f.name);
       const pc=paced.get(f);
-      if (pc) { srcDbg.push({ id:f.url, name, category:cat, status:'ok', reason:`paced(${Math.round((Date.now()-pc.at)/60000)}m)`, httpStatus:0, queueMs:0, fetchMs:0, fallbackUsed:false }); hUpdates[f.name]='green'; fhUpdates[f.name]={code:0, ok:true, reason:'paced', usedFallback:false, stale:false}; pc.v.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_feedName:f.name,_feedPos:ix,_lastGoodAt:pc.at});}); continue; } // R36: a paced feed's last-good copy keeps its feed ORDER (rivalDelta's reference was blind on Home)
+      if (pc) { srcDbg.push({ id:f.url, name, category:cat, status:'ok', reason:`paced(${Math.round((Date.now()-pc.at)/60000)}m)`, httpStatus:0, queueMs:0, fetchMs:0, fallbackUsed:false }); hUpdates[f.name]='green'; fhUpdates[f.name]={code:0, ok:true, reason:'paced', usedFallback:false, stale:false}; pc.v.forEach((i,ix)=>{if(i.title&&i.link)results.push(fromFeed(i,f,cat,name,{_feedPos:ix,_lastGoodAt:pc.at}));}); continue; } // R36: a paced feed's last-good copy keeps its feed ORDER (rivalDelta's reference was blind on Home)
       const skipped=!on.includes(f);
       const {items=[],status,reason,usedFallback,pending,ms:fetchMs=0}=skipped?{}:(byFeed.get(f)||{});
       const okFresh=items.length>0;
@@ -5065,7 +5011,7 @@ export default function App() {
       noteSourceLoad(f.name, st); // R60: consecutive-failure streak for the header chip
       srcDbg.push({ id:f.url, name, note:f.note||undefined, primarySkipped: (byFeed.get(f)||{}).primarySkipped||undefined, blockedReason: (byFeed.get(f)||{}).blockedReason||undefined, category:cat, status: st, reason: typeof (byFeed.get(f)||{}).primarySkipped === 'string' ? (byFeed.get(f)||{}).primarySkipped : (byFeed.get(f)||{}).primarySkipped ? `blocked-by-publisher: ${(byFeed.get(f)||{}).blockedReason}${okFresh?'':' (fallback failed)'}` : (stale?`stale(${lgcAge}m)`:rc), primaryError: (byFeed.get(f)||{}).primaryError || (usedFallback ? (status ? `http-${status}` : (reason || 'empty')) : undefined) /* R43 (c) */, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
       if (st === 'quiet' || st === 'down') dlog('quiet', name, st, cat);
-      used.forEach((i,ix)=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,name,i.link),source:name,cat,_tier:feedTier(f),_stale:stale||undefined,_feedName:f.name,_feedPos:ix,_lastGoodAt:stale&&lgcAge!=null?Date.now()-lgcAge*60000:undefined});}); // C1: feed ORDER (rivalDelta's reference top-10)
+      used.forEach((i,ix)=>{if(i.title&&i.link)results.push(fromFeed(i,f,cat,name,{_stale:stale||undefined,_feedPos:ix,_lastGoodAt:stale&&lgcAge!=null?Date.now()-lgcAge*60000:undefined}));}); // C1: feed ORDER (rivalDelta's reference top-10)
     }
     // AQ5: a trailing " - X" / " | X" that repeats on ≥3 items in this set is a publisher/section tag
     // the per-item rule missed (host blocked, GNews <source> differs) — strip it across the board.
@@ -5147,7 +5093,7 @@ export default function App() {
     const results=[];
     await Promise.allSettled((feeds[cat]||[]).filter(f=>f.on).map(async f=>{
       const {items}=await fetchRSS(f.url,f.fallbackUrl,f.mergeFallbackUrl,f); // R28: blocked → fallback only
-      items.forEach(i=>{if(i.title&&i.link)results.push({...i,title:cleanTitle(i.title,sourceLabel(f.name)),source:sourceLabel(f.name),cat,_tier:feedTier(f)});});
+      items.forEach(i=>{if(i.title&&i.link)results.push(fromFeed(i,f,cat,sourceLabel(f.name)));});
     }));
     newest(results);
     const clean = dropBadScript(gateAncient(results, { log: ancientLog() }).filter(a=>!isPromoItem(a)), scriptLog()); // K3: background poll is promo-clean too; R12 script
@@ -5157,6 +5103,7 @@ export default function App() {
 
   // v46: "N new stories" — prepend staged articles for a category and jump to top.
   const applyPending = useCallback((cat)=>{
+    adoptLabels();
     setArts(a=>{
       const add=pendingNew[cat]||[];
       if(!add.length) return a;
@@ -5196,7 +5143,10 @@ export default function App() {
     setMarketLoading(false);
   },[watchlist]);
 
+  // R123: the AI editor judges new headlines in the background; what it says is used from the next refresh or opening
+  const askEditor = useCallback(() => { if (EDITOR_ON) import('./modules/editor/run.js').then(m => { const c = activeTabRef.current, all = artsRef.current; return m.judge(all, { calls: m.PER_OPEN, cats: [...new Set([c, 'general', ...Object.keys(all)])].filter(k => all[k]) }); }).catch(() => {}); }, []);
   const refreshAll = useCallback(async ()=>{
+    adoptLabels();
     setPendingNew({});
     setArts({general:[],sports:[],business:[],finance:[],bloom:[],popculture:[],comedy:[]});
     setLoading({general:false,sports:false,business:false,finance:false,bloom:false,popculture:false,comedy:false});
@@ -5209,7 +5159,8 @@ export default function App() {
       loadScores(),
       loadMarketData(),
     ]);
-  }, [loadCat, loadPod, loadScores, loadMarketData]);
+    askEditor();
+  }, [loadCat, loadPod, loadScores, loadMarketData, askEditor]);
 
   // Z4: STAGED refresh for the phone Home — re-fetch general read-only and stow only the stories we
   // are not already showing into pendingNew.general, so the view does not jump. The "N new stories"
@@ -5288,6 +5239,7 @@ export default function App() {
     configureScores(fetchAllScores); // I1: wire the store's fetcher, then load once
     loadScores();
     loadMarketData(); // preload so RightNowStrip + watchlist widgets have ticker data
+    if (EDITOR_ON) startupDone.p.then(() => setTimeout(() => ric(askEditor), 3000)); // R123: after the page has painted and every category is in
     // G4: warm the lazy chunks on idle so they open instantly after first paint (no poll).
     ric(() => prefetchLazy());
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -5690,44 +5642,8 @@ export default function App() {
   // Generic entity mini-hub — Markets/Energy/etc. topics (no dedicated page before).
   // Scoped StateOfPlay + "Trending for [entity]" + the entity's deduped feed. Text
   // header only (no logo — sports teams keep their own Tier-3 page with a logo).
-  const EntityHub = ({ cat, entity }) => {
-    const cc = CATS[cat] || CATS.general;
-    const q = entity.toLowerCase();
-    const entityItems = useMemo(
-      () => clusterStories(Object.values(arts).flat().filter(a => (a.title + ' ' + (a.desc || '')).toLowerCase().includes(q))),
-      [arts, q]
-    );
-    const followed = isTopicFollowed(entity);
-    return (
-      <div className="page">
-        <div className="entity-hub-header">
-          <div className="entity-hub-title-wrap">
-            <h1 className="entity-hub-title">{entity}</h1>
-            <div className="entity-hub-sub">{entityItems.length} {entityItems.length === 1 ? 'story' : 'stories'} · {cc.label}</div>
-          </div>
-          <div className="entity-hub-actions">
-            <button className={`entity-hub-btn ${followed ? 'on' : ''}`} onClick={() => toggleTopic(entity)}>{followed ? '★ Following' : '☆ Follow'}</button>
-            <button className="entity-hub-btn" onClick={() => navigate(cat)}>← {cc.label}</button>
-          </div>
-        </div>
-        {/* D2: wire Breaking into the entity hub SoP (this entity's category only). */}
-        <StateOfPlay items={entityItems} meta={cc} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate}
-          breakingItems={(breakingItems||[]).filter(b=>b.cat===cat).slice(0,3)}/>
-        <TrendingPills label={`Trending · ${entity}`} items={entityItems} onOpen={t => navigate(cat, 'topic', teamSlug(t))} isTopicFollowed={isTopicFollowed} toggleTopic={toggleTopic}/>
-        <SourcesDisagree topic={entity} items={entityItems}/>
-        {entityItems.length === 0
-          ? <EmptyState message={`No recent stories mentioning “${entity}”.`} actionLabel="Refresh" onAction={() => loadCat(cat)}/>
-          : <div className="snap-feed" data-no-swipe>
-              {entityItems.slice(0, 20).map((a, i) => (
-                <Fragment key={a.link || i}>
-                  <SnapshotCard a={a} meta={cc} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={i>=3}/>
-                  {i === 2 && <XPulse topic={entityItems[0].title} variant="feed"/>}
-                </Fragment>
-              ))}
-            </div>}
-      </div>
-    );
-  };
+
+  const sideCtx = () => ({ arts, isTopicFollowed, toggleTopic, navigate, onRead, setChatContext, breakingItems, loadCat, isSavedFn, onSave, setPerspArticle, CATS, StateOfPlay, fmtDate, TrendingPills, teamSlug, SourcesDisagree, EmptyState, XPulse, readingStats, saved, sorted, openCustomize, watchlist, marketData, social, feeds, voicesStripFor, kw, health, activeKw, setActiveKw, setActiveSrc, activeSrc, ld, sv, MarketsSurface, IconGear, SocialFollows, SourceFooter, Sidebar }); // R122: what the pages in modules/side-pages read
 
   // J3: FeedPage hoisted to a module-level component (see above); rendered below as
   // <FeedPage cat={tab} ctx={feedCtx}/> so App re-renders do not remount it.
@@ -5756,59 +5672,6 @@ export default function App() {
   // I2: PodcastsPage extracted to src/modules/podcasts (lazy). Rendered below via
   // <Suspense> with a pod-card skeleton fallback; every dependency is passed as a prop.
 
-  const SavedPage = () => (
-    <div className="page">
-      {/* Reading stats panel */}
-      {(readingStats.total > 0 || readingStats.topSources.length > 0) && (
-        <div className="stats-panel">
-          <div className="stats-head">Your Reading Stats</div>
-          <div className="stats-grid">
-            <div className="stat-block">
-              <div className="stat-num">{readingStats.total}</div>
-              <div className="stat-label">Articles read</div>
-            </div>
-            <div className="stat-block">
-              <div className="stat-num">{saved.length}</div>
-              <div className="stat-label">Saved</div>
-            </div>
-            {readingStats.topSources.slice(0,1).map(s => (
-              <div key={s.src} className="stat-block">
-                <div className="stat-num">{s.cnt}</div>
-                <div className="stat-label">from {s.src}</div>
-              </div>
-            ))}
-          </div>
-          {readingStats.topSources.length > 0 && (
-            <div className="stats-sources">
-              <div className="stats-sub-label">Top sources</div>
-              {readingStats.topSources.map(s => (
-                <div key={s.src} className="stats-source-row">
-                  <span className="stats-source-name">{s.src}</span>
-                  <span className="stats-source-bar" style={{width:`${Math.min(100,(s.cnt/readingStats.topSources[0].cnt)*100)}%`}}/>
-                  <span className="stats-source-cnt">{s.cnt}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          {readingStats.topCats.length > 0 && (
-            <div className="stats-cats">
-              <div className="stats-sub-label">Top categories</div>
-              <div className="stats-cat-chips">
-                {readingStats.topCats.map(([c,cnt]) => {
-                  const cc=CATS[c]||CATS.general;
-                  return <span key={c} className="stats-cat-chip">{cc.label} ({cnt})</span>;
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      {saved.length===0
-        ?<div className="empty-state" style={{paddingTop:'80px'}}><div className="empty-msg">No saved items yet<br/><span style={{fontSize:'var(--fs-label)',color:'var(--text3)'}}>Tap Save on any article or episode</span></div></div>
-        :<div className="page-grid"><div className="feed-col"><span className="page-header saved-head" style={{marginBottom:'24px',display:'flex',alignItems:'center',justifyContent:'space-between',gap:'8px'}}>Saved — {saved.length} items<ListenButton target="page:saved" label="Play saved"/></span>{saved.map((a,i)=><SnapshotCard key={a.link||i} a={a} meta={CATS[a.cat]||CATS.general} isSaved={true} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate}/>)}</div></div>
-      }
-    </div>
-  );
 
   // ─── SOURCES PAGE (v46) ─────────────────────────────────────────────────
   // Dedicated destination surfacing every feed powering the hub, grouped by
@@ -5817,190 +5680,6 @@ export default function App() {
   // <Suspense>; every dependency is passed as a prop.
 
   // ─── FINANCE PAGE ──────────────────────────────────────────────────────
-  const FinancePage = () => {
-    const items=sorted('finance');
-    const [expandedSym, setExpandedSym] = useState(null);
-    const [chartPeriod, setChartPeriod] = useState('3M');
-    const [showAllWatchlist, setShowAllWatchlist] = useState(false); // top 5 by default; toggle reveals the rest
-    // Collapsible State of Play — shared shell behavior, per-category memory ('finance').
-    const [sopCollapsed, setSopCollapsed] = useState(()=>ld('sopCollapsed_finance', false));
-    const toggleSop = () => setSopCollapsed(v => { const nx = !v; sv('sopCollapsed_finance', nx); return nx; });
-
-    const CHART_PERIODS = ['1D','5D','1M','3M','YTD','1Y'];
-    const periodToTv = {'1D':'1D','5D':'5D','1M':'1M','3M':'3M','YTD':'YTD','1Y':'12M'};
-
-    const fmtPrice=n=>n==null?'—':n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-    const fmtChg=n=>n==null?'':(n>=0?'+':'')+n.toFixed(2);
-    const fmtPct=n=>n==null?'':(n>=0?'+':'')+n.toFixed(2)+'%';
-
-    // Markets data via the extracted module hook (single request + visible-only refresh).
-    const { data: mkt, loading: mktLoading, error: mktErr, refresh: loadMarkets } = useMarkets();
-    // (c) Finance news → clusterStories dedup → SnapshotCards. FMP payload, RSS fallback.
-    const newsItems = useMemo(() => {
-      const fmpNews = (mkt?.news||[]).map(n => ({
-        title:n.title, link:n.url, desc:n.text||'', source:n.site||'Markets', pubDate:n.publishedDate, img:n.image||'',
-      })).filter(a=>a.title&&a.link);
-      return clusterStories(fmpNews.length ? fmpNews : items);
-    }, [mkt, items]);
-    return (
-      <div className="page">
-        <div className="fin-header fin-header-slim">
-          <div className="fin-header-top">
-            <div>
-              <div className="fin-header-title">Markets</div>
-              <div className="fin-header-sub">
-                <span style={{color:'var(--text3)'}}>
-                  {mktErr ? 'Live data unavailable — latest news below' : `Live via Financial Modeling Prep${mkt?.asOf?` · updated ${fmtDate(mkt.asOf)}`:''}`}
-                </span>
-              </div>
-            </div>
-            <div style={{display:'flex',alignItems:'center',gap:'12px'}}>
-              <ListenButton target="page:finance"/>
-              <button className="fin-refresh" onClick={loadMarkets} disabled={mktLoading}>
-                {mktLoading?'⟳ Loading…':'↺ Refresh'}
-              </button>
-            </div>
-          </div>
-        </div>
-        {/* Business + Markets filter pills — Markets is this page; All/Business route to the feed. */}
-        <div className="sport-tabs" data-no-swipe style={{marginBottom:'12px'}}>
-          <button className="sport-tab" onClick={()=>navigate('business')}>All</button>
-          <button className="sport-tab" onClick={()=>navigate('business','business')}>Business</button>
-          <button className="sport-tab active" onClick={()=>navigate('finance')}>Markets</button>
-        </div>
-        {/* Ticker rail + movers — extracted MarketsSurface module */}
-        <MarketsSurface mkt={mkt} loading={mktLoading} error={mktErr}/>
-
-        {/* ── STATE OF PLAY — collapsible top-stories block (shared shell) ── */}
-        {/* D2: wire Breaking into the Markets/finance SoP (finance + business relevant). */}
-        <StateOfPlay items={newsItems} meta={CATS.finance} onRead={onRead} onAsk={setChatContext} formatDate={fmtDate}
-          collapsed={sopCollapsed} onToggleCollapse={toggleSop}
-          breakingItems={(breakingItems||[]).filter(b=>b.cat==='finance'||b.cat==='business').slice(0,3)}/>
-
-        <div className="fin-grid">
-          <div className="fin-main">
-
-            <section className="fin-watchlist">
-              <div className="fin-section-head">
-                <span className="fin-section-title">My Watchlist</span>
-                <div style={{display:'flex',alignItems:'center',gap:'8px'}}>
-                  {expandedSym && (
-                    <div className="fin-period-row">
-                      {CHART_PERIODS.map(p=>(
-                        <button key={p} className={`fin-period-btn${chartPeriod===p?' active':''}`}
-                          onClick={e=>{e.stopPropagation();setChartPeriod(p);}}>
-                          {p}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <button className="page-customize-btn" onClick={()=>openCustomize('watchlist','finance')}><IconGear/> Edit</button>
-                </div>
-              </div>
-              <table className="fin-table">
-                <thead><tr>
-                  <th style={{textAlign:'left'}}>Symbol</th>
-                  <th style={{textAlign:'left',paddingLeft:0}}>Name</th>
-                  <th style={{textAlign:'right'}}>Price</th>
-                  <th style={{textAlign:'right'}}>Chg</th>
-                  <th style={{textAlign:'right'}}>%</th>
-                </tr></thead>
-                <tbody>
-                  {watchlist.length===0&&<tr><td colSpan={5} className="fin-empty">No symbols yet — add some in Customize</td></tr>}
-                  {(showAllWatchlist ? watchlist : watchlist.slice(0,5)).map(w=>{
-                    const q=marketData[w.sym];const up=q&&q.chg>=0;
-                    const isOpen = expandedSym === w.sym;
-                    return (
-                      <Fragment key={w.sym}>
-                        <tr className={`fin-wl-row${isOpen?' expanded':''}`}
-                          onClick={()=>setExpandedSym(isOpen ? null : w.sym)}>
-                          <td className="fin-sym">{w.sym}</td>
-                          <td className="fin-name">{w.name}</td>
-                          <td className="fin-px">{q?fmtPrice(q.price):<em style={{color:'var(--text3)'}}>—</em>}</td>
-                          <td className={`fin-px ${up?'fin-up':q?'fin-down':''}`}>{q?fmtChg(q.chg):''}</td>
-                          <td className={`fin-px ${up?'fin-up':q?'fin-down':''}`}>
-                            {q&&<span className="fin-pct-pill">{up?'▲':'▼'} {fmtPct(q.pct).replace('+','').replace('-','')}</span>}
-                          </td>
-                        </tr>
-                        {isOpen && (
-                          <tr className="fin-chart-row">
-                            <td colSpan={5} className="fin-chart-cell">
-                              <div className="fin-chart-wrap">
-                                <div className="fin-period-pills">
-                                  {CHART_PERIODS.map(p=>(
-                                    <button key={p} className={`fin-period-pill${chartPeriod===p?' active':''}`}
-                                      onClick={e=>{e.stopPropagation();setChartPeriod(p);}}>
-                                      {p}
-                                    </button>
-                                  ))}
-                                  <a className="fin-chart-ext" href={`https://finance.yahoo.com/chart/${w.sym}`}
-                                    target="_blank" rel="noreferrer" onClick={e=>e.stopPropagation()}>
-                                    Yahoo <ExternalLink size={11} aria-hidden="true" className="ic-nudge"/>
-                                  </a>
-                                </div>
-                                <div className="fin-chart-links">
-                                  <a className="fin-chart-link-btn primary" href={`https://finance.yahoo.com/chart/${w.sym}`} target="_blank" rel="noreferrer" onClick={e=>e.stopPropagation()}>
-                                    Full Chart on Yahoo Finance
-                                  </a>
-                                  <a className="fin-chart-link-btn" href={`https://www.tradingview.com/chart/?symbol=${w.sym}`} target="_blank" rel="noreferrer" onClick={e=>e.stopPropagation()}>
-                                    TradingView <ExternalLink size={11} aria-hidden="true" className="ic-nudge"/>
-                                  </a>
-                                  <a className="fin-chart-link-btn" href={`https://www.google.com/finance/quote/${w.sym}`} target="_blank" rel="noreferrer" onClick={e=>e.stopPropagation()}>
-                                    Google Finance <ExternalLink size={11} aria-hidden="true" className="ic-nudge"/>
-                                  </a>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    );
-                  })}
-                  {watchlist.length>5 && (
-                    <tr className="fin-showmore-row">
-                      <td colSpan={5} style={{textAlign:'center',padding:'2px 0'}}>
-                        <button className="src-show-more" onClick={()=>setShowAllWatchlist(s=>{
-                          const nx=!s;
-                          if(!nx && expandedSym && !watchlist.slice(0,5).some(w=>w.sym===expandedSym)) setExpandedSym(null);
-                          return nx;
-                        })}>
-                          {showAllWatchlist ? 'Show less ▴' : `+${watchlist.length-5} more ▾`}
-                        </button>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </section>
-            <section className="fin-news">
-              <div className="fin-section-head">
-                <span className="fin-section-title">Markets News</span>
-                <button className="page-customize-btn" onClick={()=>openCustomize('sources','finance')}><IconGear/> Sources</button>
-              </div>
-              {newsItems.length===0
-                ?<div className="empty-state"><div className="empty-icon"></div><div className="empty-msg">Loading Markets news…</div></div>
-                :<div className="snap-feed" data-no-swipe style={{padding:'12px 0 0'}}>
-                    {newsItems.slice(0, 15).map((a, i) => (
-                      <Fragment key={a.link||i}>
-                        <SnapshotCard a={a} meta={CATS.finance} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={i>=3}/>
-                        {i===2 && <XPulse topic={newsItems[0].title} variant="feed"/>}
-                      </Fragment>
-                    ))}
-                  </div>
-              }
-              <SocialFollows cat="finance" social={social}/>
-              <SourceFooter cat="finance" feeds={feeds} arts={arts}/>
-            </section>
-          </div>
-          <Sidebar cat="finance" voicesNode={voicesStripFor('finance')} arts={arts} kw={kw} health={health} onAsk={setChatContext}
-            activeKw={activeKw} setActiveKw={k=>{setActiveKw(k);setActiveSrc(null);}}
-            activeSource={activeSrc} setActiveSource={s=>{setActiveSrc(s);setActiveKw(null);}}
-            onTopicOpen={label => navigate('finance', 'topic', teamSlug(label))}
-            onRead={onRead}/>
-        </div>
-      </div>
-    );
-  };
 
 
   // ─── RENDER ────────────────────────────────────────────────────────────
@@ -6047,7 +5726,7 @@ export default function App() {
           // Entity mini-hub route: /:cat/topic/:slug for any non-sports category.
           // (Sports keeps its own Tier-3 team page, which handles tertiary itself.)
           const isEntityRoute = subcat === 'topic' && tertiary && tab !== 'sports';
-          if (isEntityRoute) return <EntityHub cat={tab} entity={tertiary.replace(/-/g, ' ')}/>;
+          if (isEntityRoute) return <Suspense fallback={SIDE_WAIT}><EntityHub cat={tab} entity={tertiary.replace(/-/g, ' ')} ctx={sideCtx()}/></Suspense>;
           return (
             <>
               {tab==='briefing'&&(
@@ -6106,7 +5785,7 @@ export default function App() {
                 signedIn: !!userId, // AO5: owner flag for the SmartBrief empty state
                 hubCtx,
               }}/></Suspense>}
-              {tab==='finance'&&<FinancePage/>}
+              {tab==='finance'&&<Suspense fallback={SIDE_WAIT}><FinancePage ctx={sideCtx()}/></Suspense>}
               {tab==='trending'&&(
                 <div className="page trending-page">{/* R10: same page padding + max-width as every other page */}
                 <Suspense fallback={<TrendRadarSkeleton/>}>
@@ -6145,7 +5824,7 @@ export default function App() {
                     handleTabChange={handleTabChange} CATS={CATS} IconGear={IconGear} feedHealth={feedHealth} voices={voices} onDropYouTube={dropYouTube}/>
                 </Suspense>
               )}
-              {tab==='saved'&&<SavedPage/>}
+              {tab==='saved'&&<Suspense fallback={SIDE_WAIT}><SavedPage ctx={sideCtx()}/></Suspense>}
               {tab==='stateofplay'&&(
                 <Suspense fallback={<SourcesSkeleton/>}>
                   <StateOfPlayPage ctx={{
