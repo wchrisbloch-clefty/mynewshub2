@@ -87,7 +87,21 @@ A suggested topic must be a name, a place or one of the app's own topics, judged
 "Crowd crush kills 19 in Nigeria …" was searched on X as "Crowd handout food". It is now "Nigeria stampede".
 
 ## R131
-Run in a real browser on the live site after the deploy. The table is in the pull request and in the next report.
+Real browser on the live site after merge B, 393 px, real taps, no sign-in: **12 of 12 hold.**
+
+| done | there after |
+|---|---|
+| Search swapped for Trending in the bottom bar | yes |
+| Reload | yes |
+| Close the browser, open it again | yes |
+| Tap Trending in the bar | opens Trending |
+| Add the topic "Natural gas", reload | yes |
+| Remove it, Undo, reload | gone, back, still there |
+| Remove it for good, reload | stays gone |
+| Hide Golf, reload | stays hidden |
+| Add Golf back, reload | yes |
+| Remove Golf, Undo, reload | still there |
+| Close and open once more | yes |
 
 ## Gates
 | gate | result |
@@ -112,3 +126,23 @@ Run in a real browser on the live site after the deploy. The table is in the pul
 - **Search chips keep phrases that are not names.** You search for "transfer portal"; you do not follow it.
 - **The old connections of one test recording were re-recorded**: all four joined copies of one story, or shared only a trade word.
 - **ESPN's empty feed was not on the list.** Found while checking the others, and switched.
+
+## The follow-up merge (rule 9)
+The live check of merge B (`0e9f01a`) found four faults in this round's own units.
+
+1. **Home still jumped on the live site.** My made-up headlines had hidden it. The line under the lead ("NEWS · BBC · 19m ago · 5 outlets · Confirmed · DEVELOPING FAST") goes from one line to two when more outlets arrive, and everything below drops 18 px (0.0069 to 0.0072). This is the jump CB reported. The lead now has room for two lines from the start. On the day's 1,743 recorded live stories, 20 loads each:
+
+| | loads with the jump, before | after |
+|---|---|---|
+| first visit | 9 of 20 | 0 |
+| coming back | 18 of 20 | 0 |
+
+2. **A connection on "ni, socal".** "El Niño" was cut at the ñ. Accented letters are letters now.
+3. **A connection headed by a film list.** Its summary said "pre-Anthropic". Only stories with the name in their own headline join now. One story filed in two sections is no connection, and a game report in the News feed counts as Sports.
+4. **For Me showed a baseball feud for "AI".** Its summary mentioned an AI bot. A headline about the topic now comes first; a summary is used only when headlines run out.
+
+Connections on the three recorded days, after: Nvidia, AI + South Korea, Anthropic + OpenAI, Iran + Trump, Harry Potter, Knicks + Spurs, Iran + oil, and the like. All real names, in the headlines on both pages.
+
+**Gates for the follow-up:** 196 of 196 non-browser; 98 of 102 browser, only the four allowed failures; both jump tests 10 of 10 inside the full run; 410 of 410 cells; race passes (phone slow taps 74 → 78 ms, iPad 88 → 83 ms); first paint -4 and +6 ms; 12 functions; first load 177,881 B.
+
+**Left for next round:** on a first visit with nothing saved, Home can draw "Top now" first and then put Houston and Top Stories above it (seen once in 6 live loads, 0.63). Coming back is not affected. Fixing it means either holding stories back or changing the order they arrive in, and that is a choice for CB.

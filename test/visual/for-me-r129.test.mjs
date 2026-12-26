@@ -14,6 +14,8 @@ ok(!matcher('AI')('They said the main chair waited in the rain') && !matcher('AI
 ok(matcher('Pipelines')('A pipeline leaks') && matcher('Oil prices')('Oil price slips') && matcher('Elections')('The election is over'), 'word forms');
 const six = selectForMe([...Array.from({ length: 8 }, (_, i) => ({ title: `AI story number ${i}`, pubDate: at(i) })), hit[2]], { interests: I(['AI', 'Nuclear']), storyKey: key, now });
 ok(six.length === 5 && six.some(r => r.because === 'Nuclear'), 'one busy topic does not push the others out');
+const sm = selectForMe([{ title: 'Two old rivals trade barbs online', desc: 'Even the AI bot picked a side.', pubDate: at(0) }, ...Array.from({ length: 2 }, (_, i) => ({ title: `AI story number ${i}`, pubDate: at(i + 1) })), ...hit], { interests: I(['AI', 'Nuclear']), storyKey: key, now });
+ok(!sm.some(r => /rivals/.test(r.item.title)) && sm.filter(r => r.because === 'AI').length === 2, 'a headline about the topic comes before a story that names it only in its summary');
 const rep = topicReport([...T, 'Falconry'], all); ok(rep.every(r => r.words.length && (r.found || r.nearestMiss || r.topic === 'Falconry')) && rep[0].words.includes('liquefied natural gas'), 'the report lists each topic, its words and what it found');
 ok(topicReport(['Mill repairs'], filler)[0].nearestMiss, 'a topic with no story shows its nearest miss');
 noteHits(['LNG', 'Falconry'], all, now - 15 * 864e5); noteHits(['LNG', 'Falconry'], all, now - 864e5);
