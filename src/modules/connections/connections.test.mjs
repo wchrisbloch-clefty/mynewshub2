@@ -61,8 +61,9 @@ const got = findConnections(F, { kw: KW, max: 20, catLabel: c => CATL[c] || c })
 const has = (links, a, b) => links.includes('https://ex.com/' + a) && links.includes('https://ex.com/' + b);
 const foundLinks = got.map(c => c.members.map(m => m.link));
 // AV.2 B5: B3 (Finance ↔ Business) is the SAME nav tab ("Business & Markets") — it is now a TRAP, never a bridge.
-const bridges = [['B1a', 'B1b'], ['B2a', 'B2b'], ['B4a', 'B4b']];
-const trapIds = ['B3a', 'B3b', 'T1a', 'T1b', 'T2', 'T3a', 'T3b', 'T4a', 'T4b', 'T5a', 'T5b', 'T6a', 'T6b', 'T7a', 'T7b'];
+// R128: B1 shares only "data center" and "power grid": industry words, now a trap too.
+const bridges = [['B2a', 'B2b'], ['B4a', 'B4b']];
+const trapIds = ['B1a', 'B1b', 'B3a', 'B3b', 'T1a', 'T1b', 'T2', 'T3a', 'T3b', 'T4a', 'T4b', 'T5a', 'T5b', 'T6a', 'T6b', 'T7a', 'T7b'];
 
 let foundBridges = 0;
 for (const [a, b] of bridges) { if (foundLinks.some(ls => has(ls, a, b))) foundBridges++; }

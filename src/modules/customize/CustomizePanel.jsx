@@ -13,6 +13,7 @@ import { HubEditor } from '../hub/HubEditor.jsx';
 import { R102_EDITOR } from '../hub/flags.js';
 import './CustomizePanel.css'; // DIET: the .cp-/.cz- rules moved out of App.jsx GLOBAL_CSS load here (lazy chunk)
 import { SOCIAL_META } from '../page-footer/index.jsx'; // R83
+import { blockedReason, blockedFallbackUrl, gnewsFallback } from '../feed-fetch/index.js'; // R127
 import { rankOf } from '../ranking'; // AG1.3: source rank for the Test-all report
 import { ALL_AREAS, NEIGHBOURHOODS } from '../houston'; // ADD-8 (4b): Local "Your areas" setting
 import { interestId } from '../interests/model'; // AJ3: Interests tab
@@ -302,17 +303,17 @@ function Panel({hubCtx, feeds, kw, alerts, urgent, social, watchlist, teams, hea
               </div>
               {(lf[srcTab]||[]).map((f,i)=>{
                 const h=health[f.name];
-                const hcls=h==='green'?'cp-h-green':h==='yellow'?'cp-h-yellow':h==='red'?'cp-h-red':'cp-h-gray';
+                const hcls=h==='green'?'cp-h-green':h==='yellow'?'cp-h-yellow':h==='red'&&!blockedReason(f)?'cp-h-red':'cp-h-gray';
                 const cnt=countBySource(srcTab,f.name); const tk=`${srcTab}_${i}`;
                 return (
                   <div key={i}>
                     <div className="cp-src-row">
                       <span className={`cp-health ${hcls}`} title={h||'Pending'}/>
-                      <span className="cp-src-name">{f.name}</span>
+                      <span className="cp-src-name">{f.name}{blockedReason(f) ? <small className="cp-src-why">{blockedFallbackUrl(f, gnewsFallback) ? 'This site blocks us. Read through Google News' : 'This site blocks us'}</small> : f.replaces && <small className="cp-src-why">Also stands in for {f.replaces}, whose own address is gone</small>}</span>
                       {cnt>0&&<span className="cp-src-count">{cnt}</span>}
-                      <button className="cp-test-btn" onClick={()=>testFeed(f.url,tk)}>Test</button>
+                      {!blockedReason(f) && <button className="cp-test-btn" onClick={()=>testFeed(f.url,tk)}>Test</button>}
                       <button className={`cp-tog ${f.on?'on':'off'}`} onClick={()=>setLf(prev=>{const n=JSON.parse(JSON.stringify(prev));n[srcTab][i].on=!n[srcTab][i].on;return n;})}/>
-                      <button className="cp-del" onClick={()=>setLf(prev=>{const n=JSON.parse(JSON.stringify(prev));n[srcTab].splice(i,1);return n;})}><XIcon size={13} aria-hidden="true"/></button>
+                      <button className={blockedReason(f)?'cp-test-btn':'cp-del'} aria-label={`Remove ${f.name}`} onClick={()=>setLf(prev=>{const n=JSON.parse(JSON.stringify(prev));n[srcTab].splice(i,1);return n;})}>{blockedReason(f)?'Remove':<XIcon size={13} aria-hidden="true"/>}</button>
                     </div>
                     <TestResult tkey={tk}/>
                   </div>

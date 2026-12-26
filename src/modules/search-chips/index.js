@@ -1,6 +1,7 @@
 // R88: the suggestion chips under Search. They come from Trending's rows (one per event) and then from the names most
 // outlets print, never from raw word pairs. Search is a plain "contains" match, so a chip is always a phrase that
 // stands in the headlines: the part of the row's label (or its lead) that most of its stories print.
+import { oneWordOk } from '../names/index.js'; // R130
 import { isGenericTerm } from '../threads/topics.js';
 import { outletFamily } from '../ranking/family.js';
 import { runSliced, phase } from '../perf/sliced.js';
@@ -42,13 +43,13 @@ export function* namesGen(arts) {
     const t = String((a && a.title) || '').replace(/[’]/g, "'"), ws = t.split(/\s+/); if (ws.length < 4) continue;
     if (ws.filter(w => /^[A-Z]/.test(w)).length > ws.length * 0.7) continue; // Title Case says nothing about names
     const fam = outletFamily(a.source, t); if (!fam) continue;
-    for (const m of t.matchAll(/(?:^|\s)((?:[A-Z][\w.&'-]*)(?:\s[A-Z][\w.&'-]*){0,2})/g)) { const p = plain(m[1]).trim(); if (m.index === 0 && !p.includes(' ')) continue; if (p.length < 3 || !p.split(' ').every(word)) continue; let s = by.get(p); if (!s) by.set(p, s = new Set()); s.add(fam); if (!shown.has(p)) shown.set(p, m[1].replace(/'s$|[.,:;]+$/g, '')); }
+    for (const m of t.matchAll(/(?:^|\s)((?:[A-Z][\w.&'-]*)(?:\s[A-Z][\w.&'-]*){0,2})/g)) { const p = plain(m[1]).trim(); if (m.index === 0 && !p.includes(' ')) continue; if (p.length < 3 || !p.split(' ').every(word)) continue; let s = by.get(p); if (!s) by.set(p, s = new Set()); s.add(fam); if (!shown.has(p)) shown.set(p, m[1].replace(/'s$|[.,:;'"]+$/g, '')); }
   }
   yield; return [...by].filter(([p, s]) => s.size >= 3 && usable(p)).sort((x, y) => y[1].size - x[1].size).slice(0, 30).map(([p]) => shown.get(p));
 }
 const inside = (a, b) => b.toLowerCase().includes(a.toLowerCase());
 export function* searchChipsGen(rows, arts) {
-  phase('search-chips'); const out = []; const add = (text, from) => { if (!text || out.length >= CHIPS_MAX || out.some(c => inside(text, c.text) || inside(c.text, text))) return; out.push({ text, from }); };
+  phase('search-chips'); const out = [], all = Object.values(arts || {}).flat(); const add = (raw, from) => { const text = raw && raw.replace(/^['’‘"“”]+|['’‘"“”.,:;]+$/g, ''); if (!text || out.length >= CHIPS_MAX || !oneWordOk(text, all) || out.some(c => inside(text, c.text) || inside(c.text, text))) return; out.push({ text, from }); };
   for (const r of rows || []) { add(asPrinted(chipOf(r), r.printed || [r.lead, r.term]), `thread:${r.threadId}`); yield; }
   if (out.length < CHIPS_MAX) for (const p of yield* namesGen(arts)) add(p, 'entity');
   return out;

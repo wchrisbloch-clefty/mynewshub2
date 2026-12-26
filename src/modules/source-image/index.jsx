@@ -34,10 +34,16 @@ export function logImageReject(src, reason, w, h) {
 }
 
 const isPhone = () => innerWidth < 768; // App's phone width
+// R126: a photo that loaded and was unfit is remembered, so the next opening starts without it. In THIS opening, a photo that
+// fails after it had its place on screen keeps that place (a quiet field): taking it away moved the row's text sideways.
+const BAD = 'v26_badpics'; let bad = null;
+const isBad = src => { if (!bad) { try { bad = new Set(JSON.parse(localStorage.getItem(BAD)) || []); } catch { bad = new Set(); } } return bad.has(src); };
+const markBad = src => { isBad(src); bad.add(src); try { localStorage.setItem(BAD, JSON.stringify([...bad].slice(-80))); } catch { /* */ } };
+/* R126: phones only; a wide page has room and keeps today's behaviour */ const onScreen = im => { const r = im.getBoundingClientRect(); return innerWidth < 768 && r.width > 0 && r.bottom > 0 && r.top < innerHeight; };
 
 export function SourceImage({ src, alt = '', variant = 'row', className = '', source = '', cat = '', onFail = null }) {
-  const usable = hasUsableImage(src);
-  useEffect(() => { if (src && !usable) logImageReject(src, rejectReasonOf(src)); }, [src, usable]);
+  const usable = hasUsableImage(src) && !isBad(src);
+  useEffect(() => { if (src && !hasUsableImage(src)) logImageReject(src, rejectReasonOf(src)); }, [src, usable]);
   const [failed, setFailed] = useState(!usable);
   // AV.2 A6 (D9-1): tell the caller the image failed, so a hero can switch to its WHITE text layout
   // instead of keeping a 360px dark placeholder field.
@@ -55,10 +61,10 @@ export function SourceImage({ src, alt = '', variant = 'row', className = '', so
     else if (w / h >= 0.9 && w / h < 1.2 && w >= 800 && !isPhone()) im.style.objectPosition = '50% 30%';
     else if (variant === 'lead' && w / h >= 0.9 && w / h <= 1.1 && w < 800) reason = 'square-small'; // R18 (c): headshot-shaped
     else if (w / h < 1.2 || w / h > 2.4) reason = 'bad-aspect';
-    if (reason) { setFailed(true); logImageReject(src, reason, w, h); }
+    if (reason) { setFailed(onScreen(im) ? 'seen' : true); markBad(src); logImageReject(src, reason, w, h); }
   };
   if (failed) {
-    if (variant === 'row') return null; // text-only row — caller omits the column, no blank indent
+    if (variant === 'row') return failed === 'seen' ? <span className={className} data-late="1" aria-hidden="true" style={{ display: 'block' }}/> : null; // text-only row — caller omits the column, no blank indent
     // U2: a no-image lead/thumb is a plain token field — the `:empty` rule in global.css drops the
     // border and leaves a quiet --surface2 block. NO initials mark (the old "CI" letter tiles looked
     // like broken publisher logos). The lead/hero slot keeps its DARK field for white-headline O7
@@ -69,5 +75,5 @@ export function SourceImage({ src, alt = '', variant = 'row', className = '', so
     );
   }
   return <img className={`src-img ${className}`} src={src} alt={alt} loading="lazy" decoding="async"
-    referrerPolicy={imgReferrerPolicy(src)} onError={() => setFailed(true)} onLoad={onLoad}/>;
+    referrerPolicy={imgReferrerPolicy(src)} onError={e => setFailed(onScreen(e.currentTarget) ? 'seen' : true)} onLoad={onLoad}/>;
 }

@@ -92,3 +92,18 @@ One row of the R120 table changed: "Norvania missile cruise" is now "Norvania mi
 ## Not proven here
 - The editor with the chain's first model on unseen headlines.
 - Live results are added below after the merge, or in the pull request if a push would cost a deploy.
+
+## Live results after the merge (production `9546941`, 26 December 2026)
+Seven pages opened, no errors.
+
+| page | top three |
+|---|---|
+| Home | China warns of "chaos" if Trump signs chip exports bill; King Charles's Christmas message; Storms continue to disrupt travel |
+| AI & Tech | 2026 was the year AI pace-quitting became a thing; New US chip export controls could delay Xi Jinping's strategy; Anthropic employee confirms Opus 5.6's paranoia about rules |
+| Business | Rate Approval Could Be A Big Deal For Duke Energy Stock (DUK); AI is accelerating cyberattacks; South Korea battles oil spill |
+
+**Home's box and the Briefing agree:** the same five in the same order. Morning's five: the chip bill, King Charles, Bears fans upset with Zaire Franklin, the storms, Finland's airspace.
+
+**X Pulse:** "winter storm travel" 4 posts (0 the day before); "Finland Russian missile" 4 found, none good enough to show; "Crowd handout food" for the Nigeria crowd crush: 0. That last one is a fault in R125; merge B makes it "Nigeria stampede".
+
+**Still wrong:** Business leads with a stock-tip piece one outlet carries, AI & Tech with an essay. No word rule knows them. This is what the editor is for.

@@ -2628,7 +2628,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
   cursor:pointer;font-family:var(--font-sans);transition:color var(--dur-fast),background var(--dur-fast);
 }
 @media(hover:hover){ .mobile-icon-btn:hover{color:var(--text);background:var(--surface2);} }
-.mobile-actions{display:flex;gap:6px;}
+.mobile-actions{display:flex;gap:6px;flex:1;justify-content:flex-end;} /* R126: always the full width, so the weather button arriving moves nothing */
 
 /* BOTTOM TABS — editorial section icons */
 /* Visibility is controlled by the base rule (display:none) + the ≤640 media query
