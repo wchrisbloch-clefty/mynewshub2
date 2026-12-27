@@ -83,7 +83,18 @@ New test: `home-once-r132`, 11 failures on `ed457f8`.
 New test: `google-news-r135`, the real server code against a pretend Google. Refusing every call an hour later: 10 of 10 sources keep their stories, and 4 of the 10 addresses are asked.
 
 ## Gates
-@@GATES@@
+| gate | result |
+|---|---|
+| Non-browser suites | 199 of 199 |
+| Full browser suite, final build | 98 of 103, with the sweep and the race. `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1`: allowed. `lead-picture-r101`: see below |
+| 410-cell sweep | 410 of 410 |
+| Startup race, 14 loads each | pass. Phone: slow taps 85 → 86 ms. iPad: 101 → 99 ms, longest gap 167 → 175 ms |
+| First paint | +4 to +36 ms at normal speed (limit 50); +68 on a return visit at 3x slowdown, see R132 |
+| Serverless functions | 12 |
+| First load | 178,123 B by my script, which reads about 42 B high (limit 178,300) |
+
+- **`lead-picture-r101` (rule 2).** Failed once in the full run (movement 0.0139 at 1366 px, limit 0.005), passed in the full run before it and alone after it. Same page, my own count: normal speed, before 2 of 10 loads over the limit (0.097), now 0 of 58; 3x slowdown, 0 of 12 on both. I could not make the new build repeat it. The likeliest source is the right-hand column, which moves on desktop on both builds.
+- **Desktop still moves a little.** At 1366 px on the recorded stories: up to 0.31 before, up to 0.09 now. What moves is the right-hand column (Trending, connections) and the buttons above the feed, not the stories. The phone widths read 0.
 
 ## Decisions I made
 - **Techmeme rows open the outlet's own article,** not Techmeme's page.
