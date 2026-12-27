@@ -11,7 +11,7 @@
 // but come from the runtime, not our code.
 process.noDeprecation = true;
 
-import { stripPublisherSuffix, realDesc } from '../lib/titles.js'; // ADD-7.8: strip " - <Publisher>" from GNews titles
+import { stripPublisherSuffix, realDesc, viaTechmeme, bracketOutlet, noBracket } from '../lib/titles.js'; // ADD-7.8: strip " - <Publisher>" from GNews titles
 import { isSafeHttpUrl } from '../lib/url-guard.js'; // AN6: SSRF-guard every batched URL
 import { fetchTextGuarded } from '../lib/guarded-fetch.js'; // AO1: manual-redirect SSRF guard + 2MB body cap
 import { makeThrottle, clientIp } from '../lib/search-guard.js'; // AN6: per-IP batch throttle (as discover)
@@ -129,6 +129,13 @@ function parseJsonFeed(body) {
   return out;
 }
 export const parseFeed = (body, maxItems = 20) => dated(readFeed(body, maxItems)); // R118: no date in the feed → the one in the address
+// R133: a Techmeme entry names the article it is about: its address, its outlet, and the article's own first sentence.
+function techmeme(b, title) {
+  const d = decodeEntities((b.match(/<description[^>]*>([\s\S]*?)<\/description>/i) || [])[1] || '');
+  const at = d.match(/<A HREF="[^"]*">([^<]{2,60})<\/A>:\s*<BR>/i), art = d.match(/<B>\s*<A HREF="(https?:\/\/[^"]+)"/i); if (!at || !art) return null;
+  const outlet = at[1].trim(), end = bracketOutlet(title), say = (d.split(/<\/SPAN>/i)[1] || '').replace(/<[^>]*>/g, '').replace(/^[\s\u00a0\u2014-]+/, '').replace(/\s+/g, ' ').trim();
+  return { title: end && outlet.toLowerCase().startsWith(end.toLowerCase()) ? noBracket(title) : title, link: art[1], desc: realDesc(say.slice(0, 300)), pubDate: tag(b, 'pubDate'), img: extractImg(b), duration: '', author: '', outlet };
+}
 function readFeed(body, maxItems) {
   const s = (body || '').replace(/^﻿/, '').trimStart();
   if (s[0] === '{' || s[0] === '[') return parseJsonFeed(s);        // JSON feed
@@ -142,6 +149,7 @@ function readFeed(body, maxItems) {
     const title = stripPublisherSuffix(tag(b, 'title'));
     if (!title) continue;                                            // title is the only hard requirement
     const link = pickLink(b);
+    const tm = viaTechmeme(link) && techmeme(b, title); if (tm) { items.push(tm); continue; } // R133
     const desc = realDesc((tag(b, 'description') || tag(b, 'summary') || tag(b, 'content')).slice(0, 300));
     const pubDate = tag(b, 'pubDate') || tag(b, 'published') || tag(b, 'updated');
     items.push({ title, link, desc, pubDate, img: extractImg(b), duration: tag(b, 'itunes:duration'), author: extractAuthor(b), ...(/^https?:\/\/news\.google\.com\//i.test(link) && tag(b, 'source') ? { outlet: tag(b, 'source').slice(0, 60) } : null) }); // R124: Google News says which outlet it is

@@ -41,7 +41,6 @@ import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
 import { onePerCluster, onePerClusterGen, mayBeSame, clusterStories, clusterStoriesGen, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinion';
-import { ogBudgetTake, ogBudgetState, ogNoteCached, OG_BUDGET_MAX as OG_BUDGET_MAX_ } from './modules/og-budget';
 import { sourceStatus, unavailableCount, noteSourceLoad } from './modules/source-health/status';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 // AV.2 B6: CoveragePips retired (plain "N sources" text — ≤2 chip styles)
@@ -57,7 +56,6 @@ const ShareControl = lazy(() => import('./modules/share').then(m => ({ default: 
 import { gateAncient, isAncient, newest, whenMs } from './modules/freshness-gate.js'; // R71
 import { useSliced, useSlicedMemo } from './modules/perf/useSliced.js'; // R68
 import { useKept, markBackground, once } from './modules/perf/useKept.js';
-import { publishImages } from './modules/perf/imageBatch.js';
 import { commitGate, busy, noteSlice, sampleFrameGaps, phase, drain, yieldToBrowser, afterTap, runSliced } from './modules/perf/sliced.js';
 import { qualifyBreakingGen, isPromoItem, isJunkTitle, hasStrongTerm, isHardNewsTitle } from './modules/breaking';
 import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
@@ -104,13 +102,14 @@ function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props}
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { freshTopStories } from './modules/top-stories/select';
 import { rankHomeGen, leadVerdictFor, storyKey } from './modules/top-stories/home.js'; // R116
-import { softOf } from './modules/top-stories/entries.js';
+import { softOf, named } from './modules/top-stories/entries.js';
 import { EDITOR_ON, adopt as adoptLabels } from './modules/editor/labels.js'; // R123
 import { feedsIn } from './modules/feed-fetch/feeds-in.js'; // R115
 import { dropBadScript } from './modules/title-script/index.js'; // R12
 const turn = f => yieldToBrowser(f).then(afterTap); // R76: feed loading lets a tap be answered first
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { collapseRendered } from './modules/top-stories/event.js';
+import { foldTechmeme } from './modules/top-stories/oneArticle.js'; // R133
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { buildThreadsGen } from './modules/threads/index.js'; // R57
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
@@ -118,7 +117,7 @@ import { registerSpeakable, listen as listenCmd } from './modules/listen/registr
 import { setSessionLastVisit, pillLabel, pillShort, sinceText, isNewSince, getSessionLastVisit, useSeenAfterView, appliedLinks, scrollToFirstNew, splitSeen, sinceLabel } from './modules/since/index.js'; // C3
 import { NewStoriesPill, CaughtUp } from './modules/since/NewPill.jsx'; // R49/R63
 import { hook } from './modules/today/hook.js';
-import { importanceScore, whyItMatters as impWhyRaw, pickHeroGen, leadFirst, newsFirst, expandMembers, storyBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
+import { importanceScore, whyItMatters as impWhyRaw, pickHeroGen, leadFirst, newsFirst, wideFirst, expandMembers, storyBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, merged: a._merged, outlets: countOutlets(a) } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
@@ -148,7 +147,7 @@ function MarketsSurface(props) { return <Suspense fallback={null}><MarketsSurfac
 import { parseRoute, buildPath } from './modules/routing';
 import { FEEDS_MIG_V } from './modules/feeds-migrate/version.js';
 import { PROMPT_VERSION } from '../lib/ai-models.js';
-import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes, outletOf, realDesc } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
+import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes, outletOf, realDesc, viaTechmeme, noBracket } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
 import { createLastGood } from './modules/source-health/lastGood.js'; // R8
 import { isRetiredFeed, hostBackoffMs } from '../lib/feed-hosts.js'; // AR3: retired-feed hiding + 429 backoff
 import { selectTopHeadlinesGen, laneForPage, headlineQuality } from './modules/top-headlines/select.js'; // AV.2 A2
@@ -1429,60 +1428,12 @@ async function fetchNewsletters() {
     return Array.isArray(d.newsletters) ? d.newsletters : [];
   } catch { return []; }
 }
-// AQ4: og:image enrichment — ask the server (extract ?og=1) for a page's og:image / twitter:image.
-// Google-News redirect links and non-https are skipped client-side; results cached in sessionStorage
-// (per URL) so a story is never re-fetched. Returns '' on any miss. The server never proxies bytes.
-// S2: og:image enrichment. Returns { img, reason } (reason feeds the ?debug reasonHistogram).
-// Guards against wasted calls: a session negative cache (_ogFail) + a localStorage cache with a 24h
-// TTL (try/catch, per-viewer) so a URL that already failed or already resolved is never re-fetched;
-// aggregator/bot-wall hosts (no og to fetch) are skipped outright.
-const _ogFail = new Set(); // links whose enrich failed THIS session — never retried
-const OG_BAD_HOST = /(^|\.)(news\.google\.com|twitter\.com|x\.com|t\.co|facebook\.com|reddit\.com|youtube\.com|youtu\.be)$/i;
-const _ogHost = l => { try { return new URL(l).host.replace(/^www\./, ''); } catch { return ''; } };
-export function ogKnownBad(link) { return !link || !/^https:\/\//i.test(link) || OG_BAD_HOST.test(_ogHost(link)) || _ogFail.has(link); }
-// T5 + V3.3: og-enrichment budget lives in a pure, unit-tested module (≤24 /api/extract per page load
-// globally AND ≤8 per category). OG_BUDGET_MAX is re-exported here only for the imagesInFeed _total label.
-const OG_BUDGET_MAX = OG_BUDGET_MAX_;
-// W7: is this link's og:image already in the fresh (<24h) cache? Cache hits make no /api/extract call,
-// so they are enriched for free and don't count against the enrichment budget.
-function ogCached(link) {
-  if (!link) return false;
-  try { const raw = localStorage.getItem(SK + 'og_' + link); if (!raw) return false; const c = JSON.parse(raw); return !!(c && Date.now() - c.at < 24 * 3600e3); } catch { return false; }
-}
-// X6: a 24h NEGATIVE cache of og-barren HOSTS. A host that returns no og:image repeatedly (≥3 links)
-// is skipped for 24h, so Pop-Culture-style feeds whose pages never carry og don't burn the budget on
-// every load. Persisted (localStorage) so it survives reloads; counted as cachedFree, not an attempt.
-const OG_HOSTNEG_KEY = SK + 'og_hostneg';
-function _ogHostNeg() { try { return JSON.parse(localStorage.getItem(OG_HOSTNEG_KEY) || '{}') || {}; } catch { return {}; } }
-function ogHostNegBad(host) { if (!host) return false; const m = _ogHostNeg()[host]; return !!(m && m.n >= 3 && Date.now() - m.at < 24 * 3600e3); }
-function ogHostNegMark(host) { if (!host) return; try { const m = _ogHostNeg(); const cur = m[host] && Date.now() - m[host].at < 24 * 3600e3 ? m[host] : { n: 0 }; m[host] = { n: cur.n + 1, at: Date.now() }; localStorage.setItem(OG_HOSTNEG_KEY, JSON.stringify(m)); } catch {} }
 // R39: the first More tap on Home competed with the og-enrichment pool (fetch + JSON + setArts re-render
 // of the whole feed). While the menu is opening, the pool YIELDS (workers wait between links) and its
 // result commit is a non-urgent transition, so the menu's own update paints first. No new dependency.
 const MENU_YIELD_MS = 1200;
 function pauseEnrichForMenu() { try { window.__menuYieldUntil = Date.now() + MENU_YIELD_MS; // separate from S3.3's skip flag: a menu tap DEFERS enrichment, never cancels it
    window.__dbg && ((window.__dbg.menuYield = window.__dbg.menuYield || { count: 0 }).count++); } catch {} }
-async function waitEnrichUnpaused() { try { while (typeof window !== 'undefined' && (window.__menuYieldUntil > Date.now() || window.__pauseEnrich > Date.now() || busy())) await new Promise(r => setTimeout(r, 100)); } catch {} }
-async function enrichImage(link) {
-  if (!link || !/^https:\/\//i.test(link)) return { img: '', reason: 'insecure' };
-  if (OG_BAD_HOST.test(_ogHost(link))) { ogNoteCached(); return { img: '', reason: 'gnews-skip' }; }
-  if (_ogFail.has(link)) { ogNoteCached(); return { img: '', reason: 'already-failed' }; }
-  if (ogHostNegBad(_ogHost(link))) { ogNoteCached(); return { img: '', reason: 'host-og-barren' }; } // X6: 24h no-og host skip
-  try { const raw = localStorage.getItem(SK + 'og_' + link); if (raw) { const c = JSON.parse(raw); if (c && Date.now() - c.at < 24 * 3600e3) { ogNoteCached(); return { img: c.v || '', reason: 'cached' }; } } } catch {}
-  try {
-    const r = await fetchWithTimeout(`/api/extract?og=1&url=${encodeURIComponent(link)}`, 8000);
-    if (!r.ok) { _ogFail.add(link); return { img: '', reason: r.status >= 500 ? 'server-5xx' : 'http-' + r.status }; }
-    const d = await r.json(); const img = (d && d.image) || '';
-    let reason = 'ok';
-    if (d.skip) reason = 'gnews-skip';
-    else if (d.throttled) reason = 'throttled';
-    else if (d.err) reason = /too-large/.test(d.err) ? 'too-large' : /timeout/.test(d.err) ? 'timeout' : /blocked/.test(d.err) ? 'blocked' : 'error';
-    else if (!img) reason = 'no-og';
-    if (img) { try { localStorage.setItem(SK + 'og_' + link, JSON.stringify({ v: img, at: Date.now() })); } catch {} }
-    else { _ogFail.add(link); if (reason === 'no-og') ogHostNegMark(_ogHost(link)); } // X6: tally the barren host
-    return { img, reason };
-  } catch { _ogFail.add(link); return { img: '', reason: 'timeout' }; }
-}
 
 // ─── TRENDING TOPICS — derived from loaded article titles ────────────────────
 // TREND_STOP, clusterStories, hotClusterTopics, heatScore now live in ./modules/clustering
@@ -3051,7 +3002,7 @@ export const REMOVED_FEEDS = new Set(['Watcher Guru']);
 export function dropRemovedFeeds(feeds) { if (!feeds || typeof feeds !== 'object') return feeds; const out = {}; for (const [c, list] of Object.entries(feeds)) out[c] = Array.isArray(list) ? list.filter(f => !(f && REMOVED_FEEDS.has(f.name))) : list; return out; }
 const feedTier = f => { const t = (f && f.tier) || 'reported'; if (t === 'inferred') { const r = rankOf((f && f.name) || ''); if (r === 'core' || r === 'specialist') return 'reported'; } return t; };
 // One feed entry as a story: its cleaned title, and the outlet it is by (R124: never "Google News" when the entry names one).
-const fromFeed = (i, f, cat, name, extra) => { const source = outletOf(i, f, name); return { ...i, title: cleanTitle(i.title, source, i.link), source, desc: realDesc(i.desc), cat, _tier: feedTier(source === name ? f : { ...f, name: source }), _feedName: f.name, ...extra }; };
+const fromFeed = (i, f, cat, name, extra) => { const source = outletOf(i, f, name); const t = source !== name && !i.outlet && viaTechmeme(f.url) ? noBracket(i.title) : i.title; return { ...i, title: cleanTitle(t, source, i.link), source, desc: realDesc(i.desc), cat, _tier: feedTier(source === name ? f : { ...f, name: source }), _feedName: f.name, ...extra }; };
 const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1) >= 2;
 // Cross-module dedup identity: a normalized title key (same convention as dedupe()),
 // so the same story is caught across modules even when different sources give it
@@ -3518,12 +3469,13 @@ function FeedPage({ cat, ctx }) {
     // re-sorted by recency), so every category shows headlines from ANY outlet — not
     // just the reader's toggled-on feeds (Pass L item 2).
     const activeFilteredItems = keep('activeFilteredItems', () => {
-      if (!catWideItems.length) return baseFilteredItems;
+      const fold = x => cat === 'tech' ? foldTechmeme(x) : x; // R133
+      if (!catWideItems.length) return fold(baseFilteredItems);
       const have = new Set(baseFilteredItems.map(storyKey));
       const extra = catWideItems.filter(a => a.title && !have.has(storyKey(a)));
-      if (!extra.length) return baseFilteredItems;
-      return [...baseFilteredItems, ...extra].sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
-    }, [baseFilteredItems, catWideItems]);
+      if (!extra.length) return fold(baseFilteredItems);
+      return fold([...baseFilteredItems, ...extra]).sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
+    }, [baseFilteredItems, catWideItems, cat]);
     // AF2.3: an `alt` source NEVER leads (AE1 governance: alt never leads/breaks/raises a tier,
     // never counts toward coverage). It is kept out of the hero/lead pool here and out of the Top
     // Stories pool below, so it surfaces only in the feed's "Latest" with its "Alternative
@@ -3582,7 +3534,7 @@ function FeedPage({ cat, ctx }) {
       // AV.2 J1b (D2): a feed item is a cluster REP — score its real members (nested + same-title copies).
       for (const a of [catLead, ...feedItems]) { if (!a) continue; const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); for (const m of expandMembers(a)) catMembers.get(k).push({ source: m.source, pubDate: m.pubDate, cat: m.cat || a.cat || cat, title: m.title, link: m.link, _opinion: excludeFromBreadth(m) }); }
       const catImpCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
-      const withImp = a => { const k = storyKey(a); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
+      const withImp = a0 => { const l = named(a0, expandMembers(a0), m => m.link && !softOf(m)), a = l === a0 ? a0 : { ...a0, title: l.title, link: l.link, source: l.source, desc: l.desc || '', pubDate: l.pubDate }; const k = storyKey(a0); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
       const lead = withImp(catLead);
       const seen = new Set([catLead, ...expandMembers(catLead)].map(storyKey)); if (catLead._gallery) seen.add(storyKey(catLead._gallery));
       const ranked = [], rest = [];
@@ -3594,9 +3546,9 @@ function FeedPage({ cat, ctx }) {
       // R117: places a soft form left empty go to today's hard news from further down the page (Also moving and Top now included)
       const room = 6 - rows.filter(a => !softOf(a)).length, more = []; if (room > 0) for (const a of rest) { if (more.length > 59) break; const k = storyKey(a); if (seen.has(k) || !(Date.now() - new Date(a.pubDate) < 864e5) || !isHardNewsTitle(a) || softOf(a) || isAltSource(a.source) || !leadVerdict(a).ok) continue; seen.add(k); more.push(withImp(a)); if (more.length % 10 === 0) yield; }
       if (more.length) rows.push(...more.sort((a, b) => b.importance - a.importance).slice(0, room));
-      const fresh = newsFirst(rows);
+      const two = cat === 'tech' ? wideFirst : x => x, fresh = two(newsFirst(rows)); // R133
       dlog('set', 'topStoriesDropped', catDropped);
-      return leadFirst(collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept.slice(0, 6));
+      return two(leadFirst(collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept.slice(0, 6)));
     }, [isHome, leadKey, isHome ? prep === PREP_PENDING && !hold.late : activeFilteredItems, isHome ? arts : null, kw, teams, mkt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome, pending: TOP_PENDING, pause: keep.pause });
     // R68: Home's first ranking is computed in slices too — until it is ready the page keeps its loading layout
     // (same reserved heights), so nothing shifts and a tap on More is answered at once.
@@ -5066,29 +5018,7 @@ export default function App() {
     // AV.2 B7 (D12): ALLOCATE BY NEED — the page CB is looking at claims the og:image budget first (its
     // freshest image-less rows, i.e. the ones near the top of the view); a background category waits
     // 2.5s so it can't spend the shared ≤24 budget before the active page does.
-    const enrichNow = () => {
-      const eligible = imgless.filter(a => !ogKnownBad(a.link));
-      const cachedRows = eligible.filter(a => ogCached(a.link));
-      const uncachedRows = eligible.filter(a => !ogCached(a.link)).sort((x, y) => new Date(y.pubDate || 0) - new Date(x.pubDate || 0)); // B7: freshest (top of the view) first
-      const budgeted = ogBudgetTake(uncachedRows.length, cat); // V3.3: per-category ≤8; W7: uncached only
-      dlog('set', 'ogBudget', ogBudgetState());
-      const toEnrich = [...cachedRows, ...uncachedRows.slice(0, budgeted)];
-      dlog('images', cat, toEnrich, imgless);
-      const enrichPaused = typeof window !== 'undefined' && window.__pauseEnrich > Date.now(); // S3.3
-      if (toEnrich.length && !enrichPaused) {
-        // S2: a small lowest-priority concurrency pool (max 4) so enrichment never delays first paint
-        // or the More menu; each result carries a reason for the histogram.
-        const POOL = 4; let idx = 0; const out = [];
-        const _qStart = (typeof performance !== 'undefined' ? performance.now() : Date.now()); // V4: enrich-queue timing
-        const worker = async () => { while (idx < toEnrich.length) { await waitEnrichUnpaused(); const a = toEnrich[idx++]; const r = await enrichImage(a.link); out.push({ link: a.link, ...r }); } }; // R39: yield to an opening menu
-        Promise.all(Array.from({ length: Math.min(POOL, toEnrich.length) }, worker)).then(waitEnrichUnpaused).then(() => {
-          const map = {}; let got = 0; const hist = {};
-          for (const r of out) { hist[r.reason] = (hist[r.reason] || 0) + 1; if (r.img) { map[r.link] = r.img; got++; } }
-          if (got) publishImages(cat, map, { setArts, usable: hasUsableImage, urgent: cat === activeTabRef.current }); // R76: all categories' pictures in one update
-          dlog('enriched', { cat, got, out, hist, queueMs: Math.round(performance.now() - _qStart) });
-        }).catch(() => {});
-      }
-    };
+    const enrichNow = () => { import('./modules/og-budget/enrich.js').then(m => m.enrich({ cat, imgless, setArts, usable: hasUsableImage, active: () => cat === activeTabRef.current, fetchWithTimeout, dlog })).catch(() => {}); }; // R133: loaded when it is needed, after the page is drawn
     // R68: images are extra — the active page's start after it painted, the others only once every category's
     // stories are in, each at idle (60 article fetches competed with startup before).
     const idle = window.requestIdleCallback ? (f => window.requestIdleCallback(f, { timeout: 1500 })) : (f => setTimeout(f, 300));

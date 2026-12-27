@@ -308,6 +308,11 @@ export function newsFirst(rows, now = Date.now()) {
   const i = out.findIndex(x => !labelOnly(x)); if (i > 0) out.unshift(...out.splice(i, 1));
   return out;
 }
+// R133 (AI & Tech): among the stories under twelve hours old, those two or more outlets carry come first. An older story keeps its place.
+export function wideFirst(rows, now = Date.now()) {
+  const young = rows.filter(x => agedMs(x, now) < 432e5), next = [...young.filter(x => wideOf(x) > 1), ...young.filter(x => wideOf(x) < 2)];
+  return rows.map(x => agedMs(x, now) < 432e5 ? next.shift() : x);
+}
 export function leadFirst(rows, now = Date.now(), { home = false } = {}) {
   const h = rows[0], up = rows.filter(x => Math.round(x.importance) > Math.round(h.importance)).sort((a, b) => b.importance - a.importance); if (!up.length) return rows;
   const ms = x => x._members || [x], age = x => Math.min(...ms(x).map(m => (now - new Date(m.pubDate)) / 36e5 || 0)), wide = x => (x._impParts || {}).outlets || 1, _heroSkipped = [];
