@@ -29,17 +29,18 @@ export function reconcileHeld(prev, live, { keyOf, target, done = false }) {
 // (a phone showed "6 outlets" for a story an iPad counted as 11).
 // R111: two held rows that are ONE live story by now: the first stays, the others go, and the next live stories not
 // shown yet fill up at the END, so nothing above the gap moves and the row count holds. Same array when nothing changed.
-export function refreshHeld(held, live, keyOf) {
+// R132 `still`: Home never takes a row away or puts one in while the page is open; only the facts follow.
+export function refreshHeld(held, live, keyOf, still = false) {
   if (!held || !live || held === live || !live.length) return held;
   const byKey = new Map(live.map(l => [keyOf(l), l])), byLink = new Map(), mem = x => x._members || [];
   for (const l of live) for (const m of [l, ...mem(l)]) if (m && m.link && !byLink.has(m.link)) byLink.set(m.link, l);
   const used = new Set(), out = []; let changed = false;
   for (const h of held) {
     const l = byKey.get(keyOf(h)) || [h, ...mem(h)].map(m => m && byLink.get(m.link)).find(Boolean);
-    if (l && used.has(l)) { changed = true; continue; }
+    if (l && used.has(l) && !still) { changed = true; continue; }
     used.add(l); if (!l || mem(l).length <= mem(h).length) { out.push(h); continue; }
     changed = true; out.push({ ...h, _members: l._members, _impParts: l._impParts || h._impParts });
   }
-  for (const l of live) if (out.length < held.length && !used.has(l)) out.push(l);
+  if (!still) for (const l of live) if (out.length < held.length && !used.has(l)) out.push(l);
   return changed ? out : held;
 }

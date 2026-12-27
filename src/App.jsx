@@ -65,6 +65,7 @@ import { R104_MAILBOX, R102_EDITOR, R105_TOPICS } from './modules/hub/flags.js';
 import { TopicSlot } from './modules/hub/TopicSlot.jsx';
 const SearchSources = lazy(() => import('./modules/hub/SearchSources.jsx').then(m => ({ default: m.SearchSources })));
 import { ChipRow } from './modules/chip-row/ChipRow'; // T2: one shared sub-topic chip row
+import { useHomeHold, saveTop, newRows } from './modules/home-hold/index.js';
 import { reconcileHeld, refreshHeld } from './modules/stable-list/heldList';
 import { partitionSatire } from './modules/satire';
 import { DEBUG, dbgRender, dbgPoll, dbgMount, dbgSwipe, DebugOverlay } from './modules/debug';
@@ -3062,8 +3063,8 @@ const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1
 // suppressed late changes for
 // ?debug. Returns the STABLE list — Top Stories, the lead and State-of-Play rows stop churning
 // as slow feeds arrive, so they stop shoving the page (desktop/iPad CLS).
-function useHeldList(live, { keyOf, target, done = false, refreshKey, join }) {
-  const ref = useRef({ items: null, held: 0, lastSig: '', committedAt: undefined });
+function useHeldList(live, { keyOf, target, done = false, refreshKey, join, init = null, fix }) {
+  const ref = useRef({ items: init, held: 0, lastSig: '', committedAt: init ? refreshKey : undefined });
   const r = ref.current;
   // A real refresh / page switch changes refreshKey AFTER we have committed → re-pick. The
   // first load's undefined->timestamp transition is NOT a reset (committedAt is only set at
@@ -3075,6 +3076,8 @@ function useHeldList(live, { keyOf, target, done = false, refreshKey, join }) {
   // page's lead — not a cross-category fallback chosen before it arrived.
   const ready = refreshKey != null && refreshKey !== 0;
   if (!ready) return { items: live, held: r.held };
+  if (fix && done && !r.items) { r.items = live; r.committedAt = refreshKey; } // R132: Home's parts are final when it draws, an empty one too
+  if (fix && r.items) return { items: r.items, held: r.held, committed: true };
   const { items, committed, suppressed } = reconcileHeld(r.items, live, { keyOf, target, done });
   if (committed && !r.items) { r.items = items; r.committedAt = refreshKey; } // first commit freezes
   if (join && r.items) { const x = refreshHeld(r.items, live, keyOf); if (x !== r.items && x.map(keyOf).join() !== r.items.map(keyOf).join()) r.items = x; } // R111: two rows became one story: that stays, so a filler never moves again
@@ -3337,7 +3340,10 @@ function FeedPage({ cat, ctx }) {
     // nothing below it runs again.
     const keep = useKept(cat); keep.watch('arts', arts); keep.watch('breaking', breakingItems); // R76: heavy page pieces survive a restarted render
     const prepRef = useRef(null);
+    const homeMain = cat === 'general' && !activeKw && !activeSrc && !search;
+    const hold = useHomeHold(homeMain, !!(arts.general || NO_ROWS).length, !!lastUpdated.general && !loading.general, lastUpdated.general), homeReady = hold.ready; // R132
     const prep = useSlicedMemo(function* () {
+      if (!homeReady) return PREP_PENDING;
       let raw;
       if (isMergedBiz) raw = bizFilter === 'business' ? yield* sortedGen('business')
         : newest([...(yield* sortedGen('business')), ...(yield* sortedGen('finance'))]);
@@ -3349,7 +3355,7 @@ function FeedPage({ cat, ctx }) {
       const items = yield* clusterStoriesGen(raw);
       phase('hero'); let n = 0; for (const a of items) { if (++n % 3 === 0) yield; warmStory(a); }
       return (prepRef.current = { cat, raw, items });
-    }, [isMergedBiz, bizFilter, sortedGen, cat, showAlt], { label: `page-list:${cat}`, resetKey: cat, now: prev => cat !== 'general' || !!(search || activeKw || activeSrc) || poolSize(arts) <= (prev ? 250 : SYNC_POOL), pending: PREP_PENDING, pause: keep.pause });
+    }, [isMergedBiz, bizFilter, sortedGen, cat, showAlt, homeReady], { label: `page-list:${cat}`, resetKey: cat, now: prev => cat !== 'general' || !!(search || activeKw || activeSrc) || poolSize(arts) <= (prev ? 250 : SYNC_POOL), pending: PREP_PENDING, pause: keep.pause });
     const items = prep.items;
     keep.watch('prep', prep);
     const isLoading = isMergedBiz ? (loading.business || loading.finance) : loading[cat];
@@ -3565,7 +3571,7 @@ function FeedPage({ cat, ctx }) {
     const leadKey = catLead ? `${catLead.link}|${catLead.img || ''}|${catLead.title}` : '';
     const liveTopStoryItems = useSlicedMemo(function* () {
       if (isHome) {
-        const r = prep === PREP_PENDING ? null : yield* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV2, dlog });
+        const r = prep === PREP_PENDING && !hold.late ? null : yield* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV2, dlog });
         return r ? r.top : TOP_PENDING; // nothing loaded yet is not a finished ranking
       }
       if (!catLead) return [];   // category Top Stories = hero + 5 secondaries (6 shown total)
@@ -3591,26 +3597,26 @@ function FeedPage({ cat, ctx }) {
       const fresh = newsFirst(rows);
       dlog('set', 'topStoriesDropped', catDropped);
       return leadFirst(collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept.slice(0, 6));
-    }, [isHome, leadKey, isHome ? prep === PREP_PENDING : activeFilteredItems, isHome ? arts : null, kw, teams, mkt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome, pending: TOP_PENDING, pause: keep.pause });
+    }, [isHome, leadKey, isHome ? prep === PREP_PENDING && !hold.late : activeFilteredItems, isHome ? arts : null, kw, teams, mkt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome, pending: TOP_PENDING, pause: keep.pause });
     // R68: Home's first ranking is computed in slices too — until it is ready the page keeps its loading layout
     // (same reserved heights), so nothing shifts and a tap on More is answered at once.
     keep.watch('top', liveTopStoryItems);
-    const topPending = isHome && (prep === PREP_PENDING || liveTopStoryItems === TOP_PENDING || breakingItems === BREAKING_PENDING) && poolSize(arts) > 0;
+    const topPending = !homeReady || isHome && (prep === PREP_PENDING || liveTopStoryItems === TOP_PENDING || breakingItems === BREAKING_PENDING) && poolSize(arts) > 0;
     const pageItems = topPending ? NO_ROWS : activeFilteredItems, pageFeed = topPending ? NO_ROWS : feedItems, pageLoading = isLoading || topPending;
     // R2: hold the chosen Top Stories + order once the first full set has rendered, so late
     // feeds don't reorder/replace what's above the fold (they flow to the sections instead, and
     // are picked up on the next refresh). Home commits once it reaches 6 cross-category picks;
     // a category commits at 6 or when its own load finishes. Resets on page switch / refresh.
-    const { items: heldTopItems, held: topStoriesHeld, committed: topStoriesCommitted } = useHeldList(topPending ? NO_ROWS : liveTopStoryItems, { // R68: never ahead of Breaking, or the skeleton below it jumps
-      keyOf: storyKey, target: 6, done: !isHome && !isLoading,
-      refreshKey: lastUpdated[cat], join: true,
+    const { items: heldTopItems, held: topStoriesHeld, committed: topStoriesCommitted } = useHeldList(topPending && !(hold.late && liveTopStoryItems.length > 2) ? NO_ROWS : liveTopStoryItems, { // R68: never ahead of Breaking, or the skeleton below it jumps
+      keyOf: storyKey, target: 6, done: isHome ? hold.late || !pageLoading : !isLoading,
+      refreshKey: homeMain ? hold.key : lastUpdated[cat], join: !isHome, init: hold.saved, // R132: on Home a row is never swapped
     });
-    const topStoryItems = keep('topStoryItems', () => refreshHeld(heldTopItems, liveTopStoryItems, storyKey), [heldTopItems, liveTopStoryItems]); // R70: order held, outlet counts live
+    const topStoryItems = keep('topStoryItems', () => refreshHeld(heldTopItems, liveTopStoryItems, storyKey, isHome), [heldTopItems, liveTopStoryItems]); // R70: order held, outlet counts live
     useEffect(() => dlog('topStories', { cat, arts, mkt, topStoryItems, liveTopStoryItems, topStoriesHeld, topStoriesCommitted, poolSize, impWhy, storyKey }), [topStoriesHeld, topStoriesCommitted, liveTopStoryItems, topStoryItems, mkt]);
     // T1: the unfiltered Home view uses a dedicated, explicitly-ordered main column (homeMain);
     // the shared feed-column pieces below are gated off for it. Filtered Home (keyword/source/
     // search) and every category page keep the shared render untouched.
-    const homeMain = isHome && !activeKw && !activeSrc && !search;
+    useEffect(() => { if (homeMain && !topPending && liveTopStoryItems.length > 4) saveTop(liveTopStoryItems); }, [homeMain, topPending, liveTopStoryItems]); // R132
     // R35: register each Top Story's FINAL count so every surface (Breaking, cards, rows) shows the same number
     useMemo(() => { for (const a of topStoryItems) registerCount(a._members || [a], a._impParts && Number.isFinite(a._impParts.outlets) ? a._impParts.outlets : storyBreadth(a).n); }, [topStoryItems]);
     // R52: AFTER Top Stories registered — Breaking text / detail / raw all read countOutlets(cluster).
@@ -3665,7 +3671,7 @@ function FeedPage({ cat, ctx }) {
     const [feedLimit, setFeedLimit] = useState(20);
     useEffect(() => { setFeedLimit(20); }, [cat]);
     const { items: topHeadlines } = useHeldList(liveTopHeadlines, {
-      keyOf: r => r.key, target: 5, done: !pageLoading,
+      keyOf: r => r.key, target: 5, done: !pageLoading, fix: homeMain,
       refreshKey: lastUpdated[cat] ? `${lastUpdated[cat]}|${thBump}` : lastUpdated[cat],
     });
     const thPending = useMemo(() => { const held = new Set(topHeadlines.map(r => r.key)); return liveTopHeadlines.slice(0, topHeadlines.length).filter(r => !held.has(r.key)).length; }, [liveTopHeadlines, topHeadlines]);
@@ -3725,7 +3731,7 @@ function FeedPage({ cat, ctx }) {
     // those clusters flow into the feed (Latest). The full "All top stories" page (StateOfPlayPage)
     // and the entity/team StateOfPlay hubs are separate views and keep their own selection.
     // Houston Local (General) claims its stories too.
-    const houstonItems = keep('houstonItems', () => {
+    const liveHouston = keep('houstonItems', () => {
       if (!isHome) return [];
       const seen = new Set();
       return Object.values(arts || {}).flat()
@@ -3744,6 +3750,7 @@ function FeedPage({ cat, ctx }) {
         .sort((a, b) => (followedBoost(b, localAreas) - followedBoost(a, localAreas)) || (new Date(b.pubDate) - new Date(a.pubDate)))
         .slice(0, 8); // R65: phone shows up to 8 (5 + Show more); iPad/desktop still render 6
     }, [isHome, arts, topStoryKeys, catBreakingKeys, localAreas]);
+    const { items: houstonItems } = useHeldList(liveHouston, { keyOf: storyKey, target: 9, done: !pageLoading, fix: homeMain, refreshKey: lastUpdated[cat] }); // R132
     keep('houstonPool', () => { if (isHome) dlog('houston', arts, houstonItems, HOUSTON_SOURCES, houstonGateOpen); }, [isHome, arts, houstonItems]); // R70
     const houstonKeys = keep('houstonKeys', () => new Set(houstonItems.map(storyKey)), [houstonItems]);
     // AV.2 A3: For Me (renamed from For You) — a RAIL module now, registered with the composer ahead of
@@ -3871,12 +3878,13 @@ function FeedPage({ cat, ctx }) {
       return { keys, count, label: new Date(lv).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) };
     }, [orderedFeed, pageFeed, activeKw, activeSrc, search]);
     // R49 H1 / R62: the same rows, newest first, for the Today card and Listen.
-    const newPill = <NewStoriesPill n={(pendingNew[cat]||[]).length} onTap={()=>applyPending(cat)}/>;
+    const newN = (pendingNew[cat] || NO_ROWS).length + (homeMain && hold.key === 1 && !topPending ? newRows(topStoryItems, liveTopStoryItems, storyKey).length : 0); // R132
+    const newPill = <NewStoriesPill n={newN} onTap={()=>applyPending(cat)}/>;
     const sinceInfo = useMemo(() => (newSince.count ? { count: newSince.count, label: newSince.label, text: sinceText(lastVisitRef.current), items: (orderedFeed || []).filter(a => newSince.keys.has(a.link || a)).sort((x, y) => new Date(y.pubDate) - new Date(x.pubDate)).slice(0, 5) } : null), [newSince, orderedFeed]);
     const sinceRef = useRef(null); sinceRef.current = sinceInfo;
     useEffect(() => { registerSpeakable('module:since', 'Since you last looked', 'module', () => ({ items: ((sinceRef.current || {}).items || []).map(a => ({ id: a.link, kind: 'story', text: `${a.title}.` })) })); hook({ lastSeenSource: getSessionLastVisit() ? 'localStorage:lastVisit' : 'none' }); }, []);
     // R54 (1): ONE pill — the "↑ N new stories" pill wins while it is up.
-    const sinceChip = (short) => (newSince.count > 0 && !(pendingNew[cat] || []).length ? <><button className="new-since-chip" data-count={newSince.count} title="Jump to the newest stories since your last visit" onClick={scrollToFirstNew}>{short ? pillShort(newSince.count, lastVisitRef.current) : pillLabel(newSince.count, newSince.label, lastVisitRef.current)}</button>{!phoneW && <ListenButton target="module:since" icon="what's new"/>}</> : null);
+    const sinceChip = (short) => (newSince.count > 0 && !newN ? <><button className="new-since-chip" data-count={newSince.count} title="Jump to the newest stories since your last visit" onClick={scrollToFirstNew}>{short ? pillShort(newSince.count, lastVisitRef.current) : pillLabel(newSince.count, newSince.label, lastVisitRef.current)}</button>{!phoneW && <ListenButton target="module:since" icon="what's new"/>}</> : null);
     // AG3: "Also moving" — behind-the-scenes stories that aren't in Top now or any outlet's glance
     // lead. Computed here (not in the component) so its keys can be excluded from Latest. Pool is the
     // score-ordered feed (already minus Top Stories / Breaking / SoP / Houston); we further exclude
@@ -4053,7 +4061,7 @@ function FeedPage({ cat, ctx }) {
           const forMe = forMeNode;
           const alsoMovingBlock = alsoMovingNode;
           const feedList = latestList;
-          const split = rankV2 && topNowShownN > 0;
+          const split = rankV2 && topNowShownN > 0 && topStoriesShown.length > 0; // R132: never the top of Home
           const topNowCards = split ? feedList.slice(0, topNowShownN) : [];
           const latestCards = split ? feedList.slice(topNowShownN) : feedList;
           const card = (a, i, inLatest) => (
@@ -4075,7 +4083,7 @@ function FeedPage({ cat, ctx }) {
           const loadingFeed = pageLoading && !pageFeed.length;
           const emptyFeed = !loadingFeed && pageFeed.length === 0;
           const feedCore = loadingFeed
-            ? <div className="snap-feed hs-skel" data-no-swipe aria-busy="true" aria-label={`Loading ${cc.label}`}>{Array.from({length: Math.min(10, Math.max(4, Math.ceil((typeof window!=='undefined'?window.innerHeight:800)/160)))}).map((_,i)=>(<div key={i} className="snap-card snap-skel" data-card-tier="row" aria-hidden="true"><div className="snap-accent"/><div className="snap-skel-main"><div className="snap-skel-line l1"/><div className="snap-skel-line l2"/><div className="snap-skel-line l3"/></div><div className="snap-skel-thumb"/></div>))}</div>
+            ? <div key={topStoriesShown.length ? 1 : 0} className="snap-feed hs-skel" data-no-swipe aria-busy="true" aria-label={`Loading ${cc.label}`}>{Array.from({length: Math.min(10, Math.max(4, Math.ceil((typeof window!=='undefined'?window.innerHeight:800)/160)))}).map((_,i)=>(<div key={i} className="snap-card snap-skel" data-card-tier="row" aria-hidden="true"><div className="snap-accent"/><div className="snap-skel-main"><div className="snap-skel-line l1"/><div className="snap-skel-line l2"/><div className="snap-skel-line l3"/></div><div className="snap-skel-thumb"/></div>))}</div>
             : emptyFeed
               ? <EmptyState message={lastUpdated&&lastUpdated[cat]?'Nothing new in the last 2 hours.':`Couldn't load ${cc.label}. Try refresh.`} actionLabel="Retry" onAction={()=>loadCat(cat)}/>
               : null;
