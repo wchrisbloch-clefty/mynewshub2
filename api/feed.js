@@ -196,7 +196,7 @@ async function pool(items, limit, fn) {
 async function fetchOneBatched(target) {
   if (!isSafeHttpUrl(target)) return { url: target, items: [], error: 'blocked', status: 0, ms: 0 };
   const t0 = Date.now();
-  if (isGoogle(target)) { const g = await viaGoogle(target, fetchFeedOnce); if (g.err) console.error(`[feed:batch] news.google.com ${g.items.length ? 'OLD' : 'FAIL'} status=${g.status} (${g.err})`); return { url: target, items: g.items, status: g.items.length ? 200 : g.status, ...(g.items.length ? { at: g.at, stale: g.stale } : { error: g.err }), ms: Date.now() - t0 }; }
+  if (isGoogle(target)) { const g = await viaGoogle(target, fetchFeedOnce); if (g.err) console.error(`[feed:batch] news.google.com ${g.items.length ? 'OLD' : 'FAIL'} status=${g.status} (${g.err})`); return { url: target, items: g.items, status: g.items.length ? 200 : g.status, ...(g.items.length ? { at: g.at, stale: g.stale, via: g.via } : { error: g.err }), ms: Date.now() - t0 }; }
   const r = await fetchFeedOnce(target);
   const ms = Date.now() - t0;
   if (!r.ok) { console.error(`[feed:batch] ${hostOf(target)} FAIL status=${r.status} (${r.err}) ${ms}ms`); return { url: target, items: [], error: r.err, status: r.status, ms }; }
@@ -244,7 +244,7 @@ export default async function handler(req, res) {
   try {
     if (isGoogle(target)) { // one try: asking again right after a refusal is what Google refuses
       const g = await viaGoogle(target, fetchFeedOnce); if (g.err) { res.setHeader('Cache-Control', 'no-store'); console.error(`[feed] news.google.com ${g.items.length ? 'OLD' : 'FAIL'} status=${g.status} (${g.err})`); }
-      return res.status(200).json(g.items.length ? { items: g.items, status: 200, at: g.at, stale: g.stale } : { items: [], error: g.err, status: g.status });
+      return res.status(200).json(g.items.length ? { items: g.items, status: 200, at: g.at, stale: g.stale, via: g.via } : { items: [], error: g.err, status: g.status });
     }
     const r = await fetchFeed(target);
     if (!r.ok) {
