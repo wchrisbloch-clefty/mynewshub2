@@ -16,7 +16,7 @@ export function createLastGood({ storage, now = () => Date.now(), prefix = '', t
     set(name, items) {
       try {
         const v = (items || []).slice(0, max).map(i => ({ title: i.title, link: i.link, pubDate: i.pubDate, img: i.img || '', desc: (i.desc || '').slice(0, 300), source: i.source }));
-        if (v.length) storage.setItem(key(name), JSON.stringify({ at: now(), v }));
+        if (v.length) storage.setItem(key(name), JSON.stringify({ at: items[0]._at || now(), v }));
       } catch { /* quota / blocked storage */ }
     },
     // A paced host with a copy younger than PACE_MS is served from cache (not refetched, NOT stale).

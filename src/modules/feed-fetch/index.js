@@ -29,16 +29,26 @@ function fcSection(s) {
   return (st.bySection[s] = st.bySection[s] || { batchPosts: 0, fallbacks: 0, singleGets: 0, failures: 0 });
 }
 
+// R135: one page load asks for a Google News address once. Two sources (or two sections) with the same address share the
+// answer; a good one stands for 5 minutes, a refusal for one.
+const ASKED = new Map(), ONCE_MS = 5 * 60e3;
+const known = u => { const e = ASKED.get(u); if (!e || Date.now() - e.at > e.ms) return null; return e.p; };
+const once = (u, p) => { const e = { at: Date.now(), ms: ONCE_MS, p }; ASKED.set(u, e); p.then(r => { if (!(r && (r.items || []).length)) e.ms = 60e3; }, () => ASKED.delete(u)); return p; };
+export const __forgetAsked = () => ASKED.clear();
+// An answer the server kept from before: every story carries the time it was really fetched.
+const kept = d => (d.stale ? (d.items || []).map(i => ({ ...i, _at: d.at })) : d.items || []);
+
 // AH2: the /api/feed proxy fetch, built in this lazy chunk (takes App's fetchWithTimeout) so it stays
 // out of the initial bundle. Returns { items, status } with the real upstream status.
 export function makeProxyFetch(fetchWithTimeout) {
-  return async u => {
+  const ask = async u => {
     const st = fcStats(); if (st) st.singleGets++;
     const r = await fetchWithTimeout(`/api/feed?url=${encodeURIComponent(u)}`, 10000);
-    if (r.ok) { const d = await r.json(); return { items: d.items || [], status: d.status || ((d.items && d.items.length) ? 200 : 0) }; }
+    if (r.ok) { const d = await r.json(); return { items: kept(d), status: d.status || ((d.items && d.items.length) ? 200 : 0) }; }
     if (st) st.failures++;
     return { items: [], status: r.status || 0 };
   };
+  return u => (isGNewsUrl(u) ? known(u) || once(u, ask(u)) : ask(u));
 }
 
 // AN6: ONE POST to /api/feed for up to 12 feeds → Map(url → {items,status,error}). Reduces the
@@ -51,7 +61,7 @@ export function makeBatchFetch(fetchWithTimeout) {
   // records batchStatus + lastBatchError so a crash like the Dec-7 P0 is one glance in the report.
   const bucket = (st, code) => { if (!st) return; const b = st.batchStatus; if (code >= 500) b['5xx']++; else if (code >= 400) b['4xx']++; else if (code >= 200 && code < 300) b['200']++; else b.other++; };
   const errMap = (urls, status, error) => { const m = new Map(); for (const u of urls) m.set(u, { items: [], status, error, ms: 0 }); return m; };
-  return async (urls) => {
+  const post = async (urls) => {
     const st = fcStats(); if (st) { st.batchPosts++; st.urlsPerBatch.push(urls.length); }
     try {
       const r = await fetchWithTimeout('/api/feed', 12000, {
@@ -64,12 +74,19 @@ export function makeBatchFetch(fetchWithTimeout) {
       }
       const d = await r.json();
       const map = new Map();
-      for (const res of (d.results || [])) map.set(res.url, { items: res.items || [], status: res.status || 0, error: res.error, ms: res.ms || 0 });
+      for (const res of (d.results || [])) map.set(res.url, { items: kept(res), status: res.status || 0, error: res.error, ms: res.ms || 0 });
       return map;
     } catch (e) {
       if (st) { st.failures++; st.batchStatus.other++; st.lastBatchError = { status: 0, err: (e && e.message) || 'throw', at: Date.now() }; }
       return errMap(urls, 0, 'batch-throw');
     }
+  };
+  return async urls => {
+    const have = new Map(); for (const u of urls) if (isGNewsUrl(u) && known(u)) have.set(u, known(u));
+    const rest = urls.filter((u, i) => !have.has(u) && !(isGNewsUrl(u) && urls.indexOf(u) < i)), p = rest.length ? post(rest) : Promise.resolve(new Map());
+    for (const u of rest) if (isGNewsUrl(u)) once(u, p.then(m => m.get(u)));
+    const out = new Map(await p); for (const [u, q] of have) out.set(u, (await q) || { items: [], status: 0 });
+    return out;
   };
 }
 
@@ -203,7 +220,7 @@ export function noteTimeout(url, now = Date.now()) {
   const h = hostOf(url); if (!h) return 0; const to = _load(TO_KEY); const list = (to[h] || []).filter(t => now - t < 24 * 3600e3); list.push(now); to[h] = list; _save(TO_KEY); return list.length;
 }
 export function timeoutsIn24h(url, now = Date.now()) { const h = hostOf(url); return ((_load(TO_KEY)[h]) || []).filter(t => now - t < 24 * 3600e3).length; }
-export function __resetResilience() { for (const k of [CD_KEY, TO_KEY, NET_KEY]) { _mem[k] = {}; _save(k); } }
+export function __resetResilience() { ASKED.clear(); for (const k of [CD_KEY, TO_KEY, NET_KEY]) { _mem[k] = {}; _save(k); } }
 export const SECOND_CHANCE_MS = 6000;
 // R54 (2): a REAL class — never "http-200" (a 200 that fell back means the primary had nothing usable).
 // 403 / 429 / 5xx → their code; timeout; parse-error; a 200 with zero items → empty-200 (or no-items).

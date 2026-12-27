@@ -53,9 +53,14 @@ export function* newsRowsGen(arts, { exclude = [], now = Date.now(), maxH = 24, 
   let j = 0; home.forEach((r, i) => { while (j < more.length && more[j].score > best[i]) out.push(more[j++]); out.push(r); }); out.push(...more.slice(j));
   return out;
 }
+// R134: a sports story never leads while a news story three outlets carry is on the list; it goes last.
+export function sportsLast(rows) {
+  const sport = r => r.cat === 'sports' || sectionOf(r) === 'sports';
+  return rows.some(r => !sport(r) && outletsOfRow(r) >= 3) ? [...rows.filter(r => !sport(r)), ...rows.filter(sport)] : rows;
+}
 // The Morning five, and for the debug report each of Home's top four News entries that is not among them, with the reason
 export function morningFive(rows, passed = []) {
-  const five = pickFive(rows), all = [...rows.filter(r => r.home != null), ...passed.map(p => p.row)].filter(r => r.home != null && sectionOf(r) === 'general').sort((a, b) => a.home - b.home).slice(0, 4), out = [];
+  const five = sportsLast(pickFive(rows)), all = [...rows.filter(r => r.home != null), ...passed.map(p => p.row)].filter(r => r.home != null && sectionOf(r) === 'general').sort((a, b) => a.home - b.home).slice(0, 4), out = [];
   for (const r of all) { if (five.some(f => f.home === r.home)) continue;
     const p = passed.find(x => x.row === r), n = outletsOfRow(r), twin = five.find(f => linkVia(asEventRow(f), asEventRow(r)));
     out.push({ title: String(r.item.title).slice(0, 120), why: p ? p.why : n < FIVE_MIN_OUTLETS[4] ? `${n} outlet, a place needs ${FIVE_MIN_OUTLETS[4]}` : twin ? `same event as "${String(twin.item.title).slice(0, 80)}"` : n < 3 ? '2 outlets, and stories with three or more filled the places above' : `the fifth place went to ${five[4] ? `"${String(five[4].item.title).slice(0, 80)}" (${five[4].cat})` : 'nobody'}` }); }
@@ -73,5 +78,5 @@ export function fullDay(rows, { hard = () => true } = {}) {
     if (got.some(o => linkVia(asEventRow(o), asEventRow(r)))) continue;
     got.push(r); per[r.cat] = (per[r.cat] || 0) + 1;
   }
-  return got; // best first; the page groups them
+  return sportsLast(got); // best first; the page groups them
 }

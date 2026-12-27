@@ -105,16 +105,29 @@ export function copyRun(sentence, about) {
 }
 // a sentence we do not print becomes the headline, with the outlet named
 export const headlineLine = a => `${String(a.title || '').replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '')}${a.source ? ` (${a.source})` : ''}.`;
+// R134: in the Briefing the outlet stands beside each story in the list, never in brackets inside a sentence
+export const plainLine = a => headlineLine({ title: noOutlet(a.title, a.source) });
+const letters = s => String(s || '').toLowerCase().replace(/^the /, '').replace(/[^a-z0-9]+/g, '');
+const noOutlet = (s, source) => String(s || '').replace(/\s*\(([^()]{2,60})\)/g, (m, x) => { const a = letters(x.split('/').pop()), b = letters(source); return b && (a === b || (a.length > 2 && b.startsWith(a)) || (b.length > 2 && a.startsWith(b))) ? '' : m; });
+// R134: does this line say anything its headline does not? Built from the headline, with fewer than two words of its own.
+export const REPEATS_MAX = 3;
+export function saysNoMore(line, a) {
+  const T = [...new Set(tokens(`${a.title} . ${a.source || ''}`).map(stem))], own = new Set(tokens(line).filter(w => !PLAIN.has(w.toLowerCase())).map(stem).filter(x => !T.some(h => near(h, x)) && ![...NEUTRAL].some(n => stem(n) === x)));
+  const from = new Set(tokens(line).filter(w => !PLAIN.has(w.toLowerCase())).map(stem).filter(x => T.some(h => near(h, x)))); return own.size < 2 && from.size > 1;
+}
+export const allHeadlines = pairs => pairs.filter(([line, a]) => a && saysNoMore(line, a)).length >= REPEATS_MAX;
 const tidy = s => String(s || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim(), dot = s => (/[.!?]["”')]?$/.test(s) ? s : `${s}.`);
-// "[1] … [2] …" → checked. Failed or copied sentence → that story's own headline and outlet. More than half invented → no paragraph at all.
+// "[1] … [2] …" → checked. Failed or copied sentence → that story's own headline. More than half invented → no paragraph at all.
+// R134: three or more lines that are only the headline again → no paragraph either; the list below has them.
 // → { body, headlinesOnly, sentences: [{ n, item, sentence, replaced, why }] }
 export function checkLines(text, items) {
   const parts = String(text || '').split(/\[(\d{1,2})\]\s*[:.)-]?\s*/), by = new Map();
   for (let i = 1; i < parts.length; i += 2) { const n = +parts[i], s = tidy(parts[i + 1]); if (items[n - 1] && s) by.set(n, by.has(n) ? `${by.get(n)} ${s}` : s); }
   if (!by.size) for (const s of tidy(text).split(/(?<=[.!?])\s+(?=[A-Z0-9"“])/)) { const w = new Set(tokens(s).map(stem)); let best = 0, n = 0; items.forEach((a, i) => { const c = tokens(a.title).filter(x => !PLAIN.has(x.toLowerCase()) && w.has(stem(x))).length; if (c > best && !by.has(i + 1)) { best = c; n = i + 1; } }); if (best > 1) by.set(n, s); }
-  const sentences = [...by].sort((a, b) => a[0] - b[0]).map(([n, s]) => { const a = items[n - 1], no = whyNot(s, a), run = no ? 0 : copyRun(s, a.about), why = no || (run > COPY_MAX ? `copied: ${run} of the outlet's words in a row` : null); return { n, item: a.title, link: a.link, sentence: s, text: why ? headlineLine(a) : dot(s), replaced: !!why, copied: !no && !!why, why }; });
-  const bad = sentences.filter(x => x.replaced && !x.copied).length, headlinesOnly = !sentences.length || bad > sentences.length / 2 || sentences.every(x => x.replaced);
-  return { body: headlinesOnly ? '' : sentences.map(x => x.text).join(' '), headlinesOnly, sentences };
+  const sentences = [...by].sort((a, b) => a[0] - b[0]).map(([n, s]) => { const a = items[n - 1]; s = noOutlet(s, a.source); const no = whyNot(s, a), run = no ? 0 : copyRun(s, a.about), why = no || (run > COPY_MAX ? `copied: ${run} of the outlet's words in a row` : null); return { n, item: a.title, link: a.link, sentence: s, text: why ? plainLine(a) : dot(s), replaced: !!why, copied: !no && !!why, why }; });
+  const bad = sentences.filter(x => x.replaced && !x.copied).length, repeats = allHeadlines(sentences.map(x => [x.text, items[x.n - 1]]));
+  const headlinesOnly = !sentences.length || bad > sentences.length / 2 || sentences.every(x => x.replaced) || repeats;
+  return { body: headlinesOnly ? '' : sentences.map(x => x.text).join(' '), headlinesOnly, repeats, sentences };
 }
 // Answers written from a pile of headlines (the assistant): each sentence must hold up against ONE of them. One that does
 // not becomes the headline it is closest to, or goes when it is close to none.

@@ -146,3 +146,17 @@ Connections on the three recorded days, after: Nvidia, AI + South Korea, Anthrop
 **Gates for the follow-up:** 196 of 196 non-browser; 98 of 102 browser, only the four allowed failures; both jump tests 10 of 10 inside the full run; 410 of 410 cells; race passes (phone slow taps 74 → 78 ms, iPad 88 → 83 ms); first paint -4 and +6 ms; 12 functions; first load 177,881 B.
 
 **Left for next round:** on a first visit with nothing saved, Home can draw "Top now" first and then put Houston and Top Stories above it (seen once in 6 live loads, 0.63). Coming back is not affected. Fixing it means either holding stories back or changing the order they arrive in, and that is a choice for CB.
+
+## Live results of #311 and #312 (added in Round 17)
+Copied from the pull requests, this report and the booth's check in the Round 17 brief.
+
+| merge | live | result |
+|---|---|---|
+| #311 (`0e9f01a`), settings that stick (R131) | real browser, 393 px | 12 of 12 held after reload and reopen |
+| #311, Home | live check | still jumped 18 px (0.0069 to 0.0072): fixed in #312 |
+| #311, connections and For Me | live check | "ni, socal", a film list, a baseball feud for "AI": fixed in #312 |
+| #312 (`ed457f8`), Home, coming back | our own live check | 0 of 4 loads moved; first visit 1 of 6 (0.63) |
+| #312, Home, coming back | the booth, Dec 25, 9:31 pm CT, 500 x 900 | **4 of 4 loads moved** (0.1128, 0.0862, 0.1135, 0.0862) |
+| #312, Home's lead and Top Stories, Home's box and the Briefing | the booth | good; the same five in the same order |
+
+**So "coming back is fixed" was wrong.** Our four loads were too few and happened to get the News feeds first. The cause and the fix are in `docs/batch-BK-report.md` (R132).

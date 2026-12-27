@@ -41,7 +41,6 @@ import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
 import { onePerCluster, onePerClusterGen, mayBeSame, clusterStories, clusterStoriesGen, hotClusterTopics, rankClusters, TREND_STOP, decodeEntities, capByPublisher, sameStory, sameStoryStrong, clusterKey } from './modules/clustering';
 import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinion';
-import { ogBudgetTake, ogBudgetState, ogNoteCached, OG_BUDGET_MAX as OG_BUDGET_MAX_ } from './modules/og-budget';
 import { sourceStatus, unavailableCount, noteSourceLoad } from './modules/source-health/status';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 // AV.2 B6: CoveragePips retired (plain "N sources" text — ≤2 chip styles)
@@ -57,7 +56,6 @@ const ShareControl = lazy(() => import('./modules/share').then(m => ({ default: 
 import { gateAncient, isAncient, newest, whenMs } from './modules/freshness-gate.js'; // R71
 import { useSliced, useSlicedMemo } from './modules/perf/useSliced.js'; // R68
 import { useKept, markBackground, once } from './modules/perf/useKept.js';
-import { publishImages } from './modules/perf/imageBatch.js';
 import { commitGate, busy, noteSlice, sampleFrameGaps, phase, drain, yieldToBrowser, afterTap, runSliced } from './modules/perf/sliced.js';
 import { qualifyBreakingGen, isPromoItem, isJunkTitle, hasStrongTerm, isHardNewsTitle } from './modules/breaking';
 import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
@@ -65,6 +63,7 @@ import { R104_MAILBOX, R102_EDITOR, R105_TOPICS } from './modules/hub/flags.js';
 import { TopicSlot } from './modules/hub/TopicSlot.jsx';
 const SearchSources = lazy(() => import('./modules/hub/SearchSources.jsx').then(m => ({ default: m.SearchSources })));
 import { ChipRow } from './modules/chip-row/ChipRow'; // T2: one shared sub-topic chip row
+import { useHomeHold, saveTop, newRows } from './modules/home-hold/index.js';
 import { reconcileHeld, refreshHeld } from './modules/stable-list/heldList';
 import { partitionSatire } from './modules/satire';
 import { DEBUG, dbgRender, dbgPoll, dbgMount, dbgSwipe, DebugOverlay } from './modules/debug';
@@ -103,13 +102,14 @@ function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props}
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { freshTopStories } from './modules/top-stories/select';
 import { rankHomeGen, leadVerdictFor, storyKey } from './modules/top-stories/home.js'; // R116
-import { softOf } from './modules/top-stories/entries.js';
+import { softOf, named } from './modules/top-stories/entries.js';
 import { EDITOR_ON, adopt as adoptLabels } from './modules/editor/labels.js'; // R123
 import { feedsIn } from './modules/feed-fetch/feeds-in.js'; // R115
 import { dropBadScript } from './modules/title-script/index.js'; // R12
 const turn = f => yieldToBrowser(f).then(afterTap); // R76: feed loading lets a tap be answered first
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { collapseRendered } from './modules/top-stories/event.js';
+import { foldTechmeme } from './modules/top-stories/oneArticle.js'; // R133
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { buildThreadsGen } from './modules/threads/index.js'; // R57
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
@@ -117,7 +117,7 @@ import { registerSpeakable, listen as listenCmd } from './modules/listen/registr
 import { setSessionLastVisit, pillLabel, pillShort, sinceText, isNewSince, getSessionLastVisit, useSeenAfterView, appliedLinks, scrollToFirstNew, splitSeen, sinceLabel } from './modules/since/index.js'; // C3
 import { NewStoriesPill, CaughtUp } from './modules/since/NewPill.jsx'; // R49/R63
 import { hook } from './modules/today/hook.js';
-import { importanceScore, whyItMatters as impWhyRaw, pickHeroGen, leadFirst, newsFirst, expandMembers, storyBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
+import { importanceScore, whyItMatters as impWhyRaw, pickHeroGen, leadFirst, newsFirst, wideFirst, expandMembers, storyBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, merged: a._merged, outlets: countOutlets(a) } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
@@ -147,7 +147,7 @@ function MarketsSurface(props) { return <Suspense fallback={null}><MarketsSurfac
 import { parseRoute, buildPath } from './modules/routing';
 import { FEEDS_MIG_V } from './modules/feeds-migrate/version.js';
 import { PROMPT_VERSION } from '../lib/ai-models.js';
-import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes, outletOf, realDesc } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
+import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes, outletOf, realDesc, viaTechmeme, noBracket } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
 import { createLastGood } from './modules/source-health/lastGood.js'; // R8
 import { isRetiredFeed, hostBackoffMs } from '../lib/feed-hosts.js'; // AR3: retired-feed hiding + 429 backoff
 import { selectTopHeadlinesGen, laneForPage, headlineQuality } from './modules/top-headlines/select.js'; // AV.2 A2
@@ -1428,60 +1428,12 @@ async function fetchNewsletters() {
     return Array.isArray(d.newsletters) ? d.newsletters : [];
   } catch { return []; }
 }
-// AQ4: og:image enrichment — ask the server (extract ?og=1) for a page's og:image / twitter:image.
-// Google-News redirect links and non-https are skipped client-side; results cached in sessionStorage
-// (per URL) so a story is never re-fetched. Returns '' on any miss. The server never proxies bytes.
-// S2: og:image enrichment. Returns { img, reason } (reason feeds the ?debug reasonHistogram).
-// Guards against wasted calls: a session negative cache (_ogFail) + a localStorage cache with a 24h
-// TTL (try/catch, per-viewer) so a URL that already failed or already resolved is never re-fetched;
-// aggregator/bot-wall hosts (no og to fetch) are skipped outright.
-const _ogFail = new Set(); // links whose enrich failed THIS session — never retried
-const OG_BAD_HOST = /(^|\.)(news\.google\.com|twitter\.com|x\.com|t\.co|facebook\.com|reddit\.com|youtube\.com|youtu\.be)$/i;
-const _ogHost = l => { try { return new URL(l).host.replace(/^www\./, ''); } catch { return ''; } };
-export function ogKnownBad(link) { return !link || !/^https:\/\//i.test(link) || OG_BAD_HOST.test(_ogHost(link)) || _ogFail.has(link); }
-// T5 + V3.3: og-enrichment budget lives in a pure, unit-tested module (≤24 /api/extract per page load
-// globally AND ≤8 per category). OG_BUDGET_MAX is re-exported here only for the imagesInFeed _total label.
-const OG_BUDGET_MAX = OG_BUDGET_MAX_;
-// W7: is this link's og:image already in the fresh (<24h) cache? Cache hits make no /api/extract call,
-// so they are enriched for free and don't count against the enrichment budget.
-function ogCached(link) {
-  if (!link) return false;
-  try { const raw = localStorage.getItem(SK + 'og_' + link); if (!raw) return false; const c = JSON.parse(raw); return !!(c && Date.now() - c.at < 24 * 3600e3); } catch { return false; }
-}
-// X6: a 24h NEGATIVE cache of og-barren HOSTS. A host that returns no og:image repeatedly (≥3 links)
-// is skipped for 24h, so Pop-Culture-style feeds whose pages never carry og don't burn the budget on
-// every load. Persisted (localStorage) so it survives reloads; counted as cachedFree, not an attempt.
-const OG_HOSTNEG_KEY = SK + 'og_hostneg';
-function _ogHostNeg() { try { return JSON.parse(localStorage.getItem(OG_HOSTNEG_KEY) || '{}') || {}; } catch { return {}; } }
-function ogHostNegBad(host) { if (!host) return false; const m = _ogHostNeg()[host]; return !!(m && m.n >= 3 && Date.now() - m.at < 24 * 3600e3); }
-function ogHostNegMark(host) { if (!host) return; try { const m = _ogHostNeg(); const cur = m[host] && Date.now() - m[host].at < 24 * 3600e3 ? m[host] : { n: 0 }; m[host] = { n: cur.n + 1, at: Date.now() }; localStorage.setItem(OG_HOSTNEG_KEY, JSON.stringify(m)); } catch {} }
 // R39: the first More tap on Home competed with the og-enrichment pool (fetch + JSON + setArts re-render
 // of the whole feed). While the menu is opening, the pool YIELDS (workers wait between links) and its
 // result commit is a non-urgent transition, so the menu's own update paints first. No new dependency.
 const MENU_YIELD_MS = 1200;
 function pauseEnrichForMenu() { try { window.__menuYieldUntil = Date.now() + MENU_YIELD_MS; // separate from S3.3's skip flag: a menu tap DEFERS enrichment, never cancels it
    window.__dbg && ((window.__dbg.menuYield = window.__dbg.menuYield || { count: 0 }).count++); } catch {} }
-async function waitEnrichUnpaused() { try { while (typeof window !== 'undefined' && (window.__menuYieldUntil > Date.now() || window.__pauseEnrich > Date.now() || busy())) await new Promise(r => setTimeout(r, 100)); } catch {} }
-async function enrichImage(link) {
-  if (!link || !/^https:\/\//i.test(link)) return { img: '', reason: 'insecure' };
-  if (OG_BAD_HOST.test(_ogHost(link))) { ogNoteCached(); return { img: '', reason: 'gnews-skip' }; }
-  if (_ogFail.has(link)) { ogNoteCached(); return { img: '', reason: 'already-failed' }; }
-  if (ogHostNegBad(_ogHost(link))) { ogNoteCached(); return { img: '', reason: 'host-og-barren' }; } // X6: 24h no-og host skip
-  try { const raw = localStorage.getItem(SK + 'og_' + link); if (raw) { const c = JSON.parse(raw); if (c && Date.now() - c.at < 24 * 3600e3) { ogNoteCached(); return { img: c.v || '', reason: 'cached' }; } } } catch {}
-  try {
-    const r = await fetchWithTimeout(`/api/extract?og=1&url=${encodeURIComponent(link)}`, 8000);
-    if (!r.ok) { _ogFail.add(link); return { img: '', reason: r.status >= 500 ? 'server-5xx' : 'http-' + r.status }; }
-    const d = await r.json(); const img = (d && d.image) || '';
-    let reason = 'ok';
-    if (d.skip) reason = 'gnews-skip';
-    else if (d.throttled) reason = 'throttled';
-    else if (d.err) reason = /too-large/.test(d.err) ? 'too-large' : /timeout/.test(d.err) ? 'timeout' : /blocked/.test(d.err) ? 'blocked' : 'error';
-    else if (!img) reason = 'no-og';
-    if (img) { try { localStorage.setItem(SK + 'og_' + link, JSON.stringify({ v: img, at: Date.now() })); } catch {} }
-    else { _ogFail.add(link); if (reason === 'no-og') ogHostNegMark(_ogHost(link)); } // X6: tally the barren host
-    return { img, reason };
-  } catch { _ogFail.add(link); return { img: '', reason: 'timeout' }; }
-}
 
 // ─── TRENDING TOPICS — derived from loaded article titles ────────────────────
 // TREND_STOP, clusterStories, hotClusterTopics, heatScore now live in ./modules/clustering
@@ -3050,7 +3002,7 @@ export const REMOVED_FEEDS = new Set(['Watcher Guru']);
 export function dropRemovedFeeds(feeds) { if (!feeds || typeof feeds !== 'object') return feeds; const out = {}; for (const [c, list] of Object.entries(feeds)) out[c] = Array.isArray(list) ? list.filter(f => !(f && REMOVED_FEEDS.has(f.name))) : list; return out; }
 const feedTier = f => { const t = (f && f.tier) || 'reported'; if (t === 'inferred') { const r = rankOf((f && f.name) || ''); if (r === 'core' || r === 'specialist') return 'reported'; } return t; };
 // One feed entry as a story: its cleaned title, and the outlet it is by (R124: never "Google News" when the entry names one).
-const fromFeed = (i, f, cat, name, extra) => { const source = outletOf(i, f, name); return { ...i, title: cleanTitle(i.title, source, i.link), source, desc: realDesc(i.desc), cat, _tier: feedTier(source === name ? f : { ...f, name: source }), _feedName: f.name, ...extra }; };
+const fromFeed = (i, f, cat, name, extra) => { const source = outletOf(i, f, name); const t = source !== name && !i.outlet && viaTechmeme(f.url) ? noBracket(i.title) : i.title; return { ...i, title: cleanTitle(t, source, i.link), source, desc: realDesc(i.desc), cat, _tier: feedTier(source === name ? f : { ...f, name: source }), _feedName: f.name, ...extra }; };
 const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1) >= 2;
 // Cross-module dedup identity: a normalized title key (same convention as dedupe()),
 // so the same story is caught across modules even when different sources give it
@@ -3062,8 +3014,8 @@ const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1
 // suppressed late changes for
 // ?debug. Returns the STABLE list — Top Stories, the lead and State-of-Play rows stop churning
 // as slow feeds arrive, so they stop shoving the page (desktop/iPad CLS).
-function useHeldList(live, { keyOf, target, done = false, refreshKey, join }) {
-  const ref = useRef({ items: null, held: 0, lastSig: '', committedAt: undefined });
+function useHeldList(live, { keyOf, target, done = false, refreshKey, join, init = null, fix }) {
+  const ref = useRef({ items: init, held: 0, lastSig: '', committedAt: init ? refreshKey : undefined });
   const r = ref.current;
   // A real refresh / page switch changes refreshKey AFTER we have committed → re-pick. The
   // first load's undefined->timestamp transition is NOT a reset (committedAt is only set at
@@ -3075,6 +3027,8 @@ function useHeldList(live, { keyOf, target, done = false, refreshKey, join }) {
   // page's lead — not a cross-category fallback chosen before it arrived.
   const ready = refreshKey != null && refreshKey !== 0;
   if (!ready) return { items: live, held: r.held };
+  if (fix && done && !r.items) { r.items = live; r.committedAt = refreshKey; } // R132: Home's parts are final when it draws, an empty one too
+  if (fix && r.items) return { items: r.items, held: r.held, committed: true };
   const { items, committed, suppressed } = reconcileHeld(r.items, live, { keyOf, target, done });
   if (committed && !r.items) { r.items = items; r.committedAt = refreshKey; } // first commit freezes
   if (join && r.items) { const x = refreshHeld(r.items, live, keyOf); if (x !== r.items && x.map(keyOf).join() !== r.items.map(keyOf).join()) r.items = x; } // R111: two rows became one story: that stays, so a filler never moves again
@@ -3337,7 +3291,10 @@ function FeedPage({ cat, ctx }) {
     // nothing below it runs again.
     const keep = useKept(cat); keep.watch('arts', arts); keep.watch('breaking', breakingItems); // R76: heavy page pieces survive a restarted render
     const prepRef = useRef(null);
+    const homeMain = cat === 'general' && !activeKw && !activeSrc && !search;
+    const hold = useHomeHold(homeMain, !!(arts.general || NO_ROWS).length, !!lastUpdated.general && !loading.general, lastUpdated.general), homeReady = hold.ready; // R132
     const prep = useSlicedMemo(function* () {
+      if (!homeReady) return PREP_PENDING;
       let raw;
       if (isMergedBiz) raw = bizFilter === 'business' ? yield* sortedGen('business')
         : newest([...(yield* sortedGen('business')), ...(yield* sortedGen('finance'))]);
@@ -3349,7 +3306,7 @@ function FeedPage({ cat, ctx }) {
       const items = yield* clusterStoriesGen(raw);
       phase('hero'); let n = 0; for (const a of items) { if (++n % 3 === 0) yield; warmStory(a); }
       return (prepRef.current = { cat, raw, items });
-    }, [isMergedBiz, bizFilter, sortedGen, cat, showAlt], { label: `page-list:${cat}`, resetKey: cat, now: prev => cat !== 'general' || !!(search || activeKw || activeSrc) || poolSize(arts) <= (prev ? 250 : SYNC_POOL), pending: PREP_PENDING, pause: keep.pause });
+    }, [isMergedBiz, bizFilter, sortedGen, cat, showAlt, homeReady], { label: `page-list:${cat}`, resetKey: cat, now: prev => cat !== 'general' || !!(search || activeKw || activeSrc) || poolSize(arts) <= (prev ? 250 : SYNC_POOL), pending: PREP_PENDING, pause: keep.pause });
     const items = prep.items;
     keep.watch('prep', prep);
     const isLoading = isMergedBiz ? (loading.business || loading.finance) : loading[cat];
@@ -3512,12 +3469,13 @@ function FeedPage({ cat, ctx }) {
     // re-sorted by recency), so every category shows headlines from ANY outlet — not
     // just the reader's toggled-on feeds (Pass L item 2).
     const activeFilteredItems = keep('activeFilteredItems', () => {
-      if (!catWideItems.length) return baseFilteredItems;
+      const fold = x => cat === 'tech' ? foldTechmeme(x) : x; // R133
+      if (!catWideItems.length) return fold(baseFilteredItems);
       const have = new Set(baseFilteredItems.map(storyKey));
       const extra = catWideItems.filter(a => a.title && !have.has(storyKey(a)));
-      if (!extra.length) return baseFilteredItems;
-      return [...baseFilteredItems, ...extra].sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
-    }, [baseFilteredItems, catWideItems]);
+      if (!extra.length) return fold(baseFilteredItems);
+      return fold([...baseFilteredItems, ...extra]).sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
+    }, [baseFilteredItems, catWideItems, cat]);
     // AF2.3: an `alt` source NEVER leads (AE1 governance: alt never leads/breaks/raises a tier,
     // never counts toward coverage). It is kept out of the hero/lead pool here and out of the Top
     // Stories pool below, so it surfaces only in the feed's "Latest" with its "Alternative
@@ -3565,7 +3523,7 @@ function FeedPage({ cat, ctx }) {
     const leadKey = catLead ? `${catLead.link}|${catLead.img || ''}|${catLead.title}` : '';
     const liveTopStoryItems = useSlicedMemo(function* () {
       if (isHome) {
-        const r = prep === PREP_PENDING ? null : yield* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV2, dlog });
+        const r = prep === PREP_PENDING && !hold.late ? null : yield* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV2, dlog });
         return r ? r.top : TOP_PENDING; // nothing loaded yet is not a finished ranking
       }
       if (!catLead) return [];   // category Top Stories = hero + 5 secondaries (6 shown total)
@@ -3576,7 +3534,7 @@ function FeedPage({ cat, ctx }) {
       // AV.2 J1b (D2): a feed item is a cluster REP — score its real members (nested + same-title copies).
       for (const a of [catLead, ...feedItems]) { if (!a) continue; const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); for (const m of expandMembers(a)) catMembers.get(k).push({ source: m.source, pubDate: m.pubDate, cat: m.cat || a.cat || cat, title: m.title, link: m.link, _opinion: excludeFromBreadth(m) }); }
       const catImpCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
-      const withImp = a => { const k = storyKey(a); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
+      const withImp = a0 => { const l = named(a0, expandMembers(a0), m => m.link && !softOf(m)), a = l === a0 ? a0 : { ...a0, title: l.title, link: l.link, source: l.source, desc: l.desc || '', pubDate: l.pubDate }; const k = storyKey(a0); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
       const lead = withImp(catLead);
       const seen = new Set([catLead, ...expandMembers(catLead)].map(storyKey)); if (catLead._gallery) seen.add(storyKey(catLead._gallery));
       const ranked = [], rest = [];
@@ -3588,29 +3546,29 @@ function FeedPage({ cat, ctx }) {
       // R117: places a soft form left empty go to today's hard news from further down the page (Also moving and Top now included)
       const room = 6 - rows.filter(a => !softOf(a)).length, more = []; if (room > 0) for (const a of rest) { if (more.length > 59) break; const k = storyKey(a); if (seen.has(k) || !(Date.now() - new Date(a.pubDate) < 864e5) || !isHardNewsTitle(a) || softOf(a) || isAltSource(a.source) || !leadVerdict(a).ok) continue; seen.add(k); more.push(withImp(a)); if (more.length % 10 === 0) yield; }
       if (more.length) rows.push(...more.sort((a, b) => b.importance - a.importance).slice(0, room));
-      const fresh = newsFirst(rows);
+      const two = cat === 'tech' ? wideFirst : x => x, fresh = two(newsFirst(rows)); // R133
       dlog('set', 'topStoriesDropped', catDropped);
-      return leadFirst(collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept.slice(0, 6));
-    }, [isHome, leadKey, isHome ? prep === PREP_PENDING : activeFilteredItems, isHome ? arts : null, kw, teams, mkt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome, pending: TOP_PENDING, pause: keep.pause });
+      return two(leadFirst(collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept.slice(0, 6)));
+    }, [isHome, leadKey, isHome ? prep === PREP_PENDING && !hold.late : activeFilteredItems, isHome ? arts : null, kw, teams, mkt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome, pending: TOP_PENDING, pause: keep.pause });
     // R68: Home's first ranking is computed in slices too — until it is ready the page keeps its loading layout
     // (same reserved heights), so nothing shifts and a tap on More is answered at once.
     keep.watch('top', liveTopStoryItems);
-    const topPending = isHome && (prep === PREP_PENDING || liveTopStoryItems === TOP_PENDING || breakingItems === BREAKING_PENDING) && poolSize(arts) > 0;
+    const topPending = !homeReady || isHome && (prep === PREP_PENDING || liveTopStoryItems === TOP_PENDING || breakingItems === BREAKING_PENDING) && poolSize(arts) > 0;
     const pageItems = topPending ? NO_ROWS : activeFilteredItems, pageFeed = topPending ? NO_ROWS : feedItems, pageLoading = isLoading || topPending;
     // R2: hold the chosen Top Stories + order once the first full set has rendered, so late
     // feeds don't reorder/replace what's above the fold (they flow to the sections instead, and
     // are picked up on the next refresh). Home commits once it reaches 6 cross-category picks;
     // a category commits at 6 or when its own load finishes. Resets on page switch / refresh.
-    const { items: heldTopItems, held: topStoriesHeld, committed: topStoriesCommitted } = useHeldList(topPending ? NO_ROWS : liveTopStoryItems, { // R68: never ahead of Breaking, or the skeleton below it jumps
-      keyOf: storyKey, target: 6, done: !isHome && !isLoading,
-      refreshKey: lastUpdated[cat], join: true,
+    const { items: heldTopItems, held: topStoriesHeld, committed: topStoriesCommitted } = useHeldList(topPending && !(hold.late && liveTopStoryItems.length > 2) ? NO_ROWS : liveTopStoryItems, { // R68: never ahead of Breaking, or the skeleton below it jumps
+      keyOf: storyKey, target: 6, done: isHome ? hold.late || !pageLoading : !isLoading,
+      refreshKey: homeMain ? hold.key : lastUpdated[cat], join: !isHome, init: hold.saved, // R132: on Home a row is never swapped
     });
-    const topStoryItems = keep('topStoryItems', () => refreshHeld(heldTopItems, liveTopStoryItems, storyKey), [heldTopItems, liveTopStoryItems]); // R70: order held, outlet counts live
+    const topStoryItems = keep('topStoryItems', () => refreshHeld(heldTopItems, liveTopStoryItems, storyKey, isHome), [heldTopItems, liveTopStoryItems]); // R70: order held, outlet counts live
     useEffect(() => dlog('topStories', { cat, arts, mkt, topStoryItems, liveTopStoryItems, topStoriesHeld, topStoriesCommitted, poolSize, impWhy, storyKey }), [topStoriesHeld, topStoriesCommitted, liveTopStoryItems, topStoryItems, mkt]);
     // T1: the unfiltered Home view uses a dedicated, explicitly-ordered main column (homeMain);
     // the shared feed-column pieces below are gated off for it. Filtered Home (keyword/source/
     // search) and every category page keep the shared render untouched.
-    const homeMain = isHome && !activeKw && !activeSrc && !search;
+    useEffect(() => { if (homeMain && !topPending && liveTopStoryItems.length > 4) saveTop(liveTopStoryItems); }, [homeMain, topPending, liveTopStoryItems]); // R132
     // R35: register each Top Story's FINAL count so every surface (Breaking, cards, rows) shows the same number
     useMemo(() => { for (const a of topStoryItems) registerCount(a._members || [a], a._impParts && Number.isFinite(a._impParts.outlets) ? a._impParts.outlets : storyBreadth(a).n); }, [topStoryItems]);
     // R52: AFTER Top Stories registered — Breaking text / detail / raw all read countOutlets(cluster).
@@ -3665,7 +3623,7 @@ function FeedPage({ cat, ctx }) {
     const [feedLimit, setFeedLimit] = useState(20);
     useEffect(() => { setFeedLimit(20); }, [cat]);
     const { items: topHeadlines } = useHeldList(liveTopHeadlines, {
-      keyOf: r => r.key, target: 5, done: !pageLoading,
+      keyOf: r => r.key, target: 5, done: !pageLoading, fix: homeMain,
       refreshKey: lastUpdated[cat] ? `${lastUpdated[cat]}|${thBump}` : lastUpdated[cat],
     });
     const thPending = useMemo(() => { const held = new Set(topHeadlines.map(r => r.key)); return liveTopHeadlines.slice(0, topHeadlines.length).filter(r => !held.has(r.key)).length; }, [liveTopHeadlines, topHeadlines]);
@@ -3725,7 +3683,7 @@ function FeedPage({ cat, ctx }) {
     // those clusters flow into the feed (Latest). The full "All top stories" page (StateOfPlayPage)
     // and the entity/team StateOfPlay hubs are separate views and keep their own selection.
     // Houston Local (General) claims its stories too.
-    const houstonItems = keep('houstonItems', () => {
+    const liveHouston = keep('houstonItems', () => {
       if (!isHome) return [];
       const seen = new Set();
       return Object.values(arts || {}).flat()
@@ -3744,6 +3702,7 @@ function FeedPage({ cat, ctx }) {
         .sort((a, b) => (followedBoost(b, localAreas) - followedBoost(a, localAreas)) || (new Date(b.pubDate) - new Date(a.pubDate)))
         .slice(0, 8); // R65: phone shows up to 8 (5 + Show more); iPad/desktop still render 6
     }, [isHome, arts, topStoryKeys, catBreakingKeys, localAreas]);
+    const { items: houstonItems } = useHeldList(liveHouston, { keyOf: storyKey, target: 9, done: !pageLoading, fix: homeMain, refreshKey: lastUpdated[cat] }); // R132
     keep('houstonPool', () => { if (isHome) dlog('houston', arts, houstonItems, HOUSTON_SOURCES, houstonGateOpen); }, [isHome, arts, houstonItems]); // R70
     const houstonKeys = keep('houstonKeys', () => new Set(houstonItems.map(storyKey)), [houstonItems]);
     // AV.2 A3: For Me (renamed from For You) — a RAIL module now, registered with the composer ahead of
@@ -3871,12 +3830,13 @@ function FeedPage({ cat, ctx }) {
       return { keys, count, label: new Date(lv).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) };
     }, [orderedFeed, pageFeed, activeKw, activeSrc, search]);
     // R49 H1 / R62: the same rows, newest first, for the Today card and Listen.
-    const newPill = <NewStoriesPill n={(pendingNew[cat]||[]).length} onTap={()=>applyPending(cat)}/>;
+    const newN = (pendingNew[cat] || NO_ROWS).length + (homeMain && hold.key === 1 && !topPending ? newRows(topStoryItems, liveTopStoryItems, storyKey).length : 0); // R132
+    const newPill = <NewStoriesPill n={newN} onTap={()=>applyPending(cat)}/>;
     const sinceInfo = useMemo(() => (newSince.count ? { count: newSince.count, label: newSince.label, text: sinceText(lastVisitRef.current), items: (orderedFeed || []).filter(a => newSince.keys.has(a.link || a)).sort((x, y) => new Date(y.pubDate) - new Date(x.pubDate)).slice(0, 5) } : null), [newSince, orderedFeed]);
     const sinceRef = useRef(null); sinceRef.current = sinceInfo;
     useEffect(() => { registerSpeakable('module:since', 'Since you last looked', 'module', () => ({ items: ((sinceRef.current || {}).items || []).map(a => ({ id: a.link, kind: 'story', text: `${a.title}.` })) })); hook({ lastSeenSource: getSessionLastVisit() ? 'localStorage:lastVisit' : 'none' }); }, []);
     // R54 (1): ONE pill — the "↑ N new stories" pill wins while it is up.
-    const sinceChip = (short) => (newSince.count > 0 && !(pendingNew[cat] || []).length ? <><button className="new-since-chip" data-count={newSince.count} title="Jump to the newest stories since your last visit" onClick={scrollToFirstNew}>{short ? pillShort(newSince.count, lastVisitRef.current) : pillLabel(newSince.count, newSince.label, lastVisitRef.current)}</button>{!phoneW && <ListenButton target="module:since" icon="what's new"/>}</> : null);
+    const sinceChip = (short) => (newSince.count > 0 && !newN ? <><button className="new-since-chip" data-count={newSince.count} title="Jump to the newest stories since your last visit" onClick={scrollToFirstNew}>{short ? pillShort(newSince.count, lastVisitRef.current) : pillLabel(newSince.count, newSince.label, lastVisitRef.current)}</button>{!phoneW && <ListenButton target="module:since" icon="what's new"/>}</> : null);
     // AG3: "Also moving" — behind-the-scenes stories that aren't in Top now or any outlet's glance
     // lead. Computed here (not in the component) so its keys can be excluded from Latest. Pool is the
     // score-ordered feed (already minus Top Stories / Breaking / SoP / Houston); we further exclude
@@ -4053,7 +4013,7 @@ function FeedPage({ cat, ctx }) {
           const forMe = forMeNode;
           const alsoMovingBlock = alsoMovingNode;
           const feedList = latestList;
-          const split = rankV2 && topNowShownN > 0;
+          const split = rankV2 && topNowShownN > 0 && topStoriesShown.length > 0; // R132: never the top of Home
           const topNowCards = split ? feedList.slice(0, topNowShownN) : [];
           const latestCards = split ? feedList.slice(topNowShownN) : feedList;
           const card = (a, i, inLatest) => (
@@ -4075,7 +4035,7 @@ function FeedPage({ cat, ctx }) {
           const loadingFeed = pageLoading && !pageFeed.length;
           const emptyFeed = !loadingFeed && pageFeed.length === 0;
           const feedCore = loadingFeed
-            ? <div className="snap-feed hs-skel" data-no-swipe aria-busy="true" aria-label={`Loading ${cc.label}`}>{Array.from({length: Math.min(10, Math.max(4, Math.ceil((typeof window!=='undefined'?window.innerHeight:800)/160)))}).map((_,i)=>(<div key={i} className="snap-card snap-skel" data-card-tier="row" aria-hidden="true"><div className="snap-accent"/><div className="snap-skel-main"><div className="snap-skel-line l1"/><div className="snap-skel-line l2"/><div className="snap-skel-line l3"/></div><div className="snap-skel-thumb"/></div>))}</div>
+            ? <div key={topStoriesShown.length ? 1 : 0} className="snap-feed hs-skel" data-no-swipe aria-busy="true" aria-label={`Loading ${cc.label}`}>{Array.from({length: Math.min(10, Math.max(4, Math.ceil((typeof window!=='undefined'?window.innerHeight:800)/160)))}).map((_,i)=>(<div key={i} className="snap-card snap-skel" data-card-tier="row" aria-hidden="true"><div className="snap-accent"/><div className="snap-skel-main"><div className="snap-skel-line l1"/><div className="snap-skel-line l2"/><div className="snap-skel-line l3"/></div><div className="snap-skel-thumb"/></div>))}</div>
             : emptyFeed
               ? <EmptyState message={lastUpdated&&lastUpdated[cat]?'Nothing new in the last 2 hours.':`Couldn't load ${cc.label}. Try refresh.`} actionLabel="Retry" onAction={()=>loadCat(cat)}/>
               : null;
@@ -5011,7 +4971,7 @@ export default function App() {
       noteSourceLoad(f.name, st); // R60: consecutive-failure streak for the header chip
       srcDbg.push({ id:f.url, name, note:f.note||undefined, primarySkipped: (byFeed.get(f)||{}).primarySkipped||undefined, blockedReason: (byFeed.get(f)||{}).blockedReason||undefined, category:cat, status: st, reason: typeof (byFeed.get(f)||{}).primarySkipped === 'string' ? (byFeed.get(f)||{}).primarySkipped : (byFeed.get(f)||{}).primarySkipped ? `blocked-by-publisher: ${(byFeed.get(f)||{}).blockedReason}${okFresh?'':' (fallback failed)'}` : (stale?`stale(${lgcAge}m)`:rc), primaryError: (byFeed.get(f)||{}).primaryError || (usedFallback ? (status ? `http-${status}` : (reason || 'empty')) : undefined) /* R43 (c) */, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
       if (st === 'quiet' || st === 'down') dlog('quiet', name, st, cat);
-      used.forEach((i,ix)=>{if(i.title&&i.link)results.push(fromFeed(i,f,cat,name,{_stale:stale||undefined,_feedPos:ix,_lastGoodAt:stale&&lgcAge!=null?Date.now()-lgcAge*60000:undefined}));}); // C1: feed ORDER (rivalDelta's reference top-10)
+      used.forEach((i,ix)=>{if(i.title&&i.link)results.push(fromFeed(i,f,cat,name,{_stale:stale||!!i._at||undefined,_feedPos:ix,_lastGoodAt:stale&&lgcAge!=null?Date.now()-lgcAge*60000:i._at}));}); // C1: feed ORDER (rivalDelta's reference top-10)
     }
     // AQ5: a trailing " - X" / " | X" that repeats on ≥3 items in this set is a publisher/section tag
     // the per-item rule missed (host blocked, GNews <source> differs) — strip it across the board.
@@ -5058,29 +5018,7 @@ export default function App() {
     // AV.2 B7 (D12): ALLOCATE BY NEED — the page CB is looking at claims the og:image budget first (its
     // freshest image-less rows, i.e. the ones near the top of the view); a background category waits
     // 2.5s so it can't spend the shared ≤24 budget before the active page does.
-    const enrichNow = () => {
-      const eligible = imgless.filter(a => !ogKnownBad(a.link));
-      const cachedRows = eligible.filter(a => ogCached(a.link));
-      const uncachedRows = eligible.filter(a => !ogCached(a.link)).sort((x, y) => new Date(y.pubDate || 0) - new Date(x.pubDate || 0)); // B7: freshest (top of the view) first
-      const budgeted = ogBudgetTake(uncachedRows.length, cat); // V3.3: per-category ≤8; W7: uncached only
-      dlog('set', 'ogBudget', ogBudgetState());
-      const toEnrich = [...cachedRows, ...uncachedRows.slice(0, budgeted)];
-      dlog('images', cat, toEnrich, imgless);
-      const enrichPaused = typeof window !== 'undefined' && window.__pauseEnrich > Date.now(); // S3.3
-      if (toEnrich.length && !enrichPaused) {
-        // S2: a small lowest-priority concurrency pool (max 4) so enrichment never delays first paint
-        // or the More menu; each result carries a reason for the histogram.
-        const POOL = 4; let idx = 0; const out = [];
-        const _qStart = (typeof performance !== 'undefined' ? performance.now() : Date.now()); // V4: enrich-queue timing
-        const worker = async () => { while (idx < toEnrich.length) { await waitEnrichUnpaused(); const a = toEnrich[idx++]; const r = await enrichImage(a.link); out.push({ link: a.link, ...r }); } }; // R39: yield to an opening menu
-        Promise.all(Array.from({ length: Math.min(POOL, toEnrich.length) }, worker)).then(waitEnrichUnpaused).then(() => {
-          const map = {}; let got = 0; const hist = {};
-          for (const r of out) { hist[r.reason] = (hist[r.reason] || 0) + 1; if (r.img) { map[r.link] = r.img; got++; } }
-          if (got) publishImages(cat, map, { setArts, usable: hasUsableImage, urgent: cat === activeTabRef.current }); // R76: all categories' pictures in one update
-          dlog('enriched', { cat, got, out, hist, queueMs: Math.round(performance.now() - _qStart) });
-        }).catch(() => {});
-      }
-    };
+    const enrichNow = () => { import('./modules/og-budget/enrich.js').then(m => m.enrich({ cat, imgless, setArts, usable: hasUsableImage, active: () => cat === activeTabRef.current, fetchWithTimeout, dlog })).catch(() => {}); }; // R133: loaded when it is needed, after the page is drawn
     // R68: images are extra — the active page's start after it painted, the others only once every category's
     // stories are in, each at idle (60 article fetches competed with startup before).
     const idle = window.requestIdleCallback ? (f => window.requestIdleCallback(f, { timeout: 1500 })) : (f => setTimeout(f, 300));

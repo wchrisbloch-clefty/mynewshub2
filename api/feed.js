@@ -11,10 +11,11 @@
 // but come from the runtime, not our code.
 process.noDeprecation = true;
 
-import { stripPublisherSuffix, realDesc } from '../lib/titles.js'; // ADD-7.8: strip " - <Publisher>" from GNews titles
+import { stripPublisherSuffix, realDesc, viaTechmeme, bracketOutlet, noBracket } from '../lib/titles.js'; // ADD-7.8: strip " - <Publisher>" from GNews titles
 import { isSafeHttpUrl } from '../lib/url-guard.js'; // AN6: SSRF-guard every batched URL
 import { fetchTextGuarded } from '../lib/guarded-fetch.js'; // AO1: manual-redirect SSRF guard + 2MB body cap
 import { makeThrottle, clientIp } from '../lib/search-guard.js'; // AN6: per-IP batch throttle (as discover)
+import { askGoogle, isGoogle } from '../lib/google-news.js'; // R135
 import { dated } from '../lib/url-date.js'; // R118
 import { feedHeaders, hostTimeoutMs } from '../lib/feed-hosts.js'; // AR3/S5: per-host header overrides + timeout caps
 
@@ -129,6 +130,13 @@ function parseJsonFeed(body) {
   return out;
 }
 export const parseFeed = (body, maxItems = 20) => dated(readFeed(body, maxItems)); // R118: no date in the feed → the one in the address
+// R133: a Techmeme entry names the article it is about: its address, its outlet, and the article's own first sentence.
+function techmeme(b, title) {
+  const d = decodeEntities((b.match(/<description[^>]*>([\s\S]*?)<\/description>/i) || [])[1] || '');
+  const at = d.match(/<A HREF="[^"]*">([^<]{2,60})<\/A>:\s*<BR>/i), art = d.match(/<B>\s*<A HREF="(https?:\/\/[^"]+)"/i); if (!at || !art) return null;
+  const outlet = at[1].trim(), end = bracketOutlet(title), say = (d.split(/<\/SPAN>/i)[1] || '').replace(/<[^>]*>/g, '').replace(/^[\s\u00a0\u2014-]+/, '').replace(/\s+/g, ' ').trim();
+  return { title: end && outlet.toLowerCase().startsWith(end.toLowerCase()) ? noBracket(title) : title, link: art[1], desc: realDesc(say.slice(0, 300)), pubDate: tag(b, 'pubDate'), img: extractImg(b), duration: '', author: '', outlet };
+}
 function readFeed(body, maxItems) {
   const s = (body || '').replace(/^﻿/, '').trimStart();
   if (s[0] === '{' || s[0] === '[') return parseJsonFeed(s);        // JSON feed
@@ -142,6 +150,7 @@ function readFeed(body, maxItems) {
     const title = stripPublisherSuffix(tag(b, 'title'));
     if (!title) continue;                                            // title is the only hard requirement
     const link = pickLink(b);
+    const tm = viaTechmeme(link) && techmeme(b, title); if (tm) { items.push(tm); continue; } // R133
     const desc = realDesc((tag(b, 'description') || tag(b, 'summary') || tag(b, 'content')).slice(0, 300));
     const pubDate = tag(b, 'pubDate') || tag(b, 'published') || tag(b, 'updated');
     items.push({ title, link, desc, pubDate, img: extractImg(b), duration: tag(b, 'itunes:duration'), author: extractAuthor(b), ...(/^https?:\/\/news\.google\.com\//i.test(link) && tag(b, 'source') ? { outlet: tag(b, 'source').slice(0, 60) } : null) }); // R124: Google News says which outlet it is
@@ -187,6 +196,7 @@ async function pool(items, limit, fn) {
 async function fetchOneBatched(target) {
   if (!isSafeHttpUrl(target)) return { url: target, items: [], error: 'blocked', status: 0, ms: 0 };
   const t0 = Date.now();
+  if (isGoogle(target)) { const g = await viaGoogle(target, fetchFeedOnce); if (g.err) console.error(`[feed:batch] news.google.com ${g.items.length ? 'OLD' : 'FAIL'} status=${g.status} (${g.err})`); return { url: target, items: g.items, status: g.items.length ? 200 : g.status, ...(g.items.length ? { at: g.at, stale: g.stale, via: g.via } : { error: g.err }), ms: Date.now() - t0 }; }
   const r = await fetchFeedOnce(target);
   const ms = Date.now() - t0;
   if (!r.ok) { console.error(`[feed:batch] ${hostOf(target)} FAIL status=${r.status} (${r.err}) ${ms}ms`); return { url: target, items: [], error: r.err, status: r.status, ms }; }
@@ -195,6 +205,12 @@ async function fetchOneBatched(target) {
   try { items = parseFeed(r.text, r.truncated ? 30 : 20); } catch (e) { console.error(`[feed:batch] ${hostOf(target)} PARSE-ERROR ${e?.message}`); }
   return { url: target, items, status: 200, ms, truncated: r.truncated || undefined };
 }
+
+// R135: a Google News address goes through one place: once per few minutes, a few at a time, and its last good answer when refused
+const viaGoogle = (target, get) => askGoogle(target, async () => {
+  const r = await get(target); if (!r.ok) return r;
+  try { return { ok: true, items: parseFeed(r.text, r.truncated ? 30 : 20) }; } catch { return { ok: false, status: 0, err: 'parse' }; }
+});
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -226,6 +242,10 @@ export default async function handler(req, res) {
   const host = hostOf(target);
 
   try {
+    if (isGoogle(target)) { // one try: asking again right after a refusal is what Google refuses
+      const g = await viaGoogle(target, fetchFeedOnce); if (g.err) { res.setHeader('Cache-Control', 'no-store'); console.error(`[feed] news.google.com ${g.items.length ? 'OLD' : 'FAIL'} status=${g.status} (${g.err})`); }
+      return res.status(200).json(g.items.length ? { items: g.items, status: 200, at: g.at, stale: g.stale, via: g.via } : { items: [], error: g.err, status: g.status });
+    }
     const r = await fetchFeed(target);
     if (!r.ok) {
       console.error(`[feed] ${host} FAIL status=${r.status} (${r.err})`);

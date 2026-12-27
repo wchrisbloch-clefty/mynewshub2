@@ -87,7 +87,7 @@ ${items.map((a, i) => `[${i + 1}] ${a.title} (${a.source})${a.about ? `\n${a.abo
 
 OUTPUT: one line per story, in the same order, each starting with its number: [1] sentence
 - One plain sentence of at most 25 words per story. Never mix two stories in one line.
-- Make it your own by ORDER, not by new words: start from the other end, leave details out, or join the headline with one fact from the description. Never repeat more than 6 words in a row from the description; only names, titles, numbers and quotes stay as printed.
+- Make it your own by ORDER, not by new words: start from the other end, leave details out. When the story has a description, put in one fact from it that the headline does not have. Never repeat more than 6 words in a row from the description; only names, titles, numbers and quotes stay as printed.
 - Build each sentence only from words that stand in that story, plus small ones (the, of, in, after, while, says). Keep its own nouns and verbs: no synonyms, no added adjectives. A sentence with other words is thrown away.
 - Use only facts found in that story. Do not add a cause, a reason, a judgment, a consequence or background you know from elsewhere.
 - Keep "may", "plans to", "allegedly" and "not" when the story has them. If it only says something will happen, do not say it happened.${items.some(a => a.cat === 'mailbox') ? '\n- Mailbox Money items are teaching and opinion, not news: say who says it, and never present a claim as fact.' : ''}

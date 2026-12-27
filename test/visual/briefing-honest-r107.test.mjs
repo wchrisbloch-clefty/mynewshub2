@@ -10,7 +10,7 @@ const B = it('US propane gas storage'), C = it("The Assembly's new Photogram cel
 const bad = [[A, 'Norvania moved to criminally charge Zephyrchip for its reckless speed-hacking tech.'], [B, 'US propane-gas storage hit record levels.'], [C, "The Assembly's Photogram-savvy members sparked a fresh social-media feud."]];
 for (const [a, s] of bad) ok(whyNot(s, a), `invented → caught (${whyNot(s, a)})`);
 const r = checkLines(`[1] ${bad[0][1]}\n[2] Kelland and Norvania agreed to extend their trade truce by 90 days, with tariffs at 10%.\n[3] The storm closed three airports.`, [A, D, it('Storm closes three airports in Tolland')]);
-ok(r.sentences[0].replaced && r.body.startsWith('Norvania to bring criminal charges against Zephyrchip (Reuters). ') && /trade truce by 90 days, with tariffs/.test(r.body) && !r.headlinesOnly, 'the failed sentence becomes that story\'s own headline and outlet, the others stay, in story order');
+ok(r.sentences[0].replaced && r.body.startsWith('Norvania to bring criminal charges against Zephyrchip. ') && /trade truce by 90 days, with tariffs/.test(r.body) && !r.headlinesOnly, 'the failed sentence becomes that story\'s own headline (R134: no outlet in brackets), the others stay, in story order');
 ok(!whyNot('Prosecutors allege Zephyrchip diverted AI chips to Kelland through shell firms.', A), 'an honest sentence that uses the description passes');
 ok(!whyNot('Norvania plans to charge Zephyrchip, alleging it diverted AI chips to Kelland.', A), 'word endings are allowed');
 ok(whyNot('Norvania will charge Zephyrchip as Kelland extends its trade truce by 90 days.', A), 'a sentence that mixes two stories fails');

@@ -491,6 +491,7 @@ body:not(.dark) .pill-bar{
 .home-util-actions{display:flex;align-items:center;gap:10px;}
 @media(max-width:767px){ .home-util{gap:10px;} .home-util-actions{display:contents;} .home-util-actions>:first-child{margin-left:auto;} } /* R70: no box of its own, so a late "N new" pill shifts nothing */
 .home-util-upd{margin-left:10px;}
+.home-feed .hs-skel{min-height:1350px;} /* R132: the room Top Stories, Houston and Top Headlines take, so nothing under it is on screen yet */
 .hs-skel .snap-skel-line.l1{width:30%;height:11px;}
 .hs-skel .snap-skel-line.l2{width:96%;height:17px;margin-top:10px;}
 .hs-skel .snap-skel-line.l3{width:78%;height:17px;}
