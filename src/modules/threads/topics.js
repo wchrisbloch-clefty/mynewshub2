@@ -77,7 +77,7 @@ const top = (m, min) => [...m.entries()].filter(([, v]) => v.n >= min).sort((a, 
 const MEETS = /\b(meets?|met|meeting|talks|summit|hosts?|hosted|welcomes?|welcomed)\b/i;
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // R121: two headlines about the same THING HAPPENING, not only the same person: what happened, or a real word that is no name
-const sameThing = (a, b) => { const A = headsOf(a), n = new Set([...nameToks(a), ...nameToks(b)]), y = specific(b); for (const h of headsOf(b)) if (A.has(h)) return true; for (const w of specific(a)) if (y.has(w) && tells(w) && !n.has(w)) return true; return false; };
+export const sameThing = (a, b) => { const A = headsOf(a), n = new Set([...nameToks(a), ...nameToks(b)]), y = specific(b); for (const h of headsOf(b)) if (A.has(h)) return true; for (const w of specific(a)) if (y.has(w) && tells(w) && !n.has(w)) return true; return false; };
 export function saysTheyMet(title, a, b) {
   const re = n => new RegExp(`\\b(?:${esc(n)}|${esc(n.split(' ').pop())})\\b`, 'i'), A = re(a), B = re(b);
   return String(title || '').split(/[;:|—]|\s[–-]\s|\b(?:as|while|when|after|before|ahead of)\b/i).some(c => {
@@ -309,7 +309,7 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
   }
   // R101: a topic made of one page story carries that story's own outlet number (importance: registerCount)
   for (const r of out) { const n = r.st.map(s => registeredCount([s.src.link])), m = Math.max(...n.map(x => x || 0)); if (m && n.filter(x => x === m).length >= n.length * 0.6) r.outlets = m; }
-  return out.slice(0, max).map(r => ({ term: r.show, compact: r.term, key: r.q.toLowerCase(), q: r.q, cat: r.cat, stories: r.stories, outlets: r.outlets, newestAgeH: r.newestAgeH, threadId: r.threadId, mergedFrom: r.mergedFrom, lead: r.lead, words: r.words, printed: r.st.slice(0, 30).map(s => s.title), titles: new Set(r.st.map(s => titleText(s.title).toLowerCase())),
+  return out.slice(0, max).map(r => ({ term: r.show, compact: r.term, key: r.q.toLowerCase(), q: r.q, cat: r.cat, stories: r.stories, outlets: r.outlets, newestAgeH: r.newestAgeH, threadId: r.threadId, mergedFrom: r.mergedFrom, lead: r.lead, words: r.words, from: r.st.map(s => s.src), /* R136 */ printed: r.st.slice(0, 30).map(s => s.title), titles: new Set(r.st.map(s => titleText(s.title).toLowerCase())),
     _topic: true, signals: ['news'], extCount: 2, matchedKey: r.threadId, matchedTitle: r.lead, _score: score(r), why: topicWhy(r), reason: topicWhy(r) }));
 }
 export const ageText = h => h < 1 ? 'just now' : `${Math.round(h)}h`;

@@ -77,6 +77,7 @@ import { makeVoice, upsertVoice, removeVoice as removeVoiceModel, mergeVoices, c
 // AE2 bundle offset: the rail ConnectionsStrip (one use, below the fold) is split off the initial
 // chunk. A self-wrapping lazy keeps the call site unchanged. R111: so is its logic (4 kB, a block below the fold).
 let connMod = null; const useConnMod = () => { const [m, set] = useState(connMod); useEffect(() => { if (!m) import('./modules/connections/connections.js').then(x => { connMod = x; set(x); }).catch(() => {}); }, [m]); return m; };
+let across = null; const loadAcross = () => across ? Promise.resolve(across) : import('./modules/top-stories/across.js').then(m => across = m, () => NO_ROWS); // R136
 const ConnectionsStripLazy = lazy(() => import('./modules/connections/ConnectionsStrip.jsx').then(m => ({ default: m.ConnectionsStrip })));
 function ConnectionsStrip(props) { return <Suspense fallback={null}><ConnectionsStripLazy {...props} /></Suspense>; }
 // AF1 bundle offset: StateOfPlay (~10.8KB) renders in the rail (isolated from the feed via
@@ -109,7 +110,6 @@ import { dropBadScript } from './modules/title-script/index.js'; // R12
 const turn = f => yieldToBrowser(f).then(afterTap); // R76: feed loading lets a tap be answered first
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { collapseRendered } from './modules/top-stories/event.js';
-import { foldTechmeme } from './modules/top-stories/oneArticle.js'; // R133
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { buildThreadsGen } from './modules/threads/index.js'; // R57
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
@@ -117,7 +117,7 @@ import { registerSpeakable, listen as listenCmd } from './modules/listen/registr
 import { setSessionLastVisit, pillLabel, pillShort, sinceText, isNewSince, getSessionLastVisit, useSeenAfterView, appliedLinks, scrollToFirstNew, splitSeen, sinceLabel } from './modules/since/index.js'; // C3
 import { NewStoriesPill, CaughtUp } from './modules/since/NewPill.jsx'; // R49/R63
 import { hook } from './modules/today/hook.js';
-import { importanceScore, whyItMatters as impWhyRaw, pickHeroGen, leadFirst, newsFirst, wideFirst, expandMembers, storyBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
+import { importanceScore, whyItMatters as impWhyRaw, pickHeroGen, leadFirst, newsFirst, expandMembers, storyBreadth, countOutlets, registerCount, unifyBreakingCounts } from './modules/importance';
 // R7: the "N outlets covering" chip reads the story's ONE breadth value, never a second count.
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, merged: a._merged, outlets: countOutlets(a) } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
@@ -3421,7 +3421,10 @@ function FeedPage({ cat, ctx }) {
     // mode). Results are merged into the feed by storyKey (same dedup as teams) and are
     // capped at 'reported' tier (_tier:'reported', _wide:true) so breadth never borrows
     // a verified source's authority — the tier-aware cluster rep keeps verified locals.
-    const [catWideItems, setCatWideItems] = useState([]);
+    const [catWideItems, setCatWideItems] = useState(NO_ROWS);
+    // R136: AI & Tech joins its stories with every loaded section first (top-stories/across.js), in slices, and draws once
+    const isTech = cat === 'tech', [wideMod, setWideMod] = useState(across || 0), pageAt = lastUpdated[cat], now136 = useRef(); now136.current = { feeds: pageAt, others: poolSize({ ...arts, tech: 0 }), scan: catWideItems !== NO_ROWS };
+    useEffect(() => { let on = isTech && !wideMod; if (on) loadAcross().then(async m => { if (m.settled) await m.settled(() => on ? now136.current : { scan: 1 }); on && setWideMod(m); }); return () => { on = 0; }; }, [isTech, wideMod]);
     useEffect(() => {
       let alive = true;
       const subKws = cat === 'bloom' && enSubTab !== 'all' ? (EN_KWS[enSubTab] || [])
@@ -3469,13 +3472,13 @@ function FeedPage({ cat, ctx }) {
     // re-sorted by recency), so every category shows headlines from ANY outlet — not
     // just the reader's toggled-on feeds (Pass L item 2).
     const activeFilteredItems = keep('activeFilteredItems', () => {
-      const fold = x => cat === 'tech' ? foldTechmeme(x) : x; // R133
+      const fold = isTech && wideMod.foldTechmeme || (x => x); // R133
       if (!catWideItems.length) return fold(baseFilteredItems);
       const have = new Set(baseFilteredItems.map(storyKey));
       const extra = catWideItems.filter(a => a.title && !have.has(storyKey(a)));
       if (!extra.length) return fold(baseFilteredItems);
       return fold([...baseFilteredItems, ...extra]).sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
-    }, [baseFilteredItems, catWideItems, cat]);
+    }, [baseFilteredItems, catWideItems, cat, wideMod]);
     // AF2.3: an `alt` source NEVER leads (AE1 governance: alt never leads/breaks/raises a tier,
     // never counts toward coverage). It is kept out of the hero/lead pool here and out of the Top
     // Stories pool below, so it surfaces only in the feed's "Latest" with its "Alternative
@@ -3526,6 +3529,7 @@ function FeedPage({ cat, ctx }) {
         const r = prep === PREP_PENDING && !hold.late ? null : yield* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV2, dlog });
         return r ? r.top : TOP_PENDING; // nothing loaded yet is not a finished ranking
       }
+      if (isTech && !(wideMod && catLead)) return TOP_PENDING;
       if (!catLead) return [];   // category Top Stories = hero + 5 secondaries (6 shown total)
       // U4c2: rank the category's secondaries by IMPORTANCE (the same scorer as Home), not raw feed
       // order, and carry importance + _impParts so the why-it-matters chip and __dbg work on category
@@ -3534,7 +3538,7 @@ function FeedPage({ cat, ctx }) {
       // AV.2 J1b (D2): a feed item is a cluster REP — score its real members (nested + same-title copies).
       for (const a of [catLead, ...feedItems]) { if (!a) continue; const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); for (const m of expandMembers(a)) catMembers.get(k).push({ source: m.source, pubDate: m.pubDate, cat: m.cat || a.cat || cat, title: m.title, link: m.link, _opinion: excludeFromBreadth(m) }); }
       const catImpCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
-      const withImp = a0 => { const l = named(a0, expandMembers(a0), m => m.link && !softOf(m)), a = l === a0 ? a0 : { ...a0, title: l.title, link: l.link, source: l.source, desc: l.desc || '', pubDate: l.pubDate }; const k = storyKey(a0); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
+      const withImp = (a0, all) => { if (all) catMembers.set(storyKey(a0), all); const l = named(a0, expandMembers(a0), m => m.link && !softOf(m)), a = l === a0 ? a0 : { ...a0, title: l.title, link: l.link, source: l.source, desc: l.desc || '', pubDate: l.pubDate }; const k = storyKey(a0); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
       const lead = withImp(catLead);
       const seen = new Set([catLead, ...expandMembers(catLead)].map(storyKey)); if (catLead._gallery) seen.add(storyKey(catLead._gallery));
       const ranked = [], rest = [];
@@ -3542,18 +3546,19 @@ function FeedPage({ cat, ctx }) {
       for (const [i, a] of feedItems.entries()) { if (i > 19 && (expandMembers(a).length < 2 || Date.now() - new Date(a.pubDate) > 864e5)) { rest.push(a); continue; } const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); if (i % 20 === 19) yield; if (!leadVerdict(a).ok) continue; ranked.push(withImp(a)); } // J1c: lane rule
       // R9: freshness floor — every Top Story (lead included) ≤24 h; fewer rows beat a 6-day-old one.
       const catDropped = [];
-      const rows = freshTopStories([lead, ...ranked], { dropped: catDropped });
+      const rows = freshTopStories(isTech && wideMod.joinRows ? yield* wideMod.joinRows({ rows: [lead, ...ranked], items: activeFilteredItems, arts, cat, make: withImp, may: (a, m) => leadVerdict(a, m).ok }) : [lead, ...ranked], { dropped: catDropped });
       // R117: places a soft form left empty go to today's hard news from further down the page (Also moving and Top now included)
       const room = 6 - rows.filter(a => !softOf(a)).length, more = []; if (room > 0) for (const a of rest) { if (more.length > 59) break; const k = storyKey(a); if (seen.has(k) || !(Date.now() - new Date(a.pubDate) < 864e5) || !isHardNewsTitle(a) || softOf(a) || isAltSource(a.source) || !leadVerdict(a).ok) continue; seen.add(k); more.push(withImp(a)); if (more.length % 10 === 0) yield; }
       if (more.length) rows.push(...more.sort((a, b) => b.importance - a.importance).slice(0, room));
-      const two = cat === 'tech' ? wideFirst : x => x, fresh = two(newsFirst(rows)); // R133
+      const two = (x, at) => Object.assign(isTech && wideMod.wideFirst ? wideMod.wideFirst(x) : x, { at }), fresh = two(newsFirst(rows)); // R133, R136
       dlog('set', 'topStoriesDropped', catDropped);
-      return two(leadFirst(collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept.slice(0, 6)));
-    }, [isHome, leadKey, isHome ? prep === PREP_PENDING && !hold.late : activeFilteredItems, isHome ? arts : null, kw, teams, mkt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome, pending: TOP_PENDING, pause: keep.pause });
+      return two(leadFirst(collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept.slice(0, 6)), pageAt);
+    }, [isHome, leadKey, isHome ? prep === PREP_PENDING && !hold.late : activeFilteredItems, isHome ? arts : null, kw, teams, mkt, isTech && wideMod, isTech && pageAt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome && !isTech, pending: TOP_PENDING, pause: keep.pause });
     // R68: Home's first ranking is computed in slices too — until it is ready the page keeps its loading layout
     // (same reserved heights), so nothing shifts and a tap on More is answered at once.
     keep.watch('top', liveTopStoryItems);
-    const topPending = !homeReady || isHome && (prep === PREP_PENDING || liveTopStoryItems === TOP_PENDING || breakingItems === BREAKING_PENDING) && poolSize(arts) > 0;
+    const topPending = !homeReady || isHome && (prep === PREP_PENDING || liveTopStoryItems === TOP_PENDING || breakingItems === BREAKING_PENDING) && poolSize(arts) > 0 || isTech && !!catLead && liveTopStoryItems === TOP_PENDING;
+    const pickedAt = isTech ? liveTopStoryItems.at : pageAt; // R136: a refresh picks again when its own ranking is ready, not before
     const pageItems = topPending ? NO_ROWS : activeFilteredItems, pageFeed = topPending ? NO_ROWS : feedItems, pageLoading = isLoading || topPending;
     // R2: hold the chosen Top Stories + order once the first full set has rendered, so late
     // feeds don't reorder/replace what's above the fold (they flow to the sections instead, and
@@ -3561,9 +3566,9 @@ function FeedPage({ cat, ctx }) {
     // a category commits at 6 or when its own load finishes. Resets on page switch / refresh.
     const { items: heldTopItems, held: topStoriesHeld, committed: topStoriesCommitted } = useHeldList(topPending && !(hold.late && liveTopStoryItems.length > 2) ? NO_ROWS : liveTopStoryItems, { // R68: never ahead of Breaking, or the skeleton below it jumps
       keyOf: storyKey, target: 6, done: isHome ? hold.late || !pageLoading : !isLoading,
-      refreshKey: homeMain ? hold.key : lastUpdated[cat], join: !isHome, init: hold.saved, // R132: on Home a row is never swapped
+      refreshKey: homeMain ? hold.key : pickedAt, join: !isHome && !isTech, init: hold.saved, // R132: on Home a row is never swapped
     });
-    const topStoryItems = keep('topStoryItems', () => refreshHeld(heldTopItems, liveTopStoryItems, storyKey, isHome), [heldTopItems, liveTopStoryItems]); // R70: order held, outlet counts live
+    const topStoryItems = keep('topStoryItems', () => refreshHeld(heldTopItems, liveTopStoryItems, storyKey, isHome || isTech), [heldTopItems, liveTopStoryItems]); // R70: order held, outlet counts live
     useEffect(() => dlog('topStories', { cat, arts, mkt, topStoryItems, liveTopStoryItems, topStoriesHeld, topStoriesCommitted, poolSize, impWhy, storyKey }), [topStoriesHeld, topStoriesCommitted, liveTopStoryItems, topStoryItems, mkt]);
     // T1: the unfiltered Home view uses a dedicated, explicitly-ordered main column (homeMain);
     // the shared feed-column pieces below are gated off for it. Filtered Home (keyword/source/
@@ -3624,7 +3629,7 @@ function FeedPage({ cat, ctx }) {
     useEffect(() => { setFeedLimit(20); }, [cat]);
     const { items: topHeadlines } = useHeldList(liveTopHeadlines, {
       keyOf: r => r.key, target: 5, done: !pageLoading, fix: homeMain,
-      refreshKey: lastUpdated[cat] ? `${lastUpdated[cat]}|${thBump}` : lastUpdated[cat],
+      refreshKey: pickedAt ? `${pickedAt}|${thBump}` : pickedAt,
     });
     const thPending = useMemo(() => { const held = new Set(topHeadlines.map(r => r.key)); return liveTopHeadlines.slice(0, topHeadlines.length).filter(r => !held.has(r.key)).length; }, [liveTopHeadlines, topHeadlines]);
     // The Top Headlines rows are the page's placed "breaking-class" surface: the existing dedupe
@@ -3884,10 +3889,11 @@ function FeedPage({ cat, ctx }) {
       ? <button className="feed-load-more" onClick={() => setFeedLimit(n => n + 20)}>Load more</button>
       : null;
     const topicSlot = R105_TOPICS && cat !== 'comedy' && !activeKw && !activeSrc && !search ? <TopicSlot key="yt" ctx={hubCtx} page={cat}/> : null;
-    const forMeNode = forMeShown.length || (R102_EDITOR && homeMain && !pageLoading) ? <Suspense fallback={null}><ForYouLane ctx={hubCtx} rows={forMeShown} onRead={onRead} formatDate={fmtDate}/></Suspense> : null;
+    const alone = x => isTech && isWide ? x : <Suspense fallback={null}>{x}</Suspense>; // R136: this page's rail comes in one piece
+    const forMeNode = forMeShown.length || (R102_EDITOR && homeMain && !pageLoading) ? alone(<ForYouLane ctx={hubCtx} rows={forMeShown} onRead={onRead} formatDate={fmtDate}/>) : null;
     // C4: Energy-only "Prices" tiles, placed between Top Headlines and For Me (lazy chunk, no new fetch)
     const pricesNode = cat === 'bloom' && !activeKw && !activeSrc && !search ? <Suspense fallback={null}><EnergyPrices/></Suspense> : null;
-    const alsoMovingNode = alsoMovingShown.length ? <Suspense fallback={null}><AlsoMoving rows={alsoMovingShown} onRead={onRead} formatDate={fmtDate}/></Suspense> : null;
+    const alsoMovingNode = alsoMovingShown.length ? alone(<AlsoMoving rows={alsoMovingShown} onRead={onRead} formatDate={fmtDate}/>) : null;
 
     // X3c (V6): the COVERAGE-GAP fetch is removed — it only fed State of Play's gap rows, which no
     // longer render. (The "All top stories" page keeps its own gap logic.)
@@ -4147,7 +4153,7 @@ function FeedPage({ cat, ctx }) {
               </div>
             )}
             {!homeMain && (pageLoading&&!pageFeed.length
-              ?<div className="snap-feed" data-no-swipe aria-busy="true" aria-label={`Loading ${cc.label}`}>
+              ?<div key={isTech || undefined} className="snap-feed" data-no-swipe aria-busy="true" aria-label={`Loading ${cc.label}`}>
                   {/* Q4: skeleton count = the rows expected to fill the viewport (~160px each),
                       not a fixed 6, so the loading state covers the first screen and the
                       skeleton->content swap shifts nothing above the fold. */}
@@ -4330,7 +4336,7 @@ function FeedPage({ cat, ctx }) {
             <SocialFollows cat={cat} social={social}/>
             <SourceFooter cat={cat} feeds={feeds} arts={arts}/>
           </div>{/* /feed-col */}
-          <Sidebar cat={cat} hideSopMobile voicesNode={voicesStripFor(cat)} arts={arts} kw={kw} health={health} onAsk={setChatContext}
+          {!(isTech && isWide && topPending) && <Sidebar cat={cat} hideSopMobile voicesNode={voicesStripFor(cat)} arts={arts} kw={kw} health={health} onAsk={setChatContext}
             activeKw={activeKw} setActiveKw={k=>{setActiveKw(k);setActiveSrc(null);}}
             activeSource={activeSrc} setActiveSource={s=>{setActiveSrc(s);setActiveKw(null);}}
             onRead={onRead}
@@ -4344,17 +4350,14 @@ function FeedPage({ cat, ctx }) {
                  stack the same modules after Latest instead. */
               <>
                 <TopHeadlines rows={topHeadlines} onRead={onRead} pendingCount={thPending} onShowPending={() => setThBump(b => b + 1)}/>
-                {pricesNode}
-                {forMeNode}
-                {alsoMovingNode}
-                <Suspense fallback={null}><TrendingV2Section onOpenTopic={openTopic} articles={pageItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.compact || t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>
+                <Suspense fallback={null}>{pricesNode}{forMeNode}{alsoMovingNode}<TrendingV2Section onOpenTopic={openTopic} articles={pageItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.compact || t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>
               </>
             ) : null}
             formatDate={fmtDate}
             connItems={!activeKw && !activeSrc && !search ? railConnections : null}
             followingModule={followingModule}
             feeds={feeds} onToggleFeed={(c,name)=>setFeeds(prev=>{const next=JSON.parse(JSON.stringify(prev));const f=(next[c]||[]).find(x=>x.name===name);if(f){f.on=!f.on;sv('feeds',next);}return next;})}
-            showBriefing={isHome} onOpenBriefing={() => handleTabChange('briefing')} briefingExcludeCats={briefingExclude}/>
+            showBriefing={isHome} onOpenBriefing={() => handleTabChange('briefing')} briefingExcludeCats={briefingExclude}/>}{/* R136: drawn with the stories, or it is pushed down */}
         </div>{/* /page-grid */}
       </div>
     );
@@ -4742,7 +4745,7 @@ export default function App() {
   // after first paint — the tap then only waits for the view's own data. No initial-bundle cost (the
   // import() calls are the same chunks the lazy() wrappers load; they are cached by the module system).
   useEffect(() => {
-    const go = () => { import('./modules/trending-v2/TrendingV2Section'); import('./modules/radar/RadarPage'); import('./modules/podcasts/PodcastsPage'); import('./modules/sources/SourcesPage'); import('./modules/briefing/BriefingPage'); };
+    const go = () => { loadAcross(); import('./modules/trending-v2/TrendingV2Section'); import('./modules/radar/RadarPage'); import('./modules/podcasts/PodcastsPage'); import('./modules/sources/SourcesPage'); import('./modules/briefing/BriefingPage'); };
     const id = typeof requestIdleCallback === 'function' ? requestIdleCallback(go, { timeout: 4000 }) : setTimeout(go, 2500);
     return () => { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id); else clearTimeout(id); };
   }, []);
