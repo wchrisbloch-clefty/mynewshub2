@@ -4971,7 +4971,7 @@ export default function App() {
       noteSourceLoad(f.name, st); // R60: consecutive-failure streak for the header chip
       srcDbg.push({ id:f.url, name, note:f.note||undefined, primarySkipped: (byFeed.get(f)||{}).primarySkipped||undefined, blockedReason: (byFeed.get(f)||{}).blockedReason||undefined, category:cat, status: st, reason: typeof (byFeed.get(f)||{}).primarySkipped === 'string' ? (byFeed.get(f)||{}).primarySkipped : (byFeed.get(f)||{}).primarySkipped ? `blocked-by-publisher: ${(byFeed.get(f)||{}).blockedReason}${okFresh?'':' (fallback failed)'}` : (stale?`stale(${lgcAge}m)`:rc), primaryError: (byFeed.get(f)||{}).primaryError || (usedFallback ? (status ? `http-${status}` : (reason || 'empty')) : undefined) /* R43 (c) */, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
       if (st === 'quiet' || st === 'down') dlog('quiet', name, st, cat);
-      used.forEach((i,ix)=>{if(i.title&&i.link)results.push(fromFeed(i,f,cat,name,{_stale:stale||undefined,_feedPos:ix,_lastGoodAt:stale&&lgcAge!=null?Date.now()-lgcAge*60000:undefined}));}); // C1: feed ORDER (rivalDelta's reference top-10)
+      used.forEach((i,ix)=>{if(i.title&&i.link)results.push(fromFeed(i,f,cat,name,{_stale:stale||!!i._at||undefined,_feedPos:ix,_lastGoodAt:stale&&lgcAge!=null?Date.now()-lgcAge*60000:i._at}));}); // C1: feed ORDER (rivalDelta's reference top-10)
     }
     // AQ5: a trailing " - X" / " | X" that repeats on ≥3 items in this set is a publisher/section tag
     // the per-item rule missed (host blocked, GNews <source> differs) — strip it across the board.

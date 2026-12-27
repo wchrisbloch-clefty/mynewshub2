@@ -15,6 +15,7 @@ import { stripPublisherSuffix, realDesc, viaTechmeme, bracketOutlet, noBracket }
 import { isSafeHttpUrl } from '../lib/url-guard.js'; // AN6: SSRF-guard every batched URL
 import { fetchTextGuarded } from '../lib/guarded-fetch.js'; // AO1: manual-redirect SSRF guard + 2MB body cap
 import { makeThrottle, clientIp } from '../lib/search-guard.js'; // AN6: per-IP batch throttle (as discover)
+import { askGoogle, isGoogle } from '../lib/google-news.js'; // R135
 import { dated } from '../lib/url-date.js'; // R118
 import { feedHeaders, hostTimeoutMs } from '../lib/feed-hosts.js'; // AR3/S5: per-host header overrides + timeout caps
 
@@ -195,6 +196,7 @@ async function pool(items, limit, fn) {
 async function fetchOneBatched(target) {
   if (!isSafeHttpUrl(target)) return { url: target, items: [], error: 'blocked', status: 0, ms: 0 };
   const t0 = Date.now();
+  if (isGoogle(target)) { const g = await viaGoogle(target, fetchFeedOnce); if (g.err) console.error(`[feed:batch] news.google.com ${g.items.length ? 'OLD' : 'FAIL'} status=${g.status} (${g.err})`); return { url: target, items: g.items, status: g.items.length ? 200 : g.status, ...(g.items.length ? { at: g.at, stale: g.stale } : { error: g.err }), ms: Date.now() - t0 }; }
   const r = await fetchFeedOnce(target);
   const ms = Date.now() - t0;
   if (!r.ok) { console.error(`[feed:batch] ${hostOf(target)} FAIL status=${r.status} (${r.err}) ${ms}ms`); return { url: target, items: [], error: r.err, status: r.status, ms }; }
@@ -203,6 +205,12 @@ async function fetchOneBatched(target) {
   try { items = parseFeed(r.text, r.truncated ? 30 : 20); } catch (e) { console.error(`[feed:batch] ${hostOf(target)} PARSE-ERROR ${e?.message}`); }
   return { url: target, items, status: 200, ms, truncated: r.truncated || undefined };
 }
+
+// R135: a Google News address goes through one place: once per few minutes, a few at a time, and its last good answer when refused
+const viaGoogle = (target, get) => askGoogle(target, async () => {
+  const r = await get(target); if (!r.ok) return r;
+  try { return { ok: true, items: parseFeed(r.text, r.truncated ? 30 : 20) }; } catch { return { ok: false, status: 0, err: 'parse' }; }
+});
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -234,6 +242,10 @@ export default async function handler(req, res) {
   const host = hostOf(target);
 
   try {
+    if (isGoogle(target)) { // one try: asking again right after a refusal is what Google refuses
+      const g = await viaGoogle(target, fetchFeedOnce); if (g.err) { res.setHeader('Cache-Control', 'no-store'); console.error(`[feed] news.google.com ${g.items.length ? 'OLD' : 'FAIL'} status=${g.status} (${g.err})`); }
+      return res.status(200).json(g.items.length ? { items: g.items, status: 200, at: g.at, stale: g.stale } : { items: [], error: g.err, status: g.status });
+    }
     const r = await fetchFeed(target);
     if (!r.ok) {
       console.error(`[feed] ${host} FAIL status=${r.status} (${r.err})`);

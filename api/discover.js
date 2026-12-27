@@ -10,6 +10,7 @@
 // curated primaries. Standalone file; does not touch other /api functions.
 
 import { makeQueryCache, makeThrottle, normQuery, originAllowed, clientIp } from '../lib/search-guard.js';
+import { askGoogle, isGoogle } from '../lib/google-news.js'; // R135
 // AO5: warm-instance 10-min cache for mode=newsletters (content changes slowly; no key leaks).
 let _nlCache = null;
 // R2: warm-instance query cache + per-IP throttle for mode=search (bounded; in-memory by design).
@@ -62,13 +63,14 @@ function parseGoogleNews(xml) {
   return items;
 }
 
-async function fetchFeed(url) {
+async function getFeed(url) {
   try {
     const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; MyNewsHub/1.0)' }, signal: AbortSignal.timeout(9000) });
-    if (!r.ok) return [];
-    return parseGoogleNews(await r.text());
-  } catch { return []; }
+    return r.ok ? { ok: true, items: parseGoogleNews(await r.text()) } : { ok: false, status: r.status, err: `HTTP ${r.status}` };
+  } catch (e) { return { ok: false, status: 0, err: e && e.name === 'TimeoutError' ? 'timeout' : 'network' }; }
 }
+// R135: the same rules as the feeds: once per few minutes, a few at a time, the last good answer when Google refuses
+const fetchFeed = async url => (await (isGoogle(url) ? askGoogle(url, () => getFeed(url), { kind: 'scan' }) : getFeed(url))).items || [];
 
 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 function isFollowed(source, followedNorm) {
