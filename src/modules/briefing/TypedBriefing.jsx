@@ -18,7 +18,9 @@ import './TypedBriefing.css';
 const EMPTY = { items: [], groups: [], watch: [], notes: [] };
 const LIST = { morning: '5 things', full: 'Since midnight' }, KEY = t => `briefing_${t}`;
 const Bold = ({ text }) => String(text).split(/\*\*([^*]+)\*\*/g).map((s, i) => (i % 2 ? <strong key={i}>{s}</strong> : s));
-const Row = ({ a, onRead }) => <li><a href={a.link} target="_blank" rel="noopener noreferrer" onClick={onRead && a.cat !== 'mailbox' ? e => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); onRead(a); } } : undefined}>{a.title}</a> <span className="briefing-quick-src">{a.source}{a.label ? ` · ${a.label}` : ''}{a.claim ? ' · Check this claim' : ''}</span></li>;
+// R134: without a paragraph, each story has one line from its own feed
+const oneLine = d => (/^.{40,}?[.!?](?=\s+[A-Z"“])/.exec(d) || [d])[0];
+const Row = ({ a, onRead, say }) => <li><a href={a.link} target="_blank" rel="noopener noreferrer" onClick={onRead && a.cat !== 'mailbox' ? e => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); onRead(a); } } : undefined}>{a.title}</a> <span className="briefing-quick-src">{a.source}{a.label ? ` · ${a.label}` : ''}{a.claim ? ' · Check this claim' : ''}</span>{say && a.desc ? <span className="tb-say">{oneLine(a.desc)}</span> : null}</li>;
 const ageText = ts => { const m = (Date.now() - ts) / 6e4; return m < 1 ? 'just now' : m < 60 ? `${Math.floor(m)}m ago` : `${Math.floor(m / 60)}h ago`; };
 
 export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, allSources, fetchAISummary, loadCat, loading: feedsBusy, late, kw, teams, onRead, ld, sv, hub, setHub, onView }) {
@@ -108,7 +110,7 @@ export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, all
           {(brief.items || !saved) && <div className="briefing-quick">
             <div className="briefing-quick-head">{type === 'industry' ? 'Top stories' : LIST[type]}{!saved && !ready && !held.current[type] ? ' — Gathering the news...' : loading ? (slow ? ' — AI summary still generating…' : '') : err ? ` — ${err}` : ''}{err && !loading && <button type="button" className="sport-retry-inline" onClick={() => generate('manual')}>Retry</button>}</div>
             {brief.headlinesOnly && <p className="briefing-inline-empty" role="status">Headlines only</p>}
-            <div key={listKey} className={!saved && !ready ? 'tb-gather' : undefined}>{(brief.groups || []).map(g => <div key={g.cat || 'all'} className="briefing-quick-cat" data-cat={g.cat}>{g.cat && <span className="briefing-quick-label">{labels[g.cat] || g.cat}</span>}<ol className="briefing-quick-list briefing-five">{g.items.map(a => <Row key={a.link} a={a} onRead={onRead}/>)}</ol></div>)}</div>
+            <div key={listKey} className={!saved && !ready ? 'tb-gather' : undefined}>{(brief.groups || []).map(g => <div key={g.cat || 'all'} className="briefing-quick-cat" data-cat={g.cat}>{g.cat && <span className="briefing-quick-label">{labels[g.cat] || g.cat}</span>}<ol className="briefing-quick-list briefing-five">{g.items.map(a => <Row key={a.link} a={a} onRead={onRead} say={brief.headlinesOnly}/>)}</ol></div>)}</div>
             {(saved || ready ? brief.notes || [] : []).map(n => <p key={n} className="briefing-inline-empty" role="status">{n}</p>)}
           </div>}
           {type === 'industry' && brief.items && brief.items.length > 0 && <div className="briefing-quick" data-tb="watch"><div className="briefing-quick-head">What to watch</div>{(brief.watch || []).length ? <ol className="briefing-quick-list">{brief.watch.map(a => <Row key={a.link} a={a} onRead={onRead}/>)}</ol> : <p className="briefing-inline-empty">No dated event in these stories.</p>}</div>}

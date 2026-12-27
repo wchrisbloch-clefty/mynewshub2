@@ -8,14 +8,14 @@ const J = f => JSON.parse(readFileSync(new URL(`./fixtures/${f}.json`, import.me
 const D = 'The object that was shot down over the eastern border region last week was in all likelihood a missile, the ministry said.';
 const A = { title: 'Norvania says downed object was likely a Kelland cruise missile', source: 'Harbor Times', link: 'l1', about: D }, B = { title: 'Brimwell council approves new bridge', source: 'Daily Ledger', link: 'l2', about: 'The bridge will carry two lanes of traffic and a path for walkers when it opens in spring.' };
 const r = checkLines(`[1] ${D}\n[2] Brimwell approved a bridge with two lanes and a path for walkers.`, [A, B]);
-ok(r.sentences[0].copied && r.sentences[0].text === 'Norvania says downed object was likely a Kelland cruise missile (Harbor Times).' && !r.sentences[1].copied && !r.sentences[1].replaced, 'a copied sentence becomes the headline with its outlet; the other one stays');
+ok(r.sentences[0].copied && r.sentences[0].text === 'Norvania says downed object was likely a Kelland cruise missile.' && !r.sentences[1].copied && !r.sentences[1].replaced, 'a copied sentence becomes the headline (R134: no outlet in brackets); the other one stays');
 ok(!r.headlinesOnly, 'copying is no invention: the paragraph stands');
-ok(headlineLine({ title: 'Is it over?', source: 'Harbor Times' }).includes('(Harbor Times)'), 'every replacement names its outlet');
+ok(headlineLine({ title: 'Is it over?', source: 'Harbor Times' }).includes('(Harbor Times)'), 'in the assistant every replacement names its outlet');
 ok(copyRun('He said "we will stay for as long as it takes to finish this" on Monday', 'He told them "we will stay for as long as it takes to finish this" on Monday') <= COPY_MAX && copyRun('Prime Minister Ola Brandt of Norvania met President Ivo Marsk of Kelland on 12 May 2026', 'Prime Minister Ola Brandt of Norvania met President Ivo Marsk of Kelland on 12 May 2026') <= COPY_MAX, 'names, titles, numbers and quotes are not counted');
 const p = promptFor('morning', [{ ...A, rank: 1 }, { ...B, rank: 2 }]); ok(/more than 6 words in a row/.test(p) && /only from words that stand in that story/.test(p), 'the prompt asks for its own order and the story\'s own words');
 // the 720 sentences of R107
 let n = 0, rep = 0, cop = 0, inv = 0, planted = 0, long = 0; for (const [title, source, desc, honest, invented] of J('briefing-corpus-r107')) { const about = cleanDesc(desc, title), item = { title, source, about };
-  for (const s of honest) { n++; if (whyNot(s, item)) rep++; const [x] = checkLines(`[1] ${s}`, [item]).sentences; if (x.copied) cop++; if (x.text !== headlineLine(item) && copyRun(x.text, about) > COPY_MAX) long++; }
+  for (const s of honest) { n++; if (whyNot(s, item)) rep++; const [x] = checkLines(`[1] ${s}`, [item]).sentences; if (x.copied) cop++; if (!x.replaced && copyRun(x.text, about) > COPY_MAX) long++; }
   for (const s of invented) { planted++; if (!whyNot(s, item)) inv++; } }
 console.log(`    R107 corpus: ${n} honest, ${rep} replaced by the fact check, ${cop} for copying; ${inv} of ${planted} inventions let through`);
 ok(n === 720 && rep === 55, 'the fact check decides exactly as in Round 11 (55 of 720)'); ok(!long, 'no shown sentence repeats more than 8 words in a row');
