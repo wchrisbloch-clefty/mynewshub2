@@ -5,7 +5,7 @@ import { outletOf, bracketOutlet, noBracket } from '../../lib/titles.js';
 import { foldTechmeme, sameArticle } from '../../src/modules/top-stories/oneArticle.js';
 import { outletFamily } from '../../src/modules/ranking/family.js';
 import { named } from '../../src/modules/top-stories/entries.js';
-import { wideFirst } from '../../src/modules/importance/index.js';
+import { wideFirst } from '../../src/modules/top-stories/across.js'; // R136: moved, and an older one-outlet story no longer stands between
 let fail = 0; const ok = (c, m) => { if (!c) fail++; console.log((c ? 'PASS  ' : 'FAIL  ') + m); };
 const F = { name: 'Techmeme', url: 'https://www.techmeme.com/feed.xml' }, of = t => outletOf({ title: t }, F, 'Techmeme');
 for (const [end, want] of [['(Wall Street Journal)', 'Wall Street Journal'], ['(Joshua McElwee/Reuters)', 'Reuters'], ['(Lawrence Abrams/BleepingComputer)', 'BleepingComputer'], ['(Steven Troughton-Smith/High Caffeine ...)', 'High Caffeine'], ['(CNBC)', 'CNBC'], ['(404 Media)', '404 Media'], ['(FT)', 'FT'], ["(Lara O'Reilly/Business Insider)", 'Business Insider']])
@@ -27,5 +27,5 @@ ok(!sameArticle({ link: 'https://www.ft.com/content/9b2d18ba-b173-4bb6-9609-c71b
 ok(outletFamily('Techmeme', 'Kelland chipmaker cuts prices') === null && named({ title: 'a', source: 'Techmeme' }, [{ title: 'b', source: 'Reuters' }]).source === 'Reuters', 'Techmeme never counts as an outlet, and another member leads');
 // order on AI & Tech
 const now = Date.now(), R = (title, outlets, h) => ({ title, _impParts: { outlets }, pubDate: new Date(now - h * 36e5).toISOString() });
-ok(wideFirst([R('one', 1, 2), R('old', 1, 14), R('two', 2, 9), R('three', 4, 11)], now).map(x => x.title).join() === 'two,old,three,one', 'two outlets before one, both under 12 h; an older story keeps its place');
+ok(wideFirst([R('one', 1, 2), R('old', 1, 14), R('two', 2, 9), R('three', 4, 11)], now).map(x => x.title).join() === 'two,three,one,old', 'two outlets under 12 h before every one-outlet story, in the order they came');
 console.log(fail ? `\nFAIL (${fail})` : '\nTECHMEME R133: ALL PASS'); process.exit(fail ? 1 : 0);

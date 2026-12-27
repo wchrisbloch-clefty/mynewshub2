@@ -105,3 +105,12 @@ New test: `google-news-r135`, the real server code against a pretend Google. Ref
 - **Full day keeps up to three sports stories** in its Sports section, as before; the section is last.
 - **Older tests adjusted, none switched off:** three expected "(Reuters)" inside a sentence, which R134 forbids. `briefing-waits-r115` used a pretend AI that only repeated headlines, so its paragraph is now hidden; its sentences got a fact. `lead-r101` reads the source text and now allows the step R133 added.
 - **Sports scores and weather are stand-ins in my runs here,** because this environment cannot reach those two services.
+
+## Live results after the merge (CB's booth)
+Dec 27, 2026, 12:51 to 12:53 pm Central, build `0936b84`, a cloud Chrome at 500 x 900. Not a real iPhone.
+
+- **Home holds still.** Four loads with `?debug=1`, one first visit and three return visits: movement 0.0000 and content jumps 0 in all four. Return visits drew six real stories at once. The return visit with no headline for 12 seconds did not happen.
+- **Briefing.** Full day leads with the Taiwan chip bill warning, then Somalia, Cuba, Iran and Ukraine. Sports is last. The paragraph was dropped and the list had a line from the feed under most stories.
+- **Techmeme.** Rows name the real outlet: Google DeepMind, Bloomberg, The New York Times, BleepingComputer.
+- **Google News.** No refusals in Vercel's error log for the last 24 hours.
+- **Still wrong: AI & Tech Top Stories.** Two loads in a row, all six rows read "Single source", among them "It's Official. I'm a Widget Guy Now", "The 21 top consumer, edtech, and social impact startups ..." and "Target's Agent Autonomy Ladder". On the same page Trending had "Florida's Orlando Health says an attack using AI hacking tool ARTEX ..." with 3 outlets, 17 minutes old, and in the first load "Chip export controls" with 3 outlets. Fixed in Round 18, R136: `docs/batch-BL-report.md`.

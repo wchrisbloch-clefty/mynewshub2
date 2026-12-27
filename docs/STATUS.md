@@ -1,0 +1,68 @@
+# mynewshub2: where it stands
+
+Written at the close of Round 18, December 27, 2026. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
+
+## What it does today
+- **Home**: Top Stories, Houston, Top Headlines, Top now, your topics, Latest, Trending. It draws once and holds still. New stories wait behind a button; a return visit shows the last six at once.
+- **Pages**: Home, Business & Markets (with Mailbox Money), Energy, AI & Tech, Sports, Health, Pop Culture, Trending, Radar, Voices, Podcasts, Sources, Saved.
+- **Ranking**: by how many outlets carry a story, how new it is and what it is about. The row says Single source, Developing or Confirmed. Alt view and Satire are labeled and never counted as confirmation. On AI & Tech a story under 12 hours old from two or more outlets leads before any one-outlet story.
+- **The Briefing**: Morning, Full day and Industry. The list always stands; the paragraph is checked against the stories and dropped if it adds nothing.
+- **Also**: article summaries, listen, search, paste a link to summarize it, edit my hub, scores, weather, market prices. Works offline from the last copy.
+
+## Switches
+| switch | set to | file |
+|---|---|---|
+| `EDITOR_ON` (AI editor for headlines) | off | `src/modules/editor/labels.js` |
+| `OFFICIAL_ENABLED` ("Official" ladder rung) | off | `src/modules/ladder/index.js` |
+| `PHONE_SECTIONED_HOME`, `IPAD_PORTRAIT_SECTIONS` (the old sectioned Home) | off | `src/App.jsx` |
+| `SHOW_CHIP_ICONS` | off | `src/modules/cat-icon/index.jsx` |
+| `SW_KILL` (on = no offline copy) | off | `src/index.jsx` |
+| `R102_EDITOR`, `R103_BRIEFINGS`, `R104_MAILBOX`, `R105_TOPICS`, `R106_LINKS` | on | `src/modules/hub/flags.js` |
+
+## Caps
+| what | cap |
+|---|---|
+| Firecrawl page reads and searches | 25 a day, 600 a month; web search 5 of the 25 |
+| Links read after a tap | 20 videos, 40 X posts a day |
+| Neural voice | 60,000 characters a day, then the device's own voice |
+| AI editor (off) | 60 calls a day on the server, 12 a day on a device |
+| Briefing AI call | 20 seconds, 3 tries |
+| Google News | 4 requests at a time per server instance; answers kept 5 minutes, last good one 6 hours |
+| Pictures looked up | 24 a minute, 8 per page |
+
+Counts kept in a server's memory start again when that server restarts, so the link, voice and editor caps are per instance.
+
+## Gates and their numbers
+| gate | limit | now |
+|---|---|---|
+| Non-browser suites | all pass | 200 of 200 |
+| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 99 of 104 in one run; the fifth was this round's own test, since corrected (`batch-BL-report.md`) |
+| Consistency sweep | 410 of 410 | 410 of 410 |
+| Startup race | the new build no slower than live | pass |
+| First paint against live | within 50 ms | -4 to +12 ms |
+| First load of JavaScript | 178,300 B | 178,024 B |
+| Files in `api/` | 12 | 12 |
+| Movement on Home and AI & Tech at phone width | 0 | 0 |
+
+After a merge: `node test/live/check-home.mjs` (rule 10). It needs `VERCEL_AUTOMATION_BYPASS_SECRET`, which CB creates. It is not set in Code's environment today.
+
+## Known weak spots
+- A box-office story can stand high in the Briefing.
+- The Briefing's paragraph is dropped when it only repeats headlines.
+- First paint on a return visit at a third of the speed is 68 ms later than before Round 17.
+- The right-hand column on desktop moves a little, up to 0.09.
+- Category pages other than AI & Tech jump once when opened straight from a link on a phone (0.70); by tapping a tab they do not.
+- Kentucky sports has no feed of its own.
+- EIA comes only through Google News.
+- The AI editor is built and off: on headlines it had not seen, it let too much filler through.
+
+## Parked, needs CB
+- Phone alerts, push and email.
+- F1 to F4: Game Day, Near You, Energy desk, Markets recap and dividend watchlist.
+- Brent and ERCOT tiles.
+- The "Official" ladder rung.
+- The Supabase audio bucket.
+- The deploy rule for `wip/*` and `claude/*` branches.
+- X API polling.
+- The Jocko Willink and Watcher Guru handles.
+- Thesis tracker, money calendar and deal inbox.
