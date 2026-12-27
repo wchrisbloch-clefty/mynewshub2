@@ -26,4 +26,4 @@
 @media(max-width:559px){.tb-wide{display:none;}}
 @media(max-width:759px){.tb .briefing-inline-label-row{flex-direction:column;align-items:flex-start;gap:2px;}}
 .tb .briefing-inline-refresh-btn{min-width:158px;} /* the same width whatever it says */
-.tb .tb-say{flex:1 0 100%;color:var(--text2);font-size:var(--fs-meta);line-height:1.5;} /* R134 */
+.tb .tb-say{flex:1 0 100%;color:var(--text2);font-size:var(--fs-meta);line-height:1.5;margin:-6px 0 12px;} /* R134: closer to its own headline than to the next */
