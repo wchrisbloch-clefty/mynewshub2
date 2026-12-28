@@ -7,9 +7,11 @@ import { useState, useEffect, useRef } from 'react';
 import { X as XIcon } from 'lucide-react';
 import { XPulse } from '../x-pulse';
 import { listen } from '../listen/registry.js'; // R47
+import { relatedTo } from './related.js';
 
-export function ArticleReader({ article, onClose, onAskInChat, related = [], onOpen,
+export function ArticleReader({ article, onClose, onAskInChat, related: from, onOpen,
   fetchAISummary, formatDate, previewLabel = '', TakeawaysContent }) {
+  const related = relatedTo(article, from);
   const listenArticle = async (mode) => {
     let body = '';
     try { const { getArticleText } = await import('../extractor'); const art = await getArticleText(article.link, { rssText: article.desc || '' }); body = (art && art.text) || ''; } catch { body = ''; }

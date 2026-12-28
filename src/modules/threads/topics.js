@@ -13,6 +13,7 @@ import { isAggregatorSource } from '../breaking/index.js';
 import { memo1 } from '../clustering/memo.js';
 import { linkText } from '../clustering/entity.js'; // R113
 import { drain } from '../perf/sliced.js';
+import { isRoundup } from '../importance/roundup.js'; // R139
 import { AREA, isWeather } from '../weather/words.js'; // R98
 
 export const TOPIC_MIN_STORIES = 3, TOPIC_MIN_OUTLETS = 2, TOPIC_NEWEST_H = 36, TOPIC_STORY_H = 72, TOPIC_ANCIENT_H = 168;
@@ -199,7 +200,7 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
     if (!a || !a.title) continue;
     const mem = [a, ...(a._clusterMembers || a._members || []), ...(a._dups || [])]; const st = []; // _dups = the same headline from other outlets, folded into this row
     for (const m of mem) { if (++looked % 12 === 0) yield; // R76: by story, not by cluster (one cluster holds up to 60)
-      if (!m || !m.title || isAlt(m.source) || PROMO_TITLE_RE.test(m.title)) continue;
+      if (!m || !m.title || isAlt(m.source) || PROMO_TITLE_RE.test(m.title) || isRoundup(m)) continue;
       const fam = outletFamily(m.source, m.title); if (!fam) continue;
       const age = (now - new Date(m.pubDate).getTime()) / H;
       if (!Number.isFinite(age) || age > TOPIC_ANCIENT_H || age < -2) continue; // wrong dates + week-old items never count

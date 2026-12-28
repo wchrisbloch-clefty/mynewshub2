@@ -24,6 +24,7 @@ import { contentClass } from '../opinion/index.js'; // R14 (b) // ADD-7.1: entit
 import { clusterBreadth } from '../importance/index.js'; // R15: one breadth function
 import { isEvergreen } from '../evergreen/index.js'; // R41
 import { memo1 } from './memo.js'; // R68
+import { isRoundup, reacts, offStrike } from '../importance/roundup.js'; // R139
 import { drain, phase } from '../perf/sliced.js';
 
 // X5.5b — event-noun lexicon + casualty extraction for the hard-news SECOND-PASS merge. Concrete
@@ -103,7 +104,7 @@ export function* clusterStoriesGen(articles) {
     TS[i] = new Date(x && x.pubDate).getTime(); LANE[i] = laneGroup(x && x.cat);
     CROSS[i] = isCrossLaneSource(x && x.source, t) ? 1 : 0; // R16
     // R14 (b): transcripts / Sunday-show pages / opinion are a separate kind — never in a news cluster.
-    SIDE[i] = (x && (isSourceMaterial(t) || contentClass(x) === 'opinion')) ? 1 : 0;
+    SIDE[i] = isRoundup(x) ? i + 2 : (x && (isSourceMaterial(t) || contentClass(x) === 'opinion')) ? 1 : 0; // R139: a roundup is a side of its own, so it matches nothing
     for (const g of BG[i]) post(PB, g, i);
     for (const e of ENT[i]) post(PE, e, i);
     if (EV[i]) post(PV, EV[i], i); PH[i] = phraseOf(t); if (PH[i]) post(PV, PH[i], i);
@@ -126,7 +127,7 @@ export function* clusterStoriesGen(articles) {
     if (!sameLane) return false;
     if (PH[i] && PH[i] === PH[j]) { work += 4; if (samePhraseEvent(articles[i].title, articles[j].title)) return true; } // R113
     // below = strongEntityMatch(a, b), on the counts above
-    if (se >= 2 && (!(ENT[i].size - se >= 2 && ENT[j].size - se >= 2) || sharesFullName(articles[i].title, articles[j].title))) return true;
+    if (se >= 2 && se - offStrike(articles[i].title, articles[j].title) >= 2 && (!(ENT[i].size - se >= 2 && ENT[j].size - se >= 2) || sharesFullName(articles[i].title, articles[j].title))) return true;
     if (EV[i] && EV[i] === EV[j]) { work += 4; return sameEventWords(articles[i].title, articles[j].title); }
     return false;
   };
@@ -201,6 +202,7 @@ export function* clusterStoriesGen(articles) {
     if (/\btranscript\b|\bfull interview\b/i.test(rep.title || '')) { const alt = cluster.find(m => !/\btranscript\b|\bfull interview\b/i.test(m.title || '')); if (alt) rep = alt; }
     // R41: a retrospective / archive / look-back piece never fronts a cluster that has a news member
     if (isEvergreen(rep.title)) { const alt = cluster.find(m => !isEvergreen(m.title)); if (alt) rep = alt; }
+    if (reacts(rep.title)) rep = cluster.find(m => !reacts(m.title) && !isEvergreen(m.title)) || rep; // R139: what happened, before what people said about it
     if (g.length > 2 && (yield* foreign(g[cluster.indexOf(rep)], g))) for (let k = 0; k < g.length; k++) if (!(yield* foreign(g[k], g))) { rep = cluster[k]; break; } // R96
     result.push({
       ...rep,
@@ -228,7 +230,7 @@ function* mergeEventClusters(reps) {
   const special = [], places = [], evt = [], cas = [], ts = [];
   for (let i = 0; i < n; i++) {
     if (i % 60 === 59) yield;
-    const r = reps[i]; if (SOFT_CLUSTER_CAT.has(String(r.cat || '').toLowerCase())) continue;
+    const r = reps[i]; if (SOFT_CLUSTER_CAT.has(String(r.cat || '').toLowerCase()) || isRoundup(r)) continue;
     const e = EVENT_NOUN.test(r.title || ''), c = casualtyNums(r.title); if (!e && !c.size) continue;
     special.push(i); evt[i] = e; cas[i] = [...c]; places[i] = placeTokens(r.title); ts[i] = new Date(r.pubDate).getTime();
   }
@@ -320,6 +322,7 @@ export function sameStory(a, b) {
   if (inMembers(a, b) || inMembers(b, a)) return true;
   const ka = clusterKey(a.title), kb = clusterKey(b.title);
   if (ka && ka === kb) return true;
+  if (isRoundup(a) || isRoundup(b)) return false; // R139: it stays in Latest, and hides nothing there
   if (jaccard(bigrams(a.title), bigrams(b.title)) >= 0.28) return true;
   return samePhraseEvent(a.title, b.title) || strongEntityMatch(a, b); // ADD-7.1: entity+event match for differently-worded same-event titles
 }
@@ -340,6 +343,7 @@ export function* onePerClusterGen(items) {
     const mem = Array.isArray(a._clusterMembers) ? a._clusterMembers : [];
     if (a.link && (links.has(a.link) || memberLinks.has(a.link))) continue;
     if (mem.some(m => m && m.link && links.has(m.link))) continue;
+    if (isRoundup(a)) { nB[kept.length] = nE[kept.length] = 0; kept.push(a); if (ck) keys.add(ck); if (a.link) links.add(a.link); continue; } // R139
     const bg = bigrams(a.title), en = linkNames(a.title), ev = eventClass(a.title), t = new Date(a.pubDate).getTime();
     const near = v => !(Number.isFinite(t) && Number.isFinite(TS[v]) && Math.abs(t - TS[v]) > 12 * 3600e3); // strongEntityMatch's window
     const seen = []; let dup = false;
@@ -348,7 +352,7 @@ export function* onePerClusterGen(items) {
     for (const v of seen) {
       const sb = nB[v], se = nE[v]; nB[v] = nE[v] = 0; if (dup) continue; const k = kept[v];
       if (sb && sb / (bg.size + bigrams(k.title).size - sb) >= 0.28) dup = true;
-      else if (se >= 2 && near(v)) dup = !(en.size - se >= 2 && linkNames(k.title).size - se >= 2) || sharesFullName(k.title, a.title);
+      else if (se >= 2 && near(v) && se - offStrike(k.title, a.title) >= 2) dup = !(en.size - se >= 2 && linkNames(k.title).size - se >= 2) || sharesFullName(k.title, a.title);
     }
     const ph = phraseOf(a.title); if (!dup && ph) dup = (PV.get(ph) || []).some(v => samePhraseEvent(kept[v].title, a.title));
     if (!dup && ev) dup = (PV.get(ev) || []).some(v => near(v) && sameEventWords(kept[v].title, a.title));
@@ -380,7 +384,7 @@ function sharesAny(a, b) { if (a.size > b.size) { const t = a; a = b; b = t; } f
 const allTokens = memo1(t => new Set([...linkNames(t), ...topicTokens(linkText(t))])); // R76
 export function sameStoryStrong(a, b, { hours = 6 } = {}) {
   if (sameStory(a, b)) return true;
-  if (!a || !b || !a.title || !b.title) return false;
+  if (!a || !b || !a.title || !b.title || isRoundup(a) || isRoundup(b)) return false;
   const ta = new Date(a.pubDate).getTime(), tb = new Date(b.pubDate).getTime();
   if (Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) > hours * 3600e3) return false;
   const shared = (x, y) => { let n = 0; for (const t of x) if (y.has(t)) n++; return n; };

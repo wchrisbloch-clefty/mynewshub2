@@ -11,6 +11,7 @@ import { isAlt } from '../ranking/index.js';
 import { celebNamesFrom, isSportsContent } from '../lanes/index.js';
 import { marketMode, getMarketQuotes } from '../market/quote-cache.js';
 import { rankBriefingGen, notAStory, pickFive, outletsOfRow, asEventRow, FIVE_MIN_OUTLETS } from './fiveThings.js';
+import { isBlog, blogOnly } from '../importance/roundup.js'; // R140
 
 const H = 36e5, linksOf = r => (r.members || []).map(m => m && m.link).filter(Boolean), newest = r => Math.max(0, ...[r.item, ...(r.members || [])].map(m => new Date(m && m.pubDate).getTime() || 0));
 // R116.2: what a story is about decides, not the feed it came through
@@ -59,8 +60,11 @@ export function sportsLast(rows) {
   return rows.some(r => !sport(r) && outletsOfRow(r) >= 3) ? [...rows.filter(r => !sport(r)), ...rows.filter(sport)] : rows;
 }
 // The Morning five, and for the debug report each of Home's top four News entries that is not among them, with the reason
-export function morningFive(rows, passed = []) {
-  const five = sportsLast(pickFive(rows)), all = [...rows.filter(r => r.home != null), ...passed.map(p => p.row)].filter(r => r.home != null && sectionOf(r) === 'general').sort((a, b) => a.home - b.home).slice(0, 4), out = [];
+// R140: one writer's blog is none of the five, unless three real outlets carry the story; an outlet's own headline takes its row.
+const noBlog = r => { const ms = r.members || []; if (!blogOnly(r.item, ms)) return r;
+  const good = ms.filter(m => !isBlog(m) && !m._opinion && !notAStory(m, outletsOfRow(r))); return good.length ? { ...r, item: { ...(leadOf(good) || good[0]), cat: r.cat } } : null; };
+export function morningFive(every, passed = []) {
+  const rows = every.map(noBlog).filter(Boolean), five = sportsLast(pickFive(rows)), all = [...rows.filter(r => r.home != null), ...passed.map(p => p.row)].filter(r => r.home != null && sectionOf(r) === 'general').sort((a, b) => a.home - b.home).slice(0, 4), out = [];
   for (const r of all) { if (five.some(f => f.home === r.home)) continue;
     const p = passed.find(x => x.row === r), n = outletsOfRow(r), twin = five.find(f => linkVia(asEventRow(f), asEventRow(r)));
     out.push({ title: String(r.item.title).slice(0, 120), why: p ? p.why : n < FIVE_MIN_OUTLETS[4] ? `${n} outlet, a place needs ${FIVE_MIN_OUTLETS[4]}` : twin ? `same event as "${String(twin.item.title).slice(0, 80)}"` : n < 3 ? '2 outlets, and stories with three or more filled the places above' : `the fifth place went to ${five[4] ? `"${String(five[4].item.title).slice(0, 80)}" (${five[4].cat})` : 'nobody'}` }); }

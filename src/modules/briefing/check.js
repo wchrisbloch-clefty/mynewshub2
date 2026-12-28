@@ -103,6 +103,15 @@ export function copyRun(sentence, about) {
   for (let i = 0; i < S.length; i++) for (let j = 0; j < A.length; j++) { if (S[i].w !== A[j].w || (i && j && S[i - 1].w === A[j - 1].w)) continue; let n = 0; for (let k = 0; S[i + k] && A[j + k] && S[i + k].w === A[j + k].w; k++) if (!S[i + k].free && !A[j + k].free) n++; best = Math.max(best, n); }
   return best;
 }
+// R140 — THE MAIN POINT. A sentence can be true to its story and still tell the least of it ("A fan says … are excellent
+// models" under a headline about a serious fault). It has to carry this share of the headline's own main words: names,
+// numbers, verbs and nouns, matched the way whyNot matches them, each counted once. Else the headline itself is printed.
+export const MAIN_SHARE = 0.5;
+export function mainShare(sentence, item) {
+  const main = s => [...new Set(tokens(s).filter(w => !PLAIN.has(w.toLowerCase()) && w.length > 1 || /\d/.test(w)).map(stem))], H = main(noOutlet(item.title, item.source)), S = main(sentence); if (!H.length) return 1;
+  const kin = (h, s) => near(h, s) || ALIKE.some(g => { const G = [...g].map(stem); return G.includes(h) && G.includes(s); });
+  return H.filter(h => S.some(s => kin(h, s))).length / H.length;
+}
 // a sentence we do not print becomes the headline, with the outlet named
 export const headlineLine = a => `${String(a.title || '').replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '')}${a.source ? ` (${a.source})` : ''}.`;
 // R134: in the Briefing the outlet stands beside each story in the list, never in brackets inside a sentence
@@ -117,15 +126,15 @@ export function saysNoMore(line, a) {
 }
 export const allHeadlines = pairs => pairs.filter(([line, a]) => a && saysNoMore(line, a)).length >= REPEATS_MAX;
 const tidy = s => String(s || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim(), dot = s => (/[.!?]["”')]?$/.test(s) ? s : `${s}.`);
-// "[1] … [2] …" → checked. Failed or copied sentence → that story's own headline. More than half invented → no paragraph at all.
+// "[1] … [2] …" → checked. Failed, copied or beside-the-point sentence → that story's own headline. More than half invented → no paragraph at all.
 // R134: three or more lines that are only the headline again → no paragraph either; the list below has them.
 // → { body, headlinesOnly, sentences: [{ n, item, sentence, replaced, why }] }
 export function checkLines(text, items) {
   const parts = String(text || '').split(/\[(\d{1,2})\]\s*[:.)-]?\s*/), by = new Map();
   for (let i = 1; i < parts.length; i += 2) { const n = +parts[i], s = tidy(parts[i + 1]); if (items[n - 1] && s) by.set(n, by.has(n) ? `${by.get(n)} ${s}` : s); }
   if (!by.size) for (const s of tidy(text).split(/(?<=[.!?])\s+(?=[A-Z0-9"“])/)) { const w = new Set(tokens(s).map(stem)); let best = 0, n = 0; items.forEach((a, i) => { const c = tokens(a.title).filter(x => !PLAIN.has(x.toLowerCase()) && w.has(stem(x))).length; if (c > best && !by.has(i + 1)) { best = c; n = i + 1; } }); if (best > 1) by.set(n, s); }
-  const sentences = [...by].sort((a, b) => a[0] - b[0]).map(([n, s]) => { const a = items[n - 1]; s = noOutlet(s, a.source); const no = whyNot(s, a), run = no ? 0 : copyRun(s, a.about), why = no || (run > COPY_MAX ? `copied: ${run} of the outlet's words in a row` : null); return { n, item: a.title, link: a.link, sentence: s, text: why ? plainLine(a) : dot(s), replaced: !!why, copied: !no && !!why, why }; });
-  const bad = sentences.filter(x => x.replaced && !x.copied).length, repeats = allHeadlines(sentences.map(x => [x.text, items[x.n - 1]]));
+  const sentences = [...by].sort((a, b) => a[0] - b[0]).map(([n, s]) => { const a = items[n - 1]; s = noOutlet(s, a.source); const no = whyNot(s, a), run = no ? 0 : copyRun(s, a.about), share = no || run > COPY_MAX ? 1 : mainShare(s, a), why = no || (run > COPY_MAX ? `copied: ${run} of the outlet's words in a row` : share < MAIN_SHARE ? `misses the main point: ${Math.round(share * 100)}% of the headline's main words` : null); return { n, item: a.title, link: a.link, sentence: s, text: why ? plainLine(a) : dot(s), replaced: !!why, copied: !no && run > COPY_MAX, missed: share < MAIN_SHARE, why }; });
+  const bad = sentences.filter(x => x.replaced && !x.copied && !x.missed).length, repeats = allHeadlines(sentences.map(x => [x.text, items[x.n - 1]]));
   const headlinesOnly = !sentences.length || bad > sentences.length / 2 || sentences.every(x => x.replaced) || repeats;
   return { body: headlinesOnly ? '' : sentences.map(x => x.text).join(' '), headlinesOnly, repeats, sentences };
 }

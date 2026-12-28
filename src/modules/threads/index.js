@@ -9,6 +9,7 @@ import { entityTokens } from '../clustering/entity.js';
 import { weatherOf, sameWeather } from '../top-stories/entries.js'; // R98
 import { isWeather } from '../weather/words.js';
 import { formatOf, sharesName } from '../importance/formats.js';
+import { isRoundup } from '../importance/roundup.js'; // R139
 import { familySet } from '../ranking/family.js';
 export const THREAD_TOPICS = [
   { id: 'chip-export', label: 'Chip export controls', q: 'chip',
@@ -45,7 +46,7 @@ export function* buildThreadsGen(topStories, pageItems, { keyOf }) { let n = 0;
   const placed = new Set(shown.map(keyOf));
   for (const a of pageItems || []) { if (++n % 40 === 0) yield;
     const th = threadOf(a && a.title);
-    if (!th || !leadOf.has(th) || isBreaking(a) || placed.has(keyOf(a))) continue;
+    if (!th || !leadOf.has(th) || isBreaking(a) || placed.has(keyOf(a)) || isRoundup(a)) continue;
     add(th, a);
   }
   const via = new Map(); const threadLeads = new Set([...leadOf.values()]); const idOf = new Map([...leadOf.entries()].map(([th, a]) => [a, th]));
@@ -53,7 +54,7 @@ export function* buildThreadsGen(topStories, pageItems, { keyOf }) { let n = 0;
   const link = (a, b, k, how, id) => { const lk = keyOf(a); if (!related.has(lk)) related.set(lk, []); related.get(lk).push(b); hiddenKeys.add(k); via.set(k, how); threadLeads.add(a); if (!idOf.has(a)) idOf.set(a, id); };
   const storms = shown.map(a => [a, weatherOf({ ...a, members: membersOf(a) })]).filter(x => x[1]); // R111
   for (const b of pageItems || []) { if (++n % 12 === 0) yield;
-    if (!b || !b.title || isBreaking(b)) continue; const k = keyOf(b); if (placed.has(k) || hiddenKeys.has(k)) continue;
+    if (!b || !b.title || isBreaking(b) || isRoundup(b)) continue; const k = keyOf(b); if (placed.has(k) || hiddenKeys.has(k)) continue;
     // R79: a gallery / video / quiz about a lead's subject is a link under that lead, not a row of its own
     const g = formatOf(b.title) ? shown.find(a => !formatOf(a.title) && sharesName(a.title, b.title)) : null;
     if (g) { link(g, b, k, `format:${formatOf(b.title)}`, 'rel:gallery'); continue; }

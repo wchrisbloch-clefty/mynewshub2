@@ -1,12 +1,12 @@
 # mynewshub2: where it stands
 
-Written at the close of Round 18, December 27, 2026. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
+Written at the close of Round 19, December 28, 2026. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
 
 ## What it does today
 - **Home**: Top Stories, Houston, Top Headlines, Top now, your topics, Latest, Trending. It draws once and holds still. New stories wait behind a button; a return visit shows the last six at once.
 - **Pages**: Home, Business & Markets (with Mailbox Money), Energy, AI & Tech, Sports, Health, Pop Culture, Trending, Radar, Voices, Podcasts, Sources, Saved.
-- **Ranking**: by how many outlets carry a story, how new it is and what it is about. The row says Single source, Developing or Confirmed. Alt view and Satire are labeled and never counted as confirmation. On AI & Tech a story under 12 hours old from two or more outlets leads before any one-outlet story.
-- **The Briefing**: Morning, Full day and Industry. The list always stands; the paragraph is checked against the stories and dropped if it adds nothing.
+- **Ranking**: by how many outlets carry a story, how new it is and what it is about. The row says Single source, Developing or Confirmed. Alt view and Satire are labeled and never counted as confirmation. A newsletter headline that names two events joins nothing and leads nothing; it stays in Latest. One military strike is one entry. One writer's blog is not in Home's Top Stories unless three outlets carry the story. On AI & Tech a story under 12 hours old from two or more outlets leads before any one-outlet story.
+- **The Briefing**: Morning, Full day and Industry. The list always stands; the paragraph is checked against the stories and dropped if it adds nothing. A sentence that misses its headline's main point becomes the headline.
 - **Also**: article summaries, listen, search, paste a link to summarize it, edit my hub, scores, weather, market prices. Works offline from the last copy.
 
 ## Switches
@@ -35,12 +35,12 @@ Counts kept in a server's memory start again when that server restarts, so the l
 ## Gates and their numbers
 | gate | limit | now |
 |---|---|---|
-| Non-browser suites | all pass | 200 of 200 |
-| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 99 of 104 in one run; the fifth was this round's own test, since corrected (`batch-BL-report.md`) |
+| Non-browser suites | all pass | 202 of 202 |
+| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 101 of 105 (`batch-BM-report.md`) |
 | Consistency sweep | 410 of 410 | 410 of 410 |
 | Startup race | the new build no slower than live | pass |
-| First paint against live | within 50 ms | -4 to +12 ms |
-| First load of JavaScript | 178,300 B | 178,024 B |
+| First paint against live | within 50 ms | see the Round 19 pull request |
+| First load of JavaScript | 178,300 B | 178,279 B (the live build measures 178,057 the same way) |
 | Files in `api/` | 12 | 12 |
 | Movement on Home and AI & Tech at phone width | 0 | 0 |
 

@@ -16,6 +16,7 @@ import { isAlt as isAltSource } from '../ranking/index.js';
 import { familySet } from '../ranking/family.js';
 import { laneVerdict, isSportsContent } from '../lanes/index.js';
 import { phase } from '../perf/sliced.js';
+import { isRoundup, blogOnly } from '../importance/roundup.js'; // R139, R140
 
 export const storyKey = a => (((a && a.title) || '').slice(0, 60).toLowerCase().replace(/\s+/g, ''));
 
@@ -25,6 +26,7 @@ export function leadVerdictFor({ lane, teams, celebNames, now }) {
   return (a, members) => {
     const mem = members || expandMembers(a);
     const fam = familySet(mem).size;
+    if (isRoundup(a) || (lane === 'general' && blogOnly(a, mem))) return { ok: false, reason: 'roundup' };
     const t = new Date(a && a.pubDate).getTime();
     const ageMin = Number.isFinite(t) ? (now - t) / 60000 : null;
     const myTeam = isSportsContent(a) && teamWords.some(re => re.test(a.title || ''));
@@ -93,7 +95,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
     // one story, one place: any member the hero already holds drops the whole cluster.
     if (memKeys.some(k => used.has(k))) { const u = [...new Set(memKeys)]; if (u.filter(k => used.has(k)).length >= u.length * 0.6) for (const m of mems) heroMems.push(toMember(m)); continue; } // R83: mostly the hero's own headlines → its outlets count for the hero
     // the cluster's lead: the highest-tier NON-alt, non-promo member (AF2.3: alt never leads).
-    const may = m => m && !isPromoItem(m) && !isAltSource(m.source) && !softOf(m, famN), a = named([c, ...mems].find(may), mems, may); // R109, R117: a show, a stock tip, an opinion piece or any other soft form is never a Top Story
+    const may = m => m && !isPromoItem(m) && !isAltSource(m.source) && !softOf(m, famN) && !blogOnly(m, mems), a = named([c, ...mems].find(may), mems, may); // R109, R117: a show, a stock tip, an opinion piece or any other soft form is never a Top Story
     if (!a) continue;
     const k = storyKey(a);
     if (used.has(k) || byKey.has(k)) continue;
