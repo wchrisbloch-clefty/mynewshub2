@@ -44,7 +44,7 @@ import { opinionLabel, contentClass, excludeFromBreadth } from './modules/opinio
 import { sourceStatus, unavailableCount, noteSourceLoad } from './modules/source-health/status';
 import { SourceImage, hasUsableImage, isVideoUrl, repeatedImageUrls, imageVerdict } from './modules/source-image';
 // AV.2 B6: CoveragePips retired (plain "N sources" text — ≤2 chip styles)
-import { buildMergedUrl, parseMerged, cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/wx.js'; // AL1/AN1: one weather fetch + header-band glyph
+import { cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weather/glyph.js'; // AL1/AN1: one weather fetch + header-band glyph
 // R83: page footers + AI text layouts, out of the first bundle (never on screen at startup)
 const footers = () => import('./modules/page-footer/index.jsx');
 const rested = new Promise(r => setTimeout(r, 5000)); // the footers sit at the end of the page: they mount after startup, not in the middle of it
@@ -1038,21 +1038,7 @@ function fmtDuration(s) {
 // ─── WEATHER / QUOTES / SCORES ───────────────────────────────────────────────
 // AL1: ONE Open-Meteo call for ALL cities (comma-separated coords), cached 15 min in
 // sessionStorage and reused by every surface — no per-city request, no polling.
-const WX_CACHE_MS = 15 * 60 * 1000;
-async function fetchAllWeather(cities) {
-  const use = (cities && cities.length ? cities : DEFAULT_WEATHER_CITIES).slice(0, 2);
-  const ck = 'wx:' + use.map(c => c.slug).join('|');
-  try {
-    const raw = sessionStorage.getItem(ck);
-    if (raw) { const o = JSON.parse(raw); if (o && Date.now() - o.t < WX_CACHE_MS && Array.isArray(o.d)) return o.d; }
-  } catch {}
-  try {
-    const r = await fetchWithTimeout(buildMergedUrl(use));
-    const list = parseMerged(await r.json(), use);
-    try { sessionStorage.setItem(ck, JSON.stringify({ t: Date.now(), d: list })); } catch {}
-    return list;
-  } catch { return []; }
-}
+const fetchAllWeather = use => net('fetchAllWeather', [], fetchWithTimeout, use);
 // ADD-5.3: ONE batched quote call per refresh (was ~19 /api/quote requests). Returns a {sym:{price,
 // chg,pct}} map; callers map it onto their symbol list. Falls back to {} on failure (callers degrade).
 async function fetchQuotes(syms) {
@@ -1077,45 +1063,9 @@ async function fetchQuote(sym) {
     return {price, chg:price-prev, pct:((price-prev)/prev)*100};
   } catch { return null; }
 }
-async function fetchScoreboard(sport, league) {
-  try {
-    const r = await fetchWithTimeout(`https://site.api.espn.com/apis/site/v2/sports/${sport}/${league}/scoreboard`,10000);
-    if (!r.ok) return [];
-    const d = await r.json();
-    return (d.events||[]).map(ev => {
-      const comp=ev.competitions?.[0];
-      const home=comp?.competitors?.find(c=>c.homeAway==='home');
-      const away=comp?.competitors?.find(c=>c.homeAway==='away');
-      return {
-        id:ev.id, name:ev.name, short:ev.shortName, date:ev.date,
-        status:ev.status?.type?.description||'', state:ev.status?.type?.state||'',
-        homeName:home?.team?.shortDisplayName||'', homeAbbr:home?.team?.abbreviation||'',
-        homeLogo:home?.team?.logo||'', homeScore:home?.score||'',
-        awayName:away?.team?.shortDisplayName||'', awayAbbr:away?.team?.abbreviation||'',
-        awayLogo:away?.team?.logo||'', awayScore:away?.score||'',
-        // W3: optional ESPN fields for the Sports rail's My Teams snapshot / schedule. Safe optional
-        // chaining — when a field is absent the rail HIDES it (never guesses). Shapes NEEDS-DEVICE.
-        homeRecord:(home?.records?.find(x=>x.type==='total')||home?.records?.[0])?.summary||'',
-        awayRecord:(away?.records?.find(x=>x.type==='total')||away?.records?.[0])?.summary||'',
-        broadcast:comp?.broadcasts?.[0]?.names?.[0]||comp?.geoBroadcasts?.[0]?.media?.shortName||'',
-        link:ev.links?.[0]?.href||'',
-      };
-    });
-  } catch { return []; }
-}
-async function fetchAllScores() {
-  const results = {};
-  await Promise.allSettled(LEAGUES.map(async L => {
-    const games = await fetchScoreboard(L.sport, L.league);
-    games.sort((a,b) => {
-      const order={in:0,pre:1,post:2};
-      const oa=order[a.state]??3, ob=order[b.state]??3;
-      return oa!==ob ? oa-ob : new Date(a.date)-new Date(b.date);
-    });
-    results[L.key] = games;
-  }));
-  return results;
-}
+const net = (name, none, ...args) => import('./modules/net/index.js').then(m => m[name](...args)).catch(() => none); // R139
+const fetchAllScores = () => net('fetchAllScores', {}, fetchWithTimeout, LEAGUES), fetchDiscover = (...a) => net('fetchDiscover', { items: [] }, ...a);
+const fetchNewsletters = async () => { const t = getOwnerToken(); return t ? net('fetchNewsletters', [], fetchWithTimeout, t) : []; };
 // v46: An ESPN league counts as "active / in-season" only when it has a game
 // that is live, finished within ~2 days, or scheduled within ~1.5 days. Out-of-
 // season leagues (e.g. NCAA football in summer) return games weeks away — those
@@ -1367,18 +1317,6 @@ const fetchAISummary = o => import('./modules/analyze/summary-client.js').then(m
 
 // Coverage-gap discovery: stories multiple wider outlets cover that none of the
 // reader's own sources touched. Capped at 'reported' tier by the API.
-async function fetchDiscover(category, keywords, followedSources, mode = 'gap') {
-  try {
-    const r = await fetch('/api/discover', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ category, keywords, followedSources, mode }),
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!r.ok) return { items: [] };
-    return await r.json();
-  } catch { return { items: [] }; }
-}
-
 // Team/league name → wide-scan search keyword. Short mascot names ("Rockets",
 // "Heat") are ambiguous on an open web search, so we qualify them with the league
 // (Rockets → "Rockets NBA") to pull the right sport's coverage across all outlets.
@@ -1418,16 +1356,6 @@ function isPaywalled(link) {
 // state. The token is read here only to attach the header; it is never logged.
 const OWNER_TOKEN_KEY = 'mnh_owner_token';
 function getOwnerToken() { try { return localStorage.getItem(OWNER_TOKEN_KEY) || ''; } catch { return ''; } }
-async function fetchNewsletters() {
-  const token = getOwnerToken();
-  if (!token) return []; // no owner token on this device → no network call
-  try {
-    const r = await fetchWithTimeout('/api/discover', 10000, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-newshub-owner': token }, body: JSON.stringify({ mode: 'newsletters' }) });
-    if (!r.ok) return [];
-    const d = await r.json();
-    return Array.isArray(d.newsletters) ? d.newsletters : [];
-  } catch { return []; }
-}
 // R39: the first More tap on Home competed with the og-enrichment pool (fetch + JSON + setArts re-render
 // of the whole feed). While the menu is opening, the pool YIELDS (workers wait between links) and its
 // result commit is a non-urgent transition, so the menu's own update paints first. No new dependency.
@@ -2464,11 +2392,10 @@ const TAB_LABELS_M = {general:'News',business:'Business & Markets',bloom:'Energy
 const TAB_CLASS_M  = {general:'t-general',sports:'t-sports',business:'t-business',finance:'t-finance',bloom:'t-bloom',tech:'t-tech',popculture:'t-popculture',podcasts:'t-podcasts'};
 function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatOpen,
                  onCustomize, onHub, onRefresh, breakingItems, onTickerClick,
-                 isMobile, onOpenFullSearch, mobileSearchOpen, onMobileSearchToggle, weatherCities, hiddenIndices,
-                 onAnalyze, searchHistory, trendingTopics, onAccount, signedIn,
+                 isMobile, onOpenFullSearch, mobileSearchOpen, weatherCities, hiddenIndices,
+                 onAnalyze, onAccount, signedIn,
                  favTeams, onGoToSports}) {
   dbgRender('TopBar'); // J2: confirm scroll re-renders ONLY TopBar, not App/pages
-  const [searchFocused, setSearchFocused] = useState(false);
   // J2: the smart-sticky header (shrink >60px; hide on scroll-down on mobile, show on up)
   // used to live in APP state, so every scroll re-rendered App and REMOUNTED the page.
   // The state + the single rAF-throttled passive scroll listener now live HERE, so a
@@ -2519,7 +2446,6 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
   useEffect(() => registerSpeakable('module:weather', 'Weather', 'module', () => ({ wx: wxRef.current })), []); // R62
   // D1: desktop search collapses to an icon (reclaims width for the nav); mobile
   // "More" chip opens a sheet holding Briefing/Podcasts/Sources/Saved.
-  const [searchOpenDesktop, setSearchOpenDesktop] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const MORE_SHEET_TABS = ['briefing','trending','radar','voices','podcasts','sources','saved']; // AI3 Radar + AL2 Trending in More
   useEffect(() => {
@@ -2716,46 +2642,10 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
           <div className="nav-right">
             {/* AN1: weather moved OUT of the nav row to the Markets band (WeatherBand above) so the
                 category tabs have room. The nav row is now logo · tabs · More · search · actions. */}
-            <div className={`search-wrap ${searchOpenDesktop?'open':''}`}>
-              {!searchOpenDesktop && (
-                <button className="nav-icon-btn" title="Search" aria-label="Open search"
-                  onClick={()=>{ if(onOpenFullSearch){ onOpenFullSearch(); } else { setSearchOpenDesktop(true); setSearchFocused(true); } }}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                </button>
-              )}
-              {searchOpenDesktop && (
-              <input className="search-input" placeholder="Search…" value={search} autoFocus
-                onChange={e=>setSearch(e.target.value.toLowerCase())}
-                onFocus={()=>setSearchFocused(true)}
-                onBlur={()=>setTimeout(()=>{ setSearchFocused(false); if(!search) setSearchOpenDesktop(false); },160)}/>
-              )}
-              {searchOpenDesktop && searchFocused && !search && ((searchHistory||[]).length>0||(trendingTopics||[]).length>0) && (
-                <div className="search-dropdown">
-                  {(searchHistory||[]).length>0 && (
-                    <>
-                      <div className="sd-section-label">Recent</div>
-                      {searchHistory.slice(0,4).map((s,i)=>(
-                        <button key={i} className="sd-item" onMouseDown={()=>setSearch(s)}>
-                          {s}
-                        </button>
-                      ))}
-                    </>
-                  )}
-                  {(trendingTopics||[]).length>0 && (
-                    <>
-                      <div className="sd-section-label">Trending</div>
-                      {trendingTopics.slice(0,4).map((t,i)=>(
-                        <button key={i} className="sd-item" onMouseDown={()=>setSearch(t)}>
-                          {t}
-                        </button>
-                      ))}
-                    </>
-                  )}
-                  {(searchHistory||[]).length>0 && (
-                    <button className="sd-clear" onMouseDown={()=>{/* clear handled by parent */ setSearch('');}}>Clear recent</button>
-                  )}
-                </div>
-              )}
+            <div className="search-wrap ">
+              <button className="nav-icon-btn" title="Search" aria-label="Open search" onClick={onOpenFullSearch}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              </button>
             </div>
             <button className="nav-btn-brief" onClick={onAnalyze} title="Paste & Analyze" aria-label="Paste & Analyze">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{flexShrink:0}}><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>
@@ -5526,25 +5416,6 @@ export default function App() {
     const matched=kwMatch(a,cat);if(!matched.length)return[];
     return(arts[cat]||[]).filter(x=>x.link!==a.link&&matched.some(k=>(x.title+(x.desc||'')).toLowerCase().includes(k.toLowerCase()))).slice(0,4);
   };
-  // F9: related stories for the reader — EXISTING data only, no network fetch.
-  // (1) the story's own cluster members (from clusterStories' _clusterMembers), then
-  // (2) same-category siblings that share significant title words. Dedup, cap at 4.
-  const getReaderRelated = (a)=>{
-    if(!a) return [];
-    const self=a.link;
-    const members=(a._clusterMembers||[]).filter(x=>x&&x.link&&x.link!==self);
-    const cat=a.cat||tab||'general';
-    const pool=arts[cat]||[];
-    const words=(a.title||'').toLowerCase().split(/\W+/).filter(w=>w.length>4);
-    const sibs=pool
-      .filter(x=>x.link&&x.link!==self&&!members.some(m=>m.link===x.link))
-      .map(x=>{const t=(x.title+' '+(x.desc||'')).toLowerCase();return{x,n:words.reduce((s,w)=>s+(t.includes(w)?1:0),0)};})
-      .filter(o=>o.n>0).sort((p,q)=>q.n-p.n).map(o=>o.x);
-    const seen=new Set();const out=[];
-    for(const x of [...members,...sibs]){ if(!seen.has(x.link)){seen.add(x.link);out.push(x);} if(out.length>=4)break; }
-    return out;
-  };
-
   // Reading stats derived from clicks + readLinks
   const readingStats = keep('readingStats', () => {
     const total = readLinks.size;
@@ -5635,12 +5506,9 @@ export default function App() {
           isMobile={isMobile}
           onOpenFullSearch={() => setSearchV2(true)}
           mobileSearchOpen={mobileSearchOpen}
-          onMobileSearchToggle={() => setMobileSearchOpen(o => !o)}
           weatherCities={weatherCities}
           hiddenIndices={hiddenIndices}
           onAnalyze={() => setShowAnalyze(true)}
-          searchHistory={searchHistory}
-          trendingTopics={homeTrendingTopics}
           onAccount={()=>setShowAuth(true)} signedIn={!!userId}
           onAskChat={()=>setChatOpen(o=>!o)} chatOpen={chatOpen}
           favTeams={topbarFavTeams}
@@ -5849,7 +5717,7 @@ export default function App() {
       <DebugOverlay/>
       {/* Inline article reader overlay */}
       {readerArticle && <Suspense fallback={null}><ArticleReader article={readerArticle} onClose={() => setReaderArticle(null)} onAskInChat={(a)=>setChatContext(a)}
-        related={getReaderRelated(readerArticle)} onOpen={(a)=>setReaderArticle(a)}
+        related={{ arts, tab }} onOpen={(a)=>setReaderArticle(a)}
         fetchAISummary={fetchAISummary} formatDate={fmtDate} previewLabel={PREVIEW_LABEL} TakeawaysContent={TakeawaysContent}/></Suspense>}
       {/* AJ1: Search v2 — elite full-search overlay (My feed / News / Web / Sources). */}
       {searchV2 && <Suspense fallback={null}><SearchV2Panel

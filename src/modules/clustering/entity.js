@@ -15,6 +15,7 @@ const COMMON = new Set(('the a an of to in on at for and or but with from by as 
 const ALIAS = { zelenskyy: 'zelensky', zelenskiy: 'zelensky', zelenskyi: 'zelensky', zelenskii: 'zelensky', zelenski: 'zelensky' };
 import { memo1 } from './memo.js'; // R68
 import { isShow } from '../importance/formats.js';
+import { offStrike } from '../importance/roundup.js'; // R139
 // R113: what two headlines may be compared on. A holiday ("Christmas Eve") or a set phrase ("Wall Street") names no event,
 // and a show or issue title (R109: "X & Y | 12.23.26") covers several, so none of it is evidence that two stories are one.
 const SET_PHRASE = /\b(?:(?:merry |happy )?(?:christmas|xmas|thanksgiving|halloween|easter|hanukkah|kwanzaa|new year(?:[’']?s)?|(?:independence|labor|memorial|veterans|presidents?|boxing|valentine|mother|father)(?:[’']?s)?(?= day))(?:[’']s)?(?: (?:eve|day|week(?:end)?))?|holidays?(?: (?:recess|season|break|week(?:end)?))?|wall street|white house|(?:upper-?|lower-?|\b)(?:[- ])?middle[- ]class|supreme court)\b/gi;
@@ -135,7 +136,7 @@ export function strongEntityMatch(a, b, { hours = 12, timeChecked = false } = {}
   }
   const ea = linkNames(a.title), eb = linkNames(b.title);
   const sharedEnt = sharedCount(ea, eb);
-  if (sharedEnt >= 2 && !entityConflict(a, b)) return true;
+  if (sharedEnt >= 2 && sharedEnt - offStrike(a.title, b.title) >= 2 && !entityConflict(a, b)) return true;
   const evA = eventClass(a.title), evB = eventClass(b.title);
   const sameEv = !!(evA && evA === evB);
   // R1: institutional words ("Senate", "bill", "vote") are shared by every story from one chamber on

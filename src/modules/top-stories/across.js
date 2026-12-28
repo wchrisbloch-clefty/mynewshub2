@@ -12,6 +12,7 @@ import { isAlt } from '../ranking/index.js';
 import { isPromoItem } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 import { softOf } from './entries.js';
+import { isRoundup } from '../importance/roundup.js'; // R139
 export { foldTechmeme } from './oneArticle.js'; // R133: only this page needs it
 
 const H = 36e5; export const YOUNG_H = 12, COUNT_H = 72; // COUNT_H: how old a story Trending still counts
@@ -22,7 +23,7 @@ export const outletsOf = ms => new Set(ms.filter(m => m && !isAlt(m.source)).map
 
 // → [{ lead: one of the page's rows, members: every story counted with it, n: outlets, entries: the page's rows among them }], widest first
 export function* storiesAcross({ items, arts = {}, cat = 'tech', now = Date.now() }) {
-  const page = items.filter(a => a && a.title && !isAlt(a.source) && now - newest(a) < COUNT_H * H), young = page.filter(a => now - newest(a) < YOUNG_H * H), fresh = new Set(young);
+  const page = items.filter(a => a && a.title && !isAlt(a.source) && !isRoundup(a) && now - newest(a) < COUNT_H * H), young = page.filter(a => now - newest(a) < YOUNG_H * H), fresh = new Set(young);
   if (!young.length) return [];
   // another section's story is looked at only when it shares two words with one of the page's young stories
   const by = new Map(), links = new Set(); let k = 0;
@@ -31,7 +32,7 @@ export function* storiesAcross({ items, arts = {}, cat = 'tech', now = Date.now(
   const others = []; yield;
   for (const [c, list] of Object.entries(arts)) if (c !== cat) for (const a of list || []) {
     if (++k % 40 === 0) yield;
-    if (!a || !a.title || links.has(a.link) || !(now - at(a) < COUNT_H * H) || isAlt(a.source) || isPromoItem(a)) continue;
+    if (!a || !a.title || links.has(a.link) || !(now - at(a) < COUNT_H * H) || isAlt(a.source) || isPromoItem(a) || isRoundup(a)) continue;
     const hit = new Map(); let two = false; for (const w of words(a.title)) { for (const i of by.get(w) || []) { const n = (hit.get(i) || 0) + 1; hit.set(i, n); if (n > 1) two = true; } if (two) break; }
     if (two) { links.add(a.link); others.push(a.cat ? a : { ...a, cat: c }); }
   }

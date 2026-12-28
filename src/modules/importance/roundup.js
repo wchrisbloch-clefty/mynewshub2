@@ -1,0 +1,61 @@
+// R139 — A ROUNDUP JOINS NOTHING. NPR's daily newsletter ("U.S. launched strike on Cuba. And, Megaspeed charged …") names
+// two events, so it matched both and one entry swallowed the other. Every place that groups stories asks this one
+// function. Pure, node-tested (test/visual/roundup-r139.test.mjs).
+import { memo1 } from '../clustering/memo.js';
+import { HAPPENED, EVENT_RE } from './formats.js';
+import { familySet } from '../ranking/family.js';
+
+// the address: a /newsletters/ folder, or a newsletter's own name in the last part. What follows "?" says who sent the reader, not what the page is.
+const ADDRESS = /\/newsletters?\/|\/up-first|-newsletter\/?$|[/-](?:morning|evening|daily|weekly|news|first)-(?:newsletter|round-?up|digest|briefing|open)\b|\d\/briefing\//i;
+const NAME = '(?:up first|(?:(?:morning|evening|daily|weekly|weekend|news|world) )+(?:newsletter|brief(?:ing)?s?|round-?up|digest|wrap(?:-?up)?|headlines)|newsletter|daily open)';
+const MARK = new RegExp(`^(?:the )?${NAME}\\s*(?:[:|–—]|-\\s|$)|[:|–—-]\\s*(?:the )?${NAME}\\s*$|\\bdaily open\\s*:`, 'i');
+const OTHER = /\b(?:and|&|plus|in) (?:other|more) (?:top )?(?:news|headlines|stories)\s*$/i;
+const MORE = /,?\s+(?:and|&|plus) more\s*$/i;
+// "A. And, B" is how newsletters write it; without the comma ("A. Plus B") each part has to state an event of its own
+const STRONG = /(?:[.;!?:]["'”’)]*|\s[–—-]|,)\s+(?:(?:and|also)(?=,\s)|plus(?=[,:]\s))[,:]\s+/i, WEAK = /(?:[.;!?]["'”’)]*\s+(?:And|Plus|Also)|;\s+(?:and|plus|also)|,\s+plus)\s+/;
+const ABBR = /\b(?:[A-Z]|Jr|Inc|Corp|Co)$/;
+const DULL = new Set('the and for with from that this after over amid into about says said say new more than what how why when who where has have had was were are will would could its his her their they them not but out off you your our plus also trump trumps biden vance putin musk'.split(' ')); // a head of state is in every other headline
+const words = t => new Set((t.toLowerCase().replace(/[’']s\b/g, '').match(/[a-z]{3,}|\d{2,}/g) || []).filter(w => !DULL.has(w)).map(w => w.replace(/(?:es|s|ed|ing)$/, '').replace(/e$/, '')));
+const apart = (a, b) => { const x = words(a), y = words(b); if (!x.size || y.size < 2) return false; for (const w of y) if (x.has(w)) return false; return true; };
+// states an event, with a subject before the verb ("raises wages" is still the company of the first part)
+const event = t => (HAPPENED.test(t) || EVENT_RE.test(t)) && !HAPPENED.test(t.trim().split(/\s+/)[0]);
+const byTitle = memo1(t => {
+  const s = t.trim(), bare = s.replace(/\s+[-–|]\s+[^-–|]{2,30}$/, ''); // " - NPR"
+  if (MARK.test(s) || OTHER.test(s) || OTHER.test(bare)) return true;
+  let m = STRONG.exec(s); if (m) return apart(s.slice(0, m.index), s.slice(m.index + m[0].length));
+  m = WEAK.exec(s); if (m) { const a = s.slice(0, m.index), b = s.slice(m.index + m[0].length); return !(s[m.index] === '.' && ABBR.test(a)) && event(a) && event(b) && /[A-Z]/.test(b) && apart(a, b); }
+  if (!MORE.test(bare)) return false;
+  const p = bare.replace(MORE, '').split(/[,;]\s+/); return p.length > 1 && p.every(event) && p.every((x, i) => !i || apart(p[0], x));
+});
+const byAddress = memo1(u => ADDRESS.test(u.replace(/[?#].*$/, '')));
+export const isRoundup = a => !!a && (byTitle(String(a.title || '')) || byAddress(String(a.link || a.url || '')));
+
+// what people said about it, not what happened. Only a preference: it may stand when the story has no other headline.
+const REACTS = /\bdraws? (?:\S+ ){0,4}(?:cheers|rebukes?|criticism|backlash|praise|condemnation|reactions?|outrage|applause|fury|anger)\b|\b(?:concerned|alarmed|outraged|worried)["'”’]? (?:after|over|by|about)\b|\b(?:condemn|denounce|decrie|applaud|cheer)s?\b|\bcalls? for (?:restraint|calm)\b/i;
+export const reacts = memo1(t => REACTS.test(t));
+
+// ONE MILITARY STRIKE, ONE ENTRY: "Trump's Cuba strikes draw …" and "UK 'concerned' after US military strike on Cuba"
+// share only a place and an action, so no word rule joins them. → "who>where", or null. The place has to be what was
+// struck, and somebody else has to have struck it, so labour strikes, "strikes a deal", travel and baseball say null.
+const LAND = '((?:cuba|venezuel|iran|iraq|syria|yemen|leban|gaza|israel|ukrain|russia|chin(?=a|ese)|taiwan|mexic|colombia|panama|nigeria|somali|sudan|libya|afghan|pakistan|india|greenland)\\w{0,4})\\b', ACT = '(?:air)?(?:strikes?|attacks?|bombings?|military (?:action|operation)s?)';
+const HITS = [`\\b${ACT} (?:on|in|against) (?:[a-z-]+ ){0,3}?${LAND}`, `\\b(?:strikes|struck|forces strike|bombs|bombed|attacks|attacked) (?:(?:[a-z]+ ){0,2}(?:targets|sites|bases) in )?${LAND}`,
+  `(?:['’]s|\\b(?:us|american|after|over|on|the|amid)) ${LAND} ${ACT}\\b(?! (?:an?|the|its|back|at|on|in|us|${LAND})\\b)`, `\\b${LAND} says .*(?:\\b(?:killed|dead|injured|wounded) in .*\\b${ACT}\\b|\\b${ACT} (?:killed|hit)\\b)`].map(x => new RegExp(x));
+const MILITARY = /strike|struck|bomb|military|(?:us|american) attack/, OTHERWISE = /\b(?:weigh|consider|mull|could|threatens|tariff|trade|sanction|cyber|travel|touris|flight|airline|cruise|baseball|oil|stock|futures|market|worker|union|poll)/, WHO = new RegExp(`\\b(?:us|american|pentagon|trump|hegseth)\\b|\\b${LAND}`, 'g');
+const plain = t => t.toLowerCase().replace(/\bu\.\s?s\.?(?![a-z])/g, 'us'), key = w => w.slice(0, 4);
+export const strikeOf = memo1(t => {
+  t = plain(t); if (!MILITARY.test(t) || OTHERWISE.test(t)) return null;
+  for (const re of HITS) { const m = re.exec(t); if (!m) continue;
+    const at = key(m[1]), who = [...t.matchAll(WHO)].filter(x => !x[1] || key(x[1]) !== at), by = who.filter(x => x.index < m.index).pop() || who[0], site = /\b(?:hospital|school|church|mosque|hotel|camp|embassy)\b/.exec(t);
+    return by ? `${by[1] ? key(by[1]) : 'us'}>${at}${site ? `:${site[0]}` : ''}` : null; }
+  return null;
+});
+// "U.S." and "Cuba" are also in the ball game and the travel advice: beside a strike, "U.S." is not a name two stories share
+export const offStrike = (a, b) => strikeOf(a) !== strikeOf(b) && /\bU\.S\b/.test(a) && /\bU\.S\b/.test(b) ? 1 : 0;
+// … and the headline that opens with who struck says it best ("Cuba says 12 killed in U.S. strikes" is what came after)
+export const struckFirst = t => { const s = strikeOf(t), m = s && plain(t).match(WHO); return !!m && plain(t).startsWith(m[0]) && s.startsWith(/^(?:us|am|pe|tr|he)/.test(m[0]) ? 'us' : key(m[0])); };
+
+// R140: one writer's blog or newsletter. It may lead AI & Tech; on Home and in the Morning five only what three real outlets carry.
+const HOST = /^https?:\/\/(?:[\w-]+\.)*(?:(?:substack|medium|beehiiv|wordpress|blogspot|buttondown|tumblr|thezvi|stratechery)\.com|(?:ghost|github)\.io|simonwillison\.net|platformer\.news|oneusefulthing\.org|latent\.space)\//i;
+const WRITER = /\b(?:simon willison|import ai|latent space|one useful thing|don['’]t worry about the vase|platformer|stratechery|substack)\b/i;
+export const isBlog = a => !!a && (HOST.test(String(a.link || a.url || '')) || WRITER.test(String(a.source || '')) || WRITER.test((/[-–—|] ([^-–—|]{3,40})$/.exec(String(a.title || '')) || [])[1] || ''));
+export const blogOnly = (a, members) => isBlog(a) && familySet((members || []).filter(m => !isBlog(m))).size < 3;

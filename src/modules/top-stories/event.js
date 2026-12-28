@@ -3,6 +3,7 @@
 import { linkNames as entityTokensRaw, linkText } from '../clustering/entity.js';
 import { drain, phase } from '../perf/sliced.js'; // R68
 import { memo1 } from '../clustering/memo.js';
+import { isRoundup } from '../importance/roundup.js'; // R139
 // R59: the merge pass is O(n²) over pair checks, and every check recomputed the same per-TITLE features
 // (content words, subject names, capitalised runs, entities, event classes) with regexes — on a 200-row
 // live pool that was ~0.7 s on desktop (≈1.6 s on iPad), long enough to block the first "More" tap.
@@ -216,6 +217,7 @@ const linksOf = new WeakMap();
 function linkSet(members) { if (!members) return NONE; let s = linksOf.get(members); if (!s) linksOf.set(members, s = new Set(members.map(m => m && m.link).filter(Boolean))); return s; }
 const meets = (a, b) => { if (a.size > b.size) { const t = a; a = b; b = t; } for (const x of a) if (b.has(x)) return true; return false; };
 export function linkVia(a, b, { frequent = null, related = false } = {}) {
+  if (isRoundup(a) || isRoundup(b)) return null;
   if (meets(linkSet(a.members), linkSet(b.members))) return { entity: null, via: 'url:same+member' };
   const A = factsOf(String(a.title || '')), B = factsOf(String(b.title || ''));
   if (A.look !== B.look) {

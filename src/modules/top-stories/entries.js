@@ -5,6 +5,7 @@
 import { linkVia, contentWords, NOT_A_NAME } from './event.js';
 import { threadOf } from '../threads/index.js';
 import { formatOf, thinForm } from '../importance/formats.js';
+import { isRoundup, reacts, strikeOf, struckFirst } from '../importance/roundup.js'; // R139
 import { outletFamily, isAggregator } from '../ranking/family.js';
 import { rankOf } from '../ranking/rank.js';
 import { memo1 } from '../clustering/memo.js';
@@ -22,7 +23,7 @@ const SOFT = [
 export const softForm = memo1(t => { for (const [k, re] of SOFT) if (re.test(t)) return k; return formatOf(t) || thinForm(t); }); // R109: shows and stock tips too
 // R117: the same question about an ARTICLE: its title, or an address under /opinion/, a labelled section, an opinion outlet
 // R123: the AI editor's label, when this headline has one, is asked too (`n` = outlets carrying the story, where the caller knows)
-export const softOf = (a, n) => { const w = softForm(String((a && a.title) || '')) || (contentClass(a) === 'opinion' ? 'opinion' : null); return a ? judged(a, w, n) : w; };
+export const softOf = (a, n) => { if (isRoundup(a)) return 'roundup'; const w = softForm(String((a && a.title) || '')) || (contentClass(a) === 'opinion' ? 'opinion' : null); return a ? judged(a, w, n) : w; };
 // R124: the same story by an outlet with a name, when the one that would lead came through Google News without one
 export const named = (a, members, ok = () => true) => (a && isAggregator(a.source) && (members || []).find(m => m && m.title && !isAggregator(m.source) && ok(m))) || a;
 const EVENT_VERB = /\b(dies|died|dead|kill(s|ed)|sa(ys|id)|signs?|signed|strikes?|struck|announce[sd]?|pass(es|ed)|charged|arrest(s|ed)|approve[sd]|vote[sd]?|wins?|won|sue[sd]?|buy(s|ing)|sells?|sold|files?|filed|orders?|ordered|resign(s|ed)|fire[sd]|names?|named|hits?|launch(es|ed)|reject(s|ed)|warn(s|ed)|agree[sd]?|bans?|banned|blocks?|blocked|rule[sd]|cuts?|raise[sd]|closes?|closed|beats?|pardon(s|ed)|sentenced|convicted|indicted|recalls?|crash(es|ed)|collapse[sd]?)\b/i;
@@ -33,7 +34,7 @@ export const deathOf = memo1(t => { const m = DEATH.exec(t), n = m ? m[1].toLowe
 const deathsOf = e => { const o = new Set(); for (const m of [e, ...(e.members || e._members || [])]) { const d = m && m.title && /\b(dies|died|dead)\b/i.test(m.title) && deathOf(String(m.title)); if (d) o.add(d); } return o; };
 const about = (t, name) => { const s = t.toLowerCase(), i = s.indexOf(name); return i >= 0 && !/\b(at|in|near|from) $/.test(s.slice(0, i)); };
 const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const titlesOf = ms => { const m = new Map(); for (const x of ms || []) if (x && x.title && m.size < 12) m.set(norm(x.title), x); return m; };
+const titlesOf = ms => { const m = new Map(); for (const x of ms || []) if (x && x.title && m.size < 12 && !isRoundup(x)) m.set(norm(x.title), x); return m; };
 
 // Are these two entries one event? → the reason, or null. Two stories that only share a name never are.
 export function sameEntry(a, b) {
@@ -116,17 +117,21 @@ export function* joinEntriesGen(entries, { top = 40 } = {}) {
   }
   const ws = []; for (const g of groups) { if (ws.length % 8 === 0) yield; ws.push(weatherOf({ members: g.idx.flatMap(i => [entries[i], ...(entries[i].members || [])]) })); } // R98
   if (ws.filter(Boolean).length > 1) { yield; for (const [p, q, via] of weatherGroups(ws)) { groups[p].idx.push(...groups[q].idx); groups[p].via.push(via, ...groups[q].via); groups[q] = null; } }
+  // R139: one military strike, one entry, whatever its headlines dwell on. At least a third of an entry's headlines name it.
+  const hit = new Map(); for (const [k, g] of groups.entries()) { if (!g) continue; if (k % 40 === 39) yield;
+    const ms = g.idx.flatMap(i => [entries[i], ...(entries[i].members || [])]), ts = [...titlesOf(ms).values()].map(m => String(m.title)), [s] = often(ts, t => [strikeOf(t)].filter(Boolean), 0.34); if (!s) continue;
+    const at = Math.max(...ms.map(m => new Date(m.pubDate).getTime() || 0)), to = hit.get(s); if (!to) hit.set(s, { g, at }); else if (Math.abs(to.at - at) <= 864e5) { to.g.idx.push(...g.idx); to.g.via.push(`strike:${s}`, ...g.via); groups[k] = null; } }
   return groups.filter(Boolean);
 }
 // The best NEWS headline among an entry's members: event verb + wire/core tier + how many outlets word it the
 // same way − a retrospective / reaction / service form. Recency only breaks a tie. Alt view and opinion never lead.
 export function bestHeadline(members, { ok = () => true } = {}) {
-  const pool = (members || []).filter(m => m && m.title && !m._opinion && rankOf(m.source) !== 'alt' && ok(m)).slice(0, 60);
+  const pool = (members || []).filter(m => m && m.title && !m._opinion && rankOf(m.source) !== 'alt' && !isRoundup(m) && ok(m)).slice(0, 60);
   const fam = m => outletFamily(m.source, m.title) || m.source, W = pool.map(m => contentWords(m.title));
   let best = null, bs = -Infinity, bt = 0;
   pool.forEach((m, i) => {
     const same = new Set(); pool.forEach((o, j) => { let c = 0; for (const w of W[i]) if (W[j].has(w)) c++; if (c > 2 || norm(o.title) === norm(m.title)) same.add(fam(o)); });
-    const s = (EVENT_VERB.test(m.title) ? 3 : 0) + (deathOf(m.title) ? 2 : 0) + (rankOf(m.source) === 'core' ? 2 : 0) + 3 * same.size / pool.length + Math.min(2, same.size / 4) - (softForm(m.title) ? 8 : 0) - (fam(m) === m.source && isAggregator(m.source) ? 6 : 0); // R124: a real outlet leads before "Google News"
+    const s = (EVENT_VERB.test(m.title) ? 3 : 0) + (deathOf(m.title) ? 2 : 0) + (struckFirst(m.title) ? 3 : 0) + (rankOf(m.source) === 'core' ? 2 : 0) + 3 * same.size / pool.length + Math.min(2, same.size / 4) - (softForm(m.title) ? 8 : reacts(m.title) ? 6 : 0) - (fam(m) === m.source && isAggregator(m.source) ? 6 : 0); // R124: a real outlet leads before "Google News"
     const t = new Date(m.pubDate).getTime() || 0;
     if (s > bs + 1e-9 || (s > bs - 1e-9 && t > bt)) { best = m; bs = s; bt = t; }
   });
@@ -136,7 +141,7 @@ export function bestHeadline(members, { ok = () => true } = {}) {
 export function unionMembers(lists) { const seen = new Set(), out = []; for (const l of lists) for (const m of l || []) { const k = `${m.source}|${m.title}`; if (!seen.has(k)) { seen.add(k); out.push(m); } } return out; }
 // A joined group (or one entry led by a retrospective) settled: every member once, the news headline that leads it
 // (null = no better one), and the headlines passed over, each with its reason.
-export const needsSettle = xs => xs.length > 1 || !!softForm(String(xs[0].title || ''));
+export const needsSettle = xs => xs.length > 1 || !!softForm(String(xs[0].title || '')) || reacts(xs[0].title);
 const bestAt = memo1(() => ({}), 200); // which member leads: the same members give the same answer
 export const leadOf = ms => {
   const e = bestAt(JSON.stringify(ms.map(m => [m.title, m.source, m.pubDate, m._opinion]))); if (e.i == null) e.i = ms.indexOf(bestHeadline(ms)); return ms[e.i] || null;
