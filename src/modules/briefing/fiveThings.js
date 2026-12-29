@@ -6,7 +6,7 @@
 // same importance score as Top Stories (not recency); (3) "5 things" needs no AI at all.
 import { drain } from '../perf/sliced.js';
 import { clusterStoriesGen, onePerClusterGen } from '../clustering/index.js';
-import { importanceScore, storyBreadth } from '../importance/index.js';
+import { importanceScore, storyBreadth, wideFirst } from '../importance/index.js';
 import { linkVia } from '../top-stories/event.js'; // R54 (6): distinct EVENTS, same matcher as merging
 import { isPromoItem, isJunkTitle } from '../breaking/index.js';
 import { saidNews, nudge } from '../editor/labels.js'; // R123
@@ -83,10 +83,13 @@ export const NEWS_MAX = 4, OTHER_MAX = 2, GIVE_WAY = 10, SPORTS_OUTLETS = 5;
 // Fewer than five qualify → fewer render (never padded with single-source items).
 export const FIVE_MIN_OUTLETS = [3, 3, 3, 2, 2];
 export const outletsOfRow = r => (r && Number.isFinite(r.outlets)) ? r.outlets : storyBreadth({ ...(r && r.item), _members: (r && r.members) || [] }).n;
+// R149: hard news four outlets carry above what one or two carry, below the first place, unless the subject limit put
+// another row there than the one that led (`was`)
+export const wide = (rows, now = Date.now(), was = rows) => wideFirst(rows, now, rows[0] === was[0] ? 1 : 0, r => ({ ...r.item, cat: r.cat, _members: r.members, _impParts: { outlets: outletsOfRow(r) } }));
 export const asEventRow = r => ({ title: r.item.title, cat: r.cat, source: r.item.source, pubDate: r.item.pubDate, members: (r.members || []).map(m => ({ link: m.link, title: m.title, source: m.source })) });
 export function pickFive(ranked) { return drain(pickFiveGen(ranked)); }
 // R142: two of the five at most are about one subject; it gets a place back only when nothing else fills it
-function* pickFiveGen(rows) { const { kept, left } = limit((rows || []).filter(r => outletsOfRow(r) >= FIVE_MIN_OUTLETS[4]), MAX.morning); let five = yield* pickGen(kept); if (left.length && five.length < 5) five = yield* pickGen([...kept, ...left]); return five; }
+function* pickFiveGen(rows) { const from = (rows || []).filter(r => outletsOfRow(r) >= FIVE_MIN_OUTLETS[4]), { kept, left } = limit(from, MAX.morning); let five = yield* pickGen(wide(kept, undefined, from)); if (left.length && five.length < 5) five = yield* pickGen([...kept, ...left]); return five; }
 function* pickGen(ranked) {
   let _n = 0;
   const out = []; const per = new Map(); let sports = 0;

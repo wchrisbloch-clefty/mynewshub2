@@ -9,8 +9,8 @@
 // Each part is returned under `parts` for the ?debug=1 `importance` block.
 import { formatOf, sharesName, isLabel } from './formats.js';
 import { outletFamily, familySet } from '../ranking/family.js';
-import { strikeOf } from './roundup.js'; // R141
-import { deadlyStorm } from '../weather/words.js'; // R144
+import { strikeOf, background } from './roundup.js'; // R141
+import { deadlyStorm, isStorm } from '../weather/words.js'; // R144
 import { isSportsContent, isPreview } from '../lanes/index.js';
 import { teamMatchEvidence } from '../sports/team-match.js'; // R37
 import { rankOf } from '../ranking/rank.js';
@@ -18,7 +18,7 @@ import { isAggregatorSource } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 import { drain } from '../perf/sliced.js';
 import { memo1 } from '../clustering/memo.js'; // R68
-import { joinEntriesGen, needsSettle, settle, softOf, named } from '../top-stories/entries.js'; // R83
+import { joinEntriesGen, needsSettle, settle, softOf, named, weatherMates, newsAt, WIDE_FIRST } from '../top-stories/entries.js'; // R83
 import { nudge, anyLabels } from '../editor/labels.js'; // R123
 
 // V2.3: significant title tokens (lowercased words ≥4 chars, minus a few fillers) for the breadth
@@ -62,7 +62,7 @@ export function realOutlets(cluster, { category, repTitle } = {}) {
   // R15: the purity gate compares a member against the rep AND every other member — the same event
   // carried under different headlines ("ER doctor…" / "Physician…") shared <2 tokens with the rep
   // alone, so a 7-outlet story read `outlets: 2` in importance[] while breaking[] said 4.
-  const memTok = mems.map(m => (m && m.title) ? sigTokens(m.title) : null);
+  const memTok = mems.map(m => (m && m.title) ? sigTokens(m.title) : null); let mate; // R148
   for (let i = 0; i < mems.length; i++) {
     const m = mems[i];
     const s = String((m && m.source) || '').trim();
@@ -81,7 +81,8 @@ export function realOutlets(cluster, { category, repTitle } = {}) {
     // cluster join and is dropped from the coverage count (it still renders in the coverage list).
     if (m && (m._opinion === true || excludeFromBreadth(m))) continue;
     if (tokenGate && memTok[i] && sharedCount(repTok, memTok[i]) < 2
-      && !memTok.some((t, j) => j !== i && t && sharedCount(t, memTok[i]) >= 2)) continue;
+      && !memTok.some((t, j) => j !== i && t && sharedCount(t, memTok[i]) >= 2)
+      && !(isStorm(String(m.title)) && (mate = mate === undefined ? weatherMates(mems) : mate) && mate(m))) continue; // R148: the weather join put it here
     // AV.2 J1a: key by OUTLET FAMILY — ESPN NFL/NBA/CFB are one outlet, CNBC Top News + CNBC Energy one,
     // an aggregator only via the publisher in its title suffix.
     const fam = outletFamily(s, m && m.title);
@@ -145,7 +146,8 @@ const ENERGY_HUB = /\b(oil|crude|natural gas|lng|gasoline|diesel|refinery|refini
 const ENERGY_PROJECT = /\b(project|plant|facility|terminal|reactor|farm|field|mine|well|contract|deal|signs?|announce[sd]?|to build|breaks? ground|unveils?|inaugurat)/i;
 // R76: each text pattern once per story text (a rebuild re-scores every story; the text never changed)
 const once = re => memo1(t => re.test(t), 4000);
-const isCommerce = once(COMMERCE_RE), isObit = once(OBIT_RE), isRecap = once(RECAP_RE), isCelebText = once(CELEB_RE), isHardText = once(HARD_NEWS), isEnergyText = once(ENERGY_HUB), isMacro = once(MACRO_RE), isMarketIdiom = once(MARKET_IDIOM), isTexas = once(/\b(houston|texas|harris county|galveston)\b/i);
+export const isHardText = once(HARD_NEWS);
+const isCommerce = once(COMMERCE_RE), isObit = once(OBIT_RE), isRecap = once(RECAP_RE), isCelebText = once(CELEB_RE), isEnergyText = once(ENERGY_HUB), isMacro = once(MACRO_RE), isMarketIdiom = once(MARKET_IDIOM), isTexas = once(/\b(houston|texas|harris county|galveston)\b/i);
 export const commerceText = t => isCommerce(String(t || '').toLowerCase());
 function text(c) { return (((c && c.title) || '') + ' ' + ((c && c.desc) || '')).toLowerCase(); }
 
@@ -333,6 +335,18 @@ function clearLead(rows, now) {
   const x = rows.slice(1).filter(r => wideOf(r) >= 10 && wideOf(r) >= wideOf(h) + 3 && agedMs(r, now) < 432e5 && !softOf(r) && !labelOnly(r) && hardNews(r) && !isSportsContent(r)).sort((a, b) => wideOf(b) - wideOf(a) || b.importance - a.importance)[0];
   return x ? takesLead(rows, x, r => `${wideOf(r)} outlets, the lead has ${wideOf(x)}`) : rows;
 }
+// R149: on Home, the Morning five and Full day, hard news four or more outlets carry, with a report under twelve hours old, stands above
+// what one or two outlets carry, whatever the keyword points say. Slot 1 (`from` = 1) keeps its own rule. `of`: a row as a story.
+const SHOW_BIZ = /\b(?:box office|movies?|films?|albums?|concerts?|premieres?|trailers?|sequels?|netflix)\b/i;
+const notSoft = r => !SHOW_BIZ.test(r.title) && !softOf(r) && !background(r.title) && !labelOnly(r) && !isSportsContent(r) && !isCelebText(r.title.toLowerCase());
+export const wideNews = (r, now) => wideOf(r) >= 4 && now - newsAt(r._members || [r]) < 432e5 && notSoft(r) && hardNews(r);
+export function wideFirst(rows, now = Date.now(), from = 1, of = r => r) {
+  if (!WIDE_FIRST) return rows; const out = [...rows];
+  let last = out.length - 1; while (last >= from && !wideNews(of(out[last]), now)) last--;
+  // a story three outlets carry that stood above one of these keeps its place above it; a soft one gains nothing
+  for (let i = from; i <= last; i++) { const s = of(out[i]); if (wideOf(s) > 2 && notSoft(s)) { const j = out.findIndex((r, k) => k >= from && k < i && wideOf(of(r)) < 3); if (j >= 0) out.splice(j, 0, ...out.splice(i, 1)); } }
+  return out;
+}
 export function leadFirst(rows, now = Date.now(), { home = false } = {}) { rows = byScore(rows, now, home); return home ? clearLead(rows, now) : rows; }
 function byScore(rows, now, home) {
   const h = rows[0], up = rows.filter(x => Math.round(x.importance) > Math.round(h.importance)).sort((a, b) => b.importance - a.importance); if (!up.length) return rows;
@@ -411,7 +425,7 @@ export function importanceScore(cluster, ctx = {}) {
   const velocity = 10 * Math.min(1, recentOutlets.size / 4);
 
   // Recency (≤15): gentle decay, half-life 6h. Capped so it can't outweigh breadth.
-  const lead = mems.reduce((best, m) => { const ts = new Date(m && m.pubDate).getTime(); return Number.isFinite(ts) && ts > best ? ts : best; }, 0) || new Date(cluster && cluster.pubDate).getTime() || now;
+  const lead = newsAt(mems) || new Date(cluster && cluster.pubDate).getTime() || now;
   const ageH = Math.max(0, (now - lead) / 3_600_000);
   let recency = 15 * Math.pow(0.5, ageH / 6);
   // V2.2: on a market-DOMINANT day the market-impact clusters don't decay out of the lead while the

@@ -1,5 +1,6 @@
 // R98 — the ONE weather word list, shared by Trending (lazy) and the entry join (first load). Pure.
 import { memo1 } from '../clustering/memo.js';
+export const JOINED_COUNT = true; // R148, off = an outlet in a joined storm counts only when its words match
 export const STORM_WORDS = true; // R144, off = the list as it was before the Dec 29 nor'easter
 export const WEATHER = /\b(storms?|snow\w*|blizzard|winds?|cold(?:er)?|temperatures?|freez\w+|ic[ey]|tornado(?:es)?|wintry)\b/i;
 const AREA = /\b(midwest|northeast|new england|plains|gulf coast|great lakes|rockies|travel\w*|texas|oklahoma|kansas|missouri|iowa|illinois|indiana|ohio|michigan|wisconsin|minnesota|nebraska|dakota|colorado|louisiana|arkansas|tennessee|kentucky|georgia|florida|carolina|virginia|pennsylvania|new york|california|oregon|washington|montana|wyoming)\b/g;

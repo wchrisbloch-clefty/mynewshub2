@@ -56,7 +56,7 @@ const ShareControl = lazy(() => import('./modules/share').then(m => ({ default: 
 import { gateAncient, isAncient, newest, whenMs } from './modules/freshness-gate.js'; // R71
 import { useSliced, useSlicedMemo } from './modules/perf/useSliced.js'; // R68
 import { useKept, markBackground, once } from './modules/perf/useKept.js';
-import { commitGate, busy, noteSlice, sampleFrameGaps, phase, drain, yieldToBrowser, afterTap, runSliced } from './modules/perf/sliced.js';
+import { commitGate, busy, noteSlice, phase, drain, yieldToBrowser, afterTap, runSliced } from './modules/perf/sliced.js';
 import { qualifyBreakingGen, isPromoItem, isJunkTitle, hasStrongTerm, isHardNewsTitle } from './modules/breaking';
 import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
 import { R104_MAILBOX, R102_EDITOR, R105_TOPICS } from './modules/hub/flags.js';
@@ -66,7 +66,7 @@ import { ChipRow } from './modules/chip-row/ChipRow'; // T2: one shared sub-topi
 import { useHomeHold, saveTop, newRows } from './modules/home-hold/index.js';
 import { reconcileHeld, refreshHeld } from './modules/stable-list/heldList';
 import { partitionSatire } from './modules/satire';
-import { DEBUG, dbgRender, dbgPoll, dbgMount, dbgSwipe, DebugOverlay } from './modules/debug';
+import { DEBUG, dbgRender, dbgPoll, dbgMount, DebugOverlay } from './modules/debug';
 import { evaluateSwipe } from './modules/swipe-gesture';
 import { useScores, configureScores, loadScores as loadScoresStore, anyLiveGame } from './state';
 import { makeVoice, upsertVoice, removeVoice as removeVoiceModel, mergeVoices, clearTombstone, voiceId, VOICE_PLATFORMS } from './modules/voices/model';
@@ -108,7 +108,7 @@ import { EDITOR_ON, adopt as adoptLabels } from './modules/editor/labels.js'; //
 import { feedsIn } from './modules/feed-fetch/feeds-in.js'; // R115
 import { dropBadScript } from './modules/title-script/index.js'; // R12
 const turn = f => yieldToBrowser(f).then(afterTap); // R76: feed loading lets a tap be answered first
-const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
+const scriptLog = () => DEBUG ? (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []) : null;
 import { collapseRendered } from './modules/top-stories/event.js';
 import { limitTop, withLeft, noRuns, places, MAX } from './modules/subject/index.js'; // R142
 import { confirmationRung } from './modules/ladder/index.js'; // C2
@@ -298,10 +298,7 @@ function labelConfirmed(a, kwFor) {
   // so the label-confirmation audit can tally how many labels the kwMatch rule suppresses vs the
   // naive "always show the feed category" baseline — per surface, per category, with examples. No
   // network, no behaviour change.
-  if (DEBUG && typeof window !== 'undefined' && a.title) {
-    const d = (window.__dbg = window.__dbg || {});
-    (d.labels = d.labels || {})[a.title] = { cat: a.cat, confirmed, source: a.source || '' };
-  }
+  if (a.title) dlog('label', a.title, { cat: a.cat, confirmed, source: a.source || '' });
   return confirmed;
 }
 
@@ -1126,7 +1123,7 @@ function useSwipe(onSwipe, { enabled = true } = {}) {
       scrollChanged: typeof window !== 'undefined' && window.scrollY !== st.scrollY,
       cancelled: st.cancelled,
     });
-    dbgSwipe(res.fire, res.reason);
+    dlog('swipe', res.fire, res.reason);
     if (res.fire) onSwipe(res.fire);
   };
   return { onTouchStart, onTouchMove, onTouchEnd };
@@ -2852,7 +2849,7 @@ const sameRows = (x, y) => x.length === y.length && x.every((a, i) => rowSig(a) 
 // R76: ask the per-title questions once, in a slice, so the render that follows only reads the answers
 const warmStory = a => { storyBreadth(a); isSportsContent(a); laneVerdict(a, 'general', {}); hasStrongTerm(a); importanceScore(a, {}); houstonLocalSignal(a); isMajorLocalEvent(a); isJunkTitle(a); isHardNewsTitle(a); headlineQuality(a.title); };
 const startupDone = (() => { let done; const p = new Promise(r => { done = r; }); return { p, done }; })();
-const ancientLog = () => (typeof window === 'undefined' || !DEBUG ? null : ((window.__dbg = window.__dbg || {}).ancient = window.__dbg.ancient || {}));
+const ancientLog = () => DEBUG ? (window.__dbg.ancient = window.__dbg.ancient || {}) : null;
 const poolSize = arts => Object.values(arts || {}).reduce((n, l) => n + (l ? l.length : 0), 0);
 function FeedPage({ cat, ctx }) {
   // J3: hoisted to module scope (stable identity) so App re-renders re-render this
@@ -3096,7 +3093,6 @@ function FeedPage({ cat, ctx }) {
     // carries the banner movers (moves), the banner trigger (moving, ≥1%/≥3%) and the DOMINANCE
     // trigger (active, ≥2%/≥4%). Declared before the hero so market-day dominance reaches it too.
     const [mkt, setMkt] = useState(() => marketMode(getMarketQuotes()));
-    const mktRef = useRef(null); mktRef.current = mkt; // R47: Markets read-out reads the live payload
     useEffect(() => { const u = () => setMkt(marketMode(getMarketQuotes())); u(); return subscribeMarketQuotes(u); }, []);
     const _heroNow = Date.now();
     // AV.2 J1c (D3 + B3): who may LEAD this page (hero / Top Stories), by CONTENT — routine sports never
@@ -3253,7 +3249,7 @@ function FeedPage({ cat, ctx }) {
     // actually surfaced one; marketActive echoes the dominance trigger that drove the V2.2 injection.
     // C1: rivalDelta — the reference feed's top 10 (by feed order) vs our Top Stories + Top Headlines,
     // matched by cluster. DEBUG-only, lazy chunk, no new fetches.
-    useEffect(() => { if (!DEBUG || typeof window === 'undefined') return; let live = true; const id = setTimeout(() => // R76: debug-only work waits until the page has settled
+    useEffect(() => { if (!DEBUG) return; let live = true; const id = setTimeout(() => // R76: debug-only work waits until the page has settled
       dlog('rival', { live: () => live, cat, isHome, arts, topStoryItems, topHeadlines }), 700);
       return () => { live = false; clearTimeout(id); }; }, [cat, isHome, arts, topStoryItems, topHeadlines]);
     useEffect(() => dlog('headlines', { cat, isHome, mkt, thLane, thPending, topHeadlines, breakingItems, catBreaking, topStoryKeys, topStoryClaim, storyKey }), [topHeadlines, thPending, thLane, cat, mkt]);
@@ -3369,13 +3365,6 @@ function FeedPage({ cat, ctx }) {
     const speakRowsRef = useRef([]);
     speakRowsRef.current = [...(topStoriesShown || []), ...(dedupedFeed || [])];
     useEffect(() => registerSpeakable('page:' + cat, (CATS[cat] || CATS.general).label, 'page', () => {
-      if (cat === 'finance') { // Markets read-out: indexes + 3 movers, then ONE "Not financial advice."
-        const m = mktRef.current || {}; const items = [];
-        const pct = (x) => (typeof x === 'number' ? `${x >= 0 ? '+' : ''}${x.toFixed(2)}%` : '');
-        for (const ix of (m.indices || []).slice(0, 4)) if (ix && ix.name) items.push({ id: 'ix:' + ix.symbol, kind: 'index', text: `${ix.name} ${typeof ix.price === 'number' ? ix.price.toLocaleString('en-US', { maximumFractionDigits: 2 }) : ''} ${pct(ix.pct)}.` });
-        for (const mv of [...(m.gainers || []), ...(m.losers || [])].sort((a, b) => Math.abs(b.pct || 0) - Math.abs(a.pct || 0)).slice(0, 3)) items.push({ id: 'mv:' + mv.symbol, kind: 'mover', text: `${mv.name || mv.symbol} ${pct(mv.pct)}.` });
-        return { title: 'Markets', items, max: items.length, nfa: true };
-      }
       const seen = new Set(); const items = [];
       for (const a of speakRowsRef.current) {
         if (!a || !a.title) continue; const k = storyKey(a); if (seen.has(k)) continue; seen.add(k);
@@ -3422,7 +3411,7 @@ function FeedPage({ cat, ctx }) {
         if (set.size >= 5) break; // AV.2 A3: Top now is Latest's first bucket, <=5
       }
       // ADD-7.4: surface how many items the freshness guard dropped from Top now, for the ?debug report.
-      if (DEBUG && typeof window !== 'undefined') { try { window.__freshness = { topNowStaleDropped: _staleDropped }; } catch {} }
+      if (DEBUG) window.__freshness = { topNowStaleDropped: _staleDropped };
       return set;
     }, [dedupedFeed, rankV2, isHome]);
     const orderedFeed = keep('orderedFeed', () => {
@@ -4456,7 +4445,7 @@ export default function App() {
     // State of Play, Across, Briefing, Connections) can ever show them. ?debug=1 tallies.
     await turn(); const _kept = []; { let n = 0; for (const a of gateAncient(results, { log: ancientLog() })) { if (++n % 25 === 0) await turn(); if (!isPromoItem(a) && !isJunkTitle(a)) _kept.push(a); } } // R76: in pieces, and BEFORE the gate — eight categories used to be cleaned in one task
     const clean = []; for (let i = 0; i < _kept.length; i += 60) { await turn(cat===activeTabRef.current); clean.push(...dropBadScript(_kept.slice(i, i + 60), scriptLog())); } // R12: mixed-script titles
-    if (DEBUG && typeof window !== 'undefined' && window.__dbg) window.__dbg.promo = (window.__dbg.promo||0) + (results.length - clean.length);
+    if (DEBUG) window.__dbg.promo = (window.__dbg.promo||0) + (results.length - clean.length);
     // ADD-3.3: an image reused across >=3 items is a shared stock/placeholder → treat as missing.
     const rep = repeatedImageUrls(clean); if (rep.size) clean.forEach(a=>{ if(a.img && rep.has(a.img)) a.img=''; });
     const bg = cat !== activeTabRef.current; if (bg) { bgLeft.current = Math.max(0, bgLeft.current - 1); await commitGate({ hold: () => bgLeft.current > 0, hurry: () => cat === activeTabRef.current }); } const tx = startTransition; // R76: the page on screen too — its rebuild runs in pieces (useKept)
@@ -4541,8 +4530,8 @@ export default function App() {
   // I1 measurement hook: under ?debug=1 only, expose a way to trigger a scores update so
   // the App/feed-page render count on a "score tick" can be measured headlessly (no 120s
   // wait). Zero cost when the flag is off.
-  useEffect(() => { if (DEBUG && typeof window !== 'undefined') window.__loadScores = loadScoresStore; }, []);
-  useEffect(() => { if (DEBUG && typeof window !== 'undefined') window.__loadCat = loadCat; }, [loadCat]); // AQ2: drive a reload headlessly
+  useEffect(() => { if (DEBUG) window.__loadScores = loadScoresStore; }, []);
+  useEffect(() => { if (DEBUG) window.__loadCat = loadCat; }, [loadCat]); // AQ2: drive a reload headlessly
 
   const loadMarketData = useCallback(async ()=>{
     const allSyms=[...INDICES.map(i=>i.sym),...watchlist.map(w=>w.sym)];
@@ -4607,12 +4596,7 @@ export default function App() {
   }, [tab, search, activeKw, activeSrc, stageCatRefresh, refreshAll]);
   // DEBUG-only: seed synthetic "new" general stories so the pill can be exercised headlessly (a real
   // second fetch of the fixtures returns the same items → nothing to stage).
-  useEffect(() => { if (DEBUG && typeof window !== 'undefined') window.__stageDemo = (n = 2) => {
-    const now = Date.now();
-    setPendingNew(p => ({ ...p, general: Array.from({ length: n }, (_, i) => ({
-      title: `Freshly staged story ${i + 1}`, link: `https://ex.com/new/${now}/${i}`, source: 'Reuters',
-      cat: 'general', pubDate: new Date(now - i * 60000).toISOString() })) }));
-  }; });
+  useEffect(() => dlog('stageDemo', setPendingNew), []);
 
   useEffect(()=>{
     // D6/AL5: fetch everything once on load — but STAGGERED, not all at once. The old
@@ -4623,17 +4607,17 @@ export default function App() {
     // then the rest fan out AFTER idle in small batches of 2 categories. No setInterval, no poll;
     // coverage is unchanged (every category still loads). Scores + markets (a few calls, needed
     // for the header) load once up front.
-    const t0 = (typeof performance !== 'undefined') ? performance.now() : Date.now();
+    const t0 = performance.now();
     const ric = window.requestIdleCallback || (fn => setTimeout(fn, 250));
     const firstCat = (tab && DEFAULT_FEEDS[tab]) ? tab : 'general';
     const rest = Object.keys(DEFAULT_FEEDS).filter(c => c !== firstCat);
     const first = Promise.resolve(loadCat(firstCat)); first.then(() => {
-      if (DEBUG && typeof window !== 'undefined') { try { window.__dbg = window.__dbg || {}; window.__dbg.firstStoryMs = Math.round(((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0); } catch {} }
+      dlog('set', 'firstStoryMs', Math.round(performance.now() - t0));
     });
     let i = 0; bgLeft.current = rest.length;
     const loads = [first]; setTimeout(startupDone.done, 12000);
     const pump = () => { const batch = rest.slice(i, i + 2); if (!batch.length) { Promise.allSettled(loads).then(startupDone.done); return; } batch.forEach(c => loads.push(loadCat(c))); i += 2; ric(pump); };
-    if (DEBUG) sampleFrameGaps();
+    dlog('sampleFrameGaps');
     // R68: the active page's feeds have the network (and /api/feed slots) to themselves first — sports/tech/
     // energy waited 1.7–2.5 s in the queue behind general + business. Capped, so one slow feed can't hold the rest.
     Promise.race([first.catch(() => {}), new Promise(r => setTimeout(r, 1500))]).then(() => ric(pump)); // then 2 at a time
@@ -4938,13 +4922,8 @@ export default function App() {
   // can reach any page deterministically at any width (the More-overflow menu is width-
   // dependent and brittle to drive by click). Zero cost when the flag is off.
   const [, __forceTick] = useState(0);
-  useEffect(() => { if (DEBUG && typeof window !== 'undefined') { window.__nav = navigate; window.__openCustomize = openCustomize; window.__forceRender = () => __forceTick(n => n + 1); window.__scrollMem = () => (window.history.state || {});
-    // X6: the active route (so the report's DOM-scoped blocks name their page) + a floor for
-    // queueMsByCategory so EVERY category reports {ms,drained:0} when nothing drained — absence of a
-    // key must never read as a stall. The enrichment effect overwrites the categories that drained.
-    window.__dbg = window.__dbg || {}; window.__dbg.route = tab;
-    const qm = (window.__dbg.queueMsByCategory = window.__dbg.queueMsByCategory || {});
-    for (const c of Object.keys(CATS || {})) { if (!qm[c]) qm[c] = { ms: 0, drained: 0 }; }
+  useEffect(() => { if (DEBUG) { window.__nav = navigate; window.__openCustomize = openCustomize; window.__forceRender = () => __forceTick(n => n + 1); window.__scrollMem = () => (window.history.state || {});
+    dlog('route', tab, CATS); // X6
   } });
 
   // Phase 2: back/forward buttons re-apply the URL as source of truth.

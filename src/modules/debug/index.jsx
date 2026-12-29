@@ -44,15 +44,6 @@ export function dbgPoll(name) {
   // eslint-disable-next-line no-console
   console.log(`[debug] poll fire: ${name} (total ${dbg.pollFires})`);
 }
-// M4: record each completed swipe gesture — a real category navigation, or an ignore + why.
-export function dbgSwipe(fire, reason) {
-  if (!DEBUG) return;
-  if (fire) { dbg.swipeNavs++; }
-  else { dbg.swipeIgnored++; dbg.swipeReasons[reason] = (dbg.swipeReasons[reason] || 0) + 1; }
-  // eslint-disable-next-line no-console
-  console.log(`[debug] swipe ${fire ? 'NAV ' + fire : 'ignored (' + reason + ')'} — navs ${dbg.swipeNavs} / ignored ${dbg.swipeIgnored}`);
-}
-
 // Y5: the overlay UI + device-report builder (incl. the Y3.1 image-slot scan) are ~200 lines used
 // ONLY under ?debug=1. They now live in ./overlay and are code-split via React.lazy, so that whole
 // chunk is fetched on demand (only when DEBUG is on) and never ships in the initial bundle that every

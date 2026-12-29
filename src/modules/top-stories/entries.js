@@ -13,7 +13,7 @@ import { drain, phase } from '../perf/sliced.js';
 import { contentClass } from '../opinion/index.js';
 import { judged } from '../editor/labels.js'; // R123
 import { isWager } from '../lanes/index.js'; // R145
-import { areasIn, overlap, CITIES, isWeather, isStorm, saysStorm, deadlyStorm } from '../weather/words.js'; // R98, R144
+import { areasIn, overlap, CITIES, isWeather, isStorm, saysStorm, deadlyStorm, JOINED_COUNT } from '../weather/words.js'; // R98, R144
 
 const SOFT = [
   ['retrospective', /^(never forget|remember(ing| when)?|looking back|a look back|throwback|flashback)\b|\b(life and career|life and legacy|through the years|over the years)\b/i],
@@ -75,6 +75,18 @@ export function sameWeather(a, b) {
   if (a.wide && b.wide && !(a.area.size && b.area.size)) return 'weather:nationwide';
   return reaches(a, b) || reaches(b, a) ? 'weather:linked' : null;
 }
+// R148: which of an entry's members are the one weather system it is about, asked headline by headline with the join's own rule.
+// Their outlets count although their words differ. → a test for a member, or null when the entry is not about the weather
+export function weatherMates(ms) {
+  ms = (ms || []).filter(m => m && m.title); if (!JOINED_COUNT || !weatherOf({ members: ms })) return null;
+  const of = new Map(ms.map(m => [m, isStorm(String(m.title)) ? weatherOf({ ...m, members: [] }) : null])), all = [...of];
+  return m => !!of.get(m) && all.some(([o, w]) => o !== m && w && !!sameWeather(of.get(m), w));
+}
+// R149: a story is as old as its newest real report. A piece that looks back ("a year of storms", "what we know") does not renew it.
+export const WIDE_FIRST = true;
+const LOOKS_BACK = /\b(?:a|the) year of\b|\byear in (?:review|weather|storms)\b|\bwhat (?:we|to) know\b/i;
+const looksBack = memo1(t => background(t) || LOOKS_BACK.test(t) || /^(?:retrospective|service|year)$/.test(softForm(t)));
+export const newsAt = ms => { let real = 0, any = 0; for (const m of ms || []) { const t = new Date(m && m.pubDate).getTime() || 0; if (t > any) any = t; if (t > real && !looksBack(String(m.title || ''))) real = t; } return (WIDE_FIRST && real) || any; };
 // how much of b's wording a headline shares: one that names a town AND the storm goes with the entry it matches best
 const kin = (a, b) => { let n = 0; for (const x of a.ms) { const w = contentWords(x.title); for (const y of b.ms) for (const k of contentWords(y.title)) if (w.has(k)) n++; } return n / b.ms.length; };
 // [weather or null, …] → groups of indexes, best entry first; the order of the entries never changes who belongs together

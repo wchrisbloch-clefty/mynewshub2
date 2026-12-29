@@ -85,16 +85,3 @@ export async function runSliced(gen, { label = 'work', budget = SLICE_MS, cancel
     await afterTap(); if (cancelled()) return undefined;
   }
 }
-
-// Frame-gap sampler (debug only): the longest gap between two animation frames in the first 8 s. Safari has no
-// Long Task API, so `longTasks` is Chromium-only — this is the number to read on an iPad / iPhone.
-export function sampleFrameGaps(ms = 8000) {
-  if (typeof requestAnimationFrame === 'undefined' || typeof document === 'undefined') return;
-  let last = 0, start = 0;
-  const f = t => {
-    if (!start) start = t; const W = window.__dbg || (window.__dbg = {});
-    if (last && !document.hidden) { const g = Math.round(t - last); if (g > (W.maxFrameGapMs || 0)) { W.maxFrameGapMs = g; W.maxFrameGapAtMs = Math.round(last); } }
-    last = document.hidden ? 0 : t; if (t - start < ms) requestAnimationFrame(f); else W.frameSampleDone = true;
-  };
-  requestAnimationFrame(f);
-}
