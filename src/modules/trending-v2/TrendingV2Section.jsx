@@ -15,6 +15,7 @@ import { isAlt } from '../ranking';
 import { ListenButton } from '../listen/ListenStub.jsx';
 import './TrendingV2Section.css';
 import { runSliced } from '../perf/sliced.js';
+import { limit, MAX } from '../subject/index.js';
 import { buildTrendsGen, termKey, trendDropReason, laneTopicRows, finalStripRows, rankStrip, keepVoice, pageLanes, TRENDING_MAX, TRENDING_PHONE_FIRST, notePageReject, pageRejectedKeys } from './index.js';
 import { wikipediaTop, hackerNewsTop, signalCacheAgeMin, SIGNAL_CACHE_KEYS } from './signals.js';
 import { clusterKey } from '../clustering';
@@ -210,6 +211,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   stripRows = stripRows.map(t => (t && t.topic ? { ...t, readmittedBy: 'lane-topic' } : t));
   for (const k of pageRejectedKeys(page)) rejectedKeys.add(k); // R51: the page's ONE reject list
   stripRows = finalStripRows(stripRows, { rejectedKeys });
+  if (variant === 'strip' && !laneCat) { const { kept, left } = limit(stripRows, MAX.trending, { min: 3 }); stripRows = kept; for (const t of left) logRej(t, 'subject-limit'); } // R142: Home, two rows a subject
   // R100: Home (and the Trending page) always keep one row for Voices: a topic a voice earned, else the top post of the last 24 h.
   const post = laneCat || topicRes.wait ? null : topPost(voicesNow().posts, { muted }), max = Math.min(cap, TRENDING_MAX);
   const stripShown = laneCat || variant !== 'strip' ? stripRows.slice(0, max) : keepVoice(stripRows, post, { cap: max }); // R45: cap ≤ TRENDING_MAX

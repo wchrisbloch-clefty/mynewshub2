@@ -6,13 +6,14 @@
 import { useMemo } from 'react';
 import { StateOfPlay, selectStateOfPlay } from '../state-of-play';
 import { ConnectionsStrip, findConnections } from '../connections';
+import { TrendingPills } from '../clustering/TrendingPills.jsx'; // R143
 import './state-of-play-page.css';
 
 export function StateOfPlayPage({ ctx }) {
   const {
     arts, breakingItems, kw, health, onRead, setChatContext, fmtDate, setSearch,
     isTopicFollowed, toggleTopic, isPromoItem, storyKey, CATS,
-    TrendingPills, PredictionMarkets, cleanSourceName,
+    PredictionMarkets, cleanSourceName,
   } = ctx;
 
   const flat = useMemo(() => Object.entries(arts || {}).flatMap(([c, list]) => (list || []).map(a => ({ ...a, cat: a.cat || c }))), [arts]);
@@ -62,7 +63,7 @@ export function StateOfPlayPage({ ctx }) {
         </section>
       )}
 
-      {TrendingPills && trendingItems.length > 0 && (
+      {trendingItems.length > 0 && (
         <section className="sop-page-module">
           <TrendingPills label="Trending" items={trendingItems} onOpen={t => setSearch && setSearch(String(t).toLowerCase())}
             isTopicFollowed={isTopicFollowed} toggleTopic={toggleTopic}/>

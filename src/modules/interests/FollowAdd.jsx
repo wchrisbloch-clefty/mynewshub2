@@ -1,8 +1,10 @@
 // Moved out of App.jsx in R76 (lazy): the "+ Add" box, opened by a tap.
 import { useState, useMemo } from 'react';
 import { Star } from 'lucide-react';
+import { TEAM_CHIPS as ALL_TEAMS } from '../sports/team-chips.js';
+import { TeamBadge } from '../sports/TeamBadge.jsx'; // R143
 
-export function FollowAdd({ TEAM_CHIPS, TeamBadge, isFollowingTeam, isTopicFollowed, onAddTeam, onAddTopic, onClose, inline, teamsOnly, leagues = [], placeholder = 'Search teams, or type a topic…' }) {
+export function FollowAdd({ TEAM_CHIPS = ALL_TEAMS, isFollowingTeam, isTopicFollowed, onAddTeam, onAddTopic, onClose, inline, teamsOnly, leagues = [], placeholder = 'Search teams, or type a topic…' }) {
   const [q, setQ] = useState(''), [lg, setLg] = useState('nfl'); // R102: Edit my hub uses this box too (inline; teamsOnly = a typed team gets a league)
   const ql = q.trim().toLowerCase();
   const teamResults = useMemo(() => {

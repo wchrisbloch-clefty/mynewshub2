@@ -9,6 +9,8 @@
 // Each part is returned under `parts` for the ?debug=1 `importance` block.
 import { formatOf, sharesName, isLabel } from './formats.js';
 import { outletFamily, familySet } from '../ranking/family.js';
+import { strikeOf } from './roundup.js'; // R141
+import { isSportsContent } from '../lanes/index.js';
 import { teamMatchEvidence } from '../sports/team-match.js'; // R37
 import { rankOf } from '../ranking/rank.js';
 import { isAggregatorSource } from '../breaking/index.js';
@@ -159,8 +161,16 @@ export function categoryWeight(cluster, ctx = {}) {
   if (/^(popculture|comedy|entertainment|culture)$/.test(cat) || isCelebText(t)) return 0.2;
   if (/^(business|finance|bloom|tech)$/.test(cat)) return 0.9;
   // general: hard-news cue → 1.0, else ordinary general news.
-  return isHardText(t) ? 1.0 : 0.6;
+  return isHardText(t) || isMilitary(cluster && cluster.title) ? 1.0 : 0.6;
 }
+// R141. WIDE_GROWS: the coverage part grows past 8 outlets. MILITARY_NEWS: force between or inside countries is hard news.
+// CLEAR_LEAD: on Home the story clearly more outlets carry goes first.
+export const WIDE_GROWS = true, MILITARY_NEWS = true, CLEAR_LEAD = true;
+const FORCE = /\b(?:military|air|missile|drone|naval) ?strikes?\b|\b(?:launch|conduct|carr(?:y|ies) out|carried out|order)(?:s|es|ed)? (?:[\w-]+ ){0,3}strikes? (?:on|in|against)\b|\binva(?:des|ded|ding)\b|\btroops (?:enter|cross|storm|seize|advance|land|pour)/i;
+const FORCE_AT = /\b[Ss]trikes on (?:the )?(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|New Year|Christmas)[A-Z]|\b(?:U\.?S\.?|American|[A-Z]\w+(?:ian|ese|ish|eli)) [Ss]trikes [Ii]n [A-Z]|\b[Ii]nvasion [Oo]f [A-Z]|\b[Bb]omb(?:s|ed) [A-Z]/;
+const NOT_FORCE = /\b(?:workers?|unions?|labou?r|nurses?|teachers?|doctors?|pilots?|drivers?|rail|transit|port|dock\w*|writers|actors|walkout|picket\w*|pay|wages?|hunger|general strike|lightning|baseball|pitch\w*|innings?|mlb|bowling|box office|movie|film|privacy|space|home|deal)\b/i;
+export const isMilitary = memo1(t => { t = String(t || ''); return MILITARY_NEWS && (!!strikeOf(t) || (FORCE.test(t) || FORCE_AT.test(t)) && !NOT_FORCE.test(t)); });
+const hardNews = x => !/^sports$/.test(x.cat || '') && categoryWeight({ title: x.title, cat: x.cat }, {}) >= 0.9 && (isMilitary(x.title) || isHardText(String(x.title).toLowerCase()));
 
 // V2.1b: pick the HERO by IMPORTANCE, not by whether it has an image. Groups items into clusters by
 // storyKey, scores each cluster, and returns the highest-importance cluster whose lead is ≤ withinH
@@ -308,7 +318,20 @@ export function newsFirst(rows, now = Date.now()) {
   const i = out.findIndex(x => !labelOnly(x)); if (i > 0) out.unshift(...out.splice(i, 1));
   return out;
 }
-export function leadFirst(rows, now = Date.now(), { home = false } = {}) {
+// x moves to slot 1; the lead it passes, and every higher score, is named in the report with the reason
+export function takesLead(rows, x, why, was = rows[0]) {
+  const rest = rows.filter(r => r !== x), over = rest.filter(r => r === was || Math.round(r.importance) > Math.round(x.importance));
+  return [{ ...x, _heroSkipped: [...(was._heroSkipped || []), ...over.map(r => ({ title: r.title.slice(0, 90), reason: `score ${Math.round(r.importance)}, ${why(r)}` }))] }, ...rest];
+}
+// R141: a hard news story ten or more outlets carry, three more than the lead, and still moving, goes first whatever the
+// keyword points say. Sports, culture, soft forms and labels never do.
+function clearLead(rows, now) {
+  const h = rows[0]; if (!CLEAR_LEAD || !h) return rows;
+  const x = rows.slice(1).filter(r => wideOf(r) >= 10 && wideOf(r) >= wideOf(h) + 3 && agedMs(r, now) < 432e5 && !softOf(r) && !labelOnly(r) && hardNews(r) && !isSportsContent(r)).sort((a, b) => wideOf(b) - wideOf(a) || b.importance - a.importance)[0];
+  return x ? takesLead(rows, x, r => `${wideOf(r)} outlets, the lead has ${wideOf(x)}`) : rows;
+}
+export function leadFirst(rows, now = Date.now(), { home = false } = {}) { rows = byScore(rows, now, home); return home ? clearLead(rows, now) : rows; }
+function byScore(rows, now, home) {
   const h = rows[0], up = rows.filter(x => Math.round(x.importance) > Math.round(h.importance)).sort((a, b) => b.importance - a.importance); if (!up.length) return rows;
   const ms = x => x._members || [x], age = x => Math.min(...ms(x).map(m => (now - new Date(m.pubDate)) / 36e5 || 0)), wide = x => (x._impParts || {}).outlets || 1, _heroSkipped = [];
   for (const x of up) {
@@ -353,7 +376,8 @@ export function importanceScore(cluster, ctx = {}) {
   const weighted = [...outlets.values()].reduce((a, b) => a + b, 0);
 
   // Breadth (35): log-scaled weighted distinct real publishers (≈8 weighted → full).
-  const breadth = 35 * Math.min(1, Math.log2(1 + weighted) / Math.log2(9));
+  // R141: past 8 it keeps growing, slower, up to 20 — 14 outlets is a bigger story than 11.
+  const breadth = 35 * Math.min(1, Math.log2(1 + weighted) / Math.log2(9)) + (WIDE_GROWS && weighted > 8 ? 10 * Math.min(1, Math.log2(weighted / 8) / Math.log2(2.5)) : 0);
 
   // Category (15).
   const catW = cluster && cluster._hard ? 1 : categoryWeight(cluster, { ...ctx, _outletCount: outletCount });

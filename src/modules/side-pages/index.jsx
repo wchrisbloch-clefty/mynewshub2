@@ -3,13 +3,14 @@
 import { useState, useMemo, Fragment } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { clusterStories } from '../clustering';
+import { TrendingPills } from '../clustering/TrendingPills.jsx'; // R143
 import { opinionLabel } from '../opinion';
 import { SnapshotCard } from '../snapshot-card';
 import { ListenButton } from '../listen/ListenStub.jsx';
 import { useMarkets } from '../markets-surface/useMarkets.js';
 
 export function EntityHub({ cat, entity, ctx }) {
-  const { arts, isTopicFollowed, toggleTopic, navigate, onRead, setChatContext, breakingItems, loadCat, isSavedFn, onSave, setPerspArticle, CATS, StateOfPlay, fmtDate, TrendingPills, teamSlug, SourcesDisagree, EmptyState, XPulse } = ctx;
+  const { arts, isTopicFollowed, toggleTopic, navigate, onRead, setChatContext, breakingItems, loadCat, isSavedFn, onSave, setPerspArticle, CATS, StateOfPlay, fmtDate, teamSlug, SourcesDisagree, EmptyState, XPulse } = ctx;
   const cc = CATS[cat] || CATS.general;
   const q = entity.toLowerCase();
   const entityItems = useMemo(

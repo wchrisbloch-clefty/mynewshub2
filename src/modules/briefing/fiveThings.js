@@ -13,6 +13,7 @@ import { saidNews, nudge } from '../editor/labels.js'; // R123
 import { headlineQuality } from '../top-headlines/select.js';
 import { joinEntriesGen, settle, softForm, softOf, leadOf } from '../top-stories/entries.js'; // R108
 import { adviceKind, commerceText } from '../importance/index.js';
+import { limit, MAX } from '../subject/index.js'; // R142
 import { hasVerb } from './check.js';
 import { isSportsContent } from '../lanes/index.js'; // R116.2: sports by what it says, not by its feed
 
@@ -84,7 +85,9 @@ export const FIVE_MIN_OUTLETS = [3, 3, 3, 2, 2];
 export const outletsOfRow = r => (r && Number.isFinite(r.outlets)) ? r.outlets : storyBreadth({ ...(r && r.item), _members: (r && r.members) || [] }).n;
 export const asEventRow = r => ({ title: r.item.title, cat: r.cat, source: r.item.source, pubDate: r.item.pubDate, members: (r.members || []).map(m => ({ link: m.link, title: m.title, source: m.source })) });
 export function pickFive(ranked) { return drain(pickFiveGen(ranked)); }
-function* pickFiveGen(ranked) {
+// R142: two of the five at most are about one subject; it gets a place back only when nothing else fills it
+function* pickFiveGen(rows) { const { kept, left } = limit((rows || []).filter(r => outletsOfRow(r) >= FIVE_MIN_OUTLETS[4]), MAX.morning); let five = yield* pickGen(kept); if (left.length && five.length < 5) five = yield* pickGen([...kept, ...left]); return five; }
+function* pickGen(ranked) {
   let _n = 0;
   const out = []; const per = new Map(); let sports = 0;
   const fits = (r, slot) => {

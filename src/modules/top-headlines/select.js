@@ -18,6 +18,7 @@ import { clusterStoriesGen } from '../clustering/index.js';
 import { isHardNewsTitle, isOpinionOrAnalysis, hasStrongTerm, isPromoItem, isJunkTitle } from '../breaking/index.js';
 import { importanceScore, clusterBreadth, registeredCount, LISTICLE_RE, BUY_RE, ADVICE_RE } from '../importance/index.js';
 import { outletFamily } from '../ranking/family.js';
+import { limit, sameSubject, MAX } from '../subject/index.js'; // R142
 import { confirmationRung } from '../ladder/index.js'; // C2
 import { isAiModelTitle } from '../lanes/ai-model.js'; // R42
 import { excludeFromBreadth } from '../opinion/index.js';
@@ -69,7 +70,7 @@ export function selectTopHeadlines(items, opts) { return drain(selectTopHeadline
 export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause between stories
   const {
     now = Date.now(), lane = 'general', isCore = () => false, keyOf = a => lc(a && a.title).slice(0, 60),
-    exclude = null, isClaimed = null, followedTeam = null, max = 8, rejected = null, fillTo = 0, celebNames = null,
+    exclude = null, isClaimed = null, followedTeam = null, max = 8, rejected = null, fillTo = 0, celebNames = null, top = [],
     isKnown = () => true, // R9: outlet quality tier — an outlet not in our registry needs ≥3 families
   } = opts;
   const late = fillTo > 0 && lane !== 'general'; // R117: today's older hard news may fill a thin category module, never replace a fresher row
@@ -166,7 +167,11 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
   for (const r of capped) if (r.notAllowed && !fallback.includes(r) && rejected) rejected.push({ title: r.title, reason: 'single-outlet-not-allowlisted' });
   capped.length = 0; capped.push(...allowed, ...fallback);
   const multi = capped.filter(r => !r.single && !r.older);
-  return (multi.length >= (fillTo || 0) ? multi : capped.slice(0, Math.max(multi.length, fillTo))).slice(0, max);
+  const all = multi.length >= (fillTo || 0) ? multi : capped.slice(0, Math.max(multi.length, fillTo));
+  // R142: one row per subject, none when Top Stories already has two of it
+  const { kept, left } = limit(all, MAX.headlines, { taken: top.filter(t => top.filter(x => sameSubject(x, t)).length > 1), min: Math.min(3, all.length) });
+  if (rejected) for (const r of left) rejected.push({ title: r.title, reason: 'subject-limit' });
+  return kept.slice(0, max);
 }
 
 // Page → lane. Home = general hard news; Business & Markets share one lane.

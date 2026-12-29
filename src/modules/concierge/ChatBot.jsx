@@ -9,17 +9,17 @@
 //   onNavigate(path)(fn)  open an in-app route, e.g. "/sports/cfb/kentucky"
 //   fetchSummary    (fn)  ({type,title,content,mode,url}) -> { summary, error }  (LLM call)
 //   fetchWebSearch  (fn)  (query) -> [{title,desc,link,source,pubDate}]  (web-tier fallback)
-//   resolveDeepLink (fn)  ({entities,category}) -> string|null  (entity -> in-app path)
 //   chatContext     (obj|null)  article the reader handed us to ground answers on
 //   onClearContext  (fn)  clear the grounding article
 //
 // Styling: co-located Concierge.css + design tokens (src/styles/tokens.css).
 import { useState, useEffect, useRef } from 'react';
 import { retrieveFeedContext, buildFeedContextBlock } from '../retrieval';
+import { resolveDeepLink } from '../sports/team-chips.js'; // R143: a team named in the question → its page
 import { checkAnswer } from '../briefing/check.js'; // R107: an answer written from headlines says only what they say
 import './Concierge.css';
 
-export function ChatBot({ arts, onNavigate, fetchSummary, fetchListen, fetchWebSearch, resolveDeepLink, chatContext, onClearContext, pageContext, open: openProp, setOpen: setOpenProp }) {
+export function ChatBot({ arts, onNavigate, fetchSummary, fetchListen, fetchWebSearch, chatContext, onClearContext, pageContext, open: openProp, setOpen: setOpenProp }) {
   // X6: the launcher is now a header icon (never a floating button that can cover text). The host
   // lifts the open state so the header icon / More-sheet row and the drawer share it; fall back to
   // internal state if the host doesn't control it.

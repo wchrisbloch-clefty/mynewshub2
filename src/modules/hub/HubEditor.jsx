@@ -2,6 +2,7 @@
 // five seconds. The search box is the same FollowAdd the Following row uses. Lazy, inside the Customize chunk.
 import { useEffect, useRef, useState } from 'react';
 import { FollowAdd } from '../interests/FollowAdd.jsx';
+import { TEAM_CHIPS } from '../sports/team-chips.js'; // R143
 import { addTopic, removeTopic, notInterested, move, addTeam, removeTeam, orderTeams, LEAGUES, leagueOrder, setLeague, BAR, barKeys, setBar, resetTab, suggestTopics } from './model.js';
 import { norm, pageOf, PAGES } from './catalog.js';
 import { useHub, useOpens } from './useHub.jsx';
@@ -26,7 +27,7 @@ export function HubEditor({ ctx, initialTab, page, onClose }) {
   const followed = ({ id, label, sub, league, i, n, onMove, onRemove }) => { const c = R105_TOPICS && fresh === label ? sourceCount(label, league, ctx) : 0, quiet = !league && quietTopic(label); return <li key={id}><div className="hb-row">{arrows(label, i, n, onMove)}<span className="hb-n">{label}<small>{sub}</small></span>{R105_TOPICS && <button type="button" className="hb-l" aria-expanded={src === label} aria-label={`Sources for ${label}`} onClick={() => setSrc(src === label ? '' : label)}>Sources</button>}<button type="button" className="hb-b" aria-label={`Remove ${label}`} onClick={onRemove}>Remove</button></div>{quiet && src !== label && <p className="hb-m">No story in 14 days. <button type="button" className="hb-l" onClick={() => setSrc(label)}>Suggest sources</button></p>}{c > 0 && !quiet && src !== label && <button type="button" className="hb-l" onClick={() => { setSrc(label); setFresh(''); }}>{c} suggested source{c === 1 ? '' : 's'}</button>}{src === label && <SourcesFor label={label} league={league} ctx={ctx} page={page} act={act}/>}</li>; };
   const suggested = (rows, onAdd) => rows.length > 0 && <><h3 className="hb-h">Suggested</h3><ul>{rows.map(r => <li key={r.label} className="hb-row"><span className="hb-n">{r.label}<small>{r.why}</small></span>{r.no !== false && <button type="button" className="hb-l" aria-label={`Not interested in ${r.label}`} onClick={() => act(notInterested(ctx.get(), r.label), `${r.label} will not be suggested again`, true)}>Not interested</button>}<button type="button" className="hb-b" aria-label={`Add ${r.label}`} onClick={() => onAdd(r)}>Add</button></li>)}</ul></>;
   const pool = Object.values(ctx.arts || {}).flat().filter(a => a && ctx.opened.has(a.link)), no = s.hub.no || [];
-  const teamSug = Object.entries(ctx.TEAM_CHIPS).flatMap(([league, names]) => names.map(name => ({ label: name, name, league }))).filter(t => !ctx.isTeamFollowed(t.name, t.league) && !teams.some(f => f.league === t.league && norm(t.name).endsWith(norm(f.name))) && !no.includes(norm(t.name)))
+  const teamSug = Object.entries(TEAM_CHIPS).flatMap(([league, names]) => names.map(name => ({ label: name, name, league }))).filter(t => !ctx.isTeamFollowed(t.name, t.league) && !teams.some(f => f.league === t.league && norm(t.name).endsWith(norm(f.name))) && !no.includes(norm(t.name)))
     .map(t => ({ ...t, hits: pool.filter(a => norm(a.title).includes(norm(t.name))).length })).filter(t => t.hits || /houston|louisville|kentucky/i.test(t.name)).sort((a, b) => b.hits - a.hits).slice(0, 5).map(t => ({ ...t, why: t.hits ? `You opened ${t.hits} ${t.hits === 1 ? 'story' : 'stories'}` : `${LG[t.league] || t.league}, close to home` }));
   const slot = (i, k) => act(setBar(ctx.get(), bars.map((b, j) => (j === i ? k : b))), 'Bottom bar changed', true), full = b => b[3] || b[1];
   return (
@@ -47,7 +48,7 @@ export function HubEditor({ ctx, initialTab, page, onClose }) {
             {teams.length ? <ul>{teams.map((t, i) => followed({ id: `${t.slug}|${t.league}`, label: t.name, league: t.league, sub: LG[t.league] || t.league.toUpperCase(), i, n: teams.length, onMove: d => act(orderTeams(ctx.get(), teams, i, d, key), `${t.name} moved`), onRemove: () => act(removeTeam(ctx.get(), t, key), `${t.name} removed`, true) }))}</ul> : <p className="hb-m">No teams yet.</p>}
             {suggested(teamSug, team)}
             <h3 className="hb-h">Search all teams</h3>
-            <FollowAdd inline teamsOnly TEAM_CHIPS={ctx.TEAM_CHIPS} TeamBadge={ctx.TeamBadge} placeholder="Search teams…" leagues={LEAGUES.slice(0, 5)} isFollowingTeam={t => ctx.isTeamFollowed(t.name, t.league)} onAddTeam={t => (ctx.isTeamFollowed(t.name, t.league) ? act(removeTeam(ctx.get(), t, key), `${t.name} removed`, true) : team(t))} onClose={() => {}}/>
+            <FollowAdd inline teamsOnly TEAM_CHIPS={TEAM_CHIPS} placeholder="Search teams…" leagues={LEAGUES.slice(0, 5)} isFollowingTeam={t => ctx.isTeamFollowed(t.name, t.league)} onAddTeam={t => (ctx.isTeamFollowed(t.name, t.league) ? act(removeTeam(ctx.get(), t, key), `${t.name} removed`, true) : team(t))} onClose={() => {}}/>
           </>}
           {tab === 'leagues' && <>
             <p className="hb-m">These show as tabs in Sports and in the scores strip. A followed team's game always shows, even when its league is hidden.</p>
