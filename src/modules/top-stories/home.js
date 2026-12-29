@@ -8,10 +8,10 @@ import { excludeFromBreadth } from '../opinion/index.js';
 import { hasUsableImage } from '../source-image/detect.js';
 import { rankHomeTop, isWideHard, isLone, freshTopStories, TOP_FRESH_H } from './select.js';
 import { mergeSameEventGen, topicKeyOf, collapseRendered, readableVia } from './event.js';
-import { joinEntriesGen, needsSettle, settle, softOf, named } from './entries.js';
+import { joinEntriesGen, needsSettle, settle, softOf, named, newsAt, WIDE_FIRST } from './entries.js';
 import { nudge } from '../editor/labels.js';
 import { isEvergreen, subjectName } from '../evergreen/index.js';
-import { importanceScore, leadFirst, takesLead, expandMembers, clusterBreadth } from '../importance/index.js';
+import { importanceScore, wideFirst, wideNews, leadFirst, takesLead, expandMembers, clusterBreadth } from '../importance/index.js';
 import { isAlt as isAltSource } from '../ranking/index.js';
 import { familySet, outletFamily } from '../ranking/family.js';
 import { laneVerdict, isSportsContent, isWager } from '../lanes/index.js';
@@ -101,7 +101,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
     const k = storyKey(a);
     if (used.has(k) || byKey.has(k)) continue;
     // R9: freshness floor — the story's NEWEST member must be ≤24 h old (no 6-day-old Top Story).
-    const newest = mems.reduce((x, m) => { const t = new Date(m && m.pubDate).getTime(); return Number.isFinite(t) && t > x ? t : x; }, 0);
+    const newest = newsAt(mems); // R149
     if (!freshTopStories([{ title: a.title, pubDate: newest ? new Date(newest).toISOString() : a.pubDate }], { dropped: topDropped, now }).length) continue;
     const members = mems.map(toMember);
     membersByKey.set(k, members);
@@ -158,7 +158,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
   const lead1 = picks[0] || catLead, leadNonGen = lead1 && (lead1.cat || 'general') !== 'general' ? 1 : 0;
   // AA4.5: seed the ≤2/publisher cap with the hero's publisher so lead + rows ≤ 2 per source.
   const seedSources = lead1 && lead1.source ? [lead1.source] : [];
-  const best = (from, omitted) => rankHomeTop(from, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, seedTitles: lead1 && lead1.title ? [lead1.title] : [], rankV2, omitted, now, all: carried });
+  const best = (from, omitted) => rankHomeTop(from, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, seedTitles: lead1 && lead1.title ? [lead1.title] : [], rankV2, omitted, now, all: carried, order: rows => wideFirst(rows, now, lead1 ? 0 : 1) });
   const keys = best(pool, omittedTop); let left = [];
   // R142: one subject holds two of the six (three when 25 outlets are on it). Settled here, before anything is drawn.
   { const rowOf = new Map(pool.map(p => [p.key, p])), hero = picks[0], hk = hero && storyKey(hero), hm = hero && (membersByKey.get(hk) || expandMembers(hero).map(toMember));
@@ -166,7 +166,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
     const was = [...(h ? [h] : []), ...keys.filter(k => !used.has(k)).map(k => rowOf.get(k))], pub = p => outletFamily(p.source, p.title) || p.source, n = (rows, f) => rows.filter(f).length;
     const fits = (x, rows) => x.key !== hk && n(rows, r => pub(r) === pub(x)) < 2 && (x.cat === 'general' || ((x.clusterSize > 1 || x.breaking) && !n(rows, r => r.cat !== 'general')))
       && !(topicKeyOf(x.title) && n(rows, r => topicKeyOf(r.title)) > 1) && collapseRendered([...rows, x]).kept.length > rows.length;
-    yield; const L = limitTop(was, [...pool].sort((x, y) => y.importance - x.importance), { fits, spare: () => best(pool.filter(p => !was.includes(p)), null).map(k => rowOf.get(k)) });
+    yield; const L = limitTop(was, wideFirst([...pool].sort((x, y) => y.importance - x.importance), now, 0), { fits, oneHearing: true, wide: WIDE_FIRST ? x => wideNews(x, now) : null, spare: () => best(pool.filter(p => !was.includes(p)), null).map(k => rowOf.get(k)) });
     if (L.left.includes(h)) { const imp = importanceScore({ title: h.title, desc: hero.desc, cat: h.cat, pubDate: h.pubDate, _clusterMembers: hm }, impCtx); pool.push({ ...h, importance: imp.score, _impParts: imp.parts }); byKey.set(hk, hero); membersByKey.set(hk, hm); } // the Briefing still sees it
     if (L.rows !== was) L.rows = [...L.rows.slice(0, 1), ...L.rows.slice(1).sort((x, y) => (y.importance || 0) - (x.importance || 0))];
     left = L.left.map(p => (p === h ? hero : byKey.get(p.key))); picks.length = 0;
@@ -191,5 +191,5 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
   const rows = _col.kept, wideHard = rows.some(p => isWideHard({ title: p.title, clusterSize: (p._impParts || {}).outlets, pubDate: p.pubDate }, now)), lone = p => isLone(p, carried);
   const led = leadFirst(wideHard ? [...rows.filter(p => !lone(p)), ...rows.filter(lone)] : rows, now, { home: true });
   let top = plainFirst(led); if (top[0] !== led[0]) top = takesLead(top, top[0], () => 'the news itself stands above its follow-up', led[0]);
-  return { top: withLeft(top, left), pool, byKey, membersByKey };
+  return { top: withLeft(wideFirst(top, now), left), pool, byKey, membersByKey };
 }

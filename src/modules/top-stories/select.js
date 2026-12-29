@@ -41,9 +41,9 @@ const outletsOf = p => (p._impParts || {}).outlets || p.clusterSize || 1;
 export const isLone = (a, all) => { if (outletsOf(a) > 1) return false; const w = wordsIn(a.title); return !all.some(b => outletsOf(b) > 1 && [...wordsIn(b.title)].filter(x => w.has(x)).length > 1); };
 // R124: hard news under twelve hours old that three or more outlets carry
 export const isWideHard = (a, now = Date.now()) => !!a && (a.clusterSize || 1) >= 3 && now - new Date(a.pubDate || 0) < 432e5 && isHardNewsTitle(a);
-export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = [], seedTitles = [], rankV2 = true, now = Date.now(), omitted = null, all = items } = {}) {
+export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = [], seedTitles = [], rankV2 = true, now = Date.now(), omitted = null, all = items, order = null } = {}) {
   const seen = new Set();
-  const dedup = [];
+  let dedup = [];
   for (const a of items || []) { if (!a || seen.has(a.key)) continue; seen.add(a.key); dedup.push(a); }
   // U1: when the caller provides an importance score (0–100), rank by IMPORTANCE (breadth × tier,
   // category, hub, velocity, recency, minus commerce/single-outlet penalties) — a widely-covered
@@ -57,6 +57,7 @@ export function rankHomeTop(items, { max = 5, nonGeneralUsed = 0, seedSources = 
     if (c) return c;
     return new Date(b.pubDate || 0) - new Date(a.pubDate || 0);
   });
+  if (order) dedup = order(dedup); // R149
   const out = [];
   let ng = nonGeneralUsed;
   const overflow = []; // kept to fill the tail so Top Stories is never short

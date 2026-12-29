@@ -31,7 +31,14 @@ const KINDS = [
   ['money', /\b(?:earnings|shares|stocks?|ipo|merger|acqui\w*|buyout|deal)\b/i],
   ['war', /\b(?:allies|u\.?n\.?|united nations|security council|escalat\w*|diplomatic|retaliat\w*|condemn\w*)(?!\w)/i], // what follows a strike, when nothing else says what it is about
 ];
-export const kindOf = memo1(t => STORM_WORDS && (NOR.test(t) || deadlyStorm(t)) && areasIn(t).length ? 'storm' : (KINDS.find(([, re]) => re.test(t)) || [null])[0]); // R144
+// R150: people called to testify. The same group (the heads of the AI companies) or two shared names, and a hearing: one subject.
+export const HEARINGS = true;
+const TESTIFY = /\btestif\w+|\btestimony\b|\bhearings?\b(?! (?:from|loss|aids?|about))|^(?=.*\b(?:senat\w+|house|congress\w*|committee|lawmakers)\b).*\bpanel\b|\bfac(?:es?|ing) (?:congress|lawmakers|senat\w+)\b/i;
+const BOSS = /\b(?:Musk|Altman|Zuckerberg|Pichai|Nadella|Amodei|Huang|Hassabis)\b/g, AI = /\bA\.?I\b/, HEADS = /\b(?:CEOs|bosses|chiefs|executives|execs|leaders|heads)\b/i;
+export const isHearing = memo1(t => HEARINGS && TESTIFY.test(t)), aiHeads = memo1(t => AI.test(t) && (HEADS.test(t) || new Set(t.match(BOSS)).size > 1));
+const oneHearing = (a, b) => { if (!isHearing(a) || !isHearing(b)) return false; if (aiHeads(a) && aiHeads(b)) return true;
+  const A = namesOf(a), B = namesOf(b); let n = 0; for (const [c, e] of A) if (B.has(c) && !PLACE(e) && (properName(e, a, b) || e.length > 3)) n++; return n > 1; };
+export const kindOf = memo1(t => STORM_WORDS && (NOR.test(t) || deadlyStorm(t)) && areasIn(t).length ? 'storm' : (KINDS.find(([, re]) => re.test(t)) || [isHearing(t) ? 'hearing' : null])[0]); // R144
 // Trump, the parties and "Texas" head stories that have nothing to do with each other; a country at war with several is one name, not two
 const WIDE = /^(?:u\.?s\.?a?|u\.?n\.?|uk|eu|america|washington|europe|asia|africa|texas|florida|california|ohio|georgia|virginia|york|new|democrats?|republicans?|gop|congress|senate|house|president|states?|united|north|south|east|west|southern|northern|eastern|western|city|county)$/;
 const MANY = /^(?:russ|ukra|isra|chin)$/;
@@ -48,7 +55,7 @@ const pair = memo1(key => { const i = key.indexOf('\u0000'), a = key.slice(0, i)
 }, 6000);
 // a headline, a story, a Briefing row or a Trending row
 const T = r => String(typeof r === 'string' ? r : (r && (r.title || (r.item && r.item.title) || r.lead || r.matchedTitle || r.term)) || '');
-export function sameSubject(a, b) { a = T(a); b = T(b); if (a === b) return true; const k = kindOf(a); return !!k && k === kindOf(b) && ((k === 'storm' && isStorm(a) && isStorm(b) && overlap(areasIn(a), areasIn(b))) || pair(a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`)); }
+export function sameSubject(a, b) { a = T(a); b = T(b); if (a === b || oneHearing(a, b)) return true; const k = kindOf(a); return !!k && k !== 'hearing' && k === kindOf(b) && ((k === 'storm' && isStorm(a) && isStorm(b) && overlap(areasIn(a), areasIn(b))) || pair(a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`)); }
 
 // "US strikes Cuba in a major escalation" says what happened; "Democrats prepare … over Trump's Cuba strikes" is what came after
 const LATER = /\b(?:meetings?|backlash|fallout|prepares?|responds?|response|questions?|question(?:ed|ing)|weighs?|mulls?|shrugs?|vision|ploy|serves?|why|how|what|could|may|might|should|would|explained|analysis|eye opener|live updates?)\b|\?/i;
@@ -76,21 +83,23 @@ export function limit(rows, max, { taken = [], min = 0 } = {}) {
 // TOP STORIES. rows: the six in order; pool: every other entry, best first; fits(row, rows): the block's own caps.
 // → { rows, left }. A subject over its limit keeps its best rows; the free place goes to the next story two outlets carry,
 // then to whatever today's rules allow, and back to the subject when there is nothing else.
-export function limitTop(rows, pool, { fits = () => true, max = MAX.top, spare = () => [] } = {}) {
+export function limitTop(rows, pool, { fits = () => true, max = MAX.top, spare = () => [], oneHearing: one = false, wide = null } = {}) {
   let left = [], out = [...rows]; if (!SUBJECT_LIMITS) return { rows, left };
-  const seen = new Set(), huge = [], room = r => { const m = huge.some(h => sameSubject(h, r)) ? MAX.topHuge : max; return out.filter(o => sameSubject(o, r)).length < m; };
+  const seen = new Set(), huge = [], tight = xs => one && xs.some(x => isHearing(T(x))) && xs.some(x => outletsOf(x) < 4), // R150: one hearing, one place, unless four outlets carry each
+    room = r => { const m = tight([r, ...out.filter(o => sameSubject(o, r))]) ? 1 : huge.some(h => sameSubject(h, r)) ? MAX.topHuge : max; return out.filter(o => sameSubject(o, r)).length < m; };
   for (const r of rows) {
     const own = rows.filter(x => !seen.has(x) && sameSubject(x, r)); own.forEach(x => seen.add(x)); if (own.length < 2) continue;
     const more = pool.filter(x => !own.includes(x) && sameSubject(x, r)), all = [...own, ...more], big = familySet(all.flatMap(x => x._members || [x])).size >= HUGE; if (big) huge.push(r);
     // the headline that says what happened belongs here even when its follow-ups outscored it
     const plain = own.some(what) ? [] : more.filter(x => outletsOf(x) > 1 && what(x) && fits(x, out.filter(y => !own.includes(y)))).sort(staysFirst).slice(0, 1);
-    const stay = [...own, ...plain].sort(staysFirst).slice(0, big ? MAX.topHuge : max), gone = own.filter(x => !stay.includes(x)); if (!gone.length && !plain.length) continue;
+    const best = [...own, ...plain].sort(staysFirst).slice(0, big ? MAX.topHuge : max), stay = tight(best) ? best.slice(0, 1) : best, gone = own.filter(x => !stay.includes(x)); if (!gone.length && !plain.length) continue;
     left.push(...gone); out = out.flatMap(x => (x === gone[0] ? plain : gone.includes(x) ? [] : [x])); if (!gone.length) out.push(...plain.filter(() => out.length < 6));
   }
-  if (!left.length && out.length === rows.length) return { rows, left };
   for (const pick of [() => pool.filter(x => outletsOf(x) > 1), spare]) if (out.length < rows.length) for (const x of pick()) if (out.length < rows.length && !out.includes(x) && !left.includes(x) && room(x) && fits(x, out)) out.push(x);
   while (out.length < rows.length && left.length) out.push(left.shift());
-  return { rows: out, left };
+  if (wide) for (const x of pool) { if (out.includes(x) || left.includes(x) || !wide(x)) continue; // R149: nor does a two-outlet row keep a place from one of these
+    let i = out.length - 1; while (i > 0 && outletsOf(out[i]) > 2) i--; if (i < 1) break; const was = out, no = out[i]; out = out.filter(o => o !== no); if (room(x) && fits(x, out)) { out.splice(i, 0, x); left.push(no); } else out = was; }
+  return left.length || out.length !== rows.length ? { rows: out, left } : { rows, left };
 }
 // the first shown story of a subject carries what gave up a place, for "+N more on"
 export function withLeft(rows, left) { let free = left; return free.length ? rows.map(r => { const own = free.filter(l => sameSubject(l, r)); free = free.filter(l => !own.includes(l)); return own.length ? { ...r, _left: own } : r; }) : rows; }

@@ -123,3 +123,40 @@ export function interaction(label, t0, t1) { // H3: tap → painted, and every l
   }
   (window.__dbg.interaction = window.__dbg.interaction || {})[label] = Math.round(t1 - t0);
 }
+// moved out of App.jsx (first bundle) with R148, unchanged
+export function label(title, v) { (window.__dbg.labels = window.__dbg.labels || {})[title] = v; }
+// seeds synthetic "new" general stories so the pill can be exercised headlessly
+export function stageDemo(setPendingNew) {
+  window.__stageDemo = (n = 2) => {
+    const now = Date.now();
+    setPendingNew(p => ({ ...p, general: Array.from({ length: n }, (_, i) => ({
+      title: `Freshly staged story ${i + 1}`, link: `https://ex.com/new/${now}/${i}`, source: 'Reuters',
+      cat: 'general', pubDate: new Date(now - i * 60000).toISOString() })) }));
+  };
+}
+// X6: the active route (so the report's DOM-scoped blocks name their page) + a floor for queueMsByCategory, so EVERY category
+// reports {ms,drained:0} when nothing drained: a missing key must never read as a stall
+export function route(tab, cats) {
+  window.__dbg.route = tab; const qm = (window.__dbg.queueMsByCategory = window.__dbg.queueMsByCategory || {});
+  for (const c of Object.keys(cats || {})) if (!qm[c]) qm[c] = { ms: 0, drained: 0 };
+}
+// Frame-gap sampler (debug only): the longest gap between two animation frames in the first 8 s. Safari has no
+// Long Task API, so `longTasks` is Chromium-only — this is the number to read on an iPad / iPhone.
+export function sampleFrameGaps(ms = 8000) {
+  if (typeof requestAnimationFrame === 'undefined' || typeof document === 'undefined') return;
+  let last = 0, start = 0;
+  const f = t => {
+    if (!start) start = t; const W = window.__dbg || (window.__dbg = {});
+    if (last && !document.hidden) { const g = Math.round(t - last); if (g > (W.maxFrameGapMs || 0)) { W.maxFrameGapMs = g; W.maxFrameGapAtMs = Math.round(last); } }
+    last = document.hidden ? 0 : t; if (t - start < ms) requestAnimationFrame(f); else W.frameSampleDone = true;
+  };
+  requestAnimationFrame(f);
+}
+// M4: each completed swipe gesture: a real category navigation, or an ignore + why
+export function swipe(fire, reason) {
+  const dbg = window.__dbg;
+  if (fire) { dbg.swipeNavs++; }
+  else { dbg.swipeIgnored++; dbg.swipeReasons[reason] = (dbg.swipeReasons[reason] || 0) + 1; }
+  // eslint-disable-next-line no-console
+  console.log(`[debug] swipe ${fire ? 'NAV ' + fire : 'ignored (' + reason + ')'} — navs ${dbg.swipeNavs} / ignored ${dbg.swipeIgnored}`);
+}

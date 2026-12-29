@@ -10,7 +10,7 @@ import { isPromoItem, isJunkTitle } from '../breaking/index.js';
 import { isAlt } from '../ranking/index.js';
 import { celebNamesFrom, isSportsContent, isWager } from '../lanes/index.js';
 import { marketMode, getMarketQuotes } from '../market/quote-cache.js';
-import { rankBriefingGen, notAStory, pickFive, outletsOfRow, asEventRow, FIVE_MIN_OUTLETS } from './fiveThings.js';
+import { rankBriefingGen, notAStory, pickFive, wide, outletsOfRow, asEventRow, FIVE_MIN_OUTLETS } from './fiveThings.js';
 import { limit, plainFirst, sameSubject, MAX } from '../subject/index.js'; // R142
 import { isBlog, blogOnly, background } from '../importance/roundup.js'; // R140
 
@@ -53,7 +53,7 @@ export function* newsRowsGen(arts, { exclude = [], now = Date.now(), maxH = 24, 
   }
   const out = []; let ceil = 0; const best = home.map(r => r.score); for (let i = best.length - 1; i >= 0; i--) best[i] = ceil = Math.max(ceil, best[i]); // Home's order stands, whatever the raw score
   let j = 0; home.forEach((r, i) => { while (j < more.length && more[j].score > best[i]) out.push(more[j++]); out.push(r); }); out.push(...more.slice(j));
-  return out;
+  return wide(out, now);
 }
 // R134: a sports story never leads while a news story three outlets carry is on the list; it goes last.
 export function sportsLast(rows) {
@@ -65,7 +65,7 @@ export function sportsLast(rows) {
 const noBlog = r => { const ms = r.members || []; if (!blogOnly(r.item, ms)) return r;
   const good = ms.filter(m => !isBlog(m) && !m._opinion && !notAStory(m, outletsOfRow(r))); return good.length ? { ...r, item: { ...(leadOf(good) || good[0]), cat: r.cat } } : null; };
 export function morningFive(every, passed = []) {
-  const rows = every.map(noBlog).filter(Boolean), five = sportsLast(plainFirst(pickFive(rows))), all = [...rows.filter(r => r.home != null), ...passed.map(p => p.row)].filter(r => r.home != null && sectionOf(r) === 'general').sort((a, b) => a.home - b.home).slice(0, 4), out = [];
+  const rows = every.map(noBlog).filter(Boolean), five = sportsLast(wide(plainFirst(pickFive(rows)))), all = [...rows.filter(r => r.home != null), ...passed.map(p => p.row)].filter(r => r.home != null && sectionOf(r) === 'general').sort((a, b) => a.home - b.home).slice(0, 4), out = [];
   for (const r of all) { if (five.some(f => f.home === r.home)) continue;
     const p = passed.find(x => x.row === r), n = outletsOfRow(r), twin = five.find(f => linkVia(asEventRow(f), asEventRow(r)));
     out.push({ title: String(r.item.title).slice(0, 120), why: p ? p.why : n < FIVE_MIN_OUTLETS[4] ? `${n} outlet, a place needs ${FIVE_MIN_OUTLETS[4]}` : !twin && five.filter(f => sameSubject(f, r)).length >= MAX.morning ? 'two of the five are about its subject already' : twin ? `same event as "${String(twin.item.title).slice(0, 80)}"` : n < 3 ? '2 outlets, and stories with three or more filled the places above' : `the fifth place went to ${five[4] ? `"${String(five[4].item.title).slice(0, 80)}" (${five[4].cat})` : 'nobody'}` }); }
@@ -75,7 +75,7 @@ export function morningFive(every, passed = []) {
 // R116.4 — Full day: ranked. Up to 6 News, then the other sections by their best story, 3 each, 12 in all. Two outlets, or
 // one with hard news in Energy, Business and AI & Tech.
 export const FULL_NEWS = 6, FULL_OTHER = 3, FULL_MAX = 12, SOLO = /^(bloom|business|tech)$/;
-export function fullDay(rows, opts) { const { kept, left } = limit(rows, MAX.fullDay), got = fullOf(kept, opts); return left.length && got.length < 6 ? fullOf([...kept, ...left], opts) : got; } // R142
+export function fullDay(rows, opts) { const { kept, left } = limit(rows, MAX.fullDay), got = fullOf(wide(kept, undefined, rows || []), opts); return left.length && got.length < 6 ? fullOf([...kept, ...left], opts) : got; } // R142
 function fullOf(rows, { hard = () => true } = {}) {
   const got = [], per = {};
   for (const r of rows) {
@@ -84,5 +84,5 @@ function fullOf(rows, { hard = () => true } = {}) {
     if (got.some(o => linkVia(asEventRow(o), asEventRow(r)))) continue;
     got.push(r); per[r.cat] = (per[r.cat] || 0) + 1;
   }
-  return sportsLast(plainFirst(got, background)); // R146; best first; the page groups them
+  return sportsLast(wide(plainFirst(got, background))); // R146; best first; the page groups them
 }

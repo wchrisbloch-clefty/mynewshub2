@@ -4,6 +4,8 @@
 // "Daily Listings". Nothing here deletes an item — a rejected item stays in Latest. Pure.
 
 import { memo1 } from '../clustering/memo.js';
+import { isStorm, JOINED_COUNT } from '../weather/words.js'; // R148
+import { isHardText } from '../importance/index.js';
 
 // Entertainment / celebrity (Pop Culture ALLOWS it).
 export const CELEB_RE = /\b(strictly|dancing with the stars|love island|bake off|x factor|american idol|the voice|bachelor(?:ette)?|kardashians?|charlie sheen|denise richards|taylor swift|travis kelce|beyonc[eé]|red carpet|celebrit(?:y|ies)|reality (?:tv|star|show)|soap star|eastenders|coronation street|emmerdale)\b/i;
@@ -86,13 +88,17 @@ export function isSportsContent(a) {
   return lc(a && a.cat) === 'sports' || sportsTitle(String((a && a.title) || ''));
 }
 
+// R148: "(live updates)" on a storm or other hard news is a news page; on a game it is a game thread
+const LIVE_PAGE = /\blive (?:updates?|blog)\b/gi;
+const newsLive = (a, t) => JOINED_COUNT && everyLane(t) === 'gamethread' && !isSportsContent(a) && !VERSUS.test(t) && !everyLane(t.replace(LIVE_PAGE, '')) && (isStorm(t) || isHardText(t.toLowerCase()));
+
 // Why an item may NOT lead (hero / Top Stories / Top Headlines) on `lane`, or null when it may.
 //   lane: 'general' (Home) | 'sports' | 'popculture' | 'business' | 'finance' | 'tech' | 'bloom' | 'health' | …
 //   ctx: { families (distinct outlet families), ageMin, myTeam (about a followed team), sportsBreaking }
 // Returns { ok:true, myTeam? } | { ok:false, reason }.
 export function laneVerdict(a, lane = 'general', ctx = {}) {
   const t = String((a && a.title) || '');
-  const every = isWager(a) ? 'betting' : newsAnyway(t) ? null : everyLane(t); if (every) return { ok: false, reason: every };
+  const every = isWager(a) ? 'betting' : newsAnyway(t) || newsLive(a, t) ? null : everyLane(t); if (every) return { ok: false, reason: every };
   if (lane === 'sports') return { ok: true };
   if (lane === 'popculture') return { ok: true };
   if (celebTitle(t)) return { ok: false, reason: 'celebrity' };
