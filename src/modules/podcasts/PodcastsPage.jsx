@@ -11,9 +11,10 @@
 // No new api/ files (reuses /api/listen and /api/summarize via fetchAISummary / fetchListen).
 import { useState } from 'react';
 import { Sparkles } from 'lucide-react';
+import { PODCAST_FEEDS, fmtDuration } from './feeds.js'; // R143
 
 function EpisodeActions({ ep, idx, deps }) {
-  const { onSave, isSaved, fmtDate, fmtDuration, TakeawaysContent, ExplainContent, ShareControl,
+  const { onSave, isSaved, fmtDate, TakeawaysContent, ExplainContent, ShareControl,
     fetchAISummary, fetchListen, setChatContext, PREVIEW_MIN = 120 } = deps;
   const [panel, setPanel] = useState('closed');      // closed | summary | takeaways | explain
   const [sum, setSum] = useState(''); const [take, setTake] = useState(''); const [explain, setExplain] = useState('');
@@ -87,7 +88,7 @@ function EpisodeActions({ ep, idx, deps }) {
 
 // Module-scope so an open AI panel survives parent re-renders (podLoading ticks, etc.).
 export function PodCard({ ep, idx, deps }) {
-  const { fmtDate, fmtDuration } = deps;
+  const { fmtDate } = deps;
   return (
     <div data-card-tier="row" className="pod-card">
       <div className="pod-card-top">
@@ -107,11 +108,11 @@ export function PodCard({ ep, idx, deps }) {
 
 export function PodcastsPage({
   podEps, podLoading, activePod, setActivePod, podLimit, setPodLimit,
-  onSave, isSaved, loadPod, fetchAISummary, fmtDate, fmtDuration,
-  TakeawaysContent, LastUpdated, PODCAST_FEEDS,
+  onSave, isSaved, loadPod, fetchAISummary, fmtDate,
+  TakeawaysContent, LastUpdated,
   fetchListen, setChatContext, ExplainContent, ShareControl, PREVIEW_MIN,
 }) {
-  const deps = { onSave, isSaved, fmtDate, fmtDuration, TakeawaysContent, ExplainContent, ShareControl,
+  const deps = { onSave, isSaved, fmtDate, TakeawaysContent, ExplainContent, ShareControl,
     fetchAISummary, fetchListen, setChatContext, PREVIEW_MIN };
   const allEps = PODCAST_FEEDS.flatMap(p => (podEps[p.name] || []).slice(0, 3).map(e => ({ ...e, show: p.name, host: p.host, emoji: p.emoji }))).sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate));
   const displayEps = activePod ? (podEps[activePod.name] || []).map(e => ({ ...e, show: activePod.name, host: activePod.host, emoji: activePod.emoji })) : allEps;

@@ -10,6 +10,7 @@ import { weatherOf, sameWeather } from '../top-stories/entries.js'; // R98
 import { isWeather } from '../weather/words.js';
 import { formatOf, sharesName } from '../importance/formats.js';
 import { isRoundup } from '../importance/roundup.js'; // R139
+import { moreOn, kindOf } from '../subject/index.js'; // R142
 import { familySet } from '../ranking/family.js';
 export const THREAD_TOPICS = [
   { id: 'chip-export', label: 'Chip export controls', q: 'chip',
@@ -53,7 +54,7 @@ export function* buildThreadsGen(topStories, pageItems, { keyOf }) { let n = 0;
   const names = shown.map(a => entityTokens(a.title));
   const link = (a, b, k, how, id) => { const lk = keyOf(a); if (!related.has(lk)) related.set(lk, []); related.get(lk).push(b); hiddenKeys.add(k); via.set(k, how); threadLeads.add(a); if (!idOf.has(a)) idOf.set(a, id); };
   const storms = shown.map(a => [a, weatherOf({ ...a, members: membersOf(a) })]).filter(x => x[1]); // R111
-  for (const b of pageItems || []) { if (++n % 12 === 0) yield;
+  for (const b of pageItems || []) { if (++n % 12 === 0) yield; if (b && b.title) kindOf(b.title); // R142: read once, in slices
     if (!b || !b.title || isBreaking(b) || isRoundup(b)) continue; const k = keyOf(b); if (placed.has(k) || hiddenKeys.has(k)) continue;
     // R79: a gallery / video / quiz about a lead's subject is a link under that lead, not a row of its own
     const g = formatOf(b.title) ? shown.find(a => !formatOf(a.title) && sharesName(a.title, b.title)) : null;
@@ -72,5 +73,9 @@ export function* buildThreadsGen(topStories, pageItems, { keyOf }) { let n = 0;
   }
   const report = [...threadLeads].map(lead => { const rel = related.get(keyOf(lead)) || []; const mem = membersOf(lead); const th = idOf.get(lead);
     return { id: th, thread: th, lead: String(lead.title || '').slice(0, 90), members: mem.length, related: rel.map(x => ({ title: String(x.title || '').slice(0, 90), via: readableVia(via.get(keyOf(x)) || `topic:${th}`) })), outlets: familySet([...mem, ...rel.flatMap(membersOf)]).size, angles: rel.map(x => String(x.title || '').slice(0, 90)), hiddenRows: rel.length }; });
+  // R142: what else the page holds on a lead's subject. A list only: those rows keep their place in Latest and add no outlet.
+  yield; for (const [a, rows] of moreOn(shown, pageItems || [], keyOf)) { const k = keyOf(a), had = related.get(k) || [], keys = new Set(had.map(keyOf)), add = rows.filter(r => !keys.has(keyOf(r)));
+    if (!add.length) continue; related.set(k, [...had, ...add].sort((x, y) => new Date(y.pubDate) - new Date(x.pubDate)));
+    report.push({ id: 'subject', thread: 'subject', lead: String(a.title).slice(0, 90), members: membersOf(a).length, related: add.map(x => ({ title: String(x.title).slice(0, 90), via: 'same subject' })), outlets: familySet(membersOf(a)).size, angles: add.map(x => String(x.title).slice(0, 90)), hiddenRows: 0 }); }
   return { shown, related, hiddenKeys, report };
 }

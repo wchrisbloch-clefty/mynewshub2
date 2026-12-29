@@ -11,11 +11,12 @@ import { mergeSameEventGen, topicKeyOf, collapseRendered, readableVia } from './
 import { joinEntriesGen, needsSettle, settle, softOf, named } from './entries.js';
 import { nudge } from '../editor/labels.js';
 import { isEvergreen, subjectName } from '../evergreen/index.js';
-import { importanceScore, leadFirst, expandMembers, clusterBreadth } from '../importance/index.js';
+import { importanceScore, leadFirst, takesLead, expandMembers, clusterBreadth } from '../importance/index.js';
 import { isAlt as isAltSource } from '../ranking/index.js';
-import { familySet } from '../ranking/family.js';
+import { familySet, outletFamily } from '../ranking/family.js';
 import { laneVerdict, isSportsContent } from '../lanes/index.js';
 import { phase } from '../perf/sliced.js';
+import { limitTop, plainFirst, withLeft } from '../subject/index.js'; // R142
 import { isRoundup, blogOnly } from '../importance/roundup.js'; // R139, R140
 
 export const storyKey = a => (((a && a.title) || '').slice(0, 60).toLowerCase().replace(/\s+/g, ''));
@@ -157,10 +158,19 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
   const lead1 = picks[0] || catLead, leadNonGen = lead1 && (lead1.cat || 'general') !== 'general' ? 1 : 0;
   // AA4.5: seed the ≤2/publisher cap with the hero's publisher so lead + rows ≤ 2 per source.
   const seedSources = lead1 && lead1.source ? [lead1.source] : [];
-  for (const k of rankHomeTop(pool, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, seedTitles: lead1 && lead1.title ? [lead1.title] : [], rankV2, omitted: omittedTop, now, all: carried })) {
-    const it = byKey.get(k);
-    if (it && !used.has(k)) { picks.push({ ...it, cat: it.cat || 'general' }); used.add(k); }
-  }
+  const best = (from, omitted) => rankHomeTop(from, { max: 6 - picks.length, nonGeneralUsed: leadNonGen, seedSources, seedTitles: lead1 && lead1.title ? [lead1.title] : [], rankV2, omitted, now, all: carried });
+  const keys = best(pool, omittedTop); let left = [];
+  // R142: one subject holds two of the six (three when 25 outlets are on it). Settled here, before anything is drawn.
+  { const rowOf = new Map(pool.map(p => [p.key, p])), hero = picks[0], hk = hero && storyKey(hero), hm = hero && (membersByKey.get(hk) || expandMembers(hero).map(toMember));
+    const h = hero && { key: hk, title: hero.title, cat: hero.cat || 'general', source: hero.source, pubDate: hero.pubDate, _members: hm, clusterSize: familySet(hm).size || 1 };
+    const was = [...(h ? [h] : []), ...keys.filter(k => !used.has(k)).map(k => rowOf.get(k))], pub = p => outletFamily(p.source, p.title) || p.source, n = (rows, f) => rows.filter(f).length;
+    const fits = (x, rows) => x.key !== hk && n(rows, r => pub(r) === pub(x)) < 2 && (x.cat === 'general' || ((x.clusterSize > 1 || x.breaking) && !n(rows, r => r.cat !== 'general')))
+      && !(topicKeyOf(x.title) && n(rows, r => topicKeyOf(r.title)) > 1) && collapseRendered([...rows, x]).kept.length > rows.length;
+    yield; const L = limitTop(was, [...pool].sort((x, y) => y.importance - x.importance), { fits, spare: () => best(pool.filter(p => !was.includes(p)), null).map(k => rowOf.get(k)) });
+    if (L.left.includes(h)) { const imp = importanceScore({ title: h.title, desc: hero.desc, cat: h.cat, pubDate: h.pubDate, _clusterMembers: hm }, impCtx); pool.push({ ...h, importance: imp.score, _impParts: imp.parts }); byKey.set(hk, hero); membersByKey.set(hk, hm); } // the Briefing still sees it
+    if (L.rows !== was) L.rows = [...L.rows.slice(0, 1), ...L.rows.slice(1).sort((x, y) => (y.importance || 0) - (x.importance || 0))];
+    left = L.left.map(p => (p === h ? hero : byKey.get(p.key))); picks.length = 0;
+    for (const p of L.rows) { const it = p === h ? hero : byKey.get(p.key); if (it) { picks.push(p === h ? hero : { ...it, cat: it.cat || 'general' }); used.add(p.key); } } }
   dlog('omitted', 'general', omittedTop, mergedEvents, topDropped);
   // U4c: carry each pick's importance score + parts onto the rendered item (the hero/catLead
   // is excluded from the pool, so compute it here) — the why-it-matters chip and the
@@ -179,5 +189,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
   dlog('set', 'collapsedRows', _col.collapsed);
   // R124: on Home a story one outlet carries never stands above, or instead of, today's hard news that three or more carry
   const rows = _col.kept, wideHard = rows.some(p => isWideHard({ title: p.title, clusterSize: (p._impParts || {}).outlets, pubDate: p.pubDate }, now)), lone = p => isLone(p, carried);
-  return { top: leadFirst(wideHard ? [...rows.filter(p => !lone(p)), ...rows.filter(lone)] : rows, now, { home: true }), pool, byKey, membersByKey };
+  const led = leadFirst(wideHard ? [...rows.filter(p => !lone(p)), ...rows.filter(lone)] : rows, now, { home: true });
+  let top = plainFirst(led); if (top[0] !== led[0]) top = takesLead(top, top[0], () => 'the news itself stands above its follow-up', led[0]);
+  return { top: withLeft(top, left), pool, byKey, membersByKey };
 }

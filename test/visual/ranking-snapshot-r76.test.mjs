@@ -1,3 +1,4 @@
+// R141 re-recorded live · importance/top/headlines: coverage counts past eight outlets and military strikes are hard news (docs/batch-BN-report.md lists every row that moved).
 // R128 follow-up re-recorded live · connections: one story told in two sections (the Red Cross sale) is no connection.
 // R128 re-recorded fixtures · connections: pairs that shared only trade words are gone (docs/batch-BJ-report.md).
 // R113 re-recorded live · clusters/importance/merges: two joins that rested on "before holiday recess" are gone (docs/batch-BG-report.md).

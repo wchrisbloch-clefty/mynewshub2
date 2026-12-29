@@ -29,6 +29,7 @@ import { sameStory } from '../clustering/index.js';
 import { selectTopHeadlines } from '../top-headlines/select.js'; // AV.2 A2: Top Headlines replaces the phone Breaking strip
 import { TopHeadlines } from '../top-headlines/TopHeadlines.jsx';
 import { isCore } from '../ranking';
+import { PODCAST_FEEDS, fmtDuration } from '../podcasts/feeds.js'; // R143
 import './mobile-home.css';
 
 // Section order + labels. There is no user category-order setting in the app today, so
@@ -184,7 +185,7 @@ function CategorySection({ s, ctx, eager, onNear }) {
 // of the page (PODCAST · Show · time · duration meta); the row opens the episode, the header's
 // "See all" opens the full Podcasts page where the Z5 action set (Summary/Takeaways/Explain/Ask/…) lives.
 function PodcastSection({ ctx, onNear }) {
-  const { podEps, podLoading, PODCAST_FEEDS, fmtDate, fmtDuration, navigate } = ctx;
+  const { podEps, podLoading, fmtDate, navigate } = ctx;
   const ref = useRef(null);
   const firedRef = useRef(false);
   const fire = () => { if (firedRef.current) return; firedRef.current = true; onNear(); };
@@ -230,7 +231,7 @@ export function MobileHome({ ctx }) {
   const { arts, breakingItems, loadCat, loading, lastUpdated, onRead, onSave, isSavedFn,
     setChatContext, navigate, openCustomize, favTeams, CATS, storyKey, fmtDate, opinionLabel,
     HOUSTON_SOURCES, ActiveScoresBar, DEBUG, isPhone, setPerspArticle,
-    podEps, loadPod, PODCAST_FEEDS, pendingNew, applyPending } = ctx;
+    podEps, loadPod, pendingNew, applyPending } = ctx;
   const nNew = (pendingNew && pendingNew.general || []).length;
 
   // Lazy-load bookkeeping: which section cats have had loadCat fired.

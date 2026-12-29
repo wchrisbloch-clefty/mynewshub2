@@ -17,6 +17,8 @@ import { TrendingEntities } from '../trending-v2/TrendingEntities'; // W2: Sport
 import { SportsRail, MovesModule } from './SportsRail'; // W3/X1: Sports sidebar (Moves · Trending · Connections · My Teams)
 import { teamBadgeReport, fetchTeamLogos } from './team-logos'; // X1: real followed-team logos, resolved independently of today's games
 import { findConnections } from '../connections/connections'; // X1: Connections module in the sports rail (only when real)
+import { TeamBadge } from './TeamBadge.jsx'; // R143
+import { TEAM_CHIPS } from './team-chips.js';
 import { SportsScoreStrip } from './ScoreStrip.jsx';
 import { StateOfPlay } from '../state-of-play';
 import { SnapshotCard } from '../snapshot-card';
@@ -65,7 +67,7 @@ const SPORT_KWS = {
 // R102: CB's own order of the league tabs. "All" stays first; the ones CB never moved keep today's order.
 const leagueTabs = (tabs, { leagues }) => { if (!leagues) return tabs; const at = t => (t.key === 'all' ? -1 : leagues.indexOf(t.key) + 1 || 99); return [...tabs].sort((a, b) => at(a) - at(b)); };
 export function SportsPage({ ctx }) {
-  const { hubCtx, TopicSlot, tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, stripParts, usePhoneWidth, TEAM_CHIPS, TeamBadge, TrendingPills, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
+  const { hubCtx, TopicSlot, tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, stripParts, usePhoneWidth, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
     dbgRender('SportsPage'); // D8: ?debug=1 render counter (no-op when off)
     useEffect(() => dbgMount('SportsPage'), []); // J1: remount counter (no-op when off)
     // I3: SportsPage no longer subscribes to the scores store — the live-score tile strip
@@ -723,7 +725,7 @@ export function SportsPage({ ctx }) {
               scores strip is the only schedule surface. */}
           <SportsRail teams={railTeams} topHeadlines={isWide ? <TopHeadlines rows={thRows} onRead={onRead}/> : null}
             moves={isWide ? movesRows : []} forMe={forMeNode} alsoMoving={alsoMovingNode} teamNews={teamNews}
-            feedItems={allItems} connections={railConnections.filter(c => !(c.lead && spLayout.used.has(storyKey(c.lead))))} TeamBadge={TeamBadge} onRead={onRead} onEditTeams={()=>openCustomize('teams','sports')}
+            feedItems={allItems} connections={railConnections.filter(c => !(c.lead && spLayout.used.has(storyKey(c.lead))))} onRead={onRead} onEditTeams={()=>openCustomize('teams','sports')}
             onOpenEntity={t=>setSearch(String(t).toLowerCase())}/>
         </div>}
       </div>

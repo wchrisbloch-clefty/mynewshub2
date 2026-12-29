@@ -5,7 +5,7 @@
 import { wholeWordMatch } from '../text-match.js';
 
 export const INTEREST_TYPES = ['topic', 'team', 'entity', 'source', 'place', 'keyword'];
-const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+export const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 export const interestId = (type, label) => `${type}:${norm(label)}`;
 
 /**
@@ -92,21 +92,6 @@ export function interestBoost(item, interests = [], { cap = 2, hardNews = false 
   return { boost: Math.min(cap, boost), matched, muted: false };
 }
 
-// ── Suggestions from local reading history ──
-/** Entities opened/saved >= threshold times become "Follow X?" suggestions (minus already-followed). */
-export function suggestFromHistory(history = [], interests = [], { threshold = 3, limit = 6 } = {}) {
-  const counts = new Map();
-  for (const h of history) {
-    const label = String((h && (h.entity || h.label || h)) || '').trim();
-    if (label.length < 3) continue;
-    counts.set(label, (counts.get(label) || 0) + 1);
-  }
-  const have = new Set(interests.map((i) => norm(i.label)));
-  return [...counts.entries()]
-    .filter(([label, n]) => n >= threshold && !have.has(norm(label)))
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, limit)
-    .map(([label, n]) => ({ label, count: n }));
-}
+export { suggestFromHistory } from './suggest.js'; // R143: loads with Edit my hub
 
 export { norm as normInterest };

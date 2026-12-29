@@ -73,7 +73,7 @@ export function composeLayout(slots = []) {
       keys.forEach(k => used.add(k));
       kept.push(row);
     }
-    out[s.id] = kept;
+    out[s.id] = s.arrange ? s.arrange(kept) : kept; // R142: the order inside a slot, once repeats are out
   }
   return { slots: out, used, dropped };
 }

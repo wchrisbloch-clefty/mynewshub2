@@ -2,6 +2,7 @@
 // lead, but are relevant. Pure + unit-tested. Labelled inferred; never raises a tier. Each row gets a
 // neutral "why" chip. A fan/alt/local-ONLY story needs >=2 DISTINCT ranks to qualify on coverage (so
 // a lone fan blog or a single alt post can't surface). Max 2 per publisher.
+import { places, MAX } from '../subject/index.js'; // R142
 import { rankOf } from '../ranking/rank.js';
 import { headlineQuality } from '../top-headlines/select.js'; // R17
 import { isAiModelTitle } from '../lanes/ai-model.js'; // R42
@@ -38,7 +39,7 @@ function laneTermsInTitle(title, pageCat, kwHits) {
 //   kwMatch(a,cat) → array of matched keywords; trendingHas(a) → bool; voiceFlag(a) → {name,ago}|null.
 // trendingHas (AG4) and voiceFlag (AG5) are optional and wired in by those items.
 export function selectAlsoMoving(pool, opts = {}) {
-  const { excludeKeys = new Set(), storyKey, kwMatch, cat, followedTeams = [], trendingHas, voiceFlag, max = 5, rejected = null } = opts;
+  const { excludeKeys = new Set(), storyKey, kwMatch, cat, followedTeams = [], trendingHas, voiceFlag, max = 5, rejected = null, subject = places(MAX.alsoMoving) } = opts;
   const key = storyKey || (a => (a.title || '').slice(0, 60).toLowerCase().replace(/\s+/g, ''));
   const out = [];
   const pubCount = {};
@@ -79,7 +80,8 @@ export function selectAlsoMoving(pool, opts = {}) {
     else if (teamHit) why = `Your team: ${teamHit}`;
     else continue;
 
-    pubCount[pub] = (pubCount[pub] || 0) + 1;
+    if (!subject.may(a)) { if (rejected) rejected.push({ title: String(a.title).slice(0, 80), cat: a.cat, reason: 'subject-limit' }); continue; } // R142
+    pubCount[pub] = (pubCount[pub] || 0) + 1; subject.add(a);
     out.push({ item: a, why });
     if (out.length >= max) break;
   }

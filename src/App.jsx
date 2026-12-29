@@ -110,6 +110,7 @@ import { dropBadScript } from './modules/title-script/index.js'; // R12
 const turn = f => yieldToBrowser(f).then(afterTap); // R76: feed loading lets a tap be answered first
 const scriptLog = () => { if (!DEBUG || typeof window === 'undefined') return null; window.__dbg = window.__dbg || {}; return (window.__dbg.titleScriptRejects = window.__dbg.titleScriptRejects || []); };
 import { collapseRendered } from './modules/top-stories/event.js';
+import { limitTop, withLeft, noRuns, places, MAX } from './modules/subject/index.js'; // R142
 import { confirmationRung } from './modules/ladder/index.js'; // C2
 import { buildThreadsGen } from './modules/threads/index.js'; // R57
 import { ListenRoot, ListenButton } from './modules/listen/ListenStub.jsx'; // R47: stub only; engine + player are lazy
@@ -394,18 +395,8 @@ const fmtQuotePrice = (sym, price) =>
 // X3b: the in-column MarketMoveBanner is removed — the status-strip ticker already carries the move
 // and the hero keeps its inline market chip, so a second in-feed banner was redundant.
 
-const PODCAST_FEEDS = [
-  { name:'Joe Rogan Experience', host:'Joe Rogan',         url:'https://feeds.megaphone.fm/GLT1412515089',   emoji:'' },
-  { name:'Ben Shapiro Show',     host:'Ben Shapiro',       url:'https://feeds.megaphone.fm/BVDWV5370667266', emoji:'' },
-  { name:'Tucker Carlson Show',  host:'Tucker Carlson',    url:'https://feeds.megaphone.fm/RSV1597324942',   emoji:'' },
-  { name:'Candace',              host:'Candace Owens',     url:'https://feeds.megaphone.fm/candace',         emoji:'' },
-  { name:'Morning Wire',         host:'Daily Wire',        url:'https://feeds.megaphone.fm/BVDWV8747925072', emoji:'' },
-  { name:'All-In Podcast',       host:'Chamath & Besties', url:'https://allinchamathjason.libsyn.com/rss',   emoji:'' },
-  { name:'Flagrant',             host:'Andrew Schulz',     url:'https://feeds.megaphone.fm/APPI6857213837',  emoji:'' },
-  { name:'NPR Politics',         host:'NPR',               url:'https://feeds.npr.org/510310/podcast.xml',   emoji:'' },
-  { name:'Marketplace',          host:'APM',               url:'https://feeds.publicradio.org/public_feeds/marketplace-pm/rss/rss', emoji:'' },
-];
 
+const podFeeds = () => import('./modules/podcasts/feeds.js').then(m => m.PODCAST_FEEDS); // R143
 const DEFAULT_KW = {
   general:    ['Houston','Texas','Trump','Congress','White House','geopolitical','AI','tech','Iran','tariffs'],
   sports:     ['Texans','Rockets','Astros','Braves','Kentucky','Clemson','NFL','MLB','NBA','CFB','recruiting','transfer portal'],
@@ -717,15 +708,6 @@ const LEAGUES = [
 const _LEAGUE_KEY_BY_PATH = (() => { const m = {}; LEAGUES.forEach(l => { m[l.key] = l.key; m[l.league] = l.key; }); return m; })();
 const leagueKey = (lg) => _LEAGUE_KEY_BY_PATH[lg] || lg || '';
 
-// Tier 3 (Phase 5): ~20 major programs per league for the team-chip rail.
-// slug = name lowercased + hyphenated; query = name lowercased (substring match).
-const TEAM_CHIPS = {
-  nfl: ['Chiefs','Eagles','Cowboys','49ers','Bills','Ravens','Lions','Dolphins','Packers','Bengals','Jets','Steelers','Vikings','Texans','Jaguars','Chargers','Rams','Seahawks','Patriots','Giants'],
-  nba: ['Celtics','Lakers','Warriors','Nuggets','Bucks','Heat','Knicks','76ers','Suns','Mavericks','Timberwolves','Thunder','Cavaliers','Clippers','Rockets','Pacers','Kings','Magic','Bulls','Nets'],
-  mlb: ['Dodgers','Yankees','Braves','Astros','Phillies','Orioles','Rangers','Cubs','Mets','Red Sox','Padres','Guardians','Brewers','Cardinals','Twins','Mariners','Blue Jays','Rays','Tigers','Royals'],
-  cfb: ['Georgia','Alabama','Ohio State','Michigan','Texas','Oregon','Clemson','Notre Dame','Penn State','LSU','Tennessee','Florida State','USC','Oklahoma','Ole Miss','Kentucky','Auburn','Miami','Washington','Utah'],
-  cbb: ['UConn','Kansas','Duke','Kentucky','North Carolina','Purdue','Houston','Gonzaga','Arizona','Tennessee','Baylor','Michigan State','UCLA','Marquette','Auburn','Creighton','Illinois','Alabama','Indiana','Villanova'],
-};
 const teamSlug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 // Canonical identity key for a team (slug+normalized league). Used for dedup AND for
 // the removal tombstones that keep an unfollowed team removed across a cloud sync.
@@ -749,95 +731,6 @@ function normalizeMyTeams(arr) {
     out.push({ ...t, slug });
   }
   return out;
-}
-
-// ── ESPN public team logos (no API key). Resolve a followed team's crest from the
-// ESPN teams endpoint (cached per league) and fall back to a clean initials tile if
-// the league is unknown, the team isn't found, or the image errors. Sports only. ──
-const ESPN_LEAGUE = { nfl:['football','nfl'], nba:['basketball','nba'], mlb:['baseball','mlb'], cfb:['football','college-football'], cbb:['basketball','mens-college-basketball'] };
-const _logoCache = {};
-function espnTeamLogos(leagueKey) {
-  const map = ESPN_LEAGUE[leagueKey];
-  if (!map) return Promise.resolve({});
-  if (_logoCache[leagueKey]) return _logoCache[leagueKey];
-  _logoCache[leagueKey] = (async () => {
-    try {
-      const r = await fetchWithTimeout(`https://site.api.espn.com/apis/site/v2/sports/${map[0]}/${map[1]}/teams`, 9000);
-      const d = await r.json();
-      const teams = d?.sports?.[0]?.leagues?.[0]?.teams || [];
-      const out = {};
-      for (const t of teams) {
-        const tm = t.team || {};
-        const href = tm.logos?.[0]?.href || '';
-        if (!href) continue;
-        [tm.displayName, tm.shortDisplayName, tm.name, tm.nickname, tm.location].filter(Boolean).forEach(n => { out[n.toLowerCase()] = href; });
-      }
-      return out;
-    } catch { return {}; }
-  })();
-  return _logoCache[leagueKey];
-}
-function teamInitials(name = '') {
-  const words = String(name).replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean);
-  if (!words.length) return '?';
-  if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
-  return words.slice(0, 3).map(w => w[0]).join('').toUpperCase();
-}
-// AV.2 A6 (D9-4/D10): ONE TeamBadge for chips, the My Teams box, scores and badges. It reads the SAME
-// logo store the rail uses (team-logos.js → ESPN teams endpoint, matched by id/abbr, cached 24h) FIRST;
-// the old by-name list fetch is only a fallback. Before, chips fetched ESPN by name on their own and
-// showed monograms (TEX/ROC/AST/BRA/UB/UF/CF) while the rail showed real logos. Monogram ≥24px / ≥12px.
-// R13: renamed TeamBadge — the ONE team mark on every Sports surface (My Teams strip, league chips,
-// team page header, follow search, rail My Teams). `src` = a logo the caller already holds (the
-// game object's crest); then the shared logo store (incl. a school's crest shared across sports);
-// then the by-name list; monogram last.
-function TeamBadge({ name, league, size = 28, src: given = '' }) {
-  const { logos = {} } = useScores();
-  // same key as rail-select.teamLogoKey (league KEY : lowercased name) — inlined so the Sports-rail
-  // module stays out of the initial chunk.
-  const stored = logos[`${String(leagueKey(String(league || '').toLowerCase()) || '').toLowerCase()}:${String(name || '').toLowerCase()}`] || '';
-  const [url, setUrl] = useState('');
-  const [err, setErr] = useState(false);
-  useEffect(() => {
-    let live = true; setErr(false); setUrl('');
-    espnTeamLogos(league).then(map => {
-      if (!live) return;
-      const key = String(name || '').toLowerCase();
-      let href = map[key];
-      if (!href) { const hit = Object.keys(map).find(k => k && (k.includes(key) || key.includes(k))); if (hit) href = map[hit]; }
-      if (href) setUrl(href);
-    });
-    return () => { live = false; };
-  }, [name, league]);
-  const src = given || stored || url;
-  // R23: record each crest's load outcome for teamBadgeReport (DEBUG only)
-  const note = st => dlog('badge', src, st);
-  if (src && !err) return <img className="team-logo" style={{ width: size, height: size }} src={src} alt="" onLoad={() => note('loaded')} onError={() => { note('404'); setErr(true); }} loading="lazy"/>;
-  const ph = Math.max(24, size);
-  return <span className="team-logo team-logo-ph" style={{ width: ph, height: ph, fontSize: Math.max(12, Math.round(ph * 0.4)) }} aria-hidden="true">{teamInitials(name)}</span>;
-}
-
-// Reusable scoped trending pills — the same hotClusterTopics engine, over any item
-// list (feed, team page, entity hub). Clamped to ~3 words; each pill has a follow
-// star; the label opens the entity hub via onOpen.
-function TrendingPills({ label, items, onOpen, isTopicFollowed, toggleTopic, limit = 6 }) {
-  const topics = useMemo(() => hotClusterTopics(items || [], limit), [items, limit]);
-  if (topics.length < 2) return null;
-  return (
-    <div className="trending-section trending-now-row" data-no-swipe>
-      <span className="trending-section-label">{label}</span>
-      {topics.map((t, i) => {
-        const short = t.split(/\s+/).slice(0, 3).join(' ');
-        const followed = isTopicFollowed?.(short);
-        return (
-          <span key={i} className="trending-chip-group">
-            <button className="trending-chip" onClick={() => onOpen(short)} title={t}>{short}</button>
-            {toggleTopic && <button className={`trending-follow ${followed ? 'on' : ''}`} onClick={() => toggleTopic(short)} title={followed ? 'Following' : 'Follow topic'} aria-label={followed ? 'Unfollow topic' : 'Follow topic'}>{followed ? '★' : '☆'}</button>}
-          </span>
-        );
-      })}
-    </div>
-  );
 }
 
 // Search-and-add for the follow system: type to find a team (from TEAM_CHIPS across
@@ -1024,15 +917,6 @@ function timeGroup(d) {
   const y = new Date(now); y.setDate(now.getDate() - 1);
   if (dt.toDateString() === y.toDateString()) return 'Yesterday';
   return 'Older';
-}
-function fmtDuration(s) {
-  if (!s) return '';
-  const parts = s.split(':').map(Number);
-  if (parts.length===3) { const [h,m]=parts; return h>0?`${h}h ${m}m`:`${m}m`; }
-  if (parts.length===2) return `${parts[0]}m`;
-  const tot=parseInt(s); if (isNaN(tot)) return s;
-  const h=Math.floor(tot/3600), m=Math.floor((tot%3600)/60);
-  return h>0?`${h}h ${m}m`:`${m}m`;
 }
 
 // ─── WEATHER / QUOTES / SCORES ───────────────────────────────────────────────
@@ -1700,62 +1584,15 @@ function ActiveScoresBar({ onGoToSports, favTeams, hold }) {
 // ─── TODAY ITEM ───────────────────────────────────────────────────────────────
 
 
-// BRIEFING TEASER — v24a — compact preview of the morning briefing for use
-// on the General homepage. Shares the same 3-tier methodology as the full
-// MorningBriefingInline (Tier 1 priority sources + Tier 2 deduped per-cat),
-// but renders only:
-//   • The synthesized paragraph (if available)
-//   • Up to 3 bullets (vs 5-7 in full)
-//   • "View full briefing →" CTA that opens the dedicated BriefingPage
-// Generates its own copy independently from the full briefing — they auto-
-// share state via the same fetchAISummary cache when the prompt matches.
-// Time-aware: regenerates if >90min stale, like the full version.
-function BriefingTeaser({onOpenFull}) {
-  const [body, setBody]       = useState('');
-  const [bullets, setBullets] = useState([]);
-  const [ts, setTs]           = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError]     = useState('');
-
-  // F4: the Home teaser NEVER generates — it reflects the SAME cached briefing the
-  // Briefing page produces on its button press (no auto-generation, no double-spend).
-  // It re-reads on focus so a briefing generated in the Briefing tab shows up here.
-  useEffect(() => {
-    const load = () => { try { const c = ld('briefingCache', null); if (c && c.date === new Date().toDateString()) { setBody(c.body || ''); setBullets(c.bullets || []); setTs(c.ts || null); } else { setBody(''); setBullets([]); setTs(null); } } catch {} };
-    load();
-    window.addEventListener('focus', load);
-    return () => window.removeEventListener('focus', load);
-  }, []);
-
-    // L3: "Today's Briefing (only when one exists)" — the sidebar module renders ONLY
-    // when there's a cached briefing (or one is actively loading). When none exists it
-    // renders nothing, instead of a standing "No briefing yet" placeholder row.
-    const hasContent = bullets.length > 0 || !!body;
-    if (!hasContent && !loading && !error) return null;
-    return (
-      <div className="sidebar-section">
-        <div className="sidebar-sec-head">
-          <button className="sidebar-sec-collapse" style={{cursor:'default',userSelect:'none'}}>
-            <span className="sidebar-sec-label">Today's Briefing</span>
-          </button>
-          <button className="sidebar-sec-action" onClick={onOpenFull}>View all →</button>
-        </div>
-        {loading && !body && <div style={{fontSize:'var(--fs-label)',color:'var(--text3)',fontStyle:'italic',padding:'4px 0'}}>Synthesizing headlines…</div>}
-        {error && <div style={{fontSize:'var(--fs-label)',color:'var(--text3)',padding:'4px 0'}}>{error}</div>}
-        {bullets.length > 0
-          ? bullets.slice(0, 5).map((b, i) => (
-              <div key={i} className="briefing-sb-row" onClick={onOpenFull}>
-                <span className="briefing-sb-num">{i + 1}</span>
-                <span className="briefing-sb-text" dangerouslySetInnerHTML={{__html: b.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/^[A-Za-z &]+:\s*/,'<em class="briefing-sb-cat">$&</em>')}}/>
-              </div>
-            ))
-          : body && (
-              <p className="briefing-sb-body" onClick={onOpenFull}
-                dangerouslySetInnerHTML={{__html: body.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').slice(0,220)+'…'}}/>
-            )
-        }
-      </div>
-    );
+// R143: "Today's Briefing" in the side column shows only when a briefing was made on this device today, so its code loads
+// only then: asked for as the app opens, long before the stories beside it arrive, or on the return from the Briefing page.
+const madeToday = () => { const c = ld('briefingCache', null); return !!c && c.date === new Date().toDateString(); };
+const loadTeaser = () => import('./modules/briefing/BriefingTeaser.jsx').catch(() => ({ default: () => null })), BriefingTeaserLazy = lazy(loadTeaser);
+if (typeof window !== 'undefined' && madeToday()) loadTeaser();
+function BriefingTeaser(props) {
+  const [on, setOn] = useState(madeToday);
+  useEffect(() => { const f = () => setOn(madeToday()); window.addEventListener('focus', f); return () => window.removeEventListener('focus', f); }, []);
+  return on ? <Suspense fallback={null}><BriefingTeaserLazy {...props} ld={ld}/></Suspense> : null;
 }
 
 function GithubSignal() { return <Suspense fallback={<div className="ghs-trigger" aria-hidden="true" style={{ visibility: 'hidden' }}>&nbsp;</div>}><GithubSignalLazy/></Suspense>; }
@@ -3442,7 +3279,9 @@ function FeedPage({ cat, ctx }) {
       if (more.length) rows.push(...more.sort((a, b) => b.importance - a.importance).slice(0, room));
       const two = (x, at) => Object.assign(isTech && wideMod.wideFirst ? wideMod.wideFirst(x) : x, { at }), fresh = two(newsFirst(rows)); // R133, R136
       dlog('set', 'topStoriesDropped', catDropped);
-      return two(leadFirst(collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept.slice(0, 6)), pageAt);
+      const once = collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept; yield;
+      const L = limitTop(once.slice(0, 6), [...once.slice(6), ...fresh.slice(12)], { fits: (x, r) => collapseRendered([...r, x], { membersOf: p => p._members || [p] }).kept.length > r.length }); // R142
+      return two(withLeft(leadFirst(L.rows), L.left), pageAt);
     }, [isHome, leadKey, isHome ? prep === PREP_PENDING && !hold.late : activeFilteredItems, isHome ? arts : null, kw, teams, mkt, isTech && wideMod, isTech && pageAt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome && !isTech, pending: TOP_PENDING, pause: keep.pause });
     // R68: Home's first ranking is computed in slices too — until it is ready the page keeps its loading layout
     // (same reserved heights), so nothing shifts and a tap on More is answered at once.
@@ -3478,6 +3317,7 @@ function FeedPage({ cat, ctx }) {
     // so Top Headlines / Also Moving / Top now / Latest never repeat the thread. Breaking is never hidden.
     const threadsT = keep.steps('threadsT', () => buildThreadsGen(topStoryItems, pageItems, { keyOf: storyKey }), [topStoryItems, pageItems]);
     useEffect(() => dlog('set', 'threads', threadsT.report, cat), [threadsT, cat]);
+    const topStoriesShown = threadsT.shown; // R57: later angles of a shown thread fold into "+N related"
     const topStoryKeys = keep('topStoryKeys', () => { const k = new Set(topStoryItems.flatMap(a => [a, ...((a && a._members) || [])]).filter(x => x && x.title).map(storyKey)); for (const h of threadsT.hiddenKeys) k.add(h); return k; }, [topStoryItems, threadsT]);
     // AR4.1 / T1: cross-module dedupe. developingKeys / trendExcludeKeys moved below the breaking
     // block so they can also fold in catBreaking + the near-duplicate keys (homeDupKeys), so one
@@ -3505,14 +3345,14 @@ function FeedPage({ cat, ctx }) {
     const topStoryClaim = keep('topStoryClaim', () => makeClusterClaim(storyKey, sameStoryStrong, mayBeSame).claimAll(topStoryItems), [topStoryItems]);
     const liveTopHeadlines = keep.steps('liveTopHeadlines', function* () {
       const rejected = DEBUG ? [] : null;
-      const opts = { lane: thLane, isCore, isKnown: isKnownOutlet, keyOf: storyKey, exclude: topStoryKeys, isClaimed: a => topStoryClaim.has(a), followedTeam: thFollowed, max: 8, rejected, fillTo: thLane === 'general' ? 0 : 3, celebNames }; // J2: thin category lanes fill to 3
+      const opts = { lane: thLane, isCore, isKnown: isKnownOutlet, keyOf: storyKey, exclude: topStoryKeys, isClaimed: a => topStoryClaim.has(a), followedTeam: thFollowed, top: topStoriesShown, max: 8, rejected, fillTo: thLane === 'general' ? 0 : 3, celebNames }; // J2: thin category lanes fill to 3
       let rows = yield* selectTopHeadlinesGen(pageItems.filter(a => !isAltSource(a.source)), opts);
       const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
       if (subActive && rows.length < 3) rows = yield* selectTopHeadlinesGen((arts[cat] || []).filter(a => !isAltSource(a.source)), opts);
       { const _c = collapseRendered(rows, { membersOf: r => expandMembers(r.item || r) }); if (_c.collapsed.length) { rows = _c.kept; dlog('set', 'collapsedHeadlines', _c.collapsed); } } // R14 (c)
       if (rejected) dlog('headlineRejects', cat, rejected);
       return rows;
-    }, [pageItems, thLane, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
+    }, [pageItems, thLane, threadsT, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
     const [thBump, setThBump] = useState(0);
     // AV.2 A3: Latest never ends early — "Load more" adds 20 rows; resets when the page changes.
     const [feedLimit, setFeedLimit] = useState(20);
@@ -3531,7 +3371,6 @@ function FeedPage({ cat, ctx }) {
     const catBreakingKeys = keep('catBreakingKeys', () => new Set(topHeadlines.flatMap(r => r.memberKeys || [r.key])), [topHeadlines]);
     // AV.2 A2: Top Stories come FIRST (hero → secondary → Top Headlines); Top Headlines already excludes
     // them and their cluster siblings, so Top Stories render unfiltered.
-    const topStoriesShown = threadsT.shown; // R57: later angles of a shown thread fold into "+N related"
     // V4: breakingRendered = exactly the rows this page shows in the Breaking strip (vs breakingRaw,
     // the global qualified pool). `macro` flags market stories so the booth can confirm a dominant day
     // actually surfaced one; marketActive echoes the dominance trigger that drove the V2.2 injection.
@@ -3682,7 +3521,7 @@ function FeedPage({ cat, ctx }) {
     const topNowSet = keep('topNowSet', () => {
       const set = new Set();
       if (!rankV2) return set;
-      const now = Date.now(); const perPub = {};
+      const now = Date.now(); const perPub = {}, subj = places(MAX.topNow);
       let _staleDropped = 0;
       for (const a of dedupedFeed) {
         // ADD-7.4: a time-sensitive band must trust its dates. freshMs drops a missing/epoch-0/
@@ -3700,6 +3539,7 @@ function FeedPage({ cat, ctx }) {
         if (isHome && !localGateOpen && cov.core < 1 && realCoverage < 2) continue;
         const pub = a.source || '?'; const c = perPub[pub] || 0;
         if (c >= 2) continue;
+        if (!subj.may(a)) continue; subj.add(a); // R142
         perPub[pub] = c + 1; set.add(a.link || a);
         if (set.size >= 5) break; // AV.2 A3: Top now is Latest's first bucket, <=5
       }
@@ -3763,7 +3603,7 @@ function FeedPage({ cat, ctx }) {
         { id: 'topHeadlines', rows: topHeadlines, keysOf: r => r.memberKeys || [r.key], keep: true },
         { id: 'forMe', rows: forMeRows, keysOf: r => ks(r.item) },
         { id: 'alsoMoving', rows: alsoMovingRows, keysOf: r => ks(r.item) },
-        { id: 'latest', rows: orderedFeed, keysOf: ks },
+        { id: 'latest', rows: orderedFeed, keysOf: ks, arrange: r => noRuns(r) },
       ]);
     }, [filteredView, pageFeed, topStoriesShown, topHeadlines, forMeRows, alsoMovingRows, orderedFeed]);
     const forMeShown = layout.slots.forMe;
@@ -3842,7 +3682,7 @@ function FeedPage({ cat, ctx }) {
               {R102_EDITOR && <button className="following-add-btn" onClick={() => hubCtx.edit('topics')} aria-label="Edit my hub">Edit</button>}
               <button className="following-add-btn" onClick={()=>setShowFollowAdd(v=>!v)} aria-expanded={showFollowAdd}>+ Add</button>
               {showFollowAdd && (
-                <Suspense fallback={null}><FollowAdd TEAM_CHIPS={TEAM_CHIPS} TeamBadge={TeamBadge}
+                <Suspense fallback={null}><FollowAdd
                   isFollowingTeam={t => isTeamFollowed(t.name, t.league)}
                   isTopicFollowed={isTopicFollowed}
                   onAddTeam={t => followTeam(t.name, t.league)}
@@ -4431,6 +4271,7 @@ export default function App() {
   // synced; voiceTombstones mirror removedTeams so a removed voice can't be resurrected
   // by an older cloud profile. A voice of type 'team' LINKS to the followedTeams entity
   // (by name/slug) — we never keep a second team list here.
+  const voiceActions = () => import('./modules/voices/actions.js'); // R143: add, look up and test a voice load on the tap that asks for them
   const [voices, setVoices] = useState(() => ld('voices', []));
   const [voiceTombstones, setVoiceTombstones] = useState(() => ld('voiceTombstones', []));
   const addOrUpdateVoice = useCallback((partial) => {
@@ -4440,20 +4281,7 @@ export default function App() {
   }, []);
   // AG5.2: Import from AetherHub — create CONFIRMED voices (handles set, confirmedBy:'aetherhub-import')
   // from the roster rows CB confirms. Batched so "Confirm all" is one update. Clears any tombstone.
-  const importAetherVoices = useCallback((people) => {
-    if (!people || !people.length) return;
-    setVoices(prev => {
-      let out = prev;
-      for (const p of people) {
-        const handles = p.platform === 'youtube' ? { youtube: p.handle } : { x: p.handle };
-        const v = makeVoice({ type: p.type, name: p.name, category: p.category, handles, status: 'confirmed', confirmedAt: Date.now() });
-        v.confirmedBy = 'aetherhub-import';
-        out = upsertVoice(out, v);
-      }
-      sv('voices', out); return out;
-    });
-    setVoiceTombstones(prev => { let n = prev; for (const p of people) n = clearTombstone(n, voiceId(p.name, p.type)); sv('voiceTombstones', n); return n; });
-  }, []);
+  const importAetherVoices = useCallback((people) => { if (people && people.length) voiceActions().then(m => m.importVoices(people, { setVoices, setVoiceTombstones, sv })).catch(() => {}); }, []);
   const removeVoiceById = useCallback((id) => {
     setVoices(prev => { const n = prev.filter(v => v.id !== id); sv('voices', n); return n; });
     setVoiceTombstones(prev => prev.includes(id) ? prev : (() => { const n = [...prev, id]; sv('voiceTombstones', n); return n; })());
@@ -4472,18 +4300,7 @@ export default function App() {
   // opens the modal; the server /api/voices-resolve returns per-platform candidates; the
   // user accepts per platform — only then is a handle stored (never a guess).
   const [voiceResolve, setVoiceResolve] = useState(null); // { voice, loading, data }
-  const resolveVoiceFlow = useCallback(async (partial) => {
-    const v = partial.id ? partial : makeVoice({ ...partial, status: partial.status || 'unconfirmed' });
-    addOrUpdateVoice(v);
-    setVoiceResolve({ voice: v, loading: true, data: null });
-    try {
-      const r = await fetchWithTimeout(`/api/signals?kind=voice-resolve&name=${encodeURIComponent(v.name)}&type=${encodeURIComponent(v.type)}`, 9000);
-      const data = r.ok ? await r.json() : { enabled: false, note: `Discovery unavailable (HTTP ${r.status}).`, platforms: {} };
-      setVoiceResolve(cur => cur && cur.voice.id === v.id ? { ...cur, loading: false, data } : cur);
-    } catch (e) {
-      setVoiceResolve(cur => cur && cur.voice.id === v.id ? { ...cur, loading: false, data: { enabled: false, note: 'Discovery unreachable — add handles manually.', platforms: {} } } : cur);
-    }
-  }, [addOrUpdateVoice]);
+  const resolveVoiceFlow = useCallback(partial => voiceActions().then(m => m.resolveVoice(partial, { addOrUpdateVoice, setVoiceResolve, fetchWithTimeout })).catch(() => {}), [addOrUpdateVoice]);
   // AC2: Voices SOURCE FINDER (Firecrawl). On-demand only (a tap — never on load/scroll). A
   // 7-day localStorage cache per (category, focus) and a 60s cooldown keep paid Firecrawl calls
   // rare; the server also caps calls and edge-caches. Candidates are unverified and never
@@ -4518,23 +4335,6 @@ export default function App() {
   }, [tab]);
   const refreshVoiceSignals = useCallback((cat) => { voicesLoadedRef.current.delete(cat); loadVoiceSignals(cat); }, [loadVoiceSignals]);
   const voicesStripFor = (cat) => { const s = voiceSignals[cat] || {}; return <VoicesStrip tiles={s.tiles || []} failures={s.failures || []} loading={!!s.loading} hasX={!!s.hasX} xLoaded={!!s.xLoaded} onLoadX={() => loadVoiceSignals(cat, { includeX: true })}/>; };
-  // E4: migrate existing DEFAULT_SOCIAL handles into seed voices (status 'seed'), not
-  // silently dropped — they surface in the seed review queue carrying their known handle.
-  const SOCIAL_PLAT = { twitter: 'x', linkedin: 'linkedin', instagram: 'instagram', youtube: 'youtube' };
-  const migratedSocialSeeds = useMemo(() => {
-    const out = [], byId = new Map();
-    for (const [cat, plats] of Object.entries(DEFAULT_SOCIAL || {})) {
-      for (const [plat, list] of Object.entries(plats || {})) {
-        const pk = SOCIAL_PLAT[plat]; if (!pk) continue;
-        for (const h of (list || [])) {
-          const v = makeVoice({ type: 'org', name: String(h).replace(/^@/, ''), category: cat, handles: { [pk]: h }, status: 'seed' });
-          if (byId.has(v.id)) { byId.get(v.id).handles[pk] = h; continue; }
-          byId.set(v.id, v); out.push(v);
-        }
-      }
-    }
-    return out;
-  }, []);
   // The review queue: name-only suggestions (E4 list) + migrated social, minus anything
   // already added or tombstoned (Skip tombstones so it won't re-suggest).
   // AG5: SEED_VOICES is lazy-loaded into seedBase (below) so it is not in the initial chunk.
@@ -4542,11 +4342,11 @@ export default function App() {
   const seedQueue = useMemo(() => {
     const added = new Set((voices || []).map(v => v.id));
     const tomb = new Set(voiceTombstones || []);
-    const all = [...seedBase.map(s => ({ ...makeVoice(s), _parkedFrom: s._parkedFrom })), ...migratedSocialSeeds];
+    const all = seedBase; // R143: both lists arrive with the seed module
     const seen = new Set(), out = [];
     for (const v of all) { if (seen.has(v.id) || added.has(v.id) || tomb.has(v.id)) continue; seen.add(v.id); out.push(v); }
     return out;
-  }, [voices, voiceTombstones, migratedSocialSeeds, seedBase]);
+  }, [voices, voiceTombstones, seedBase]);
   const skipSeed = useCallback((id) => {
     setVoiceTombstones(prev => prev.includes(id) ? prev : (() => { const n = [...prev, id]; sv('voiceTombstones', n); return n; })());
   }, []);
@@ -4556,19 +4356,7 @@ export default function App() {
   // so the panel can offer Undo (restore) / "Remove added". Only persists prefs — no network.
   // E5: "Test voices" — per voice/platform reachability (makes NO search-API calls).
   const [voicesTest, setVoicesTest] = useState(null); // { loading, summary, results }
-  const testVoices = useCallback(async () => {
-    const confirmed = (voices || []).filter(v => v.status === 'confirmed' && v.handles && Object.keys(v.handles).length);
-    if (!confirmed.length) { setVoicesTest({ loading: false, summary: 'No confirmed voices to test.', results: [] }); return; }
-    setVoicesTest({ loading: true, summary: 'Testing…', results: [] });
-    try {
-      const r = await fetchWithTimeout('/api/signals?kind=voice-test', 20000, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voices: confirmed }) });
-      const d = r.ok ? await r.json() : { results: [], summary: { total: 0, ok: 0, failed: 0 } };
-      const s = d.summary || {};
-      setVoicesTest({ loading: false, summary: `${s.ok || 0} ok · ${s.failed || 0} failed · ${s.unverifiable || 0} unverifiable`, results: d.results || [] });
-    } catch {
-      setVoicesTest({ loading: false, summary: 'Test unreachable from here.', results: [] });
-    }
-  }, [voices]);
+  const testVoices = useCallback(() => voiceActions().then(m => m.testVoices(voices, { setVoicesTest, fetchWithTimeout })).catch(() => {}), [voices]);
   const acceptCandidate = useCallback((pk, cand) => {
     setVoiceResolve(cur => {
       if (!cur) return cur;
@@ -4613,7 +4401,7 @@ export default function App() {
   useEffect(() => {
     if ((!showPanel && tab !== 'voices') || seedBase.length) return;
     let alive = true;
-    import('./modules/voices/seeds').then(m => { if (alive) setSeedBase(m.SEED_VOICES || []); }).catch(() => {});
+    import('./modules/voices/seed-queue.js').then(m => { if (alive) setSeedBase(m.seedList(DEFAULT_SOCIAL)); }).catch(() => {});
     return () => { alive = false; };
   }, [showPanel, tab, seedBase.length]);
   // R69: the 23 AetherHub people CB confirmed ship in the repo but only became voices after a tap on "Import
@@ -4986,7 +4774,7 @@ export default function App() {
     await new Promise(r => setTimeout(r, 80));
     await Promise.allSettled([
       ...Object.keys(DEFAULT_FEEDS).map(c=>loadCat(c)),
-      ...PODCAST_FEEDS.map(p=>loadPod(p)),
+      podFeeds().then(l => Promise.allSettled(l.map(p => loadPod(p)))),
       loadScores(),
       loadMarketData(),
     ]);
@@ -5010,7 +4798,7 @@ export default function App() {
   const refreshStaged = useCallback(async (cat) => { // R49 H3: any phone feed page, not only Home
     await Promise.allSettled([
       ...Object.keys(DEFAULT_FEEDS).filter(c => c !== cat).map(c => loadCat(c)),
-      ...PODCAST_FEEDS.map(p => loadPod(p)),
+      podFeeds().then(l => Promise.allSettled(l.map(p => loadPod(p)))),
       loadScores(), loadMarketData(), stageCatRefresh(cat),
     ]);
   }, [loadCat, loadPod, loadScores, loadMarketData, stageCatRefresh]);
@@ -5063,6 +4851,7 @@ export default function App() {
     Promise.race([first.catch(() => {}), new Promise(r => setTimeout(r, 1500))]).then(() => ric(pump)); // then 2 at a time
     // AN6: batch the 9 podcast feeds into ONE /api/feed call at first load (was 9 separate GETs).
     ric(async () => {
+      const PODCAST_FEEDS = await podFeeds();
       PODCAST_FEEDS.forEach(p => setPodLoading(l => ({ ...l, [p.name]: true })));
       const by = await fetchFeedsBatched(PODCAST_FEEDS, 'podcasts');
       PODCAST_FEEDS.forEach(p => { const r = by.get(p); if (r) setPodEps(prev => ({ ...prev, [p.name]: (r.items || []).map(e => ({ ...e, show: p.name, host: p.host, emoji: p.emoji })) })); setPodLoading(l => ({ ...l, [p.name]: false })); });
@@ -5438,7 +5227,7 @@ export default function App() {
 
   // R102 / R105: what the lazy editor, the "Your topics" block and "Sources for this" work with. `get` is always the newest state.
   const hubRef = useRef(null); hubRef.current = { myTopics, teams, myTeams, removedTeams, feeds, hub, loadCat };
-  const hubCtx = { arts, opened: readLinks, saved, trending: homeTrendingTopics, followedTeams, isTeamFollowed, teamKey: teamKeyOf, TEAM_CHIPS, TeamBadge, DEFAULT_TEAMS, allFeeds: DEFAULT_FEEDS, src: hub.src, ...(R102_EDITOR && { hideL: hub.hideL, leagues: hub.leagues }),
+  const hubCtx = { arts, opened: readLinks, saved, trending: homeTrendingTopics, followedTeams, isTeamFollowed, teamKey: teamKeyOf, DEFAULT_TEAMS, allFeeds: DEFAULT_FEEDS, src: hub.src, ...(R102_EDITOR && { hideL: hub.hideL, leagues: hub.leagues }),
     get: () => hubRef.current, reload: c => setTimeout(() => hubRef.current.loadCat(c), 60), edit: (t, page = 'general') => openCustomize('hub:' + t, page),
     write: o => { hubRef.current = { ...hubRef.current, ...o }; for (const k in o) { ({ myTopics: setMyTopics, teams: setTeams, myTeams: setMyTeams, removedTeams: setRemovedTeams, feeds: setFeeds, hub: setHubState })[k](o[k]); sv(k, o[k]); } } };
   const openHub = R102_EDITOR && (() => hubCtx.edit('topics'));
@@ -5455,7 +5244,7 @@ export default function App() {
   // Scoped StateOfPlay + "Trending for [entity]" + the entity's deduped feed. Text
   // header only (no logo — sports teams keep their own Tier-3 page with a logo).
 
-  const sideCtx = () => ({ arts, isTopicFollowed, toggleTopic, navigate, onRead, setChatContext, breakingItems, loadCat, isSavedFn, onSave, setPerspArticle, CATS, StateOfPlay, fmtDate, TrendingPills, teamSlug, SourcesDisagree, EmptyState, XPulse, readingStats, saved, sorted, openCustomize, watchlist, marketData, social, feeds, voicesStripFor, kw, health, activeKw, setActiveKw, setActiveSrc, activeSrc, ld, sv, MarketsSurface, IconGear, SocialFollows, SourceFooter, Sidebar }); // R122: what the pages in modules/side-pages read
+  const sideCtx = () => ({ arts, isTopicFollowed, toggleTopic, navigate, onRead, setChatContext, breakingItems, loadCat, isSavedFn, onSave, setPerspArticle, CATS, StateOfPlay, fmtDate, teamSlug, SourcesDisagree, EmptyState, XPulse, readingStats, saved, sorted, openCustomize, watchlist, marketData, social, feeds, voicesStripFor, kw, health, activeKw, setActiveKw, setActiveSrc, activeSrc, ld, sv, MarketsSurface, IconGear, SocialFollows, SourceFooter, Sidebar }); // R122: what the pages in modules/side-pages read
 
   // J3: FeedPage hoisted to a module-level component (see above); rendered below as
   // <FeedPage cat={tab} ctx={feedCtx}/> so App re-renders do not remount it.
@@ -5559,7 +5348,7 @@ export default function App() {
                 followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll,
                 openCustomize, getRelated, voicesStripFor, hubCtx, TopicSlot,
                 CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar,
-                SourceFooter, SourcesDisagree, stripParts: STRIP_PARTS, usePhoneWidth, TEAM_CHIPS, TeamBadge, TrendingPills,
+                SourceFooter, SourcesDisagree, stripParts: STRIP_PARTS, usePhoneWidth,
                 storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch,
                 ld, sv, opinionLabel,
               }}/></Suspense>}
@@ -5573,7 +5362,7 @@ export default function App() {
                     CATS, storyKey, fmtDate, opinionLabel, HOUSTON_SOURCES, ActiveScoresBar, DEBUG,
                     setPerspArticle,
                     // Z5: phone Home Podcasts section — latest 3 episodes, lazy, collapses empty.
-                    podEps, podLoading, loadPod, PODCAST_FEEDS, fmtDuration,
+                    podEps, podLoading, loadPod,
                     // Z4: "N new stories" pill reuses the staged-refresh machinery (pendingNew/applyPending).
                     pendingNew, applyPending,
                     // Z0: phone (<=640) = isMobile here; the lead renders text-first (no hero image).
@@ -5620,9 +5409,8 @@ export default function App() {
                     activePod={activePod} setActivePod={setActivePod}
                     podLimit={podLimit} setPodLimit={setPodLimit}
                     onSave={onSave} isSaved={isSavedFn} loadPod={loadPod}
-                    fetchAISummary={fetchAISummary} fmtDate={fmtDate} fmtDuration={fmtDuration}
+                    fetchAISummary={fetchAISummary} fmtDate={fmtDate}
                     TakeawaysContent={TakeawaysContent} LastUpdated={LastUpdated}
-                    PODCAST_FEEDS={PODCAST_FEEDS}
                     fetchListen={fetchListen} setChatContext={setChatContext}
                     ExplainContent={ExplainContent} ShareControl={ShareControl} PREVIEW_MIN={PREVIEW_MIN}/>
                 </Suspense>
@@ -5639,7 +5427,7 @@ export default function App() {
                   <StateOfPlayPage ctx={{
                     arts, breakingItems, kw, health, onRead, setChatContext, fmtDate, setSearch,
                     isTopicFollowed, toggleTopic, isPromoItem, storyKey, CATS,
-                    TrendingPills, PredictionMarkets, cleanSourceName,
+                    PredictionMarkets, cleanSourceName,
                   }}/>
                 </Suspense>
               )}
@@ -5710,8 +5498,7 @@ export default function App() {
         fetchWebSearch={fetchWebSearch}
         chatContext={chatContext}
         onClearContext={()=>setChatContext(null)}
-        pageContext={pageContext}
-        resolveDeepLink={({entities})=>{ for(const [lg,names] of Object.entries(TEAM_CHIPS)){ const hit=names.find(n=>{const w=n.toLowerCase().split(' ');return w.some(x=>entities.includes(x))||entities.some(k=>k.length>3&&n.toLowerCase().includes(k));}); if(hit) return `/sports/${lg}/${teamSlug(hit)}`; } return null; }}/>
+        pageContext={pageContext}/>
       </Suspense>
       {/* D8: ?debug=1 scroll/render overlay (renders null unless the flag is on). */}
       <DebugOverlay/>

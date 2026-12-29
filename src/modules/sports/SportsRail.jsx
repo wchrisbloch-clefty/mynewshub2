@@ -8,6 +8,7 @@
 import { useScores } from '../../state/useScores.js';
 import { myTeamsSnapshot, teamLogoKey } from './rail-select.js';
 import { TrendingEntities } from '../trending-v2/TrendingEntities.jsx';
+import { TeamBadge } from './TeamBadge.jsx'; // R143
 import './SportsRail.css';
 
 // X5.5f: compact age label for a moves/injuries row ("3h", "20m").
@@ -46,7 +47,7 @@ export function MovesModule({ rows = [], onRead }) {
 
 // AV.2 A3 rail order: Top Headlines → Moves & injuries → For Me → Also Moving → Trending → Connections
 // → My Teams (last). Empty modules render nothing.
-export function SportsRail({ teams = [], feedItems = [], connections = [], TeamBadge, onRead, onOpenEntity, onEditTeams, topHeadlines = null, moves = [], forMe = null, alsoMoving = null, teamNews = {} }) {
+export function SportsRail({ teams = [], feedItems = [], connections = [], onRead, onOpenEntity, onEditTeams, topHeadlines = null, moves = [], forMe = null, alsoMoving = null, teamNews = {} }) {
   const { scores, logos = {} } = useScores();
   const now = Date.now();
   const snapshot = myTeamsSnapshot(teams, scores, now);
@@ -89,7 +90,7 @@ export function SportsRail({ teams = [], feedItems = [], connections = [], TeamB
             const status = teamStatus(s);
             return (
               <button key={i} type="button" className="srail-team" onClick={() => a && onRead && onRead(a)} disabled={!a} title={a ? a.title : s.name}>
-                {TeamBadge && <TeamBadge name={s.name} league={s.league} size={24} src={s.logo || logos[teamLogoKey(s)] || ''}/>}
+                <TeamBadge name={s.name} league={s.league} size={24} src={s.logo || logos[teamLogoKey(s)] || ''}/>
                 <span className="srail-team-body">
                   <span className="srail-team-top"><span className="srail-team-name">{s.name}</span>{status && <span className="srail-team-rec">{status}</span>}</span>
                   {a && <span className="srail-team-hl">{a.title}</span>}
