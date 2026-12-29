@@ -72,7 +72,7 @@ function CompactRow({ a, fmtDate, onRead, onPerspectives, plain }) {
     <button data-card-tier="compact" className="mh-compact" type="button" onClick={() => onRead(a)}>
       <span className="mh-compact-title">{a.title}</span>
       <span className="mh-compact-meta">
-        {plain ? null : <><TopicTag cat={a.cat}/> · </>}{a.source} · {fmtDate(a.pubDate)}
+        {plain ? null : <><TopicTag a={a} cat={a.cat}/> · </>}{a.source} · {fmtDate(a.pubDate)}
         {sources >= 3 && onPerspectives && (
           <span className="mh-compact-sources" role="button" tabIndex={0}
             onClick={e => { e.stopPropagation(); onPerspectives(a); }}
@@ -97,7 +97,7 @@ function StandardRow({ a, fmtDate, onRead, onPerspectives }) {
       <span className="mh-standard-main">
         <span className="mh-compact-title">{a.title}</span>
         <span className="mh-compact-meta">
-          <TopicTag cat={a.cat}/> · {a.source} · {fmtDate(a.pubDate)}
+          <TopicTag a={a} cat={a.cat}/> · {a.source} · {fmtDate(a.pubDate)}
           {sources >= 3 && onPerspectives && (
             <span className="mh-compact-sources" role="button" tabIndex={0}
               onClick={e => { e.stopPropagation(); onPerspectives(a); }}

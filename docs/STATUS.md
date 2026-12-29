@@ -1,12 +1,13 @@
 # mynewshub2: where it stands
 
-Written at the close of Round 20, December 29, 2026. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
+Written at the close of Round 21, December 29, 2026. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
 
 ## What it does today
 - **Home**: Top Stories, Houston, Top Headlines, Top now, your topics, Latest, Trending. It draws once and holds still. New stories wait behind a button; a return visit shows the last six at once.
 - **Pages**: Home, Business & Markets (with Mailbox Money), Energy, AI & Tech, Sports, Health, Pop Culture, Trending, Radar, Voices, Podcasts, Sources, Saved.
 - **Ranking**: by how many outlets carry a story, how new it is and what it is about. The row says Single source, Developing or Confirmed. Alt view and Satire are labeled and never counted as confirmation. A newsletter headline that names two events joins nothing and leads nothing; it stays in Latest. One military strike is one entry. One writer's blog is not in Home's Top Stories unless three outlets carry the story. On AI & Tech a story under 12 hours old from two or more outlets leads before any one-outlet story.
 - **One event, a limited number of places**: two of the six Top Stories (three when 25 outlets are on it), one Top Headline, two of the Morning five, two Trending rows on Home. The rest is behind "+N more on" and in Latest. The widest hard news story leads Home.
+- **Storms, betting, background**: a storm told in different words is one story, and a deadly one is hard news. Betting and game previews stay in Latest and Sports. A piece on how it came to this stands below the news.
 - **The Briefing**: Morning, Full day and Industry. The list always stands; the paragraph is checked against the stories and dropped if it adds nothing. A sentence that misses its headline's main point becomes the headline.
 - **Also**: article summaries, listen, search, paste a link to summarize it, edit my hub, scores, weather, market prices. Works offline from the last copy.
 
@@ -20,6 +21,9 @@ Written at the close of Round 20, December 29, 2026. Rules for working on it: `c
 | `SW_KILL` (on = no offline copy) | off | `src/index.jsx` |
 | `WIDE_GROWS`, `MILITARY_NEWS`, `CLEAR_LEAD` (the most covered story leads) | on | `src/modules/importance/index.js` |
 | `SUBJECT_LIMITS` (places per subject) | on | `src/modules/subject/index.js` |
+| `STORM_WORDS` (nor'easters, outages and deadly storms) | on | `src/modules/weather/words.js` |
+| `PREVIEWS` (betting and game previews are not News) | on | `src/modules/lanes/index.js` |
+| `BACKGROUND` (how it came to this stands below the news) | on | `src/modules/importance/roundup.js` |
 | `R102_EDITOR`, `R103_BRIEFINGS`, `R104_MAILBOX`, `R105_TOPICS`, `R106_LINKS` | on | `src/modules/hub/flags.js` |
 
 ## Caps
@@ -38,12 +42,12 @@ Counts kept in a server's memory start again when that server restarts, so the l
 ## Gates and their numbers
 | gate | limit | now |
 |---|---|---|
-| Non-browser suites | all pass | 203 of 203 |
-| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 102 of 107; the fifth is `topics-page-r105` on a slowed machine, live fails the same way (`batch-BN-report.md`) |
+| Non-browser suites | all pass | 207 of 207 |
+| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 102 of 108; the other two are `topics-page-r105` and `trending-sleek-w2` on a slowed machine, the build before fails the same way (`batch-BO-report.md`) |
 | Consistency sweep | 410 of 410 | 410 of 410 |
 | Startup race | the new build no slower than live | pass |
-| First paint against live | within 50 ms | see the Round 20 pull request |
-| First load of JavaScript | 178,300 B | 178,211 B |
+| First paint against live | within 50 ms | at most 2 ms later |
+| First load of JavaScript | 178,300 B | 177,942 B |
 | Files in `api/` | 12 | 12 |
 | Movement on Home and AI & Tech at phone width | 0 | 0 |
 
@@ -56,7 +60,8 @@ After a merge: `node test/live/check-home.mjs` (rule 10). It needs `VERCEL_AUTOM
 - The right-hand column on desktop moves a little, up to 0.09.
 - Category pages other than AI & Tech jump once when opened straight from a link on a phone (0.70); by tapping a tab they do not.
 - Kentucky sports has no feed of its own.
-- `topics-page-r105` and `startup-taps-r68` fail now and then on a slow machine, on older builds too.
+- Home drops its lead when none of the lead's outlets has a picture; the story then stands only in Top Headlines.
+- `topics-page-r105`, `trending-sleek-w2` and `startup-taps-r68` fail now and then on a slow machine, on older builds too.
 - EIA comes only through Google News.
 - The AI editor is built and off: on headlines it had not seen, it let too much filler through.
 

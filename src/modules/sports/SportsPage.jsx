@@ -27,7 +27,7 @@ import { dbgRender, dbgMount, DEBUG } from '../debug';
 import { isPromoItem } from '../breaking'; // K3: promo filter for the team wide/gap scans
 import { CatIcon, SHOW_CHIP_ICONS } from '../cat-icon'; // U3: one quiet chip-icon treatment (off in Batch U)
 import { selectTopHeadlines } from '../top-headlines/select.js';
-import { laneVerdict, BETTING_RE } from '../lanes/index.js';
+import { laneVerdict, BETTING_RE, isPreview, isWager } from '../lanes/index.js';
 import { outletFamily } from '../ranking/family.js'; // AV.2 B8 (D1): the outlet, never a feed section name // AV.2 J1c: junk never leads Sports
 import { dekIsRedundant } from '../../../lib/titles.js'; // AV.2 A6: summary never repeats the headline // AV.2 A2: Top Headlines (sports lane) replaces Breaking-in-sports
 import { TopHeadlines } from '../top-headlines/TopHeadlines.jsx';
@@ -67,7 +67,7 @@ const SPORT_KWS = {
 // R102: CB's own order of the league tabs. "All" stays first; the ones CB never moved keep today's order.
 const leagueTabs = (tabs, { leagues }) => { if (!leagues) return tabs; const at = t => (t.key === 'all' ? -1 : leagues.indexOf(t.key) + 1 || 99); return [...tabs].sort((a, b) => at(a) - at(b)); };
 export function SportsPage({ ctx }) {
-  const { hubCtx, TopicSlot, tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, recommended, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll, openCustomize, getRelated, voicesStripFor, CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, stripParts, usePhoneWidth, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
+  const { hubCtx, TopicSlot, tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, openCustomize, voicesStripFor, CATS, EmptyState, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, stripParts, usePhoneWidth, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
     dbgRender('SportsPage'); // D8: ?debug=1 render counter (no-op when off)
     useEffect(() => dbgMount('SportsPage'), []); // J1: remount counter (no-op when off)
     // I3: SportsPage no longer subscribes to the scores store — the live-score tile strip
@@ -156,7 +156,7 @@ export function SportsPage({ ctx }) {
     // `sportItems` and `teamItems` memos (that depend on it) recompute on EVERY render
     // and never cache. `sorted` is a stable useCallback, so this recomputes only when
     // its inputs actually change.
-    const allItems = useMemo(() => sorted('sports'), [sorted]);
+    const allItems = useMemo(() => { const own = sorted('sports'), more = sorted('general').filter(isPreview); return more.length ? [...own, ...more] : own; }, [sorted]); // R145: a game preview that came through a News feed is found here
     // X1: followed-team logos, resolved ONCE from the ESPN teams endpoint and cached 24h, so a team
     // with no game today still shows its crest (not a monogram). Best-effort; ESPN is 403 in the
     // sandbox (NEEDS-DEVICE) — on failure nothing caches and the monogram fallback renders.
@@ -386,7 +386,7 @@ export function SportsPage({ ctx }) {
         const nm = String(t.name || t.team || t.match || '').trim(); if (!nm) continue;
         const w = nm.split(/\s+/).pop(); if (!w || w.length < 3) continue;
         const re = new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-        const a = byNew.find(x => x && x.title && !BETTING_RE.test(x.title) && ((x._favTeam && x._favTeam.toLowerCase() === nm.toLowerCase()) || re.test(x.title)));
+        const a = byNew.find(x => x && x.title && !BETTING_RE.test(x.title) && !isWager(x) && ((x._favTeam && x._favTeam.toLowerCase() === nm.toLowerCase()) || re.test(x.title)));
         if (a) out[nm.toLowerCase()] = a;
       }
       return out;
@@ -554,11 +554,10 @@ export function SportsPage({ ctx }) {
                       ))}
                     </div>}
               </div>
-              <Sidebar cat="sports" voicesNode={voicesStripFor('sports')} arts={arts} kw={kw} health={health} onAsk={setChatContext}
+              <Sidebar cat="sports" voicesNode={voicesStripFor('sports')} arts={arts} kw={kw} health={health}
                 activeKw={activeKw} setActiveKw={k=>{setActiveKw(k);setActiveSrc(null);}}
                 activeSource={activeSrc} setActiveSource={s=>{setActiveSrc(s);setActiveKw(null);}}
-                onRead={onRead}
-                isTopicFollowed={isTopicFollowed} toggleTopic={toggleTopic}/>
+                onRead={onRead}/>
             </div>
           </>
         )}

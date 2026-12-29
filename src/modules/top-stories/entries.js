@@ -5,14 +5,15 @@
 import { linkVia, contentWords, NOT_A_NAME } from './event.js';
 import { threadOf } from '../threads/index.js';
 import { formatOf, thinForm } from '../importance/formats.js';
-import { isRoundup, reacts, strikeOf, struckFirst } from '../importance/roundup.js'; // R139
+import { isRoundup, reacts, background, strikeOf, struckFirst } from '../importance/roundup.js'; // R139
 import { outletFamily, isAggregator } from '../ranking/family.js';
 import { rankOf } from '../ranking/rank.js';
 import { memo1 } from '../clustering/memo.js';
 import { drain, phase } from '../perf/sliced.js';
 import { contentClass } from '../opinion/index.js';
 import { judged } from '../editor/labels.js'; // R123
-import { AREA, CITIES, isWeather, isStorm } from '../weather/words.js'; // R98
+import { isWager } from '../lanes/index.js'; // R145
+import { areasIn, overlap, CITIES, isWeather, isStorm, saysStorm, deadlyStorm } from '../weather/words.js'; // R98, R144
 
 const SOFT = [
   ['retrospective', /^(never forget|remember(ing| when)?|looking back|a look back|throwback|flashback)\b|\b(life and career|life and legacy|through the years|over the years)\b/i],
@@ -62,7 +63,7 @@ const placesOf = t => [...t.matchAll(/\b([A-Z][\w'’.-]+ (?:County|Parish))\b|\
 const often = (ts, of, share) => { const n = new Map(); for (const t of ts) for (const x of new Set(of(t))) n.set(x, (n.get(x) || 0) + 1); return new Set([...n].filter(([, c]) => c >= ts.length * share).map(([x]) => x)); };
 export function weatherOf(e) {
   const m = titlesOf([e, ...(e.members || [])]), ts = [...m.values()].map(x => String(x.title)).filter(t => thinForm(t) !== 'show'); if (!ts.length || ts.filter(isWeather).length < ts.length / 2 || !ts.some(isStorm)) return null;
-  const area = often(ts, t => (t.toLowerCase().match(AREA) || []).filter(x => !/^travel/.test(x)), 0.3), wide = often(ts, t => (WIDE.test(t) ? [1] : []), 0.3).size > 0, spot = often(ts, placesOf, 0.5);
+  const area = often(ts, areasIn, 0.3), wide = often(ts, t => (WIDE.test(t) ? [1] : []), 0.3).size > 0, spot = often(ts, placesOf, 0.5);
   return { ms: [...m.values()], area, wide, local: spot.size > 0 && !(ts.length < 2 && (wide || area.size)), both: spot.size > 0, at: Math.max(...[e, ...(e.members || [])].map(x => new Date(x.pubDate).getTime() || 0)) };
 }
 const pairLinks = (x, y) => !!linkVia({ title: x.title, cat: x.cat, source: x.source }, { title: y.title, cat: y.cat, source: y.source });
@@ -70,6 +71,7 @@ const reaches = (a, b) => a.ms.some(x => b.ms.filter(y => pairLinks(x, y)).lengt
 export function sameWeather(a, b) {
   if (!a || !b || a.local || b.local || Math.abs(a.at - b.at) > 864e5) return null;
   for (const x of a.area) if (b.area.has(x)) return `weather:${x.replace(/ /g, '-')}`;
+  if (overlap(a.area, b.area)) return 'weather:east-coast'; // R144
   if (a.wide && b.wide && !(a.area.size && b.area.size)) return 'weather:nationwide';
   return reaches(a, b) || reaches(b, a) ? 'weather:linked' : null;
 }
@@ -126,22 +128,24 @@ export function* joinEntriesGen(entries, { top = 40 } = {}) {
 // The best NEWS headline among an entry's members: event verb + wire/core tier + how many outlets word it the
 // same way − a retrospective / reaction / service form. Recency only breaks a tie. Alt view and opinion never lead.
 export function bestHeadline(members, { ok = () => true } = {}) {
-  const pool = (members || []).filter(m => m && m.title && !m._opinion && rankOf(m.source) !== 'alt' && !isRoundup(m) && ok(m)).slice(0, 60);
+  const pool = (members || []).filter(m => m && m.title && !m._opinion && rankOf(m.source) !== 'alt' && !isRoundup(m) && !isWager(m) && ok(m)).slice(0, 60);
   const fam = m => outletFamily(m.source, m.title) || m.source, W = pool.map(m => contentWords(m.title));
   let best = null, bs = -Infinity, bt = 0;
   pool.forEach((m, i) => {
     const same = new Set(); pool.forEach((o, j) => { let c = 0; for (const w of W[i]) if (W[j].has(w)) c++; if (c > 2 || norm(o.title) === norm(m.title)) same.add(fam(o)); });
-    const s = (EVENT_VERB.test(m.title) ? 3 : 0) + (deathOf(m.title) ? 2 : 0) + (struckFirst(m.title) ? 3 : 0) + (rankOf(m.source) === 'core' ? 2 : 0) + 3 * same.size / pool.length + Math.min(2, same.size / 4) - (softForm(m.title) ? 8 : reacts(m.title) ? 6 : 0) - (fam(m) === m.source && isAggregator(m.source) ? 6 : 0); // R124: a real outlet leads before "Google News"
+    const s = (EVENT_VERB.test(m.title) ? 3 : 0) + (deathOf(m.title) ? 2 : 0) + (struckFirst(m.title) ? 3 : 0) + (deadlyStorm(m.title) ? saysStorm(m.title) ? 6 : 4 : 0) + (rankOf(m.source) === 'core' ? 2 : 0) + 3 * same.size / pool.length + Math.min(2, same.size / 4) - (softForm(m.title) ? 8 : reacts(m.title) || background(m.title) ? 6 : 0) - (fam(m) === m.source && isAggregator(m.source) ? 6 : 0); // R124: a real outlet leads before "Google News"
     const t = new Date(m.pubDate).getTime() || 0;
     if (s > bs + 1e-9 || (s > bs - 1e-9 && t > bt)) { best = m; bs = s; bt = t; }
   });
+  // R144: two that say the same about a storm, each with its number: the newest count is the right one
+  if (best && deadlyStorm(best.title)) for (const m of pool) if (/\d/.test(m.title) && deadlyStorm(m.title) && saysStorm(m.title) === saysStorm(best.title) && !softForm(m.title) && !reacts(m.title) && rankOf(m.source) === 'core' && new Date(m.pubDate) > new Date(best.pubDate)) best = m;
   return best;
 }
 // Members of several entries, each item once (families are then a UNION: one outlet never counts twice).
 export function unionMembers(lists) { const seen = new Set(), out = []; for (const l of lists) for (const m of l || []) { const k = `${m.source}|${m.title}`; if (!seen.has(k)) { seen.add(k); out.push(m); } } return out; }
 // A joined group (or one entry led by a retrospective) settled: every member once, the news headline that leads it
 // (null = no better one), and the headlines passed over, each with its reason.
-export const needsSettle = xs => xs.length > 1 || !!softForm(String(xs[0].title || '')) || reacts(xs[0].title);
+export const needsSettle = xs => xs.length > 1 || !!softForm(String(xs[0].title || '')) || reacts(xs[0].title) || background(xs[0].title) || (xs[0].members || []).some(m => m && deadlyStorm(m.title));
 const bestAt = memo1(() => ({}), 200); // which member leads: the same members give the same answer
 export const leadOf = ms => {
   const e = bestAt(JSON.stringify(ms.map(m => [m.title, m.source, m.pubDate, m._opinion]))); if (e.i == null) e.i = ms.indexOf(bestHeadline(ms)); return ms[e.i] || null;

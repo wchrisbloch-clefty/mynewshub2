@@ -14,7 +14,7 @@ import { isEvergreen, subjectName } from '../evergreen/index.js';
 import { importanceScore, leadFirst, takesLead, expandMembers, clusterBreadth } from '../importance/index.js';
 import { isAlt as isAltSource } from '../ranking/index.js';
 import { familySet, outletFamily } from '../ranking/family.js';
-import { laneVerdict, isSportsContent } from '../lanes/index.js';
+import { laneVerdict, isSportsContent, isWager } from '../lanes/index.js';
 import { phase } from '../perf/sliced.js';
 import { limitTop, plainFirst, withLeft } from '../subject/index.js'; // R142
 import { isRoundup, blogOnly } from '../importance/roundup.js'; // R139, R140
@@ -96,7 +96,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
     // one story, one place: any member the hero already holds drops the whole cluster.
     if (memKeys.some(k => used.has(k))) { const u = [...new Set(memKeys)]; if (u.filter(k => used.has(k)).length >= u.length * 0.6) for (const m of mems) heroMems.push(toMember(m)); continue; } // R83: mostly the hero's own headlines → its outlets count for the hero
     // the cluster's lead: the highest-tier NON-alt, non-promo member (AF2.3: alt never leads).
-    const may = m => m && !isPromoItem(m) && !isAltSource(m.source) && !softOf(m, famN) && !blogOnly(m, mems), a = named([c, ...mems].find(may), mems, may); // R109, R117: a show, a stock tip, an opinion piece or any other soft form is never a Top Story
+    const may = m => m && !isPromoItem(m) && !isAltSource(m.source) && !softOf(m, famN) && !blogOnly(m, mems) && !isWager(m), a = named([c, ...mems].find(may), mems, may); // R109, R117: a show, a stock tip, an opinion piece or any other soft form is never a Top Story
     if (!a) continue;
     const k = storyKey(a);
     if (used.has(k) || byKey.has(k)) continue;

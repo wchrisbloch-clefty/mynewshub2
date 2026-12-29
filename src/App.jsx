@@ -49,7 +49,7 @@ import { cityAbbr, isSevere as wxSevere, conditionGlyph } from './modules/weathe
 const footers = () => import('./modules/page-footer/index.jsx');
 const rested = new Promise(r => setTimeout(r, 5000)); // the footers sit at the end of the page: they mount after startup, not in the middle of it
 const later = (name, wait) => { const L = lazy(() => Promise.resolve(wait).then(footers).then(m => ({ default: m[name] }))); return p => <Suspense fallback={null}><L {...p}/></Suspense>; };
-const SocialFollows = later('SocialFollows', rested), SourceFooter = later('SourceFooter', rested), TakeawaysContent = later('TakeawaysContent'), ExplainContent = later('ExplainContent');
+const SocialFollows = later('SocialFollows', rested), SourceFooter = later('SourceFooter', rested), TakeawaysContent = later('TakeawaysContent'), ExplainContent = later('ExplainContent'), WebResults = later('WebResults'), RailSources = later('RailSources'), RailFiltered = later('RailFiltered');
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
 // R4 bundle: ShareControl is only handed to the (lazy) Podcasts page — load it lazily too
 const ShareControl = lazy(() => import('./modules/share').then(m => ({ default: m.ShareControl })));
@@ -126,7 +126,7 @@ import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf,
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { selectForMe } from './modules/interests/forMe.js'; // AV.2 A3
 import { outletFamily } from './modules/ranking/family.js'; // AV.2 J1b / B6
-import { laneVerdict, isSportsContent, celebNamesFrom } from './modules/lanes/index.js'; // AV.2 J1c / B3
+import { laneVerdict, isSportsContent, isPreview, celebNamesFrom } from './modules/lanes/index.js'; // AV.2 J1c / B3
 import { composePage, composeUsedSet, composeLayout, storyKeysOf } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
 import { anyWholeWord, wholeWordMatch, isAcronymKey, caseSensitiveWholeWord } from './modules/text-match';
@@ -158,6 +158,7 @@ const ChatBot = lazy(() => import('./modules/concierge').then(m => ({ default: m
 const AuthModal = lazy(() => import('./modules/account/AuthModal.jsx').then(m => ({ default: m.AuthModal })));
 const PerspectivesPanel = lazy(() => import('./modules/analyze/PerspectivesPanel.jsx').then(m => ({ default: m.PerspectivesPanel })));
 const PredictionMarketsLazy = lazy(() => import('./modules/prediction/PredictionMarkets.jsx').then(m => ({ default: m.PredictionMarkets })));
+const RailPredictions = lazy(() => import('./modules/prediction/PredictionMarkets.jsx').then(m => ({ default: m.RailPredictions }))); // R147
 function PredictionMarkets(props) { return <Suspense fallback={null}><PredictionMarketsLazy {...props} ld={ld} sv={sv}/></Suspense>; }
 const GithubSignalLazy = lazy(() => import('./modules/analyze/GithubSignal.jsx').then(m => ({ default: m.GithubSignal })));
 const SourcesDisagreeLazy = lazy(() => import('./modules/analyze/SourcesDisagree.jsx').then(m => ({ default: m.SourcesDisagree })));
@@ -1247,32 +1248,6 @@ const MENU_YIELD_MS = 1200;
 function pauseEnrichForMenu() { try { window.__menuYieldUntil = Date.now() + MENU_YIELD_MS; // separate from S3.3's skip flag: a menu tap DEFERS enrichment, never cancels it
    window.__dbg && ((window.__dbg.menuYield = window.__dbg.menuYield || { count: 0 }).count++); } catch {} }
 
-// ─── TRENDING TOPICS — derived from loaded article titles ────────────────────
-// TREND_STOP, clusterStories, hotClusterTopics, heatScore now live in ./modules/clustering
-function* trendingTopicsGen(arts, limit = 10) { // R76: sliced at startup (it ran inside every App render that brought stories)
-  const counts = {}; let n = 0;
-  for (const a of Object.values(arts).flat()) {
-    if (++n % 50 === 0) yield;
-    const words = (a.title || '').toLowerCase()
-      .replace(/[^a-z\s]/g, ' ')
-      .split(/\s+/)
-      .filter(w => w.length > 4 && !TREND_STOP.has(w));
-    for (let i = 0; i < words.length - 1; i++) {
-      const bg = `${words[i]} ${words[i + 1]}`;
-      counts[bg] = (counts[bg] || 0) + 1;
-    }
-    words.forEach(w => {
-      if (w.length > 6) counts[w] = (counts[w] || 0) + 0.4;
-    });
-  }
-  yield;
-  return Object.entries(counts)
-    .filter(([, v]) => v >= 1.5)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, limit)
-    .map(([k]) => k);
-}
-
 // retrieval (retrieveFeedContext / buildFeedContextBlock) now lives in ./modules/retrieval
 
 // v26: Dynamic "Why It Matters" — built from user's keyword config + teams.
@@ -1598,60 +1573,20 @@ function BriefingTeaser(props) {
 function GithubSignal() { return <Suspense fallback={<div className="ghs-trigger" aria-hidden="true" style={{ visibility: 'hidden' }}>&nbsp;</div>}><GithubSignalLazy/></Suspense>; }
 
 // ─── GHOST SIDEBAR ────────────────────────────────────────────────────────────
-function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, setActiveSource, onRead, recommended, showBriefing, onOpenBriefing, briefingExcludeCats, onTopicOpen, trendingItems, isTopicFollowed, toggleTopic, onTrendingOpen,
-  formatDate, followingModule, feeds, onToggleFeed, favTeams, onAsk, voicesNode, connItems: connItemsProp, railTop}) {
+function Sidebar({ cat, arts, kw, health, activeKw, setActiveKw, activeSource, setActiveSource, onRead, showBriefing, onOpenBriefing,
+  formatDate, followingModule, voicesNode, connItems: connItemsProp, railTop }) {
   const cc = CATS[cat]||CATS.general;
   const catKws = kw[cat]||[];
   const catArts = arts[cat]||[];
-  const srcCounts = {};
-  catArts.forEach(a=>{srcCounts[a.source]=(srcCounts[a.source]||0)+1;});
   const sources = [...new Set(catArts.map(a=>a.source))];
   // P6: honest source status — how many of the user's sources have actually returned (green),
   // and how many are still being fetched (no health reported yet). The rest responded stale or
   // failed. The "still loading" clause disappears once everything has resolved.
-  const srcLive = sources.filter(n => health[n] === 'green').length;
-  const srcLoading = sources.filter(n => !health[n]).length;
   // U2.6: the rail Sources header reads the REAL down count. The old "N/M live" read "0/25 live"
   // whenever health hadn't painted green yet (a loading artefact, not a real outage), contradicting
   // sourcesSummary. Now: show the module only when ≥1 source is actually down (red) or a source
   // filter is active, and label it "Sources · N unavailable" — never "0/25 live".
   const srcDown = sources.filter(n => health[n] === 'red').length;
-  const srcStatusLabel = `Sources · ${srcDown} unavailable`;
-
-  // L3: Sources collapsed by default AND remembered (persisted), like Trending / Following
-  // / Prediction Markets. Still force-opens when a source filter is active.
-  const [showSources, setShowSources] = useState(() => ld('sourcesOpen', false));
-  const [showAllSrcs, setShowAllSrcs] = useState(false);
-  useEffect(() => { sv('sourcesOpen', showSources); }, [showSources]);
-  useEffect(() => { if (activeSource) setShowSources(true); }, [activeSource]);
-
-  // Trending list respects active filters
-  const sbItems = useMemo(() => {
-    let items = catArts;
-    if (activeKw) items = items.filter(a => (a.title+' '+(a.desc||'')).toLowerCase().includes(activeKw.toLowerCase()));
-    if (activeSource) items = items.filter(a => a.source === activeSource);
-    return items.slice(0, 8).map(a => ({...a, _cat: cat}));
-  }, [catArts, cat, activeKw, activeSource]);
-
-  // Today's Topics: merge user keywords + auto-derived trending topics with counts
-  const topicItems = useSlicedMemo(function* () { // R76: 80 ms in one piece on an iPad; an update now arrives in slices
-    const autoTopics = yield* trendingTopicsGen(catArts, 14);
-    // Case-insensitive dedup so "Houston" (keyword) and "houston" (auto-topic)
-    // collapse to one tag; user-keyword casing wins (listed first).
-    const seen = new Set();
-    const allLabels = [];
-    for (const t of [...catKws, ...autoTopics]) {
-      const key = String(t).toLowerCase();
-      if (!seen.has(key)) { seen.add(key); allLabels.push(t); }
-    }
-    const low = [], rows = []; for (const a of catArts) { low.push((a.title+' '+(a.desc||'')).toLowerCase()); if (!(low.length % 50)) yield; }
-    for (const t of allLabels) { yield; rows.push({
-      label: t,
-      count: low.filter(x => x.includes(t.toLowerCase())).length,
-      isSaved: catKws.includes(t),
-    }); }
-    return rows.filter(t => t.count > 0).sort((a,b) => b.count - a.count).slice(0, 16);
-  }, [catArts, catKws], { label: `rail-topics:${cat}`, resetKey: cat, now: v => !v || !v.length, pending: NO_ROWS });
 
   // G6: cross-category connections over all loaded articles (AI-free). Home shows the top
   // 3 overall; a category page shows bridges that involve that category. Max 3.
@@ -1666,8 +1601,6 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
     const scoped = cat === 'general' ? all : all.filter(c => c.categories.includes(cat));
     return scoped.length < 2 ? NO_ROWS : scoped.slice(0, 3); // R128: one is not a list
   }, [connItemsProp, arts, cat, connM]);
-
-  const visibleSrcs = showAllSrcs ? sources : sources.slice(0, 10);
 
   return (
     <div className="sidebar">
@@ -1687,25 +1620,7 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
           (same data), so it's removed. This section now renders ONLY when a keyword or
           source filter is active — a useful contextual list, not a duplicate. */}
       {(activeKw || activeSource) && (
-      <div className="sidebar-section">
-        <div className="sidebar-sec-head">
-          <span className="sidebar-sec-label">
-            {activeKw ? `${activeKw}` : `${activeSource}`}
-          </span>
-        </div>
-        {sbItems.length === 0
-          ? <div style={{padding:'10px 0',fontSize:'var(--fs-label)',color:'var(--text3)'}}>No stories yet</div>
-          : sbItems.map((a, i) => (
-              <div key={i} data-card-tier="compact" className="trend-row" onClick={()=>onRead(a)}>
-                <div className="trend-num">{i+1}</div>
-                <div className="trend-body">
-                  <div className="trend-title">{a.title}</div>
-                  <div className="trend-src">{a.source} · {fmtDate(a.pubDate)}</div>
-                </div>
-              </div>
-            ))
-        }
-      </div>
+      <RailFiltered {...{ catArts, activeKw, activeSource, onRead, fmtDate }}/>
       )}
 
       {/* 1) STATE OF PLAY — moved into the sidebar (Pass J item 2), consistent
@@ -1749,14 +1664,14 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
 
       {/* X5.5h: the legacy "Today's Topics" chip cloud (getTrendingTopics → topicItems, dashed star
           pills with per-topic counts) is RETIRED on every page. TrendingV2 (the ranked, lane-split
-          rows in railTop + the Trending page) is now the one and only Trending surface. topicItems is
-          still computed below to seed the Prediction-Markets keyword query. */}
+          rows in railTop + the Trending page) is now the one and only Trending surface. Its words still
+          steer the Prediction Markets query, worked out in that lazy module (R147). */}
 
       {/* PREDICTION MARKETS (Pass: item 4) — compact market-sentiment snapshots near
           Trending, steered by the same topic/trending keywords. Clearly labeled and
           separated from reported news; self-hides when the API returns nothing. */}
       {!activeKw && !activeSource && (
-        <PredictionMarkets keywords={topicItems.map(t => t.label)}/>
+        <Suspense fallback={null}><RailPredictions catArts={catArts} catKws={catKws} cat={cat} ld={ld} sv={sv}/></Suspense>
       )}
 
       {/* AV.2 A3: the boxed SOURCE DIRECTORY (Energy / AI & Tech) is removed — sources are managed in
@@ -1764,43 +1679,7 @@ function Sidebar({cat, arts, kw, health, activeKw, setActiveKw, activeSource, se
 
       {/* 5) SOURCES — U2.6: shown only when ≥1 source is actually down, or a source filter is active;
             otherwise it renders nothing (no tall empty box, no "0/25 live"). Collapsed by default. */}
-      {(srcDown > 0 || activeSource) && (
-        <div className="sidebar-section">
-          <div className="sidebar-sec-head">
-            <button className="sidebar-sec-collapse" onClick={()=>setShowSources(s=>!s)}>
-              <span className="sidebar-sec-label">
-                {activeSource ? `Source: ${activeSource}` : srcStatusLabel}
-              </span>
-              <span className="gs-collapse-chevron" style={{fontSize:'var(--fs-label)',color:'var(--text4)'}}><ChevronDown size={11} aria-hidden="true" style={{transform:showSources?'none':'rotate(-90deg)',transition:"transform .15s"}}/></span>
-            </button>
-            {activeSource && showSources && <button className="sidebar-sec-action" onClick={()=>setActiveSource(null)}>Clear</button>}
-          </div>
-          {showSources && (
-            <>
-              <div className="src-pills">
-                {visibleSrcs.map((name,i)=>{
-                  const h=health[name];
-                  const dotCls=h==='green'?'h-green':h==='yellow'?'h-yellow':h==='red'?'h-red':'h-gray';
-                  return (
-                    <button key={i}
-                      className={`src-pill${activeSource===name?' active':''}`}
-                      onClick={()=>setActiveSource(activeSource===name?null:name)}>
-                      <span className={`src-pill-dot ${dotCls}`}/>
-                      {name}
-                      <span className="src-pill-count">{srcCounts[name]||0}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              {sources.length > 10 && (
-                <button className="src-show-more" onClick={()=>setShowAllSrcs(s=>!s)}>
-                  {showAllSrcs ? 'Show less ▴' : `+${sources.length-10} more ▾`}
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      )}
+      {(srcDown > 0 || activeSource) && <RailSources {...{ sources, srcDown, activeSource, setActiveSource, health, catArts, ld, sv }}/>}
     </div>
   );
 }
@@ -2864,7 +2743,7 @@ function TopOfHourStrip({ onRead, stories, pageCat = null, kwFor = null, onFull 
     return true;
   };
   // R92: source and topic may shrink; the age and the ladder label never do.
-  const rowMeta = (a, cls) => { const L = rungOf(a), t = fmtDate(a.pubDate); return <span className={`${cls} meta-split`}><span className="meta-lead">{showLabel(a) && <><TopicTag cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}</span><span className="meta-count">{t ? ` · ${t}` : ''} · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'}>{L.label}</span></span></span>; };
+  const rowMeta = (a, cls) => { const L = rungOf(a), t = fmtDate(a.pubDate); return <span className={`${cls} meta-split`}><span className="meta-lead">{showLabel(a) && <><TopicTag a={a} cat={a.cat}/> · </>}{outletFamily(a.source, a.title) || a.source}</span><span className="meta-count">{t ? ` · ${t}` : ''} · <span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'}>{L.label}</span></span></span>; };
   // R101: the lead's picture failed or is too small → the next usable one from the story's own reports (never on a
   // phone); none left → white text in the same place (toh-card-late), so nothing moves; the next visit skips them all.
   const hero = stories[0] || {}, phone = usePhoneWidth(), had = useRef(), [, again] = useState(0);
@@ -2904,7 +2783,7 @@ function TopOfHourStrip({ onRead, stories, pageCat = null, kwFor = null, onFull 
                   headline (equals / starts-with / ≥0.8 overlap / title+publisher). The card now grows
                   to show the WHOLE headline, so the dek no longer needs a title-length guard. */}
               {(() => { const d = dekFor(hero.title, hero.desc, hero.source); return d ? <p className="toh-dek">{d}</p> : null; })()}
-              <div className="toh-meta">{showLabel(hero) && <><TopicTag cat={hero.cat} onMedia={!!pic}/> · </>}{outletFamily(hero.source, hero.title) || hero.source} · {fmtDate(hero.pubDate)}
+              <div className="toh-meta">{showLabel(hero) && <><TopicTag a={hero} cat={hero.cat} onMedia={!!pic}/> · </>}{outletFamily(hero.source, hero.title) || hero.source} · {fmtDate(hero.pubDate)}
                 {/* AI5.4: coverage pips (distinct outlets) + freshness dot on the hero. */}
                 {(() => { const L = rungOf(hero); return <> · {L.n > 1 && <span className="toh-n-short">{L.n} outlets · </span>}<span className={`ladder ladder-${L.rung}`} data-outlets={L.n} data-wire={L.wire ? '1' : '0'} title={`${L.n} outlet${L.n === 1 ? '' : 's'}`}>{L.label}</span></>; })()}{/* C2: the confirmation ladder replaces "N sources" (data-outlets keeps the count for the report) */}
                 {(() => { const w = impWhy(hero._impParts, hero); /* R54 (7): no "Developing · DEVELOPING FAST" — the ladder already says it */ const m = w && /^\d+ outlets covering$/.test(w); return w && !(w === 'Developing fast' && rungOf(hero).rung === 'developing') ? <span className={m ? 'toh-why-long' : undefined}> · <span className="toh-why-inline">{w}</span></span> : null; })()}
@@ -2978,14 +2857,12 @@ const poolSize = arts => Object.values(arts || {}).reduce((n, l) => n + (l ? l.l
 function FeedPage({ cat, ctx }) {
   // J3: hoisted to module scope (stable identity) so App re-renders re-render this
   // page instead of remounting it. App-internal values arrive via one ctx object.
-  const { showAlt = true, hubCtx, activeKw, activeSrc, applyPending, arts, breakingItems, briefingExclude, feedHealth, feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed, isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTeams, myTopics, navigate, onRead, onSave, openCustomize, pendingNew, recommended, refreshAll, refreshVoiceSignals, search, setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social, sorted, sortedGen, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic, unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas, voiceFlagFn, voiceTiles, localAreas, interests = [], onMuteInterest, signedIn } = ctx;
+  const { showAlt = true, hubCtx, activeKw, activeSrc, applyPending, arts, breakingItems, feedHealth, feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed, isTopicFollowed, kw, kwMatch, lastUpdated, myTeams, loadCat, loading, myTopics, navigate, onRead, onSave, openCustomize, pendingNew, refreshVoiceSignals, search, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, social, sortedGen, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic, voicesStripFor, webLoading, webResults, trendingHas, voiceFlagFn, voiceTiles, localAreas, interests = [], onMuteInterest, signedIn } = ctx;
     dbgRender('FeedPage'); // J1: render counter
     useEffect(() => dbgMount('FeedPage'), []); // J1: remount counter
     const cc=CATS[cat];
     const [showFollowAdd, setShowFollowAdd] = useState(false);
     const [followingOpen, setFollowingOpen] = useState(() => ld('followingOpen', false)); // K5: Following collapsed by default
-    const [onboardingDismissed, setOnboardingDismissed] = useState(()=>ld('onboarded',false));
-    const dismissOnboarding = () => { sv('onboarded',true); setOnboardingDismissed(true); };
     // AQ10.2: "new since your last visit". Capture the PREVIOUS visit time once per session
     // (FeedPage is mounted once, App re-renders don't remount it), then stamp "now" for next time.
     const lastVisitRef = useRef(null);
@@ -3539,6 +3416,7 @@ function FeedPage({ cat, ctx }) {
         if (isHome && !localGateOpen && cov.core < 1 && realCoverage < 2) continue;
         const pub = a.source || '?'; const c = perPub[pub] || 0;
         if (c >= 2) continue;
+        if (isPreview(a)) continue; // R145
         if (!subj.may(a)) continue; subj.add(a); // R142
         perPub[pub] = c + 1; set.add(a.link || a);
         if (set.size >= 5) break; // AV.2 A3: Top now is Latest's first bucket, <=5
@@ -3552,7 +3430,6 @@ function FeedPage({ cat, ctx }) {
       const inTop = a => topNowSet.has(a.link || a);
       return [...dedupedFeed.filter(inTop), ...dedupedFeed.filter(a => !inTop(a))];
     }, [dedupedFeed, topNowSet, rankV2]);
-    const topNowN = rankV2 ? topNowSet.size : 0;
     // AQ10.2: which rendered rows are new since the last visit (keys for the per-row dot) + the count
     // and the "since HH:MM" label for the header chip. Skipped on keyword/source/search views.
     const newSince = useMemo(() => {
@@ -3585,11 +3462,10 @@ function FeedPage({ cat, ctx }) {
       // AG5.3: bind the lazy voice-flag matcher to this category's voice-signal tiles.
       const voiceFlag = (voiceFlagFn && voiceTiles && voiceTiles.length) ? (a => voiceFlagFn(a, voiceTiles)) : null;
       const amRej = []; // R19 (a): off-lane keyword items that did not qualify
-      const rows = selectAlsoMoving(pool, { storyKey, kwMatch, cat, followedTeams, trendingHas, voiceFlag, rejected: amRej });
+      const rows = selectAlsoMoving(pool.filter(a => !isPreview(a)), { storyKey, kwMatch, cat, followedTeams, trendingHas, voiceFlag, rejected: amRej });
       dlog('set', 'alsoMovingRejected', amRej.slice(0, 20), cat);
       return rows;
     }, [dedupedFeed, topNowSet, cat, activeKw, activeSrc, search, rankV2, followedTeams, kwMatch, trendingHas, voiceFlagFn, voiceTiles]);
-    const alsoMovingKeys = keep('alsoMovingKeys', () => new Set(alsoMovingRows.map(r => storyKey(r.item))), [alsoMovingRows]);
     // AV.2 A3: the final ASSEMBLY — main column and rail in ONE explicit precedence pass (composeLayout):
     // Top Stories → Top Headlines → For Me → Also Moving → Latest (Top now is Latest's first bucket).
     // Any row whose story (rep, cluster member or same-title copy) an earlier surface placed is dropped,
@@ -3975,50 +3851,17 @@ function FeedPage({ cat, ctx }) {
 
             {/* Pop culture sub-tab web results */}
             {cat === 'popculture' && pcSubTab !== 'all' && (pcWebResults.length > 0 || pcWebLoading) && (
-              <div className="web-fallback">
-                <div className="rail-label" style={{margin:'24px 0 12px'}}>From the Web</div>
-                {pcWebLoading && <div style={{fontSize:'var(--fs-meta)',color:'var(--text3)',fontStyle:'italic',padding:'10px 0'}}>Searching the web…</div>}
-                {pcWebResults.map((r,i) => (
-                  <a key={i} data-card-tier="row" className="web-result" href={r.link} target="_blank" rel="noreferrer">
-                    <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
-                    {r.desc && <div className="web-result-desc">{r.desc.slice(0,160)}</div>}
-                    <div className="web-result-src">{r.source}{r.pubDate && <span className="web-result-date"> · {fmtDate(r.pubDate)}</span>}</div>
-                  </a>
-                ))}
-              </div>
+              <WebResults title="From the Web" loading={pcWebLoading} rows={pcWebResults} cleanTitle={cleanTitle} fmtDate={fmtDate}/>
             )}
 
             {/* Energy sub-tab web results */}
             {cat === 'bloom' && enSubTab !== 'all' && (enWebResults.length > 0 || enWebLoading) && (
-              <div className="web-fallback">
-                <div className="rail-label" style={{margin:'24px 0 12px'}}>From the Web</div>
-                {enWebLoading && <div style={{fontSize:'var(--fs-meta)',color:'var(--text3)',fontStyle:'italic',padding:'10px 0'}}>Searching the web…</div>}
-                {enWebResults.map((r,i) => (
-                  <a key={i} data-card-tier="row" className="web-result" href={r.link} target="_blank" rel="noreferrer">
-                    <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
-                    {r.desc && <div className="web-result-desc">{r.desc.slice(0,160)}</div>}
-                    <div className="web-result-src">{r.source}{r.pubDate && <span className="web-result-date"> · {fmtDate(r.pubDate)}</span>}</div>
-                  </a>
-                ))}
-              </div>
+              <WebResults title="From the Web" loading={enWebLoading} rows={enWebResults} cleanTitle={cleanTitle} fmtDate={fmtDate}/>
             )}
 
             {/* v26: Web search fallback when searching with thin internal results */}
             {search && (webResults.length > 0 || webLoading) && (
-              <div className="web-fallback">
-                <div className="rail-label" style={{margin:'24px 0 12px'}}>From the Web</div>
-                {webLoading && <div style={{fontSize:'var(--fs-meta)',color:'var(--text3)',fontStyle:'italic',padding:'10px 0'}}>Searching the web…</div>}
-                {webResults.filter(r => !isPromoItem(r)).map((r,i) => ( /* K3 */
-                  <a key={i} data-card-tier="row" className="web-result" href={r.link} target="_blank" rel="noreferrer">
-                    <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
-                    {r.desc && <div className="web-result-desc">{r.desc.slice(0, 160)}</div>}
-                    <div className="web-result-src">
-                      {r.source}
-                      {r.pubDate && <span className="web-result-date"> · {fmtDate(r.pubDate)}</span>}
-                    </div>
-                  </a>
-                ))}
-              </div>
+              <WebResults title="From the Web" loading={webLoading} rows={webResults.filter(r => !isPromoItem(r))} cleanTitle={cleanTitle} fmtDate={fmtDate}/>
             )}
 
             {/* v26, R105: sources to add when searching: only ones in the catalog, each tested before it is saved. */}
@@ -4026,17 +3869,7 @@ function FeedPage({ cat, ctx }) {
 
             {/* v38: More from this source — web results when source filter is active */}
             {activeSrc && (srcWebResults.length > 0 || srcWebLoading) && (
-              <div className="web-fallback">
-                <div className="rail-label" style={{margin:'24px 0 12px'}}>More from {activeSrc}</div>
-                {srcWebLoading && <div style={{fontSize:'var(--fs-meta)',color:'var(--text3)',fontStyle:'italic',padding:'10px 0'}}>Searching the web…</div>}
-                {srcWebResults.map((r,i) => (
-                  <a key={i} data-card-tier="row" className="web-result" href={r.link} target="_blank" rel="noreferrer">
-                    <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
-                    {r.desc && <div className="web-result-desc">{r.desc.slice(0,160)}</div>}
-                    <div className="web-result-src">{r.source}{r.pubDate && <span className="web-result-date"> · {fmtDate(r.pubDate)}</span>}</div>
-                  </a>
-                ))}
-              </div>
+              <WebResults title={`More from ${activeSrc}`} loading={srcWebLoading} rows={srcWebResults} cleanTitle={cleanTitle} fmtDate={fmtDate}/>
             )}
 
             {/* v20: Topics chips mirrored at bottom of feed — mid-scroll filter access.
@@ -4066,14 +3899,10 @@ function FeedPage({ cat, ctx }) {
             <SocialFollows cat={cat} social={social}/>
             <SourceFooter cat={cat} feeds={feeds} arts={arts}/>
           </div>{/* /feed-col */}
-          {!(isTech && isWide && topPending) && <Sidebar cat={cat} hideSopMobile voicesNode={voicesStripFor(cat)} arts={arts} kw={kw} health={health} onAsk={setChatContext}
+          {!(isTech && isWide && topPending) && <Sidebar cat={cat} hideSopMobile voicesNode={voicesStripFor(cat)} arts={arts} kw={kw} health={health}
             activeKw={activeKw} setActiveKw={k=>{setActiveKw(k);setActiveSrc(null);}}
             activeSource={activeSrc} setActiveSource={s=>{setActiveSrc(s);setActiveKw(null);}}
             onRead={onRead}
-            recommended={recommended}
-            favTeams={[...teams, ...myTeams.map(t=>({match:t.name, league:t.league}))]}
-            onTopicOpen={label => navigate(cat, 'topic', teamSlug(label))}
-            isTopicFollowed={isTopicFollowed} toggleTopic={toggleTopic}
             railTop={isWide && !activeKw && !activeSrc && !search ? (
               /* AV.2 A3: the right rail on Home AND every category page reads Top Headlines → For Me →
                  Also Moving → Trending → Connections (empty modules render nothing). Narrow screens
@@ -4086,8 +3915,7 @@ function FeedPage({ cat, ctx }) {
             formatDate={fmtDate}
             connItems={!activeKw && !activeSrc && !search ? railConnections : null}
             followingModule={followingModule}
-            feeds={feeds} onToggleFeed={(c,name)=>setFeeds(prev=>{const next=JSON.parse(JSON.stringify(prev));const f=(next[c]||[]).find(x=>x.name===name);if(f){f.on=!f.on;sv('feeds',next);}return next;})}
-            showBriefing={isHome} onOpenBriefing={() => handleTabChange('briefing')} briefingExcludeCats={briefingExclude}/>}{/* R136: drawn with the stories, or it is pushed down */}
+            showBriefing={isHome} onOpenBriefing={() => handleTabChange('briefing')} />}{/* R136: drawn with the stories, or it is pushed down */}
         </div>{/* /page-grid */}
       </div>
     );
@@ -4383,7 +4211,6 @@ export default function App() {
   const [briefingExclude, setBriefingExclude] = useState(()=>ld('briefingExclude',['comedy']));
   const [briefingSources, setBriefingSources] = useState(()=>ld('briefingSources',[]));
   const [marketData, setMarketData] = useState({});
-  const [marketLoading, setMarketLoading] = useState(false);
   const [social, setSocial]     = useState(()=>ld('social',DEFAULT_SOCIAL));
   const [arts, setArts]         = useState({general:[],sports:[],business:[],finance:[],bloom:[],tech:[],popculture:[],comedy:[]});
   const artsRef = useRef(arts); artsRef.current = arts;               // live mirror for background poll
@@ -4466,7 +4293,6 @@ export default function App() {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [refreshing, setRefreshing]     = useState(false);
   const [lastUpdated, setLastUpdated]   = useState({}); // per-cat timestamp
-  const [lastFeedTab, setLastFeedTab]   = useState('general');
   const isMobile                        = useIsMobile();
   const ipadSections                    = useIpadPortraitSections();  // N5: flag-gated, default false
   // J2: the smart-sticky header (shrink >60px / hide on mobile scroll-down) moved INTO
@@ -4479,42 +4305,6 @@ export default function App() {
   useEffect(()=>{sv('readLinks',[...readLinks]);},[readLinks]);
 
   const keep = useKept('app'); // R76: results that depend on the stories survive a restarted background render
-  // v36: Interest profile derived from reading history + saves + searches
-  // R76: both run in slices — they read every story, and a daily reader's history made them ~90 ms of every rebuild.
-  const recommended = useSliced(function* () {
-    const freq = {};
-    const STOP = new Set(['the','and','for','a','an','to','in','of','on','is','it','at','by','or','be','as','with','this','that','from','are','was','were','has','have','had','but','not','can','will','their','they','we','you','all','said']);
-    const addWords = (text, weight=1) => {
-      if (!text) return;
-      text.toLowerCase().replace(/[^a-z0-9\s]/g,'').split(/\s+/).forEach(w => {
-        if (w.length > 3 && !STOP.has(w)) freq[w] = (freq[w] || 0) + weight;
-      });
-    };
-    let bn = 0; for (const a of saved) { addWords(a.title, 3); addWords(a.desc, 1); if (++bn % 20 === 0) yield; }
-    yield; const byLink = new Map(); for (const l of Object.values(arts)) for (const x of l) { if (++bn % 200 === 0) yield; if (x.link && !byLink.has(x.link)) byLink.set(x.link, x); } // R76: was a scan of every story per read link
-    yield; let rn = 0;
-    for (const link of readLinks) {
-      const a = byLink.get(link); if (++rn % 20 === 0) yield;
-      if (a) { addWords(a.title, 2); addWords(a.desc, 1); }
-    }
-    searchHistory.forEach(q => addWords(q, 4));
-    const interestProfile = Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,30).map(([w])=>w); yield;
-  // v36: Recommended articles — score all unread/unsaved articles by interest profile
-    if (interestProfile.length === 0) return [];
-    const all = Object.values(arts).flat(); yield;
-    const savedL = new Set(saved.map(s=>s.link));
-    const scored = []; let n = 0;
-    for (const a of all) {
-      if (++n % 12 === 0) yield;
-      if ((a.link && readLinks.has(a.link)) || savedL.has(a.link)) continue;
-      const text = (a.title + ' ' + (a.desc||'')).toLowerCase();
-      const score = interestProfile.reduce((s,w) => text.includes(w) ? s+1 : s, 0);
-      if (score > 0) scored.push([score, new Date(a.pubDate).getTime(), a]);
-    }
-    yield; scored.sort((a,b) => b[0] - a[0] || b[1] - a[1]); // R76: dates read once, not twice per comparison
-    return scored.slice(0, 8).map(([s, , a]) => ({ ...a, _recScore: s }));
-  }, [arts, readLinks, saved, searchHistory], { label: 'recommended', initial: NO_ROWS });
-
   // v20: whole-word urgent match + 6h recency window + cap 8.
   // Whole-word prevents "killed" matching "killed it" or "killing" substrings.
   // 6h window keeps breaking feeling live (was: any time).
@@ -4755,11 +4545,9 @@ export default function App() {
   useEffect(() => { if (DEBUG && typeof window !== 'undefined') window.__loadCat = loadCat; }, [loadCat]); // AQ2: drive a reload headlessly
 
   const loadMarketData = useCallback(async ()=>{
-    setMarketLoading(true);
     const allSyms=[...INDICES.map(i=>i.sym),...watchlist.map(w=>w.sym)];
     const results = await fetchQuotes(allSyms); // ADD-5.3: one batched call
     setMarketData(prev=>({...prev,...results}));
-    setMarketLoading(false);
   },[watchlist]);
 
   // R123: the AI editor judges new headlines in the background; what it says is used from the next refresh or opening
@@ -4883,7 +4671,6 @@ export default function App() {
     setSaved(s=>wasSaved?s.filter(x=>x.link!==a.link):[...s,{...a,tier:a._tier||a.tier||prov.tier,source_class:prov.source_class,savedAt:Date.now()}]);
   };
   const isSavedFn = a=>saved.some(s=>s.link===a.link);
-  const isReadFn = a=>a.link&&readLinks.has(a.link);
 
   const handleTickerClick = t=>{
     if(!t){ setTab('finance'); return; } // ADD-7.10: the "+N more" overflow cue opens the full markets view
@@ -5079,7 +4866,6 @@ export default function App() {
     // Z4: scroll is handled by the caller — navigate() jumps to top on a forward move, popstate
     // RESTORES the saved position (place-keeping), so applyRoute no longer forces top itself.
     const CAT_TABS = ['general','sports','business','finance','popculture','comedy','tech'];
-    if (CAT_TABS.includes(category)) setLastFeedTab(category);
     // Refetch feed whenever the category changes (or first visit).
     if(!['saved','podcasts','social','sources'].includes(category)&&!(arts[category]||[]).length)loadCat(category);
     if(category==='business'&&!(arts.finance||[]).length)loadCat('finance'); // Markets news powers the merged Business+Markets "All" view
@@ -5201,26 +4987,6 @@ export default function App() {
         && !mobileSearchOpen && !showPanel && !readerArticle && !search }
   );
 
-  const getRelated = (a,cat)=>{
-    const matched=kwMatch(a,cat);if(!matched.length)return[];
-    return(arts[cat]||[]).filter(x=>x.link!==a.link&&matched.some(k=>(x.title+(x.desc||'')).toLowerCase().includes(k.toLowerCase()))).slice(0,4);
-  };
-  // Reading stats derived from clicks + readLinks
-  const readingStats = keep('readingStats', () => {
-    const total = readLinks.size;
-    const topSources = Object.entries(clicks)
-      .sort((a,b) => b[1]-a[1]).slice(0, 5)
-      .map(([src, cnt]) => ({ src, cnt }));
-    const catCounts = {};
-    Object.values(arts).flat().forEach(a => {
-      if (a.link && readLinks.has(a.link)) {
-        catCounts[a.cat] = (catCounts[a.cat]||0) + 1;
-      }
-    });
-    const topCats = Object.entries(catCounts).sort((a,b)=>b[1]-a[1]).slice(0,3);
-    return { total, topSources, topCats };
-  }, [clicks, readLinks, arts]);
-
   const NEWS_CATS = ['general','sports','business','bloom','tech','popculture','comedy','health'];
   const [homeTrendingTopics, setChips] = useState(NO_ROWS); // R88: from Trending's rows and the names in the news (lazy)
   useEffect(() => { let off = 0; const id = setTimeout(() => import('./modules/search-chips/index.js').then(m => { off = off || m.feedChips(arts, setChips); }).catch(() => {}), 1200); return () => { clearTimeout(id); off ? off() : (off = 1); }; }, [arts]);
@@ -5244,7 +5010,7 @@ export default function App() {
   // Scoped StateOfPlay + "Trending for [entity]" + the entity's deduped feed. Text
   // header only (no logo — sports teams keep their own Tier-3 page with a logo).
 
-  const sideCtx = () => ({ arts, isTopicFollowed, toggleTopic, navigate, onRead, setChatContext, breakingItems, loadCat, isSavedFn, onSave, setPerspArticle, CATS, StateOfPlay, fmtDate, teamSlug, SourcesDisagree, EmptyState, XPulse, readingStats, saved, sorted, openCustomize, watchlist, marketData, social, feeds, voicesStripFor, kw, health, activeKw, setActiveKw, setActiveSrc, activeSrc, ld, sv, MarketsSurface, IconGear, SocialFollows, SourceFooter, Sidebar }); // R122: what the pages in modules/side-pages read
+  const sideCtx = () => ({ arts, isTopicFollowed, toggleTopic, navigate, onRead, setChatContext, breakingItems, loadCat, isSavedFn, onSave, setPerspArticle, CATS, StateOfPlay, fmtDate, teamSlug, SourcesDisagree, EmptyState, XPulse, clicks, readLinks, saved, sorted, openCustomize, watchlist, marketData, social, feeds, voicesStripFor, kw, health, activeKw, setActiveKw, setActiveSrc, activeSrc, ld, sv, MarketsSurface, IconGear, SocialFollows, SourceFooter, Sidebar }); // R122: what the pages in modules/side-pages read
 
   // J3: FeedPage hoisted to a module-level component (see above); rendered below as
   // <FeedPage cat={tab} ctx={feedCtx}/> so App re-renders do not remount it.
@@ -5342,12 +5108,12 @@ export default function App() {
               {tab==='sports'&&<Suspense fallback={<SportsSkeleton/>}><SportsPage ctx={{
                 tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests,
                 activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated,
-                pendingNew, recommended, search, sorted,
+                pendingNew, search, sorted,
                 setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch,
-                navigate, onRead, onSave, isSavedFn, isReadFn, isTeamFollowed, isTopicFollowed,
-                followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, refreshAll,
-                openCustomize, getRelated, voicesStripFor, hubCtx, TopicSlot,
-                CATS, CoverImg, EmptyState, IconGear, LEAGUES, LastUpdated, Sidebar,
+                navigate, onRead, onSave, isSavedFn, isTeamFollowed, isTopicFollowed,
+                followTeam, unfollowTeam, toggleTopic, loadCat, applyPending,
+                openCustomize, voicesStripFor, hubCtx, TopicSlot,
+                CATS, EmptyState, LEAGUES, LastUpdated, Sidebar,
                 SourceFooter, SourcesDisagree, stripParts: STRIP_PARTS, usePhoneWidth,
                 storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch,
                 ld, sv, opinionLabel,
@@ -5370,14 +5136,14 @@ export default function App() {
                     isPhone: isMobile,
                   }}/></Suspense>
                 : NEWS_CATS.filter(c=>c!=='sports').includes(tab)&&<Suspense fallback={<div className="page" style={{minHeight:'100vh'}} aria-busy="true"/>}><FeedPage cat={tab} ctx={{
-                showAlt,
-                activeKw, activeSrc, applyPending, arts, breakingItems, briefingExclude, feedHealth,
+                showAlt, myTeams,
+                activeKw, activeSrc, applyPending, arts, breakingItems, feedHealth,
                 feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed,
-                isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTeams, myTopics, navigate, onRead,
-                onSave, openCustomize, pendingNew, recommended, refreshAll, refreshVoiceSignals, search,
-                setActiveKw, setActiveSrc, setChatContext, setFeeds, setPerspArticle, setSearch, social,
-                sorted, sortedGen, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic,
-                unfollowTeam, urgent, voicesStripFor, webLoading, webResults, trendingHas,
+                isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTopics, navigate, onRead,
+                onSave, openCustomize, pendingNew, refreshVoiceSignals, search,
+                setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, social,
+                sortedGen, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic,
+                voicesStripFor, webLoading, webResults, trendingHas,
                 voiceFlagFn, voiceTiles: (voiceSignals[tab] || {}).tiles || [], localAreas, interests,
                 onMuteInterest: muteTopic,
                 signedIn: !!userId, // AO5: owner flag for the SmartBrief empty state

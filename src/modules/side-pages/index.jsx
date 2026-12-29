@@ -50,7 +50,15 @@ export function EntityHub({ cat, entity, ctx }) {
 }
 
 export function SavedPage({ ctx }) {
-  const { readingStats, saved, onSave, onRead, setPerspArticle, setChatContext, CATS, fmtDate } = ctx;
+  const { clicks, readLinks, arts, saved, onSave, onRead, setPerspArticle, setChatContext, CATS, fmtDate } = ctx;
+  // R147: worked out here, on the only page that shows it (App did it on every batch of stories, for every page)
+  const readingStats = useMemo(() => {
+    const catCounts = {};
+    Object.values(arts).flat().forEach(a => { if (a.link && readLinks.has(a.link)) catCounts[a.cat] = (catCounts[a.cat] || 0) + 1; });
+    return { total: readLinks.size,
+      topSources: Object.entries(clicks).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([src, cnt]) => ({ src, cnt })),
+      topCats: Object.entries(catCounts).sort((a, b) => b[1] - a[1]).slice(0, 3) };
+  }, [clicks, readLinks, arts]);
   return (
   <div className="page">
     {/* Reading stats panel */}
@@ -282,10 +290,9 @@ export function FinancePage({ ctx }) {
             <SourceFooter cat="finance" feeds={feeds} arts={arts}/>
           </section>
         </div>
-        <Sidebar cat="finance" voicesNode={voicesStripFor('finance')} arts={arts} kw={kw} health={health} onAsk={setChatContext}
+        <Sidebar cat="finance" voicesNode={voicesStripFor('finance')} arts={arts} kw={kw} health={health}
           activeKw={activeKw} setActiveKw={k=>{setActiveKw(k);setActiveSrc(null);}}
           activeSource={activeSrc} setActiveSource={s=>{setActiveSrc(s);setActiveKw(null);}}
-          onTopicOpen={label => navigate('finance', 'topic', teamSlug(label))}
           onRead={onRead}/>
       </div>
     </div>

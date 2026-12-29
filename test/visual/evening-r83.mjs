@@ -27,9 +27,9 @@ export function evening({ now = Date.now() } = {}) {
   FILL.forEach((title, i) => out.push({ ev: 'fill', cat: 'general', source: G[i % G.length], title, link: `https://eve.example/fill/${++n}`, pubDate: new Date(now - (30 + i * 25) * 60000).toISOString(), desc: `${title}. Local report.`, img: '' }));
   return out;
 }
-export async function installEvening(ctx, { now = Date.now(), extra = [] } = {}) {
+export async function installEvening(ctx, { now = Date.now(), extra = [], base = evening({ now }) } = {}) {
   const url = Object.fromEntries(Object.values(FEEDS).flat().map(f => [f.name, f.url])), by = new Map();
-  for (const a of [...evening({ now }), ...extra]) { const u = url[a.source]; if (!u) throw new Error(`no feed for ${a.source}`); if (!by.has(u)) by.set(u, []); by.get(u).push(a); }
+  for (const a of [...base, ...extra]) { const u = url[a.source]; if (!u) throw new Error(`no feed for ${a.source}`); if (!by.has(u)) by.set(u, []); by.get(u).push(a); }
   const one = u => ({ url: u, items: (by.get(u) || []).map(({ ev, cat, source, ...x }) => x), status: 200 }); // eslint-disable-line no-unused-vars
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect fill="#5a6b7c" width="480" height="270"/></svg>';
   await ctx.route('**/img.example.com/**', r => r.fulfill({ body: svg, contentType: 'image/svg+xml' }));

@@ -24,7 +24,7 @@ import { contentClass } from '../opinion/index.js'; // R14 (b) // ADD-7.1: entit
 import { clusterBreadth } from '../importance/index.js'; // R15: one breadth function
 import { isEvergreen } from '../evergreen/index.js'; // R41
 import { memo1 } from './memo.js'; // R68
-import { isRoundup, reacts, offStrike } from '../importance/roundup.js'; // R139
+import { isRoundup, reacts, background, offStrike } from '../importance/roundup.js'; // R139
 import { drain, phase } from '../perf/sliced.js';
 
 // X5.5b — event-noun lexicon + casualty extraction for the hard-news SECOND-PASS merge. Concrete
@@ -202,7 +202,7 @@ export function* clusterStoriesGen(articles) {
     if (/\btranscript\b|\bfull interview\b/i.test(rep.title || '')) { const alt = cluster.find(m => !/\btranscript\b|\bfull interview\b/i.test(m.title || '')); if (alt) rep = alt; }
     // R41: a retrospective / archive / look-back piece never fronts a cluster that has a news member
     if (isEvergreen(rep.title)) { const alt = cluster.find(m => !isEvergreen(m.title)); if (alt) rep = alt; }
-    if (reacts(rep.title)) rep = cluster.find(m => !reacts(m.title) && !isEvergreen(m.title)) || rep; // R139: what happened, before what people said about it
+    if (reacts(rep.title) || background(rep.title)) rep = cluster.find(m => !reacts(m.title) && !background(m.title) && !isEvergreen(m.title)) || rep; // R139: what happened, before what people said about it
     if (g.length > 2 && (yield* foreign(g[cluster.indexOf(rep)], g))) for (let k = 0; k < g.length; k++) if (!(yield* foreign(g[k], g))) { rep = cluster[k]; break; } // R96
     result.push({
       ...rep,

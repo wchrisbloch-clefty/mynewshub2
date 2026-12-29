@@ -4,6 +4,7 @@
 // own feed category (never an inferred label) and the category's identity colour (P1 token). It
 // lives INSIDE the meta line, so it adds no new row. Omit it on single-category pages (redundant).
 import './topic-tag.css';
+import { isGame } from '../lanes/index.js'; // R145
 
 // Nav-facing names (CB's list). finance folds into Business & Markets.
 const TOPIC_NAME = {
@@ -17,8 +18,8 @@ const TOPIC_NAME = {
 // --surface in both themes — see docs/design/contrast-U3.md). When it sits ON a photo (e.g. the
 // Top Stories hero lead, over the dark scrim) pass onMedia so it switches to the full-opacity
 // --on-media white instead of the dark category colour, which would be low-contrast there.
-export function TopicLabel({ cat, onMedia }) {
-  const key = cat || 'general';
+export function TopicLabel({ cat, onMedia, a }) {
+  const key = a && cat === 'general' && isGame(a) ? 'sports' : cat || 'general';
   const name = TOPIC_NAME[key];
   if (!name) return null;
   const color = onMedia ? 'var(--on-media)' : `var(--cat-${key}-text)`;

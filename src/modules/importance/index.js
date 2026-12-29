@@ -10,7 +10,8 @@
 import { formatOf, sharesName, isLabel } from './formats.js';
 import { outletFamily, familySet } from '../ranking/family.js';
 import { strikeOf } from './roundup.js'; // R141
-import { isSportsContent } from '../lanes/index.js';
+import { deadlyStorm } from '../weather/words.js'; // R144
+import { isSportsContent, isPreview } from '../lanes/index.js';
 import { teamMatchEvidence } from '../sports/team-match.js'; // R37
 import { rankOf } from '../ranking/rank.js';
 import { isAggregatorSource } from '../breaking/index.js';
@@ -161,7 +162,7 @@ export function categoryWeight(cluster, ctx = {}) {
   if (/^(popculture|comedy|entertainment|culture)$/.test(cat) || isCelebText(t)) return 0.2;
   if (/^(business|finance|bloom|tech)$/.test(cat)) return 0.9;
   // general: hard-news cue → 1.0, else ordinary general news.
-  return isHardText(t) || isMilitary(cluster && cluster.title) ? 1.0 : 0.6;
+  return isHardText(t) || isMilitary(cluster && cluster.title) || deadly(cluster) ? 1.0 : 0.6;
 }
 // R141. WIDE_GROWS: the coverage part grows past 8 outlets. MILITARY_NEWS: force between or inside countries is hard news.
 // CLEAR_LEAD: on Home the story clearly more outlets carry goes first.
@@ -170,7 +171,9 @@ const FORCE = /\b(?:military|air|missile|drone|naval) ?strikes?\b|\b(?:launch|co
 const FORCE_AT = /\b[Ss]trikes on (?:the )?(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|New Year|Christmas)[A-Z]|\b(?:U\.?S\.?|American|[A-Z]\w+(?:ian|ese|ish|eli)) [Ss]trikes [Ii]n [A-Z]|\b[Ii]nvasion [Oo]f [A-Z]|\b[Bb]omb(?:s|ed) [A-Z]/;
 const NOT_FORCE = /\b(?:workers?|unions?|labou?r|nurses?|teachers?|doctors?|pilots?|drivers?|rail|transit|port|dock\w*|writers|actors|walkout|picket\w*|pay|wages?|hunger|general strike|lightning|baseball|pitch\w*|innings?|mlb|bowling|box office|movie|film|privacy|space|home|deal)\b/i;
 export const isMilitary = memo1(t => { t = String(t || ''); return MILITARY_NEWS && (!!strikeOf(t) || (FORCE.test(t) || FORCE_AT.test(t)) && !NOT_FORCE.test(t)); });
-const hardNews = x => !/^sports$/.test(x.cat || '') && categoryWeight({ title: x.title, cat: x.cat }, {}) >= 0.9 && (isMilitary(x.title) || isHardText(String(x.title).toLowerCase()));
+// R144: a storm that killed people or put 100,000 in the dark, in the headline or in what the other outlets say of it
+const deadly = x => !!x && [x, ...(x._clusterMembers || x._members || [])].some(m => m && deadlyStorm(String(m.title || '')));
+const hardNews = x => !/^sports$/.test(x.cat || '') && categoryWeight({ title: x.title, cat: x.cat }, {}) >= 0.9 && (isMilitary(x.title) || deadly(x) || isHardText(String(x.title).toLowerCase()));
 
 // V2.1b: pick the HERO by IMPORTANCE, not by whether it has an image. Groups items into clusters by
 // storyKey, scores each cluster, and returns the highest-importance cluster whose lead is ≤ withinH
@@ -393,7 +396,8 @@ export function importanceScore(cluster, ctx = {}) {
   const energyCat = /^(bloom|energy|business|finance)$/.test(category);
   const energyHub = energyCat && isEnergyText(t);
   let hub = 0;
-  if (teamHit) hub = 20; else if ((kwHit || energyHub) && houstonHit) hub = 20; else if (kwHit || houstonHit || energyHub) hub = 13;
+  if (ctx.cat !== 'sports' && isPreview(cluster)) hub = 0; // R145: following Clemson does not make its bowl preview News
+  else if (teamHit) hub = 20; else if ((kwHit || energyHub) && houstonHit) hub = 20; else if (kwHit || houstonHit || energyHub) hub = 13;
 
   // Market impact (15): only when a market-move trigger is active and the story is macro.
   // W4b: +15 only for a genuine market-impact story (allowlisted instrument/macro term, never an idiom).

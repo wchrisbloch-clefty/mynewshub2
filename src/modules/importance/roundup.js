@@ -34,6 +34,12 @@ export const isRoundup = a => !!a && (byTitle(String(a.title || '')) || byAddres
 const REACTS = /\bdraws? (?:\S+ ){0,4}(?:cheers|rebukes?|criticism|backlash|praise|condemnation|reactions?|outrage|applause|fury|anger)\b|\b(?:concerned|alarmed|outraged|worried)["'”’]? (?:after|over|by|about)\b|\b(?:condemn|denounce|decrie|applaud|cheer)s?\b|\bcalls? for (?:restraint|calm)\b/i;
 export const reacts = memo1(t => REACTS.test(t));
 
+// R146: how it came to this, not what happened ("U.S. Attack on Cuba Comes After Year of Economic Crisis"). "US strikes Cuba
+// after months of threats" says what happened: the strike is its verb.
+export const BACKGROUND = true;
+const BEFORE = /\b(?:comes?|came|caps?|capped|follow(?:s|ed)) (?:(?:after|amid|on|at|off|the|end|heels|of|an?|more|than|nearly|almost|about|over|many|several|long|\d+|two|three) )*(?:years?|months?|weeks?|decades?)\b|\bwhat led (?:up )?to\b|\bhow we got here\b|\b(?:years?|months?|weeks?|decades?)[- ]in the making\b|\bthe (?:long )?(?:road|path|run-?up|events? leading) to\b|\b(?:a|the) (?:brief |short |long )?(?:timeline|history) of\b|^(?:timeline|background)\b/i;
+export const background = memo1(t => BACKGROUND && BEFORE.test(t));
+
 // ONE MILITARY STRIKE, ONE ENTRY: "Trump's Cuba strikes draw …" and "UK 'concerned' after US military strike on Cuba"
 // share only a place and an action, so no word rule joins them. → "who>where", or null. The place has to be what was
 // struck, and somebody else has to have struck it, so labour strikes, "strikes a deal", travel and baseball say null.

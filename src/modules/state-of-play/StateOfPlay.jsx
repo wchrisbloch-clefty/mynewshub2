@@ -96,7 +96,7 @@ export function StateOfPlay({ items, meta = {}, onRead, onAsk, formatDate = defa
             title={b._breakingWhy ? `Breaking — ${b._breakingWhy}` : 'Breaking'}>
             <span className="sop-item-title">{b.title}</span>
             <span className="sop-item-meta">
-              {topicOn && okLabel(b) && <TopicTag cat={b.cat}/>}
+              {topicOn && okLabel(b) && <TopicTag a={b} cat={b.cat}/>}
               {/* S10: the red "BREAKING" word is the ONLY breaking marker — the red dot is gone, so
                   breaking rows align exactly with every other row. The word carries meaning without
                   colour (accessible) and stays >=4.5:1 on white. */}
@@ -112,7 +112,7 @@ export function StateOfPlay({ items, meta = {}, onRead, onAsk, formatDate = defa
             {/* S11: no number — each story is its own boxed row, so every title shares one left edge. */}
             <span className="sop-item-title">{a.title}</span>
             <span className="sop-item-meta">
-              {topicOn && okLabel(a) && <TopicTag cat={a.cat}/>}
+              {topicOn && okLabel(a) && <TopicTag a={a} cat={a.cat}/>}
               {a._clusterSize > 1 && <span className="sources-tag sop-item-sources">{a._clusterSize} sources</span>}
               <span className="sop-item-time">{formatDate(a.pubDate)}</span>
               {onAsk && <AskBtn onAsk={onAsk} item={a}/>}
@@ -129,7 +129,7 @@ export function StateOfPlay({ items, meta = {}, onRead, onAsk, formatDate = defa
           const srcText = outlets.slice(0, 2).map(cleanSourceName).join(', ') + (outlets.length > 2 ? ` +${outlets.length - 2}` : '');
           const meta = (
             <span className="sop-item-meta">
-              {topicOn && okLabel(g) && <TopicTag cat={g.cat}/>}
+              {topicOn && okLabel(g) && <TopicTag a={g} cat={g.cat}/>}
               {n > 1 && <span className="sources-tag sop-item-sources">{n} sources</span>}
               {srcText && <span className="sop-item-time">{srcText}</span>}
               {outlets[0] && (
