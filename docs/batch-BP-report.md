@@ -84,3 +84,14 @@ First load: **178,239 B**, limit 178,300.
 - "This Year's Biggest News Stories" can reach Home's six when few general feeds answer.
 - Still open from before: Home drops its lead when none of its outlets has a picture.
 
+## Gates (4:07 to 4:59 pm)
+| gate | result |
+|---|---|
+| Non-browser suites | 210 of 210 |
+| Browser suites | 104 of 108; the other four are the allowed ones: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` |
+| Consistency sweep | 410 of 410 |
+| Startup race, against `81e8399` | pass on iPad and phone, no tie-break. Taps at the 95th percentile: 95 → 97 ms and 86 → 102 ms (+19%, limit +25%) |
+| First paint, against `81e8399` | 393 px: 150 → 162 ms, return 150 → 148; 500 px: 226 → 218 and 154 → 162; 1440 px: 154 → 160; 393 px at a third of the speed: 492 → 498 over 32 loads (632 → 700 in the first 8, so I measured again). Limit 50 ms |
+| Movement at 393 and 500 px | Home 0; AI & Tech covered by the browser suites |
+| First load | 178,239 B, limit 178,300 |
+| Files in `api/` | 12 |

@@ -46,10 +46,10 @@ Counts kept in a server's memory start again when that server restarts, so the l
 | gate | limit | now |
 |---|---|---|
 | Non-browser suites | all pass | 210 of 210 |
-| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 102 of 108; the other two are `topics-page-r105` and `trending-sleek-w2` on a slowed machine, the build before fails the same way (`batch-BO-report.md`) |
+| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 104 of 108: only those four |
 | Consistency sweep | 410 of 410 | 410 of 410 |
 | Startup race | the new build no slower than live | pass |
-| First paint against live | within 50 ms | at most 2 ms later |
+| First paint against live | within 50 ms | at most 12 ms later |
 | First load of JavaScript | 178,300 B | 178,239 B |
 | Files in `api/` | 12 | 12 |
 | Movement on Home and AI & Tech at phone width | 0 | 0 |
