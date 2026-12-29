@@ -1,6 +1,7 @@
 // R83 — moved out of App.jsx (first bundle) to pay for the one-event ranking: page footers and the two AI text
 // layouts. Nothing here is on screen at startup; markup and styles are unchanged.
-import React from 'react';
+import React, { useState, useEffect } from 'react';
+import { ChevronDown } from 'lucide-react';
 export function socialUrl(platform, handle) {
   const h = handle.replace(/^@/,'');
   switch(platform) {
@@ -165,5 +166,99 @@ export function SourceFooter({cat, feeds, arts}) {
         ))}
       </div>
     </div>
+  );
+}
+
+// ── R147: parts of the page that show only after a search, a filter, a sub-topic or a failed source.
+// web results, under the feed
+export function WebResults({ title, loading, rows, cleanTitle, fmtDate }) {
+  return (
+    <div className="web-fallback">
+      <div className="rail-label" style={{ margin: '24px 0 12px' }}>{title}</div>
+      {loading && <div style={{ fontSize: 'var(--fs-meta)', color: 'var(--text3)', fontStyle: 'italic', padding: '10px 0' }}>Searching the web…</div>}
+      {rows.map((r, i) => (
+        <a key={i} data-card-tier="row" className="web-result" href={r.link} target="_blank" rel="noreferrer">
+          <div className="web-result-title">{cleanTitle(r.title, r.source)}</div>
+          {r.desc && <div className="web-result-desc">{r.desc.slice(0, 160)}</div>}
+          <div className="web-result-src">{r.source}{r.pubDate && <span className="web-result-date"> · {fmtDate(r.pubDate)}</span>}</div>
+        </a>
+      ))}
+    </div>
+  );
+}
+// the side column's list for the keyword or source in use
+export function RailFiltered({ catArts, activeKw, activeSource, onRead, fmtDate }) {
+  let items = catArts;
+  if (activeKw) items = items.filter(a => (a.title+' '+(a.desc||'')).toLowerCase().includes(activeKw.toLowerCase()));
+  if (activeSource) items = items.filter(a => a.source === activeSource);
+  const sbItems = items.slice(0, 8);
+  return (
+      <div className="sidebar-section">
+        <div className="sidebar-sec-head">
+          <span className="sidebar-sec-label">
+            {activeKw ? `${activeKw}` : `${activeSource}`}
+          </span>
+        </div>
+        {sbItems.length === 0
+          ? <div style={{padding:'10px 0',fontSize:'var(--fs-label)',color:'var(--text3)'}}>No stories yet</div>
+          : sbItems.map((a, i) => (
+              <div key={i} data-card-tier="compact" className="trend-row" onClick={()=>onRead(a)}>
+                <div className="trend-num">{i+1}</div>
+                <div className="trend-body">
+                  <div className="trend-title">{a.title}</div>
+                  <div className="trend-src">{a.source} · {fmtDate(a.pubDate)}</div>
+                </div>
+              </div>
+            ))
+        }
+      </div>
+  );
+}
+// "Sources · N unavailable"
+export function RailSources({ sources, srcDown, activeSource, setActiveSource, health, catArts, ld, sv }) {
+  // L3: Sources collapsed by default AND remembered (persisted), like Trending / Following
+  // / Prediction Markets. Still force-opens when a source filter is active.
+  const [showSources, setShowSources] = useState(() => ld('sourcesOpen', false));
+  const [showAllSrcs, setShowAllSrcs] = useState(false);
+  useEffect(() => { sv('sourcesOpen', showSources); }, [showSources]);
+  useEffect(() => { if (activeSource) setShowSources(true); }, [activeSource]);
+  const visibleSrcs = showAllSrcs ? sources : sources.slice(0, 10), srcStatusLabel = `Sources · ${srcDown} unavailable`;
+  const srcCounts = {}; catArts.forEach(a => { srcCounts[a.source] = (srcCounts[a.source] || 0) + 1; });
+  return (
+        <div className="sidebar-section">
+          <div className="sidebar-sec-head">
+            <button className="sidebar-sec-collapse" onClick={()=>setShowSources(s=>!s)}>
+              <span className="sidebar-sec-label">
+                {activeSource ? `Source: ${activeSource}` : srcStatusLabel}
+              </span>
+              <span className="gs-collapse-chevron" style={{fontSize:'var(--fs-label)',color:'var(--text4)'}}><ChevronDown size={11} aria-hidden="true" style={{transform:showSources?'none':'rotate(-90deg)',transition:"transform .15s"}}/></span>
+            </button>
+            {activeSource && showSources && <button className="sidebar-sec-action" onClick={()=>setActiveSource(null)}>Clear</button>}
+          </div>
+          {showSources && (
+            <>
+              <div className="src-pills">
+                {visibleSrcs.map((name,i)=>{
+                  const h=health[name];
+                  const dotCls=h==='green'?'h-green':h==='yellow'?'h-yellow':h==='red'?'h-red':'h-gray';
+                  return (
+                    <button key={i}
+                      className={`src-pill${activeSource===name?' active':''}`}
+                      onClick={()=>setActiveSource(activeSource===name?null:name)}>
+                      <span className={`src-pill-dot ${dotCls}`}/>
+                      {name}
+                      <span className="src-pill-count">{srcCounts[name]||0}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {sources.length > 10 && (
+                <button className="src-show-more" onClick={()=>setShowAllSrcs(s=>!s)}>
+                  {showAllSrcs ? 'Show less ▴' : `+${sources.length-10} more ▾`}
+                </button>
+              )}
+            </>
+          )}
+        </div>
   );
 }

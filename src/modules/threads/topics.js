@@ -14,7 +14,7 @@ import { memo1 } from '../clustering/memo.js';
 import { linkText } from '../clustering/entity.js'; // R113
 import { drain } from '../perf/sliced.js';
 import { isRoundup } from '../importance/roundup.js'; // R139
-import { AREA, isWeather } from '../weather/words.js'; // R98
+import { areasIn, isWeather } from '../weather/words.js'; // R98
 
 export const TOPIC_MIN_STORIES = 3, TOPIC_MIN_OUTLETS = 2, TOPIC_NEWEST_H = 36, TOPIC_STORY_H = 72, TOPIC_ANCIENT_H = 168;
 const H = 3600e3;
@@ -279,7 +279,7 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
   // stories), or one rare name beside the same head of state in most headlines of both ("Trump" + "Eisenkot").
   const rare = Math.max(12, units.length * 0.05), uncommon = w => strong(w) && (df.get(w) || 0) <= rare;
   const heads = r => new Set(r.st.map(s => titleText(s.title).toLowerCase())), most = (r, w) => r.st.filter(s => s.title.toLowerCase().includes(w)).length >= r.st.length / 2;
-  const weather = r => r.st.filter(s => isWeather(s.title)).length >= r.st.length / 2, areas = r => { const m = new Map(); for (const s of r.st) for (const w of new Set((s.title.toLowerCase().match(AREA) || []).map(x => x.slice(0, 6)))) m.set(w, (m.get(w) || 0) + 1); return [...m].filter(([, n]) => n >= Math.max(2, r.st.length * 0.3)).map(([w]) => w); };
+  const weather = r => r.st.filter(s => isWeather(s.title)).length >= r.st.length / 2, areas = r => { const m = new Map(); for (const s of r.st) for (const w of new Set(areasIn(s.title).map(x => x.slice(0, 6)))) m.set(w, (m.get(w) || 0) + 1); return [...m].filter(([, n]) => n >= Math.max(2, r.st.length * 0.3)).map(([w]) => w); };
   const wxs = new Map(), wx = p => { if (!wxs.has(p.st)) wxs.set(p.st, weatherOf({ members: p.st.map(s => s.src) })); return wxs.get(p.st); }; // R98
   const sameEvent = (o, r) => {
     if (weather(r)) { const z = areas(r), wr = wx(r); if (o.parts.some(p => weather(p) && ((!wr?.local && !wx(p)?.local && areas(p).some(w => z.includes(w))) || sameWeather(wr, wx(p))))) return true; } // one weather system: snow, wind and travel rows about the same area; R98: the same rule as Top Stories

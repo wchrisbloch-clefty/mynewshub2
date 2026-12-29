@@ -5,8 +5,9 @@
 import { memo1 } from '../clustering/memo.js';
 import { linkNames } from '../clustering/entity.js';
 import { properName, PLACE_RE, DEMONYM_RE, NAME_WORDS, NOT_A_NAME } from '../top-stories/event.js';
-import { strikeOf, struckFirst, reacts, isRoundup } from '../importance/roundup.js';
+import { strikeOf, struckFirst, reacts, background, isRoundup } from '../importance/roundup.js';
 import { familySet } from '../ranking/family.js';
+import { STORM_WORDS, NOR, isStorm, deadlyStorm, areasIn, overlap } from '../weather/words.js'; // R144
 
 export const SUBJECT_LIMITS = true; // off = every block fills as before
 export const MAX = { top: 2, topHuge: 3, headlines: 1, topNow: 1, trending: 2, alsoMoving: 1, morning: 2, fullDay: 3, run: 2 }, HUGE = 25;
@@ -30,7 +31,7 @@ const KINDS = [
   ['money', /\b(?:earnings|shares|stocks?|ipo|merger|acqui\w*|buyout|deal)\b/i],
   ['war', /\b(?:allies|u\.?n\.?|united nations|security council|escalat\w*|diplomatic|retaliat\w*|condemn\w*)(?!\w)/i], // what follows a strike, when nothing else says what it is about
 ];
-export const kindOf = memo1(t => (KINDS.find(([, re]) => re.test(t)) || [null])[0]);
+export const kindOf = memo1(t => STORM_WORDS && (NOR.test(t) || deadlyStorm(t)) && areasIn(t).length ? 'storm' : (KINDS.find(([, re]) => re.test(t)) || [null])[0]); // R144
 // Trump, the parties and "Texas" head stories that have nothing to do with each other; a country at war with several is one name, not two
 const WIDE = /^(?:u\.?s\.?a?|u\.?n\.?|uk|eu|america|washington|europe|asia|africa|texas|florida|california|ohio|georgia|virginia|york|new|democrats?|republicans?|gop|congress|senate|house|president|states?|united|north|south|east|west|southern|northern|eastern|western|city|county)$/;
 const MANY = /^(?:russ|ukra|isra|chin)$/;
@@ -47,11 +48,11 @@ const pair = memo1(key => { const i = key.indexOf('\u0000'), a = key.slice(0, i)
 }, 6000);
 // a headline, a story, a Briefing row or a Trending row
 const T = r => String(typeof r === 'string' ? r : (r && (r.title || (r.item && r.item.title) || r.lead || r.matchedTitle || r.term)) || '');
-export function sameSubject(a, b) { a = T(a); b = T(b); if (a === b) return true; const k = kindOf(a); return !!k && k === kindOf(b) && pair(a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`); }
+export function sameSubject(a, b) { a = T(a); b = T(b); if (a === b) return true; const k = kindOf(a); return !!k && k === kindOf(b) && ((k === 'storm' && isStorm(a) && isStorm(b) && overlap(areasIn(a), areasIn(b))) || pair(a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`)); }
 
 // "US strikes Cuba in a major escalation" says what happened; "Democrats prepare … over Trump's Cuba strikes" is what came after
 const LATER = /\b(?:meetings?|backlash|fallout|prepares?|responds?|response|questions?|question(?:ed|ing)|weighs?|mulls?|shrugs?|vision|ploy|serves?|why|how|what|could|may|might|should|would|explained|analysis|eye opener|live updates?)\b|\?/i;
-export const saysWhat = memo1(t => { const k = kindOf(t); if (!k || reacts(t) || LATER.test(t) || (k === 'war' && !WAR.test(t))) return false;
+export const saysWhat = memo1(t => { const k = kindOf(t); if (!k || reacts(t) || background(t) || LATER.test(t) || (k === 'war' && !WAR.test(t))) return false;
   return kindOf(t.split(/\s(?:over|after|amid|as|following|for)\s/i)[0]) === k && (!strikeOf(t) || struckFirst(t)); });
 
 const outletsOf = r => (r._impParts || {}).outlets || r.outlets || r.clusterSize || r._clusterSize || 1, newest = r => Math.max(...(r._members || r._clusterMembers || [r]).map(m => +new Date(m.pubDate) || 0));
@@ -94,10 +95,10 @@ export function limitTop(rows, pool, { fits = () => true, max = MAX.top, spare =
 // the first shown story of a subject carries what gave up a place, for "+N more on"
 export function withLeft(rows, left) { let free = left; return free.length ? rows.map(r => { const own = free.filter(l => sameSubject(l, r)); free = free.filter(l => !own.includes(l)); return own.length ? { ...r, _left: own } : r; }) : rows; }
 // the plain news stands above its follow-up, which leads only when it is newer and three more outlets carry it
-export function plainFirst(rows) {
+export function plainFirst(rows, asked = () => true) {
   if (!SUBJECT_LIMITS) return rows; const out = [...rows];
-  for (let i = 0; i < out.length; i++) { const f = out[i]; if (what(f)) continue;
-    const j = out.findIndex((p, k) => k > i && what(p) && sameSubject(p, f) && !(newest(f) > newest(p) && outletsOf(f) >= outletsOf(p) + 3)); if (j > 0) { out[i] = out[j]; out[j] = f; } }
+  for (let i = 0; i < out.length; i++) { const f = out[i]; if (what(f) || !asked(T(f))) continue;
+    const j = out.findIndex((p, k) => k > i && what(p) && sameSubject(p, f) && (background(T(f)) || !(newest(f) > newest(p) && outletsOf(f) >= outletsOf(p) + 3))); if (j > 0) { out[i] = out[j]; out[j] = f; } }
   return out;
 }
 // Latest: never more than two in a row; the next other story moves up

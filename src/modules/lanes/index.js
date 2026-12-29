@@ -17,6 +17,27 @@ export const MEME_RE = /\b(photo of (?:the )?crowd|is embarrassing|goes viral|we
 // Wagering framings — never a headline, even for a followed team (they stay in Latest).
 export const BETTING_RE = /\b(picks?|odds|spreads?|predictions?|parlays?|dfs|promo(?: code)?|best bets?|betting|player props?)\b/i;
 export const PODCAST_RE = /\b(podcast|episode \d+|48 hours|case by case)\b/i;
+// R145 — A PREVIEW IS NOT NEWS. "Clemson Tigers favored in Pop-Tarts Bowl …" stood third in Top Stories: its title has no
+// betting word, only its address (/outkick-betting/) and its summary do. Named bowl games, "<team> vs. <team>" previews,
+// "where to watch" and "favored in the …" are sports, whatever feed they came through.
+export const PREVIEWS = true;
+const WAGER_AT = /\/(?:[\w-]+-)?betting\/|\/odds\//i, WAGER_SAYS = /\bbetting (?:preview|guide|breakdown|picks?|tips?|advice|odds|lines?)\b/i;
+// a law on betting, a point-shaving indictment and the police plan for the Super Bowl are news
+const WAGER_NEWS = /\b(?:betting|gambl|wager|sportsbook|(?:point|match)[- ](?:shav|fix))/i, LAW = /\b(?:laws?|legal|lawmaker|legislat|senat|congress|governor|court|judge|indict|charged|arrest|convict|sentenced|prosecut|fbi|doj|lawsuit|sues)/i, PLAN = /\bsuper bowl\b.*\b(?:security|police|traffic|roads?|council)\b|\b(?:security|police|traffic|council)\b.*\bsuper bowl\b/i;
+const newsAnyway = memo1(t => PREVIEWS && ((WAGER_NEWS.test(t) && LAW.test(t)) || PLAN.test(t)));
+const BOWL = /\b(?:rose|sugar|orange|cotton|peach|fiesta|citrus|alamo|gator|holiday|liberty|sun|texas|arizona|music city|las vegas|la|pinstripe|military|armed forces|first responder|independence|new mexico|new orleans|hawai.?i|frisco|fenway|birmingham|boca raton|cure|camellia|myrtle beach|gasparilla|veterans|xbox|celebration|potato|pop[- ]tarts|cheez-it|mayo|reliaquest|gameabove(?: sports)?|68 ventures|rate|sports) bowl\b(?! (?:parade|flea|concert|stadium))/i;
+const VERSUS = /[A-Z][\w.&'’-]+ vs?\.? (?:No\. \d+ )?[A-Z]/, NEXT = /\b(?:preview|matchup|kick-?off|tip-?off|(?:start|game) time|how to watch|line-?ups?|injury report)\b/i, NOT_GAME = /\b(?:trial|court|case|lawsuit|debate|race|senat\w*|elections?|primary|governor|polls?|candidates?|voters?|house|iphone|galaxy|specs)\b/i;
+const FAVORED = /\bfavou?red (?:in|over|against|to (?:win|beat)|by \d).*\b(?:bowl|games?|matchup|opener|championship|playoffs?|finals?|cup|derby|fight|points)\b/i;
+const WHERE = /\bwhere to watch\b(?!.*\b(?:fireworks?|parade|ball drop|eclipse|meteor|aurora|northern lights|launch|movies?|films?|series|season|debate|speech|address|hearing|awards?|oscars?|emmys?|grammys?|globes|christmas|concert|special)\b)/i;
+const game = memo1(t => PREVIEWS && !newsAnyway(t) && (WHERE.test(t) ? 'where' : BOWL.test(t) || (!NOT_GAME.test(t) && VERSUS.test(t) && NEXT.test(t)) ? (NEXT.test(t) || FAVORED.test(t) ? 'preview' : 'game') : FAVORED.test(t) && !NOT_GAME.test(t) ? 'preview' : null));
+const said = a => String((a && a.title) || '');
+// betting by its address or its own summary, or a "where to watch": never in a news block, however many outlets carry it
+const wagerAt = memo1(u => WAGER_AT.test(u.replace(/[?#].*$/, '')));
+export const isWager = a => PREVIEWS && !!a && !newsAnyway(said(a)) && (game(said(a)) === 'where' || wagerAt(String(a.link || a.url || '')) || WAGER_SAYS.test(String(a.desc || '')));
+// … and any preview at all: a followed team gives it no points in the News ranking, and Top now passes it over
+export const isPreview = a => isWager(a) || game(said(a)) === 'preview' || (PREVIEWS && isSportsContent(a) && /^(?:betting|listings)$/.test(everyLane(said(a))));
+// … any of these is a sports story to the label too: it never reads "News"
+export const isGame = a => isPreview(a) || !!game(said(a));
 // Sports CONTENT, whatever the feed: leagues, the game's own vocabulary, and team nicknames.
 export const SPORTS_RE = new RegExp('\\b(?:' + [
   'nfl|nba|mlb|nhl|mls|wnba|ncaa|big ten|big 12|premier league|champions league|la liga|serie a|bundesliga|ligue 1|fifa|uefa',
@@ -60,7 +81,7 @@ export const RECALL_RE = /\brecalls?\b.{0,60}\b(plane|flight|marriage|divorce|ro
 // R76: the title half of the rule, once per headline (a dozen patterns, asked again on every render).
 const everyLane = memo1(t => BETTING_RE.test(t) ? 'betting' : PODCAST_RE.test(t) ? 'podcast' : AUTOPAGE_RE.test(t) ? 'auto-page' : LISTINGS_RE.test(t) ? 'listings' : MEME_RE.test(t) ? 'meme' : GAMETHREAD_RE.test(t) ? 'gamethread' : null);
 const celebTitle = memo1(t => CELEB_RE.test(t) || RECALL_RE.test(t));
-const sportsTitle = memo1(t => SPORTS_RE.test(t));
+const sportsTitle = memo1(t => (SPORTS_RE.test(t) || !!game(t)) && !newsAnyway(t));
 export function isSportsContent(a) {
   return lc(a && a.cat) === 'sports' || sportsTitle(String((a && a.title) || ''));
 }
@@ -71,7 +92,7 @@ export function isSportsContent(a) {
 // Returns { ok:true, myTeam? } | { ok:false, reason }.
 export function laneVerdict(a, lane = 'general', ctx = {}) {
   const t = String((a && a.title) || '');
-  const every = everyLane(t); if (every) return { ok: false, reason: every };
+  const every = isWager(a) ? 'betting' : newsAnyway(t) ? null : everyLane(t); if (every) return { ok: false, reason: every };
   if (lane === 'sports') return { ok: true };
   if (lane === 'popculture') return { ok: true };
   if (celebTitle(t)) return { ok: false, reason: 'celebrity' };

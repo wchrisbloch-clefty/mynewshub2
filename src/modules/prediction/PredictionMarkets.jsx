@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { TREND_STOP } from '../clustering';
+import { useSlicedMemo } from '../perf/useSliced.js';
 
 // ─── PREDICTION MARKETS (Pass: item 4) ────────────────────────────────────────
 // Compact market-SENTIMENT snapshots (Polymarket + key-gated Kalshi), NOT reported
@@ -99,4 +101,52 @@ export function PredictionMarkets({ keywords, ld, sv }) {
       )}
     </div>
   );
+}
+
+// R147: the side column's copy finds its own words (the reader's keywords and what the page's headlines repeat). App did this
+// on every page, before anything was drawn, for a box that is closed until it is tapped.
+const NONE = [];
+function* trendingTopicsGen(arts, limit = 10) { // R76: sliced at startup (it ran inside every App render that brought stories)
+  const counts = {}; let n = 0;
+  for (const a of Object.values(arts).flat()) {
+    if (++n % 50 === 0) yield;
+    const words = (a.title || '').toLowerCase()
+      .replace(/[^a-z\s]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length > 4 && !TREND_STOP.has(w));
+    for (let i = 0; i < words.length - 1; i++) {
+      const bg = `${words[i]} ${words[i + 1]}`;
+      counts[bg] = (counts[bg] || 0) + 1;
+    }
+    words.forEach(w => {
+      if (w.length > 6) counts[w] = (counts[w] || 0) + 0.4;
+    });
+  }
+  yield;
+  return Object.entries(counts)
+    .filter(([, v]) => v >= 1.5)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([k]) => k);
+}
+export function RailPredictions({ catArts, catKws, cat, ld, sv }) {
+  const topicItems = useSlicedMemo(function* () { // R76: 80 ms in one piece on an iPad; an update now arrives in slices
+    const autoTopics = yield* trendingTopicsGen(catArts, 14);
+    // Case-insensitive dedup so "Houston" (keyword) and "houston" (auto-topic)
+    // collapse to one tag; user-keyword casing wins (listed first).
+    const seen = new Set();
+    const allLabels = [];
+    for (const t of [...catKws, ...autoTopics]) {
+      const key = String(t).toLowerCase();
+      if (!seen.has(key)) { seen.add(key); allLabels.push(t); }
+    }
+    const low = [], rows = []; for (const a of catArts) { low.push((a.title+' '+(a.desc||'')).toLowerCase()); if (!(low.length % 50)) yield; }
+    for (const t of allLabels) { yield; rows.push({
+      label: t,
+      count: low.filter(x => x.includes(t.toLowerCase())).length,
+      isSaved: catKws.includes(t),
+    }); }
+    return rows.filter(t => t.count > 0).sort((a,b) => b.count - a.count).slice(0, 16);
+  }, [catArts, catKws], { label: `rail-topics:${cat}`, resetKey: cat, now: v => !v || !v.length, pending: NONE });
+  return <PredictionMarkets keywords={topicItems.map(t => t.label)} ld={ld} sv={sv}/>;
 }

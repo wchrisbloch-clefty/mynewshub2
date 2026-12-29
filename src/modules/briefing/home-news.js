@@ -8,11 +8,11 @@ import { pickHeroGen } from '../importance/index.js';
 import { clusterStoriesGen } from '../clustering/index.js';
 import { isPromoItem, isJunkTitle } from '../breaking/index.js';
 import { isAlt } from '../ranking/index.js';
-import { celebNamesFrom, isSportsContent } from '../lanes/index.js';
+import { celebNamesFrom, isSportsContent, isWager } from '../lanes/index.js';
 import { marketMode, getMarketQuotes } from '../market/quote-cache.js';
 import { rankBriefingGen, notAStory, pickFive, outletsOfRow, asEventRow, FIVE_MIN_OUTLETS } from './fiveThings.js';
 import { limit, plainFirst, sameSubject, MAX } from '../subject/index.js'; // R142
-import { isBlog, blogOnly } from '../importance/roundup.js'; // R140
+import { isBlog, blogOnly, background } from '../importance/roundup.js'; // R140
 
 const H = 36e5, linksOf = r => (r.members || []).map(m => m && m.link).filter(Boolean), newest = r => Math.max(0, ...[r.item, ...(r.members || [])].map(m => new Date(m && m.pubDate).getTime() || 0));
 // R116.2: what a story is about decides, not the feed it came through
@@ -48,7 +48,7 @@ export function* newsRowsGen(arts, { exclude = [], now = Date.now(), maxH = 24, 
   }
   const more = [];
   for (const r of yield* rankBriefingGen(arts, { exclude, now, maxH, ctx: { keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] } })) {
-    const cat = sectionOf(r); if (cat === 'general' || exclude.includes(cat) || used.has(storyKey(r.item)) || linksOf(r).some(l => links.has(l))) continue; // News is never ranked twice
+    const cat = sectionOf(r); if (cat === 'general' || isWager(r.item) || exclude.includes(cat) || used.has(storyKey(r.item)) || linksOf(r).some(l => links.has(l))) continue; // News is never ranked twice
     more.push({ ...r, cat });
   }
   const out = []; let ceil = 0; const best = home.map(r => r.score); for (let i = best.length - 1; i >= 0; i--) best[i] = ceil = Math.max(ceil, best[i]); // Home's order stands, whatever the raw score
@@ -84,5 +84,5 @@ function fullOf(rows, { hard = () => true } = {}) {
     if (got.some(o => linkVia(asEventRow(o), asEventRow(r)))) continue;
     got.push(r); per[r.cat] = (per[r.cat] || 0) + 1;
   }
-  return sportsLast(got); // best first; the page groups them
+  return sportsLast(plainFirst(got, background)); // R146; best first; the page groups them
 }
