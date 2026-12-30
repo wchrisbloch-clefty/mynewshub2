@@ -20,6 +20,17 @@
 @media(min-width:560px){.tb-hold{min-height:calc(14px * 2 + 8 * 1.7 * var(--fs-subhead));}}
 @media(min-width:760px){.tb-hold{min-height:calc(14px * 2 + 6 * 1.7 * var(--fs-subhead));}}
 @media(min-width:1101px){.tb-hold{min-height:calc(14px * 2 + 7 * 1.7 * var(--fs-subhead));}} /* beside the right column the text is narrower */
+/* R162: room for two sentences (the longest seen is six lines at 393, four on an iPad); a shorter one sits in the middle, so the space is shared */
+.tb-hold.tb-snug{--room:calc(8px + 6 * 1.7 * var(--fs-subhead));box-sizing:border-box;min-height:var(--room);padding-top:8px;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:visible;}
+@media(max-width:359px){.tb-hold.tb-snug{--room:calc(8px + 7 * 1.7 * var(--fs-subhead));}}
+@media(min-width:490px){.tb-hold.tb-snug{--room:calc(8px + 5 * 1.7 * var(--fs-subhead));}}
+@media(min-width:600px){.tb-hold.tb-snug{--room:calc(8px + 4 * 1.7 * var(--fs-subhead));}}
+.tb-snug>.briefing-inline-body{margin:0;flex:none;}
+.tb-snug>.briefing-inline-empty{margin:6px 0 auto;}
+.tb-snug+.briefing-quick{margin-top:10px;}
+.tb-snug.tb-cut{height:var(--room);justify-content:flex-start;}
+.tb-cut>.briefing-inline-body{height:calc(var(--room) - 8px);overflow:hidden;}
+.tb-all{position:absolute;right:0;bottom:-10px;min-height:44px;min-width:44px;padding:0 0 0 40px;border:0;background:linear-gradient(90deg,transparent,var(--bg) 32px) 0 calc(100% - 10px)/100% calc(1.7 * var(--fs-subhead)) no-repeat;color:var(--accent);font:600 var(--fs-body)/1 var(--font-sans);cursor:pointer;}
 .tb-gather{min-height:260px;}
 .tb .briefing-inline-ts{margin-left:0;white-space:nowrap;}
 .tb-hold .briefing-inline-empty{margin:14px 0;}

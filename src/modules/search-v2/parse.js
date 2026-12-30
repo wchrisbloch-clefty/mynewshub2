@@ -1,11 +1,12 @@
 // AJ1: Search v2 — operator parser + typo tolerance. PURE. Operators: "exact phrase", -exclude,
 // site:domain, source:Name, when:7d, in:energy. Case is PRESERVED (callers match case-insensitively
 // themselves; we stop force-lowercasing the stored query).
+import { straight } from './fold.js'; // R160
 const WHEN_MAP = { h: 3600e3, d: 864e5, w: 7 * 864e5, m: 30 * 864e5, y: 365 * 864e5 };
 
 /** Parse a raw query into { terms:[], phrases:[], excludes:[], sites:[], sources:[], when, in, raw }. */
 export function parseQuery(raw) {
-  const q = String(raw || '');
+  const q = straight(raw);
   const out = { terms: [], phrases: [], excludes: [], sites: [], sources: [], when: null, in: null, raw: q.trim() };
   // pull quoted phrases first
   let rest = q.replace(/"([^"]+)"/g, (_, p) => { out.phrases.push(p.trim()); return ' '; });

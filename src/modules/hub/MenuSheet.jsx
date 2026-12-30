@@ -18,7 +18,7 @@ export function MenuSheet({ open, tab, onTabChange, onClose, onCustomize, onRefr
             className="ms-search-input"
             placeholder="Search news…"
             value={search}
-            onChange={e=>{ onSearch(e.target.value); if(e.target.value) onClose(); }}
+            onChange={e=>{ onSearch(e.target.value, true); if(e.target.value) onClose(); }}
             onKeyDown={e=>{ if(e.key==='Enter'&&search) onClose(); }}
             autoFocus={false}
           />

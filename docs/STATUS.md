@@ -1,6 +1,6 @@
 # mynewshub2: where it stands
 
-Written at the close of Round 23, December 29, 2026. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
+Written at the close of Round 24, December 30, 2026. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
 
 ## What it does today
 - **Home**: Top Stories, Houston, Top Headlines, Top now, your topics, Latest, Trending. It draws once and holds still. New stories wait behind a button; a return visit shows the last six at once.
@@ -9,6 +9,7 @@ Written at the close of Round 23, December 29, 2026. Rules for working on it: `c
 - **One event, a limited number of places**: two of the six Top Stories (three when 25 outlets are on it), one Top Headline, two of the Morning five, two Trending rows on Home. One hearing gets one of the six, unless four outlets carry each story. The rest is behind "+N more on" and in Latest. The widest hard news story leads Home, with or without a picture.
 - **Storms, betting, background**: a storm told in different words is one story, and a deadly one is hard news. Betting and game previews stay in Latest and Sports. A piece on how it came to this stands below the news.
 - **The Briefing**: Morning, Full day and Industry. The list always stands; the paragraph holds only sentences that passed every check and say something their headline does not. Two are enough; with fewer there is no paragraph. A sports story is in the Morning five only when no hard news story from four outlets waits, and a game is told by its result.
+- **Search**: works from every page. Pages with a list of stories filter it (phone: the small field); all others open the full search. With a search, a topic or a source on, the page shows only stories that match, newest first; the rest of the page returns when it is cleared.
 - **Also**: article summaries, listen, search, paste a link to summarize it, edit my hub, scores, weather, market prices. Works offline from the last copy.
 
 ## Switches
@@ -33,6 +34,11 @@ Written at the close of Round 23, December 29, 2026. Rules for working on it: `c
 | `PLAIN_RESULT` (a game is told by its result) | on | `src/modules/briefing/home-news.js` |
 | `OWN_ONLY` (the paragraph from sentences that add something) | on | `src/modules/briefing/check.js` |
 | `FOLD` (apostrophes and hyphens make no difference in search) | on | `src/modules/search-v2/fold.js` |
+| `ONLY_MATCHES` (a search, topic or source shows only stories that match) | on | `src/modules/search-v2/fold.js` |
+| `SEARCH_EVERYWHERE` (Search answers on every page) | on | `src/App.jsx` |
+| `CURLY` (curly double quotes work like straight ones) | on | `src/modules/search-v2/fold.js` |
+| `MONEY_WORDS` (Listen says dollars and percentages as people do) | on | `src/modules/listen/text.js` |
+| `SNUG` (room for two sentences in the Briefing, "Show all" for more) | on | `src/modules/briefing/TypedBriefing.jsx` |
 | `MARKETS_LISTEN` (the Listen button on Markets) | on | `src/modules/side-pages/markets-speech.js` |
 | `MAYBE_OWN` ("may" counts only when it belongs to the event) | on | `src/modules/subject/index.js` |
 | `R102_EDITOR`, `R103_BRIEFINGS`, `R104_MAILBOX`, `R105_TOPICS`, `R106_LINKS` | on | `src/modules/hub/flags.js` |
@@ -53,12 +59,12 @@ Counts kept in a server's memory start again when that server restarts, so the l
 ## Gates and their numbers
 | gate | limit | now |
 |---|---|---|
-| Non-browser suites | all pass | 217 of 217 |
-| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 104 of 108: only those four |
+| Non-browser suites | all pass | 219 of 219 |
+| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 107 of 111: only those four |
 | Consistency sweep | 410 of 410 | 410 of 410 |
 | Startup race | the new build no slower than live | pass |
-| First paint against live | within 50 ms | at most 32 ms later, at a third of the speed |
-| First load of JavaScript | 178,300 B | 177,141 B |
+| First paint against live | within 50 ms | at most 16 ms later |
+| First load of JavaScript | 178,300 B | 177,557 B |
 | Files in `api/` | 12 | 12 |
 | Movement on Home and AI & Tech at phone width | 0 | 0 |
 
@@ -70,7 +76,8 @@ After a merge: `node test/live/check-home.mjs` (rule 10). It needs `VERCEL_AUTOM
 - First paint on a return visit at a third of the speed is 68 ms later than before Round 17.
 - The right-hand column on desktop moves a little, up to 0.09.
 - Category pages other than AI & Tech jump once when opened straight from a link on a phone (0.70); by tapping a tab they do not.
-- The first load is 1,159 B under its limit.
+- The first load is 743 B under its limit.
+- Radar is 5 px wider than a 393 px phone.
 - Kentucky sports has no feed of its own.
 - `topics-page-r105`, `trending-sleek-w2` and `startup-taps-r68` fail now and then on a slow machine, on older builds too.
 - EIA comes only through Google News.

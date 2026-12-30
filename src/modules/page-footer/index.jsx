@@ -2,6 +2,7 @@
 // layouts. Nothing here is on screen at startup; markup and styles are unchanged.
 import React, { useState, useEffect } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { matcher } from '../search-v2/fold.js';
 export function socialUrl(platform, handle) {
   const h = handle.replace(/^@/,'');
   switch(platform) {
@@ -188,9 +189,7 @@ export function WebResults({ title, loading, rows, cleanTitle, fmtDate }) {
 }
 // the side column's list for the keyword or source in use
 export function RailFiltered({ catArts, activeKw, activeSource, onRead, fmtDate }) {
-  let items = catArts;
-  if (activeKw) items = items.filter(a => (a.title+' '+(a.desc||'')).toLowerCase().includes(activeKw.toLowerCase()));
-  if (activeSource) items = items.filter(a => a.source === activeSource);
+  const items = catArts.filter(matcher('', activeKw, activeSource)); // R158: the page's own test
   const sbItems = items.slice(0, 8);
   return (
       <div className="sidebar-section">

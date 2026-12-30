@@ -23,6 +23,9 @@ export function SearchV2Panel({ articles = [], initialQuery = '', onReadItem, on
   const abortRef = useRef(null);
   const debRef = useRef(null);
 
+  // R159: closing gives the page back where it was (an iPhone moves it when the keyboard comes up)
+  const [y0] = useState(() => window.scrollY);
+  useEffect(() => () => requestAnimationFrame(() => { if (Math.abs(window.scrollY - y0) > 1) window.scrollTo(0, y0); }), [y0]);
   const parsed = useMemo(() => parseQuery(q), [q]);
   const feedRows = useMemo(() => (q.trim() ? rankMyFeed(articles, q) : []), [articles, q]);
 
