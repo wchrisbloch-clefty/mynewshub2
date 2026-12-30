@@ -37,14 +37,36 @@ export function numberToWords(str) {
   return (neg ? 'minus ' : '') + w;
 }
 const SCALE = { K: 'thousand', k: 'thousand', M: 'million', B: 'billion', T: 'trillion', bn: 'billion', mn: 'million' };
+// R161 — money and percentages the way a person says them. An amount is a number, then maybe its size ("B", "bn", "billion"); it never
+// swallows the space before the next word, and the size is said before "dollars".
+export const MONEY_WORDS = true;
+const SIZE = { ...SCALE, m: 'million', b: 'billion', t: 'trillion', BN: 'billion', MN: 'million', MM: 'million' }, sizeWord = x => (x ? ' ' + (SIZE[x] || x.toLowerCase()) : '');
+const AMOUNT = '(\\d(?:[\\d,]*\\d)?(?:\\.\\d+)?)', SIZES = '(?:\\s?(bn|BN|mn|MN|MM|[KkMmBbTt])|[\\s-]?([Tt]housand|[Mm]illion|[Bb]illion|[Tt]rillion))?', STOP = '(?![\\w]|[.,]\\d)';
+const RANGE = new RegExp(`\\$\\s?${AMOUNT}(?:\\s?[-–—]\\s?\\$|[-–—])${AMOUNT}${SIZES}(?!%)${STOP}`, 'g'), DOLLARS = new RegExp(`(?:(?<![\\w%])([+\\-−]))?\\$\\s?${AMOUNT}${SIZES}${STOP}`, 'g');
+const whole = n => n.replace(/\.0+$/, '');
+function dollars(n, size) {
+  const c = !size && /^([\d,]+)\.(\d\d)$/.exec(n); // two decimals are cents
+  if (c && c[2] !== '00') { const cents = `${intToWords(+c[2])} cent${c[2] === '01' ? '' : 's'}`; return +c[1].replace(/,/g, '') ? `${dollars(c[1])} and ${cents}` : cents; }
+  return `${numberToWords(whole(n))}${size || ''} dollar${whole(n) === '1' && !size ? '' : 's'}`;
+}
+function speakMoney(t) {
+  t = t.replace(/\bUS\$/g, '$').replace(/(\w)\$(?=\s?\d)/g, '$1 $');
+  t = t.replace(RANGE, (_, a, b, s, w) => `${numberToWords(whole(a))} to ${dollars(b, sizeWord(s || w))}`);
+  t = t.replace(DOLLARS, (_, sg, n, s, w) => `${sg === '-' || sg === '−' ? 'minus ' : ''}${dollars(n, sizeWord(s || w))}`);
+  t = t.replace(/(\d[\d,]*(?:\.\d+)?)%?[-–—](\d[\d,]*(?:\.\d+)?)\s?%/g, (_, a, b) => `${numberToWords(whole(a))} to ${numberToWords(whole(b))} percent`);
+  t = t.replace(/([+\-−])(\d[\d,]*(?:\.\d+)?)\s?%/g, (_, sg, n) => `${sg === '+' ? 'up' : 'down'} ${numberToWords(whole(n))} percent`);
+  return t.replace(/(\d[\d,]*(?:\.\d+)?)\s?%(?=(\w)?)/g, (_, n, next) => `${numberToWords(whole(n))} percent${next ? ' ' : ''}`);
+}
 /** Speak numbers with units, never raw symbols: "$71.4" -> "seventy-one point four dollars",
  *  "+1.2%" -> "up one point two percent", "$3.1B" -> "three point one billion dollars". */
 export function speakNumbers(text) {
   let t = String(text || '');
   t = t.replace(/\$\s?(\d+(?:\.\d+)?)\s?\/\s?MMBtu\b/gi, (_, n) => `${numberToWords(n)} dollars per million B T U`);
-  t = t.replace(/([+\-−])?\$\s?(\d[\d,]*(?:\.\d+)?)\s?(bn|mn|[KkMBT])?\b/g, (_, sg, n, sc) => `${sg === '-' || sg === '−' ? 'minus ' : ''}${numberToWords(n)}${sc ? ' ' + SCALE[sc] : ''} dollars`);
-  t = t.replace(/([+\-−])(\d[\d,]*(?:\.\d+)?)\s?%/g, (_, sg, n) => `${sg === '+' ? 'up' : 'down'} ${numberToWords(n)} percent`);
-  t = t.replace(/(\d[\d,]*(?:\.\d+)?)\s?%/g, (_, n) => `${numberToWords(n)} percent`);
+  if (MONEY_WORDS) t = speakMoney(t); else {
+    t = t.replace(/([+\-−])?\$\s?(\d[\d,]*(?:\.\d+)?)\s?(bn|mn|[KkMBT])?\b/g, (_, sg, n, sc) => `${sg === '-' || sg === '−' ? 'minus ' : ''}${numberToWords(n)}${sc ? ' ' + SCALE[sc] : ''} dollars`);
+    t = t.replace(/([+\-−])(\d[\d,]*(?:\.\d+)?)\s?%/g, (_, sg, n) => `${sg === '+' ? 'up' : 'down'} ${numberToWords(n)} percent`);
+    t = t.replace(/(\d[\d,]*(?:\.\d+)?)\s?%/g, (_, n) => `${numberToWords(n)} percent`);
+  }
   t = t.replace(/(\d[\d,]*(?:\.\d+)?)\s?°\s?F\b/g, (_, n) => `${numberToWords(n)} degrees`);
   t = t.replace(/(\d+(?:\.\d+)?)\s?\/\s?MMBtu\b/gi, (_, n) => `${numberToWords(n)} per million B T U`);
   t = t.replace(/(^|[^\w.])(\d{1,3}(?:,\d{3})+|\d+\.\d+|\d+)(?!\w|\.\d)/g, (m, pre, n) => /^(19|20)\d\d$/.test(n) ? m : pre + numberToWords(n));

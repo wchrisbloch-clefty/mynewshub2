@@ -36,7 +36,7 @@
 //  • Storage v25a_ → v25b_, migration from v25a/v24/v23/v22
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { fold } from './modules/search-v2/fold.js';
+import { matcher, ONLY_MATCHES } from './modules/search-v2/fold.js';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment, lazy, Suspense, startTransition } from 'react';
 import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (escapes .nav-tabs overflow:hidden clip)
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
@@ -1695,6 +1695,8 @@ function MenuSheetHost({ openRef, ...props }) {
 // scrolls to top; Sports goes to the Sports page; Search opens the existing search UI.
 // R102: the three in the middle are CB's (hub.bar = [[page, label, icon path] ×3]); nothing saved = today's Sports, Briefing, Search.
 const BAR = [['sports', 'Sports', Trophy], ['briefing', 'Briefing', FileText], ['search', 'Search', SearchIcon]];
+const SEARCH_EVERYWHERE = true; // R159
+const focusStill = e => { if (e) e.focus({ preventScroll: true }); }; // ready to type, and the page stays where it is
 const myBar = b => (R102_EDITOR && Array.isArray(b) && b.length === 3 && b.every(Array.isArray) ? b : BAR);
 function BottomTabBar({ tab, bar, onRefresh, onTabChange, onMenuOpen, onSearchOpen, onHomeReTap }) {
   const Tab = ({ active, onClick, Icon, label }) => (
@@ -2401,13 +2403,13 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
             tickers + indices on all viewports. */}
 
         {mobileSearchOpen && (
-          <div className="mobile-search open">
+          <div className={`mobile-search ${mobileSearchOpen}`}>
             <input
               className="mobile-search-input"
               placeholder="Search articles…"
               value={search}
               onChange={e=>setSearch(e.target.value.toLowerCase())}
-              autoFocus
+              ref={focusStill}
             />
           </div>
         )}
@@ -2596,9 +2598,10 @@ const houstonGateOpen = a => isMajorLocalEvent(a) || ((a && a._clusterSize) || 1
 // suppressed late changes for
 // ?debug. Returns the STABLE list — Top Stories, the lead and State-of-Play rows stop churning
 // as slow feeds arrive, so they stop shoving the page (desktop/iPad CLS).
-function useHeldList(live, { keyOf, target, done = false, refreshKey, join, init = null, fix }) {
+function useHeldList(live, { keyOf, target, done = false, refreshKey, join, init = null, fix, off }) {
   const ref = useRef({ items: init, held: 0, lastSig: '', committedAt: init ? refreshKey : undefined });
   const r = ref.current;
+  if (off) return { items: r.items || NO_ROWS, held: r.held, committed: r.items != null }; // R158: a filtered page never chooses the parts it does not show; the ones from before stand when the filter goes
   // A real refresh / page switch changes refreshKey AFTER we have committed → re-pick. The
   // first load's undefined->timestamp transition is NOT a reset (committedAt is only set at
   // commit time), so the committed selection survives the initial fill instead of re-picking.
@@ -2835,7 +2838,8 @@ const poolSize = arts => Object.values(arts || {}).reduce((n, l) => n + (l ? l.l
 function FeedPage({ cat, ctx }) {
   // J3: hoisted to module scope (stable identity) so App re-renders re-render this
   // page instead of remounting it. App-internal values arrive via one ctx object.
-  const { showAlt = true, hubCtx, activeKw, activeSrc, applyPending, arts, breakingItems, feedHealth, feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed, isTopicFollowed, kw, kwMatch, lastUpdated, myTeams, loadCat, loading, myTopics, navigate, onRead, onSave, openCustomize, pendingNew, refreshVoiceSignals, search, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, social, sortedGen, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic, voicesStripFor, webLoading, webResults, trendingHas, voiceFlagFn, voiceTiles, localAreas, interests = [], onMuteInterest, signedIn } = ctx;
+  const { showAlt = true, hubCtx, activeKw, activeSrc, applyPending, arts, breakingItems, feedHealth, feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed, isTopicFollowed, kw, kwMatch, lastUpdated, myTeams, loadCat, loading, myTopics, navigate, onRead, onSave, openCustomize, pendingNew, refreshVoiceSignals, search, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, clearSearch, social, sortedGen, passes, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic, voicesStripFor, webLoading, webResults, trendingHas, voiceFlagFn, voiceTiles, localAreas, interests = [], onMuteInterest, signedIn } = ctx;
+    const filteredView = !!passes, onlyHits = ONLY_MATCHES && filteredView; // R158: a search, a topic or a source is on: the page is its results and nothing else
     dbgRender('FeedPage'); // J1: render counter
     useEffect(() => dbgMount('FeedPage'), []); // J1: remount counter
     const cc=CATS[cat];
@@ -3014,12 +3018,12 @@ function FeedPage({ cat, ctx }) {
     // just the reader's toggled-on feeds (Pass L item 2).
     const activeFilteredItems = keep('activeFilteredItems', () => {
       const fold = isTech && wideMod.foldTechmeme || (x => x); // R133
-      if (!catWideItems.length) return fold(baseFilteredItems);
+      if (!catWideItems.length && !onlyHits) return fold(baseFilteredItems);
       const have = new Set(baseFilteredItems.map(storyKey));
-      const extra = catWideItems.filter(a => a.title && !have.has(storyKey(a)));
-      if (!extra.length) return fold(baseFilteredItems);
+      const extra = catWideItems.filter(a => a.title && (!onlyHits || passes(a)) && !have.has(storyKey(a))); // R158: the wide scan passes the page's own test
+      if (!extra.length && !onlyHits) return fold(baseFilteredItems);
       return fold([...baseFilteredItems, ...extra]).sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
-    }, [baseFilteredItems, catWideItems, cat, wideMod]);
+    }, [baseFilteredItems, catWideItems, cat, wideMod, passes]);
     // AF2.3: an `alt` source NEVER leads (AE1 governance: alt never leads/breaks/raises a tier,
     // never counts toward coverage). It is kept out of the hero/lead pool here and out of the Top
     // Stories pool below, so it surfaces only in the feed's "Latest" with its "Alternative
@@ -3051,7 +3055,7 @@ function FeedPage({ cat, ctx }) {
     return (_heroPick && _heroPick.hero && { ..._heroPick.hero, _heroWhy: _heroPick.why, _heroSkipped: _heroPick.skipped })
       || selectHero(heroItems, { now: _heroNow, coverageOf, scoreOf: a => scoreStory(a, { cat, now: _heroNow, majorEvent: isMajorLocalEvent(a) }) })
       || heroItems[0] || null; }, [activeFilteredItems, celebNames, kw, teams, mkt, cat]); // eslint-disable-line react-hooks/exhaustive-deps
-    const feedItems = keep('feedItems', () => catLead && !(search && cat === 'general') ? activeFilteredItems.filter(a => a.link !== catLead.link) : activeFilteredItems, [activeFilteredItems, catLead, search, cat]); // R154: a search on Home draws no lead, so its best match stays in the list
+    const feedItems = keep('feedItems', () => catLead && !(onlyHits || search && cat === 'general') ? activeFilteredItems.filter(a => a.link !== catLead.link) : activeFilteredItems, [activeFilteredItems, catLead, search, cat, onlyHits]); // R154, R158: a filtered page draws no lead, so its best match stays in the list
 
     const isHome = cat === 'general', openTopic = t => { setSearch && setSearch(t.q || t.term); window.scrollTo(0, 0); };
     const catKws = kw[cat] || [];
@@ -3094,13 +3098,14 @@ function FeedPage({ cat, ctx }) {
       dlog('set', 'topStoriesDropped', catDropped);
       const once = collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept; yield;
       const L = limitTop(once.slice(0, 6), [...once.slice(6), ...fresh.slice(12)], { fits: (x, r) => collapseRendered([...r, x], { membersOf: p => p._members || [p] }).kept.length > r.length }); // R142
-      return two(withLeft(leadFirst(L.rows), L.left), pageAt);
+      return two(withLeft(leadFirst(L.rows), L.left), onlyHits ? 0 : pageAt); // R158: a ranking of a filtered page is never the page's choice
     }, [isHome, leadKey, isHome ? prep === PREP_PENDING && !hold.late : activeFilteredItems, isHome ? arts : null, kw, teams, mkt, isTech && wideMod, isTech && pageAt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome && !isTech, pending: TOP_PENDING, pause: keep.pause });
     // R68: Home's first ranking is computed in slices too — until it is ready the page keeps its loading layout
     // (same reserved heights), so nothing shifts and a tap on More is answered at once.
     keep.watch('top', liveTopStoryItems);
     const topPending = !homeReady || isHome && (prep === PREP_PENDING || liveTopStoryItems === TOP_PENDING || breakingItems === BREAKING_PENDING) && poolSize(arts) > 0 || isTech && !!catLead && liveTopStoryItems === TOP_PENDING;
-    const pickedAt = isTech ? liveTopStoryItems.at : pageAt; // R136: a refresh picks again when its own ranking is ready, not before
+    const techAt = useRef(); if (!isTech) techAt.current = 0; else if (!techAt.current || liveTopStoryItems.at > 0) techAt.current = liveTopStoryItems.at; // R158: while a filter is on or clearing, the last real pick's time (a list without one has the array method `at` here)
+    const pickedAt = isTech ? (ONLY_MATCHES ? techAt.current : liveTopStoryItems.at) : pageAt; // R136: a refresh picks again when its own ranking is ready, not before
     const pageItems = topPending ? NO_ROWS : activeFilteredItems, pageFeed = topPending ? NO_ROWS : feedItems, pageLoading = isLoading || topPending;
     // R2: hold the chosen Top Stories + order once the first full set has rendered, so late
     // feeds don't reorder/replace what's above the fold (they flow to the sections instead, and
@@ -3108,7 +3113,7 @@ function FeedPage({ cat, ctx }) {
     // a category commits at 6 or when its own load finishes. Resets on page switch / refresh.
     const { items: heldTopItems, held: topStoriesHeld, committed: topStoriesCommitted } = useHeldList(topPending && !(hold.late && liveTopStoryItems.length > 2) ? NO_ROWS : liveTopStoryItems, { // R68: never ahead of Breaking, or the skeleton below it jumps
       keyOf: storyKey, target: 6, done: isHome ? hold.late || !pageLoading : !isLoading,
-      refreshKey: homeMain ? hold.key : pickedAt, join: !isHome && !isTech, init: hold.saved, // R132: on Home a row is never swapped
+      refreshKey: homeMain ? hold.key : pickedAt, join: !isHome && !isTech, init: hold.saved, off: onlyHits, // R132: on Home a row is never swapped
     });
     const topStoryItems = keep('topStoryItems', () => refreshHeld(heldTopItems, liveTopStoryItems, storyKey, isHome || isTech), [heldTopItems, liveTopStoryItems]); // R70: order held, outlet counts live
     useEffect(() => dlog('topStories', { cat, arts, mkt, topStoryItems, liveTopStoryItems, topStoriesHeld, topStoriesCommitted, poolSize, impWhy, storyKey }), [topStoriesHeld, topStoriesCommitted, liveTopStoryItems, topStoryItems, mkt]);
@@ -3172,7 +3177,7 @@ function FeedPage({ cat, ctx }) {
     useEffect(() => { setFeedLimit(20); }, [cat]);
     const { items: topHeadlines } = useHeldList(liveTopHeadlines, {
       keyOf: r => r.key, target: 5, done: !pageLoading, fix: homeMain,
-      refreshKey: pickedAt ? `${pickedAt}|${thBump}` : pickedAt,
+      refreshKey: pickedAt ? `${pickedAt}|${thBump}` : pickedAt, off: onlyHits,
     });
     const thPending = useMemo(() => { const held = new Set(topHeadlines.map(r => r.key)); return liveTopHeadlines.slice(0, topHeadlines.length).filter(r => !held.has(r.key)).length; }, [liveTopHeadlines, topHeadlines]);
     // The Top Headlines rows are the page's placed "breaking-class" surface: the existing dedupe
@@ -3249,7 +3254,7 @@ function FeedPage({ cat, ctx }) {
         .sort((a, b) => (followedBoost(b, localAreas) - followedBoost(a, localAreas)) || (new Date(b.pubDate) - new Date(a.pubDate)))
         .slice(0, 8); // R65: phone shows up to 8 (5 + Show more); iPad/desktop still render 6
     }, [isHome, arts, topStoryKeys, catBreakingKeys, localAreas]);
-    const { items: houstonItems } = useHeldList(liveHouston, { keyOf: storyKey, target: 9, done: !pageLoading, fix: homeMain, refreshKey: lastUpdated[cat] }); // R132
+    const { items: houstonItems } = useHeldList(liveHouston, { keyOf: storyKey, target: 9, done: !pageLoading, fix: homeMain, refreshKey: lastUpdated[cat], off: onlyHits }); // R132
     keep('houstonPool', () => { if (isHome) dlog('houston', arts, houstonItems, HOUSTON_SOURCES, houstonGateOpen); }, [isHome, arts, houstonItems]); // R70
     const houstonKeys = keep('houstonKeys', () => new Set(houstonItems.map(storyKey)), [houstonItems]);
     // AV.2 A3: For Me (renamed from For You) — a RAIL module now, registered with the composer ahead of
@@ -3399,7 +3404,6 @@ function FeedPage({ cat, ctx }) {
     // Top Stories → Top Headlines → For Me → Also Moving → Latest (Top now is Latest's first bucket).
     // Any row whose story (rep, cluster member or same-title copy) an earlier surface placed is dropped,
     // so a story appears once across main + rail. Filter/search views skip it (a filtered list is a list).
-    const filteredView = !!(activeKw || activeSrc || search);
     const layout = keep('layout', () => {
       const ks = a => storyKeysOf(a, storyKey);
       if (filteredView) return { slots: { forMe: [], alsoMoving: [], latest: pageFeed }, dropped: [] };
@@ -3511,7 +3515,7 @@ function FeedPage({ cat, ctx }) {
           </div>
         )}
         {/* R63-1: zero-height anchor. On Home it sits under the page header row — below the scores strip and the Today rings. */}
-        {!homeMain && newPill}
+        {!homeMain && !onlyHits && newPill}
         {/* Following row relocated into the sidebar (Pass K item 3) — see
             `followingModule` passed to <Sidebar/> below. */}
         {/* Welcome/onboarding banner removed (Pass H item 1): it wasn't driving
@@ -3623,7 +3627,7 @@ function FeedPage({ cat, ctx }) {
             instead of the old headline-floating-below-a-plain-image grid (Pass: card
             consistency). Business, Energy, AI & Tech, Health, Pop Culture all route
             through here, so they unify together. */}
-        {!activeKw && !activeSrc && !isHome && (
+        {!activeKw && !activeSrc && !onlyHits && !isHome && (
           catLead && (topStoriesCommitted || !pageLoading)
             ? <TopOfHourStrip stories={topStoryItems} onRead={onRead} pageCat={cat} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (pageLoading && <div className="toh-reserve" aria-hidden="true"/>)
@@ -3676,9 +3680,9 @@ function FeedPage({ cat, ctx }) {
                 <span className="search-results-text">
                   {pageFeed.length > 0
                     ? <>Matching <em style={{fontStyle:'normal',fontWeight:700}}>"{search}"</em> — including web sources below</>
-                    : <>No results for "<strong>{search}</strong>" — showing web results below</>}
+                    : <>No results for "<strong>{search}</strong>"{!ONLY_MATCHES || webLoading || webResults.length > 0 ? ' — showing web results below' : ''}</>}
                 </span>
-                <button className="search-results-clear" onClick={()=>setSearch('')}><XIcon size={12} aria-hidden="true"/> Clear</button>
+                <button className="search-results-clear" onClick={clearSearch}><XIcon size={12} aria-hidden="true"/> Clear</button>
               </div>
             )}
             {(activeKw||activeSrc)&&(
@@ -3707,7 +3711,7 @@ function FeedPage({ cat, ctx }) {
                   ))}
                  </div>
               :pageFeed.length===0
-                ?<EmptyState
+                ?!(ONLY_MATCHES && search && (webLoading || webResults.length))&&<EmptyState
                    message={activeKw||activeSrc?'No stories match this filter.':search?`No results for "${search}".`:(lastUpdated&&lastUpdated[cat]?'Nothing new in the last 2 hours.':`Couldn't load ${cc.label}. Try refresh.`)}
                    actionLabel={activeKw?'Clear filter':activeSrc?'Clear filter':search?null:'Retry'}
                    onAction={activeKw?()=>setActiveKw(null):activeSrc?()=>setActiveSrc(null):search?null:()=>loadCat(cat)}/>
@@ -3756,7 +3760,7 @@ function FeedPage({ cat, ctx }) {
                           ("Last hour" / "Earlier today" / "Yesterday") label the Latest stream. */}
                       {showGrp && <span className="eyebrow feed-rank-eyebrow feed-time-group">{grp}</span>}
                       <SnapshotCard a={a} meta={CATS[cat]||CATS.general} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={i>=3} lead={false} newSince={newSince.keys.has(a.link||a)} local={houstonLocalSignal(a) || /\b(louisville|kentucky)\b/i.test(a.title||'')}/>
-                      {i===2 && <XPulse story={topStoryItems[0] || a} topic={(topStoryItems[0] || a).title} variant="feed"/>}
+                      {i===2 && !onlyHits && <XPulse story={topStoryItems[0] || a} topic={(topStoryItems[0] || a).title} variant="feed"/>}
                     </Fragment>
                     );
                   }); })()}
@@ -3779,7 +3783,7 @@ function FeedPage({ cat, ctx }) {
             )}
 
             {/* a chip's web results */}
-            {chip !== 'all' && !isTech && (chipWeb.length > 0 || chipWebLoading) && (
+            {chip !== 'all' && !isTech && !onlyHits && (chipWeb.length > 0 || chipWebLoading) && (
               <WebResults title="From the Web" loading={chipWebLoading} rows={chipWeb} cleanTitle={cleanTitle} fmtDate={fmtDate}/>
             )}
 
@@ -4281,11 +4285,10 @@ export default function App() {
     return keys;
   },[arts]);
 
+  const passes = useMemo(() => matcher(search, activeKw, activeSrc), [search, activeKw, activeSrc]); // R158: the one test, for the feeds and for the wide scan
   const sortedGen = keep('sortedGen', () => function* (cat) { // R76: a generator, so Home can build its list in slices
     let arr=arts[cat]||[];
-    if(search) { const q=fold(search); arr=arr.filter(a=>fold(a.title+' '+(a.desc||'')+' '+(a.source||'')).includes(q)); } // R154
-    if(activeKw) arr=arr.filter(a=>(a.title+(a.desc||'')).toLowerCase().includes(activeKw.toLowerCase()));
-    if(activeSrc) arr=arr.filter(a=>a.source===activeSrc||a._feedName===activeSrc);
+    if(passes) arr=arr.filter(passes); // R154, R158
     arr=dedupe(arr); yield;
     const keep=[]; let n=0;
     for (const a of arr) { // K3 defense-in-depth (arts is already promo-clean at load)
@@ -4298,7 +4301,7 @@ export default function App() {
     return keep.sort((a,b)=>b.matchedKw.length-a.matchedKw.length||ts.get(b)-ts.get(a));
   // D8: dropped the stale `urgent` dep — after D2 `sorted` no longer reads it, so
   // keeping it only forced needless recomputes (new array identity) whenever urgent changed.
-  },[arts,search,activeKw,activeSrc,kwMatch,specificCatKeys]);
+  },[arts,passes,kwMatch,specificCatKeys]);
   const sorted = keep('sorted', () => cat => drain(sortedGen(cat)), [sortedGen]);
 
   const bgLeft = useRef(0); // R76: background categories still on their way at startup
@@ -4886,6 +4889,13 @@ export default function App() {
   );
 
   const NEWS_CATS = ['general','sports','business','bloom','tech','popculture','comedy','health'];
+  // R159: a page with a list of stories to filter keeps the small field; every other page gets the full panel. The unseen field takes the
+  // tap, so an iPhone brings up its keyboard while the panel is still on its way.
+  const hasList = tab !== 'sports' && NEWS_CATS.includes(tab) && subcat !== 'mailbox' && !(subcat === 'topic' && tertiary) || !SEARCH_EVERYWHERE;
+  const closeSearch = () => { setSearchV2(false); if (mobileSearchOpen === 'ghost') { setMobileSearchOpen(false); setSearch(''); } };
+  const searchFrom = useRef(0), clearSearch = () => { setSearch(''); if (SEARCH_EVERYWHERE && mobileSearchOpen === 'open') { setMobileSearchOpen(false); restoreScroll(searchFrom.current); } }; // Clear closes the small field and gives the page back where it was
+  const openSearch = q => { if (mobileSearchOpen !== 'open') searchFrom.current = window.scrollY; setMobileSearchOpen(hasList ? 'open' : 'ghost'); if (hasList) SEARCH_EVERYWHERE && window.scrollTo(0, 0); else { if (q) setSearch(q); setSearchV2(true); } };
+
   const [homeTrendingTopics, setChips] = useState(NO_ROWS); // R88: from Trending's rows and the names in the news (lazy)
   useEffect(() => { let off = 0; const id = setTimeout(() => import('./modules/search-chips/index.js').then(m => { off = off || m.feedChips(arts, setChips); }).catch(() => {}), 1200); return () => { clearTimeout(id); off ? off() : (off = 1); }; }, [arts]);
 
@@ -5039,8 +5049,8 @@ export default function App() {
                 feeds, followTeam, followedTeams, handleTabChange, health, isSavedFn, isTeamFollowed,
                 isTopicFollowed, kw, kwMatch, lastUpdated, loadCat, loading, myTopics, navigate, onRead,
                 onSave, openCustomize, pendingNew, refreshVoiceSignals, search,
-                setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, social,
-                sortedGen, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic,
+                setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, clearSearch, social,
+                sortedGen, passes, srcWebLoading, srcWebResults, subcat, tab, teams, toggleTopic,
                 voicesStripFor, webLoading, webResults, trendingHas,
                 voiceFlagFn, voiceTiles: (voiceSignals[tab] || {}).tiles || [], localAreas, interests,
                 onMuteInterest: muteTopic,
@@ -5116,10 +5126,10 @@ export default function App() {
             dark={dark}
             setDark={setDark}
             search={search}
-            onSearch={setSearch}
+            onSearch={(q, typed) => { if (hasList) setSearch(q); if (q && (typed || !hasList) && SEARCH_EVERYWHERE) openSearch(q); }}
             savedCount={saved.length}
             trendingTopics={homeTrendingTopics.slice(0, 8)}
-            onHub={openHub} searchOffBar={!myBar(hub.bar).some(b => b[0] === 'search')} onSearchOpen={() => setMobileSearchOpen(true)}
+            onHub={openHub} searchOffBar={!myBar(hub.bar).some(b => b[0] === 'search')} onSearchOpen={() => openSearch()}
           />
 
         {/* R47: ONE root-level Listen player — survives tab changes; lazy until the first Listen tap. */}
@@ -5130,7 +5140,7 @@ export default function App() {
           onTabChange={handleTabChange}
           bar={hub.bar} onRefresh={smartRefresh}
           onMenuOpen={() => openMenuRef.current()}
-          onSearchOpen={() => setMobileSearchOpen(true)}
+          onSearchOpen={() => openSearch()}
           onHomeReTap={() => { const rm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; window.scrollTo({ top: 0, behavior: rm ? 'auto' : 'smooth' }); }}
         />
 
@@ -5174,9 +5184,9 @@ export default function App() {
       {searchV2 && <Suspense fallback={null}><SearchV2Panel
         articles={Object.values(arts).flat()}
         initialQuery={search}
-        onReadItem={(a)=>{ setSearchV2(false); if(a && a.link){ setReaderArticle(a); } }}
+        onReadItem={(a)=>{ closeSearch(); if(a && a.link){ setReaderArticle(a); } }}
         onFollowSearch={(qq)=>{ toggleTopic(qq); }}
-        onClose={() => setSearchV2(false)}/></Suspense>}
+        onClose={closeSearch}/></Suspense>}
       {/* Perspectives panel (sources + X Pulse + AI key points) */}
       {perspArticle && <Suspense fallback={null}><PerspectivesPanel article={perspArticle} onClose={() => setPerspArticle(null)} fetchAISummary={fetchAISummary} TakeawaysContent={TakeawaysContent} XPulse={XPulse}/></Suspense>}
       {/* Paste & Brief panel */}

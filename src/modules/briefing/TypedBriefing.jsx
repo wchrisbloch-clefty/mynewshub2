@@ -1,7 +1,7 @@
 // R103 — Morning, Full day and Industry, each with its own saved copy and its own time. The list always comes from the
 // feeds, with no AI; the paragraph on top is AI. Only the type that opens by default may write one by itself, under the
 // same 90-minute rule as before. The others wait for a tap, and switching never makes a call.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { briefingAutoPlan } from './fiveThings.js';
 import { TYPES, MAX_PICKS, defaultType, industries, buildBriefGen, boxItems, changedSince, anchorsFor, aiItems, promptFor, cacheOk } from './types.js';
@@ -23,15 +23,32 @@ const oneLine = d => (/^.{40,}?[.!?](?=\s+[A-Z"“])/.exec(d) || [d])[0];
 const Row = ({ a, onRead, say }) => <li><a href={a.link} target="_blank" rel="noopener noreferrer" onClick={onRead && a.cat !== 'mailbox' ? e => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); onRead(a); } } : undefined}>{a.title}</a> <span className="briefing-quick-src">{a.source}{a.label ? ` · ${a.label}` : ''}{a.claim ? ' · Check this claim' : ''}</span>{say && a.desc ? <span className="tb-say">{oneLine(a.desc)}</span> : null}</li>;
 const ageText = ts => { const m = (Date.now() - ts) / 6e4; return m < 1 ? 'just now' : m < 60 ? `${Math.floor(m)}m ago` : `${Math.floor(m / 60)}h ago`; };
 
+// R162 — the box keeps room for a two-sentence paragraph, no more. A longer one that arrives while the list is on screen is cut at
+// that height with "Show all", so the list never moves under the reader. `room` = the height already on screen when a refresh began.
+export const SNUG = true;
+function Room({ body, wait, room }) {
+  const box = useRef(null), text = useRef(null), [cut, setCut] = useState(false);
+  const over = () => { const b = box.current, p = text.current; return !!p && p.scrollHeight + parseFloat(getComputedStyle(b).paddingTop) > parseFloat(getComputedStyle(b).minHeight) + 1; };
+  useLayoutEffect(() => {
+    if (!body) { setCut(false); return undefined; }
+    const b = box.current.getBoundingClientRect(); setCut(over() && b.top + parseFloat(getComputedStyle(box.current).minHeight) < window.innerHeight);
+    const fit = () => setCut(c => c && over()); window.addEventListener('resize', fit); return () => window.removeEventListener('resize', fit);
+  }, [body]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div ref={box} className={`tb-hold tb-snug${cut ? ' tb-cut' : ''}`} style={room ? { minHeight: room, '--room': `${room}px` } : undefined}>
+    {body ? <p key="text" ref={text} className="briefing-inline-body"><Bold text={body}/></p> : <p key="wait" className="briefing-inline-empty" role="status">{wait}</p>}
+    {cut && <button type="button" className="tb-all" aria-expanded="false" onClick={() => setCut(false)}>Show all</button>}
+  </div>;
+}
+
 export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, allSources, fetchAISummary, loadCat, loading: feedsBusy, late, kw, teams, onRead, ld, sv, hub, setHub, onView }) {
   const cfg = (hub && hub.briefing) || {}, save = p => setHub({ briefing: { ...cfg, ...p } }), today = new Date().toDateString();
   const first = useRef(null); if (!first.current) first.current = defaultType(Date.now(), { pin: cfg.pin, last: ld('briefingLast', '') });
-  const [type, setType] = useState(first.current), [edit, setEdit] = useState(false), [ver, setVer] = useState(0), [busy, setBusy] = useState(''), [errs, setErrs] = useState({}), [slow, setSlow] = useState(false), [mail, setMail] = useState(null), tried = useRef(false);
+  const [type, setType] = useState(first.current), [edit, setEdit] = useState(false), [ver, setVer] = useState(0), [busy, setBusy] = useState(''), [errs, setErrs] = useState({}), [slow, setSlow] = useState(false), [mail, setMail] = useState(null), tried = useRef(false), room = useRef({}), panel = useRef(null);
   const own = cfg[type] || {}, picks = (own.picks || []).slice(0, MAX_PICKS), exclude = own.exclude || excludeCats, sources = own.sources && own.sources.length ? own.sources : briefingSourceList();
   const cats = useMemo(() => industries(CATS, R104_MAILBOX), [CATS]), labels = useMemo(() => ({ general: CATS.general.label, ...Object.fromEntries(cats) }), [cats, CATS]);
   const read = t => { const c = ld(KEY(t), null); if (cacheOk(c, t, today, ((cfg[t] || {}).picks || []).slice(0, MAX_PICKS))) return c; const old = t === first.current && t !== 'industry' ? ld('briefingCache', null) : null; return old && !old.type && old.date === today && (old.body || (old.bullets || []).length) ? old : null; }; // `old` = a briefing saved before this update: it still opens
   const saved = useMemo(() => read(type), [type, ver, today, picks.join()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pick = t => { setType(t); setEdit(false); sv('briefingLast', t); };
+  const pick = t => { if (SNUG) { held.current[t] = false; room.current[t] = 0; } setType(t); setEdit(false); sv('briefingLast', t); };
 
   useEffect(() => { if (!busy) { setSlow(false); return undefined; } const id = setTimeout(() => setSlow(true), 8000); return () => clearTimeout(id); }, [busy]);
   useEffect(() => { if (type !== 'industry') return; for (const c of picks) if (c === 'mailbox') { if (!mail) import('../mailbox/MailboxPage.jsx').then(async m => { const d = await m.loadMailbox(), f = await import('../mailbox/feeds.js'), r = f.mailRows(d.byUrl, 'all'); setMail([...r.rows, ...r.rest]); }).catch(() => setMail([])); } else if (!(arts[c] || []).length) loadCat(c); }, [type, picks.join()]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -59,6 +76,7 @@ export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, all
     if (busy || none || !ready || !current) return; const t = type, at = { in: g.in, of: g.of, all: g.all, trigger }, startedAt = Date.now(), dateStr = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
     if (!live.items.length) { noteSkipped('no-new-stories'); return; }
     report({ ai: at });
+    if (SNUG && saved && saved.body) { const h = panel.current.querySelector('.briefing-inline-head'), q = panel.current.querySelector('.briefing-quick'); if (h && q) room.current[t] = Math.round(q.getBoundingClientRect().top - h.getBoundingClientRect().bottom - parseFloat(getComputedStyle(h).marginBottom)) - 10; }
     setBusy(t); setErrs(e => ({ ...e, [t]: '' }));
     const items = aiItems(t, live, anchorsFor(t, all, sources, { picks })), prompt = promptFor(t, items), sortMs = Date.now() - startedAt;
     const out = !items.length ? (noteSkipped('headlines-say-it-all'), { body: '', headlinesOnly: true }) : await runBriefing({ type: t, trigger, prompt, items, dateStr, fetchAISummary, startedAt, sortMs, stories: live.items.length });
@@ -92,7 +110,7 @@ export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, all
         {TYPES.map(([k, l]) => <button key={k} type="button" role="tab" id={`tb-${k}`} aria-selected={type === k} aria-controls="tb-panel" className="tb-tab" onClick={() => pick(k)}>{l}</button>)}
         <button type="button" className="tb-tab tb-edit" aria-expanded={edit} onClick={() => setEdit(e => !e)}>{edit ? 'Done' : 'Edit'}</button>
       </div>
-      <div id="tb-panel" role="tabpanel" aria-labelledby={`tb-${type}`}>
+      <div id="tb-panel" ref={panel} role="tabpanel" aria-labelledby={`tb-${type}`}>
         {(edit || none) && <div className="tb-form">
           {type === 'industry' ? <><p className="tb-l">Pick one to three industries</p><CategoryPicker cats={cats} on={picks} max={MAX_PICKS} onToggle={(c, yes) => save({ industry: { ...own, picks: yes ? picks.filter(x => x !== c) : [...picks, c] } })}/></>
             : <><p className="tb-l">Sections in this briefing</p><CategoryPicker cats={[['general', CATS.general.label], ...cats.filter(c => c[0] !== 'mailbox')]} on={Object.keys(CATS).filter(c => !exclude.includes(c))} onToggle={(c, yes) => save({ [type]: { ...own, exclude: yes ? [...exclude, c] : exclude.filter(x => x !== c) } })}/></>}
@@ -105,7 +123,7 @@ export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, all
               {saved && saved.ts && <span className="briefing-inline-ts"><span className={`briefing-inline-ts-dot ${Date.now() - saved.ts >= 18e5 ? 'stale' : ''}`}/><span><span className="tb-wide">Briefing </span>generated {ageText(saved.ts)}</span></span>}{!saved && held.current[type] && <span className="briefing-inline-ts">not written yet</span>}</div>
             <button type="button" className="briefing-inline-refresh-btn" onClick={() => generate('manual')} disabled={!!busy || !has}>{loading ? 'Generating…' : saved ? <><RefreshCw size={12} aria-hidden="true"/> Refresh briefing</> : 'Generate briefing'}</button>
           </div>
-          {held.current[type] ? <div className="tb-hold">{brief.body ? <p className="briefing-inline-body"><Bold text={brief.body}/></p> : <p className="briefing-inline-empty" role="status">{ready ? 'Writing the summary...' : 'Gathering the news...'}</p>}</div> : brief.body && <p className="briefing-inline-body"><Bold text={brief.body}/></p>}
+          {held.current[type] && SNUG ? <Room key={type} body={brief.body} room={room.current[type]} wait={ready ? 'Writing the summary...' : 'Gathering the news...'}/> : held.current[type] ? <div className="tb-hold">{brief.body ? <p className="briefing-inline-body"><Bold text={brief.body}/></p> : <p className="briefing-inline-empty" role="status">{ready ? 'Writing the summary...' : 'Gathering the news...'}</p>}</div> : brief.body && <p className="briefing-inline-body"><Bold text={brief.body}/></p>}
           {!brief.items && (brief.bullets || []).length > 0 && <ul className="briefing-inline-bullets">{brief.bullets.map((b, i) => <li key={i}><Bold text={b}/></li>)}</ul>}
           {(brief.items || !saved) && <div className="briefing-quick">
             <div className="briefing-quick-head">{type === 'industry' ? 'Top stories' : LIST[type]}{!saved && !ready && !held.current[type] ? ' — Gathering the news...' : loading ? (slow ? ' — AI summary still generating…' : '') : err ? ` — ${err}` : ''}{err && !loading && <button type="button" className="sport-retry-inline" onClick={() => generate('manual')}>Retry</button>}</div>

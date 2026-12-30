@@ -2195,11 +2195,13 @@ body{overscroll-behavior-y:contain;}
 /* Mobile search slide-in */
 .mobile-search{display:none;padding:8px 12px;border-top:1px solid var(--border2);}
 .mobile-search.open{display:block;}
+.mobile-search.ghost{display:block;position:absolute;top:0;left:0;height:1px;padding:0;overflow:hidden;opacity:0;pointer-events:none;} /* R159: takes the tap while the full panel opens */
 .mobile-search-input{
   width:100%;padding:10px 14px;
   background:var(--surface2);border:1px solid var(--border);
   border-radius:var(--radius-lg);font-size:var(--fs-subhead);font-family:inherit;color:var(--text);
 }
+@media(max-width:640px){.mobile-search-input{font-size:var(--fs-headline);}} /* R159: under 16 px an iPhone zooms in and pushes the first result away */
 .mobile-search-input:focus{outline:none;border-color:var(--accent);}
 
 /* ─── BOTTOM TAB BAR (mobile only) ─── */
@@ -2386,7 +2388,7 @@ body{overscroll-behavior-y:contain;}
      stay pinned. Scores/markets are no longer in here — they scroll away above the nav. */
   .topbar-wrap.hidden{transform:none;}
   .topbar-wrap.hidden .mobile-header,
-  .topbar-wrap.hidden .mobile-search{display:none;}
+  .topbar-wrap.hidden .mobile-search:not(.open):not(.ghost){display:none;} /* R159: Search also opens far down the page */
   /* R95: the 40px title row leaves the bar, not the page — without this everything below jumped up 40px mid-scroll */
   .topbar-wrap.hidden{margin-bottom:40px;}
 
