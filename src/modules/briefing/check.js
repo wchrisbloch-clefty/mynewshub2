@@ -127,16 +127,19 @@ export function saysNoMore(line, a) {
 export const allHeadlines = pairs => pairs.filter(([line, a]) => a && saysNoMore(line, a)).length >= REPEATS_MAX;
 const tidy = s => String(s || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim(), dot = s => (/[.!?]["”')]?$/.test(s) ? s : `${s}.`);
 // "[1] … [2] …" → checked. Failed, copied or beside-the-point sentence → that story's own headline. More than half invented → no paragraph at all.
-// R134: three or more lines that are only the headline again → no paragraph either; the list below has them.
-// → { body, headlinesOnly, sentences: [{ n, item, sentence, replaced, why }] }
+// R153: the paragraph is written from the sentences that passed every check AND say something their headline does not; the other stories
+// are in the list below it. Two are enough; with fewer there is no paragraph. A sentence that failed is never shown, nor a headline in its place.
+export const OWN_ONLY = true, PARA_MIN = 2;
+// → { body, headlinesOnly, sentences: [{ n, item, sentence, replaced, used, why }] }
 export function checkLines(text, items) {
   const parts = String(text || '').split(/\[(\d{1,2})\]\s*[:.)-]?\s*/), by = new Map();
   for (let i = 1; i < parts.length; i += 2) { const n = +parts[i], s = tidy(parts[i + 1]); if (items[n - 1] && s) by.set(n, by.has(n) ? `${by.get(n)} ${s}` : s); }
   if (!by.size) for (const s of tidy(text).split(/(?<=[.!?])\s+(?=[A-Z0-9"“])/)) { const w = new Set(tokens(s).map(stem)); let best = 0, n = 0; items.forEach((a, i) => { const c = tokens(a.title).filter(x => !PLAIN.has(x.toLowerCase()) && w.has(stem(x))).length; if (c > best && !by.has(i + 1)) { best = c; n = i + 1; } }); if (best > 1) by.set(n, s); }
   const sentences = [...by].sort((a, b) => a[0] - b[0]).map(([n, s]) => { const a = items[n - 1]; s = noOutlet(s, a.source); const no = whyNot(s, a), run = no ? 0 : copyRun(s, a.about), share = no || run > COPY_MAX ? 1 : mainShare(s, a), why = no || (run > COPY_MAX ? `copied: ${run} of the outlet's words in a row` : share < MAIN_SHARE ? `misses the main point: ${Math.round(share * 100)}% of the headline's main words` : null); return { n, item: a.title, link: a.link, sentence: s, text: why ? plainLine(a) : dot(s), replaced: !!why, copied: !no && run > COPY_MAX, missed: share < MAIN_SHARE, why }; });
   const bad = sentences.filter(x => x.replaced && !x.copied && !x.missed).length, repeats = allHeadlines(sentences.map(x => [x.text, items[x.n - 1]]));
-  const headlinesOnly = !sentences.length || bad > sentences.length / 2 || sentences.every(x => x.replaced) || repeats;
-  return { body: headlinesOnly ? '' : sentences.map(x => x.text).join(' '), headlinesOnly, repeats, sentences };
+  for (const x of sentences) x.used = !OWN_ONLY || (!x.replaced && !saysNoMore(x.text, items[x.n - 1]));
+  const used = sentences.filter(x => x.used), headlinesOnly = !sentences.length || bad > sentences.length / 2 || sentences.every(x => x.replaced) || (OWN_ONLY ? used.length < PARA_MIN : repeats);
+  return { body: headlinesOnly ? '' : used.map(x => x.text).join(' '), headlinesOnly, repeats, sentences };
 }
 // Answers written from a pile of headlines (the assistant): each sentence must hold up against ONE of them. One that does
 // not becomes the headline it is closest to, or goes when it is close to none.

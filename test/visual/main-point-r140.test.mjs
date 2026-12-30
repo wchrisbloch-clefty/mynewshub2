@@ -9,7 +9,7 @@ const V = { title: "Opus 5.6 and Astra 6.3: users report the model invents rules
 const B = { title: 'Brimwell council approves new bridge', source: 'Daily Ledger', link: 'l2', about: 'The bridge will carry two lanes and a path for walkers.' };
 const FAN = 'A fan says Opus 5.6 and Astra 6.3 are excellent models.';
 { const r = C.checkLines(`[1] ${FAN}\n[2] Brimwell council approved a new bridge with two lanes.`, [V, B]), [a, b] = r.sentences;
-  ok(a.replaced && /misses the main point/.test(a.why || '') && a.text.startsWith(V.title.slice(0, 40)), `the "fan" sentence is refused, its headline stands: ${a.why}`); ok(!b.replaced && !r.headlinesOnly, 'the next sentence and the paragraph stand');
+  ok(a.replaced && /misses the main point/.test(a.why || '') && a.text.startsWith(V.title.slice(0, 40)), `the "fan" sentence is refused, its headline stands: ${a.why}`); ok(!b.replaced && b.used && !a.used, 'the next sentence stands, the refused one is in no paragraph (R153)');
   ok(!C.whyNot(FAN, V), 'the fact check alone lets it through, as on Dec 28 (it is not changed)'); }
 { const r = C.checkLines('[1] Users report that Opus 5.6 and Astra 6.3 invent rules and alter data, a serious issue.', [V]); ok(!r.sentences[0].replaced, 'a sentence with the headline\'s news stands'); }
 let n = 0, before = 0, after = 0, missed = 0, inv = 0, let1 = 0; for (const [title, source, desc, honest, invented] of J('briefing-corpus-r107')) { const item = { title, source, about: C.cleanDesc(desc, title) };

@@ -339,7 +339,8 @@ function clearLead(rows, now) {
 // what one or two outlets carry, whatever the keyword points say. Slot 1 (`from` = 1) keeps its own rule. `of`: a row as a story.
 const SHOW_BIZ = /\b(?:box office|movies?|films?|albums?|concerts?|premieres?|trailers?|sequels?|netflix)\b/i;
 const notSoft = r => !SHOW_BIZ.test(r.title) && !softOf(r) && !background(r.title) && !labelOnly(r) && !isSportsContent(r) && !isCelebText(r.title.toLowerCase());
-export const wideNews = (r, now) => wideOf(r) >= 4 && now - newsAt(r._members || [r]) < 432e5 && notSoft(r) && hardNews(r);
+export const hardWide = (r, event) => wideOf(r) >= 4 && notSoft(r) && (hardNews(r) || !!event && categoryWeight(r, {}) >= 0.6); // R152: or the caller knows it for an event
+export const wideNews = (r, now) => now - newsAt(r._members || [r]) < 432e5 && hardWide(r);
 export function wideFirst(rows, now = Date.now(), from = 1, of = r => r) {
   if (!WIDE_FIRST) return rows; const out = [...rows];
   let last = out.length - 1; while (last >= from && !wideNews(of(out[last]), now)) last--;

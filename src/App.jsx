@@ -36,6 +36,7 @@
 //  • Storage v25a_ → v25b_, migration from v25a/v24/v23/v22
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { fold } from './modules/search-v2/fold.js';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment, lazy, Suspense, startTransition } from 'react';
 import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (escapes .nav-tabs overflow:hidden clip)
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
@@ -198,17 +199,13 @@ if (typeof window !== 'undefined') window.__navRetry = navigateWithChunkRetry; /
 // AQ1: a small ring buffer of the LAST 20 real events on the More toggle/menu, published to the
 // ?debug report (window.__dbg.moreTrace) so a failure is diagnosable even when the menu never shows.
 // Zero cost in production (writes only when window.__dbg exists, i.e. under ?debug=1).
-export function recordMoreTrace(entry) {
-  if (typeof window === 'undefined' || !window.__dbg) return;
-  const a = window.__dbg.moreTrace = window.__dbg.moreTrace || [];
-  a.push({ ts: (typeof performance !== 'undefined' ? Math.round(performance.now()) : Date.now()), ...entry });
-  while (a.length > 20) a.shift();
-}
+const recordMoreTrace = entry => { if (DEBUG) dlog('moreTrace', { ts: Math.round(performance.now()), ...entry }); }; // R157: the buffer itself is in debug/app-log.js
 // AL3: debug-only interaction timing (pointerdown → next 2 animation frames) + long-task capture.
 // Zero cost when ?debug is off (guarded by DEBUG). Results land in window.__dbg.interaction and
 // window.__dbg.longtasks for the Copy report. `DEBUG` is defined in ./modules/debug.
 const dlog = (fn, ...a) => { if (DEBUG) import('./modules/debug/app-log.js').then(m => m[fn](...a)).catch(() => {}); };
 const markInteraction = label => { if (DEBUG) { const t = performance.now(), f = requestAnimationFrame; f(() => f(() => dlog('interaction', label, t, performance.now()))); } }; // the end is read here: the log file loads later
+let chipMod = null; const loadChips = () => import('./modules/chip-row/words.js').then(m => (chipMod = m)); // R157: a chip's words load when idle, or with the tap
 const prefetchCustomize = () => import('./modules/customize/CustomizePanel');
 // AG2: "Right now across outlets" glance — lazy (not first paint).
 // W5: AcrossOutlets retired — Connections (the locked cross-category component) is the single surface.
@@ -1199,24 +1196,6 @@ const fetchAISummary = o => import('./modules/analyze/summary-client.js').then(m
 
 // Coverage-gap discovery: stories multiple wider outlets cover that none of the
 // reader's own sources touched. Capped at 'reported' tier by the API.
-// Team/league name → wide-scan search keyword. Short mascot names ("Rockets",
-// "Heat") are ambiguous on an open web search, so we qualify them with the league
-// (Rockets → "Rockets NBA") to pull the right sport's coverage across all outlets.
-const LEAGUE_QUALIFIER = {
-  // Sports-tab keys (Tier-3 team page derives league from the URL tab).
-  nfl: 'NFL', nba: 'NBA', mlb: 'MLB',
-  cfb: 'college football', cbb: 'college basketball',
-  cbase: 'college baseball', racing: 'horse racing', golf: 'golf',
-  // ESPN league slugs (the My-Teams hub's activeTeam.league uses these).
-  'college-football': 'college football',
-  'mens-college-basketball': 'college basketball',
-  'womens-college-basketball': 'college basketball',
-  'college-baseball': 'college baseball',
-};
-function teamScanKeyword(name, league) {
-  const q = LEAGUE_QUALIFIER[league];
-  return q ? `${name} ${q}` : name;
-}
 
 
 // ─── SOURCE URL MAP ───────────────────────────────────────────────────────────
@@ -2744,7 +2723,9 @@ function TopOfHourStrip({ onRead, stories, pageCat = null, kwFor = null, onFull 
   // R101: the lead's picture failed or is too small → the next usable one from the story's own reports (never on a
   // phone); none left → white text in the same place (toh-card-late), so nothing moves; the next visit skips them all.
   const hero = stories[0] || {}, phone = usePhoneWidth(), had = useRef(), [, again] = useState(0);
-  const pics = [hero, ...(hero.img ? expandMembers(hero) : [])].map(m => m.img).filter(hasUsableImage), pic = (phone ? pics.slice(0, 1) : pics).find(u => !BAD_PICS.has(u));
+  const pics = [hero, ...(hero.img ? expandMembers(hero) : [])].map(m => m.img).filter(hasUsableImage), found = (phone ? pics.slice(0, 1) : pics).find(u => !BAD_PICS.has(u));
+  // R151: a lead drawn without a picture stays text while it is on screen; one that arrives late would push the page down
+  const first = useRef({}); if (first.current.t !== hero.title) first.current = { t: hero.title, text: !found }; const pic = first.current.text ? '' : found;
   if (pic) had.current = hero.title;
   if (stories.length < 1) return null;
   // AN5: stamp the REAL desktop hero's image decision so the ?debug image scanner reads THIS slot
@@ -2926,13 +2907,13 @@ function FeedPage({ cat, ctx }) {
     const setEnSubTab = (key) => navigate('bloom', key === 'all' ? null : key);
     const tcSubTab = cat === 'tech' ? (subcat || 'all') : 'all';
     const setTcSubTab = (key) => navigate('tech', key === 'all' ? null : key);
-    const [pcWebResults, setPcWebResults] = useState([]);
-    const [pcWebLoading, setPcWebLoading] = useState(false);
-    const [enWebResults, setEnWebResults] = useState([]);
-    const [enWebLoading, setEnWebLoading] = useState(false);
+    const [chipWeb, setChipWeb] = useState([]); // R157: one block, Energy and Pop Culture had one each
+    const [chipWebLoading, setChipWebLoading] = useState(false);
     // Coverage-Gap stories, folded into the State of Play list as tagged rows
     // (Home + merged Business/Markets only). No standalone "You may be missing this" panel.
 
+    const chip = cat === 'popculture' ? pcSubTab : cat === 'bloom' ? enSubTab : cat === 'tech' ? tcSubTab : 'all', [chipsIn, setChips] = useState(null), chips = chipsIn || chipMod;
+    useEffect(() => { if (chip === 'all' || chips) return undefined; let on = true; const go = () => loadChips().then(m => { if (on) setChips(m); }, () => { if (on) setTimeout(go, 1500); }); go(); return () => { on = false; }; }, [chip, chips]);
     const PC_SUBTABS = [
       { key:'all',         label:'All',          icon:LayoutGrid },
       { key:'shows',       label:'Shows/Movies', icon:Film },
@@ -2940,12 +2921,6 @@ function FeedPage({ cat, ctx }) {
       { key:'books',       label:'Books',        icon:BookOpen },
       { key:'comedy',      label:'Comedy',       icon:Laugh },
     ];
-    const PC_KWS = {
-      shows:  ['movie','film','tv','streaming','netflix','hbo','disney','show','series','premiere','season','episode','cinema','trailer','oscar','emmy','golden globe'],
-      music:  ['album','music','song','artist','chart','grammy','billboard','concert','tour','release','single','rapper','singer','playlist','spotify','pop star'],
-      books:  ['book','novel','author','bestseller','fiction','reading','publisher','memoir','nonfiction','literary','penguin','bestselling','new book'],
-      comedy: ['comedy','comedian','stand-up','funny','humor','joke','sketch','snl','sitcom','comic','parody','satire'],
-    };
 
     // AF2.1: Energy chips — Oil & Gas now splits into Upstream/Midstream/Downstream, Power becomes
     // Power & Utilities, and a Data-center power chip is added. `sub` hints on feeds (AF5) plus the
@@ -2962,17 +2937,6 @@ function FeedPage({ cat, ctx }) {
       { key:'markets',    label:'Markets',         icon:TrendingUp },
       { key:'policy',     label:'Policy',          icon:Scale },
     ];
-    const EN_KWS = {
-      upstream:   ['upstream','drilling','rig','exploration','wellhead','shale','fracking','permian','e&p','crude production','offshore drilling','wildcat'],
-      midstream:  ['midstream','pipeline','terminal','ngl','gathering','lng export','compressor','storage hub','takeaway'],
-      downstream: ['downstream','refinery','refining','petrochemical','gasoline','diesel','crack spread','fuel retail','refined products'],
-      datacenter: ['data center','datacenter','hyperscale','ai power','load growth','grid demand'],
-      power:   ['power','electric','grid','utility','electricity','megawatt','kilowatt','nuclear','coal','natural gas','transmission','substation','generation','powerplant','baseload'],
-      oilgas:  ['oil','gas','petroleum','crude','refinery','pipeline','opec','brent','wti','shale','drilling','rig','barrel','lng','gasoline'],
-      clean:   ['solar','wind','renewable','clean energy','battery','storage','ev','hydrogen','carbon','emissions','climate','sustainability','net zero','offshore wind'],
-      markets: ['commodity','commodities','futures','spot price','energy prices','gas prices','oil prices','supply','demand','export','import'],
-      policy:  ['policy','regulation','epa','federal','congress','legislation','tariff','subsidy','permit','department of energy','doe','ferc','administration','executive order','climate bill'],
-    };
     // AF2.1: Tech chips. "Stay current" gathers the AF5 daily-digest feeds by source name (they carry
     // sub:'staycurrent'); the rest match whole-word on the headline (AE6). Icons reuse imports.
     const TECH_SUBTABS = [
@@ -2983,12 +2947,6 @@ function FeedPage({ cat, ctx }) {
       { key:'chips',       label:'Chips & Infra', icon:Droplet },
       { key:'startups',    label:'Startups',      icon:Leaf },
     ];
-    const TECH_KWS = {
-      aimodels:['ai model','llm','gpt','gemini','claude','llama','mistral','benchmark','frontier model','multimodal','anthropic','openai'],
-      bigtech: ['apple','google','microsoft','amazon','meta','nvidia','antitrust','alphabet'],
-      chips:   ['chip','semiconductor','gpu','tsmc','foundry','wafer','data center','hbm','asml'],
-      startups:['startup','seed round','series a','series b','venture','funding round','valuation','founder','raise'],
-    };
     // AH3.1: the Stay-current source set is derived from the feeds' (normalized) `sub` — so every feed
     // tagged staycurrent (incl. ones that drifted to the `stay-current` spelling) lands in the chip.
     const techStaycurrentSrc = useMemo(() => sourcesForSub(feeds.tech, 'staycurrent'), [feeds]);
@@ -2999,22 +2957,22 @@ function FeedPage({ cat, ctx }) {
     // routes its stories into the matching chip even when the headline is terse.
     const pcFilteredItems = useMemo(() => {
       if (cat !== 'popculture' || pcSubTab === 'all') return items;
-      const kws = PC_KWS[pcSubTab] || [];
+      if (!chips) return NO_ROWS; const kws = chips.chipWords('popculture', pcSubTab);
       return items.filter(a => anyWholeWord((a.title + ' ' + (a.desc||'')), kws));
-    }, [items, cat, pcSubTab]);
+    }, [items, cat, pcSubTab, chips]);
 
     const tcFilteredItems = useMemo(() => {
       if (cat !== 'tech' || tcSubTab === 'all') return items;
       if (tcSubTab === 'staycurrent') return items.filter(a => techStaycurrentSrc.has(a.source));
-      const kws = TECH_KWS[tcSubTab] || [];
+      if (!chips) return NO_ROWS; const kws = chips.chipWords('tech', tcSubTab);
       return items.filter(a => anyWholeWord((a.title + ' ' + (a.desc||'')), kws));
-    }, [items, cat, tcSubTab, techStaycurrentSrc]);
+    }, [items, cat, tcSubTab, techStaycurrentSrc, chips]);
 
     const enFilteredItems = useMemo(() => {
       if (cat !== 'bloom' || enSubTab === 'all') return items;
-      const kws = EN_KWS[enSubTab] || [];
+      if (!chips) return NO_ROWS; const kws = chips.chipWords('bloom', enSubTab);
       return items.filter(a => anyWholeWord((a.title + ' ' + (a.desc||'')), kws));
-    }, [items, cat, enSubTab]);
+    }, [items, cat, enSubTab, chips]);
 
     // ── WIDE DISCOVERY (Pass L item 2) ──────────────────────────────────────────
     // Every category/sub-category gets the SAME unrestricted "scan everything, ignore
@@ -3028,9 +2986,8 @@ function FeedPage({ cat, ctx }) {
     useEffect(() => { let on = isTech && !wideMod; if (on) loadAcross().then(async m => { if (m.settled) await m.settled(() => on ? now136.current : { scan: 1 }); on && setWideMod(m); }); return () => { on = 0; }; }, [isTech, wideMod]);
     useEffect(() => {
       let alive = true;
-      const subKws = cat === 'bloom' && enSubTab !== 'all' ? (EN_KWS[enSubTab] || [])
-                   : cat === 'popculture' && pcSubTab !== 'all' ? (PC_KWS[pcSubTab] || [])
-                   : [];
+      if (chip !== 'all' && !isTech && !chips) return undefined;
+      const subKws = chip !== 'all' && !isTech ? chips.chipWords(cat, chip) : [];
       const base = DEFAULT_KW[cat] || [];
       const kws = (subKws.length ? [...subKws.slice(0, 3), base[0]] : base.slice(0, 4)).filter(Boolean);
       if (!kws.length) { setCatWideItems([]); return () => { alive = false; }; }
@@ -3041,32 +2998,15 @@ function FeedPage({ cat, ctx }) {
       });
       return () => { alive = false; };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [cat, enSubTab, pcSubTab]);
+    }, [cat, enSubTab, pcSubTab, !isTech && chip !== 'all' && chips]);
 
-    // v36: Web results for pop culture sub-tab
+    // v36, v40: web results for a chip of Pop Culture or Energy
     useEffect(() => {
-      if (cat !== 'popculture' || pcSubTab === 'all') { setPcWebResults([]); return; }
-      const queries = {
-        shows:'movies TV shows streaming news today', music:'music news trending albums today',
-        books:'best books reading news today', comedy:'comedy entertainment news today',
-      };
-      const q = queries[pcSubTab] || `${pcSubTab} pop culture news today`;
-      setPcWebLoading(true);
-      fetchWebSearch(q).then(r => { setPcWebResults(r); setPcWebLoading(false); });
-    }, [cat, pcSubTab]);
-
-    // v40: Web results for energy sub-tab
-    useEffect(() => {
-      if (cat !== 'bloom' || enSubTab === 'all') { setEnWebResults([]); return; }
-      const queries = {
-        power:'power grid electricity utility news today', oilgas:'oil gas petroleum crude news today',
-        clean:'clean energy solar wind renewable news today', markets:'energy commodity markets prices today',
-        policy:'energy policy regulation government news today',
-      };
-      const q = queries[enSubTab] || `${enSubTab} energy news today`;
-      setEnWebLoading(true);
-      fetchWebSearch(q).then(r => { setEnWebResults(r); setEnWebLoading(false); });
-    }, [cat, enSubTab]);
+      if (chip === 'all' || isTech) { setChipWeb([]); return; }
+      if (!chips) return;
+      setChipWebLoading(true);
+      fetchWebSearch(chips.chipQuery(cat, chip)).then(r => { setChipWeb(r); setChipWebLoading(false); });
+    }, [cat, chip, chips]);
 
     const baseFilteredItems = cat === 'bloom' ? enFilteredItems : cat === 'tech' ? tcFilteredItems : pcFilteredItems;
     // Fold the wide-discovery rows into the active feed (deduped by storyKey, then
@@ -3111,7 +3051,7 @@ function FeedPage({ cat, ctx }) {
     return (_heroPick && _heroPick.hero && { ..._heroPick.hero, _heroWhy: _heroPick.why, _heroSkipped: _heroPick.skipped })
       || selectHero(heroItems, { now: _heroNow, coverageOf, scoreOf: a => scoreStory(a, { cat, now: _heroNow, majorEvent: isMajorLocalEvent(a) }) })
       || heroItems[0] || null; }, [activeFilteredItems, celebNames, kw, teams, mkt, cat]); // eslint-disable-line react-hooks/exhaustive-deps
-    const feedItems = keep('feedItems', () => catLead ? activeFilteredItems.filter(a => a.link !== catLead.link) : activeFilteredItems, [activeFilteredItems, catLead]);
+    const feedItems = keep('feedItems', () => catLead && !(search && cat === 'general') ? activeFilteredItems.filter(a => a.link !== catLead.link) : activeFilteredItems, [activeFilteredItems, catLead, search, cat]); // R154: a search on Home draws no lead, so its best match stays in the list
 
     const isHome = cat === 'general', openTopic = t => { setSearch && setSearch(t.q || t.term); window.scrollTo(0, 0); };
     const catKws = kw[cat] || [];
@@ -3838,14 +3778,9 @@ function FeedPage({ cat, ctx }) {
               </div>
             )}
 
-            {/* Pop culture sub-tab web results */}
-            {cat === 'popculture' && pcSubTab !== 'all' && (pcWebResults.length > 0 || pcWebLoading) && (
-              <WebResults title="From the Web" loading={pcWebLoading} rows={pcWebResults} cleanTitle={cleanTitle} fmtDate={fmtDate}/>
-            )}
-
-            {/* Energy sub-tab web results */}
-            {cat === 'bloom' && enSubTab !== 'all' && (enWebResults.length > 0 || enWebLoading) && (
-              <WebResults title="From the Web" loading={enWebLoading} rows={enWebResults} cleanTitle={cleanTitle} fmtDate={fmtDate}/>
+            {/* a chip's web results */}
+            {chip !== 'all' && !isTech && (chipWeb.length > 0 || chipWebLoading) && (
+              <WebResults title="From the Web" loading={chipWebLoading} rows={chipWeb} cleanTitle={cleanTitle} fmtDate={fmtDate}/>
             )}
 
             {/* v26: Web search fallback when searching with thin internal results */}
@@ -4105,14 +4040,7 @@ export default function App() {
   }, []);
   // R114: a YouTube channel that does not exist: drop the channel; the voice itself goes only when that was all it had
   const dropYouTube = v => { const { youtube, ...rest } = v.handles; Object.keys(rest).length ? addOrUpdateVoice({ ...v, handles: rest }) : removeVoiceById(v.id); };
-  const reorderVoice = useCallback((id, dir) => {
-    setVoices(prev => {
-      const i = prev.findIndex(v => v.id === id); if (i < 0) return prev;
-      const j = i + dir; if (j < 0 || j >= prev.length) return prev;
-      const n = prev.slice(); const [m] = n.splice(i, 1); n.splice(j, 0, m);
-      sv('voices', n); return n;
-    });
-  }, []);
+  const reorderVoice = useCallback((id, dir) => { voiceActions().then(m => m.reorderVoice(id, dir, { setVoices, sv })).catch(() => {}); }, []);
   // E2: add+confirm discovery. resolveVoice ensures the voice exists (as unconfirmed) and
   // opens the modal; the server /api/voices-resolve returns per-platform candidates; the
   // user accepts per platform — only then is a handle stored (never a guess).
@@ -4174,16 +4102,7 @@ export default function App() {
   // E5: "Test voices" — per voice/platform reachability (makes NO search-API calls).
   const [voicesTest, setVoicesTest] = useState(null); // { loading, summary, results }
   const testVoices = useCallback(() => voiceActions().then(m => m.testVoices(voices, { setVoicesTest, fetchWithTimeout })).catch(() => {}), [voices]);
-  const acceptCandidate = useCallback((pk, cand) => {
-    setVoiceResolve(cur => {
-      if (!cur) return cur;
-      const v = cur.voice;
-      const handles = { ...(v.handles || {}), [pk]: cand.handle };
-      const updated = { ...v, handles, status: 'confirmed', confirmedAt: Date.now() };
-      addOrUpdateVoice(updated);
-      return { ...cur, voice: updated };
-    });
-  }, [addOrUpdateVoice]);
+  const acceptCandidate = useCallback((pk, cand) => { voiceActions().then(m => m.acceptCandidate(pk, cand, { setVoiceResolve, addOrUpdateVoice })).catch(() => {}); }, [addOrUpdateVoice]);
   const [weatherCities, setWeatherCities] = useState(()=>ld('weatherCities', DEFAULT_WEATHER_CITIES));
   const [hiddenIndices, setHiddenIndices] = useState(()=>ld('hiddenIndices',[]));
   // ADD-8 (4b): Customize > Local "Your areas" — the Houston neighbourhoods CB follows. Default = all
@@ -4239,7 +4158,7 @@ export default function App() {
   // after first paint — the tap then only waits for the view's own data. No initial-bundle cost (the
   // import() calls are the same chunks the lazy() wrappers load; they are cached by the module system).
   useEffect(() => {
-    const go = () => { loadAcross(); import('./modules/trending-v2/TrendingV2Section'); import('./modules/radar/RadarPage'); import('./modules/podcasts/PodcastsPage'); import('./modules/sources/SourcesPage'); import('./modules/briefing/BriefingPage'); };
+    const go = () => { loadAcross(); loadChips().catch(() => {}); import('./modules/trending-v2/TrendingV2Section'); import('./modules/radar/RadarPage'); import('./modules/podcasts/PodcastsPage'); import('./modules/sources/SourcesPage'); import('./modules/briefing/BriefingPage'); };
     const id = typeof requestIdleCallback === 'function' ? requestIdleCallback(go, { timeout: 4000 }) : setTimeout(go, 2500);
     return () => { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id); else clearTimeout(id); };
   }, []);
@@ -4364,7 +4283,7 @@ export default function App() {
 
   const sortedGen = keep('sortedGen', () => function* (cat) { // R76: a generator, so Home can build its list in slices
     let arr=arts[cat]||[];
-    if(search) arr=arr.filter(a=>(a.title+' '+(a.desc||'')+' '+(a.source||'')).toLowerCase().includes(search));
+    if(search) { const q=fold(search); arr=arr.filter(a=>fold(a.title+' '+(a.desc||'')+' '+(a.source||'')).includes(q)); } // R154
     if(activeKw) arr=arr.filter(a=>(a.title+(a.desc||'')).toLowerCase().includes(activeKw.toLowerCase()));
     if(activeSrc) arr=arr.filter(a=>a.source===activeSrc||a._feedName===activeSrc);
     arr=dedupe(arr); yield;
@@ -5094,7 +5013,7 @@ export default function App() {
                 openCustomize, voicesStripFor, hubCtx, TopicSlot,
                 CATS, EmptyState, LEAGUES, LastUpdated, Sidebar,
                 SourceFooter, SourcesDisagree, stripParts: STRIP_PARTS, usePhoneWidth,
-                storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch,
+                storyKey, fmtDate, teamSlug, fetchDiscover, fetchWebSearch,
                 ld, sv, opinionLabel,
               }}/></Suspense>}
               {/* M1: the phone Home is a dedicated sectioned surface. Desktop/iPad (and any

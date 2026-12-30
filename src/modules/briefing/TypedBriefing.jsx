@@ -109,7 +109,6 @@ export function TypedBriefing({ arts, excludeCats, CATS, briefingSourceList, all
           {!brief.items && (brief.bullets || []).length > 0 && <ul className="briefing-inline-bullets">{brief.bullets.map((b, i) => <li key={i}><Bold text={b}/></li>)}</ul>}
           {(brief.items || !saved) && <div className="briefing-quick">
             <div className="briefing-quick-head">{type === 'industry' ? 'Top stories' : LIST[type]}{!saved && !ready && !held.current[type] ? ' — Gathering the news...' : loading ? (slow ? ' — AI summary still generating…' : '') : err ? ` — ${err}` : ''}{err && !loading && <button type="button" className="sport-retry-inline" onClick={() => generate('manual')}>Retry</button>}</div>
-            {brief.headlinesOnly && <p className="briefing-inline-empty" role="status">Headlines only</p>}
             <div key={listKey} className={!saved && !ready ? 'tb-gather' : undefined}>{(brief.groups || []).map(g => <div key={g.cat || 'all'} className="briefing-quick-cat" data-cat={g.cat}>{g.cat && <span className="briefing-quick-label">{labels[g.cat] || g.cat}</span>}<ol className="briefing-quick-list briefing-five">{g.items.map(a => <Row key={a.link} a={a} onRead={onRead} say={brief.headlinesOnly}/>)}</ol></div>)}</div>
             {(saved || ready ? brief.notes || [] : []).map(n => <p key={n} className="briefing-inline-empty" role="status">{n}</p>)}
           </div>}

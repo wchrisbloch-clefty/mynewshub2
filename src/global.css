@@ -3232,6 +3232,8 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .toh-card-lead.toh-card-late .toh-dek{color:var(--text2);text-shadow:none;}
 .toh-card-lead.toh-card-late .toh-meta{color:var(--text3);}
 .toh-card-lead.toh-card-late .toh-why-inline{color:var(--accent);}
+/* R151: on iPad and desktop the wide box left 100 px of nothing above the text: the text is drawn higher, on the line of the rows. Only the drawing: every measure stays, nothing moves. */
+@media(min-width:641px){.toh-card-lead.toh-card-late .toh-body{transform:translate(-18px,-36px);}}
 .toh-card-noimg{background:var(--surface);border:none;border-bottom:1px solid var(--border2);border-radius:0;} /* AV.2 B6: the white text hero — no border box on the white page (Energy = Home) */
 .toh-card-noimg .toh-img,.toh-card-noimg .toh-img-ph,.toh-card-noimg .toh-grad{display:none;}
 .toh-card-noimg .toh-body{position:relative;justify-content:center;padding:14px 0 18px;}

@@ -41,3 +41,22 @@ export async function testVoices(voices, { setVoicesTest, fetchWithTimeout }) {
     setVoicesTest({ loading: false, summary: 'Test unreachable from here.', results: [] });
   }
 }
+// R157, moved from App.jsx unchanged: one step up or down in the list, and a handle CB accepts in the look-up sheet
+export function reorderVoice(id, dir, { setVoices, sv }) {
+  setVoices(prev => {
+    const i = prev.findIndex(v => v.id === id); if (i < 0) return prev;
+    const j = i + dir; if (j < 0 || j >= prev.length) return prev;
+    const n = prev.slice(); const [m] = n.splice(i, 1); n.splice(j, 0, m);
+    sv('voices', n); return n;
+  });
+}
+export function acceptCandidate(pk, cand, { setVoiceResolve, addOrUpdateVoice }) {
+  setVoiceResolve(cur => {
+    if (!cur) return cur;
+    const v = cur.voice;
+    const handles = { ...(v.handles || {}), [pk]: cand.handle };
+    const updated = { ...v, handles, status: 'confirmed', confirmedAt: Date.now() };
+    addOrUpdateVoice(updated);
+    return { ...cur, voice: updated };
+  });
+}

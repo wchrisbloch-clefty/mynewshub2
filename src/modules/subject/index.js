@@ -9,6 +9,7 @@ import { strikeOf, struckFirst, reacts, background, isRoundup } from '../importa
 import { familySet } from '../ranking/family.js';
 import { STORM_WORDS, NOR, isStorm, deadlyStorm, areasIn, overlap } from '../weather/words.js'; // R144
 
+export const MAYBE_OWN = true; // R155
 export const SUBJECT_LIMITS = true; // off = every block fills as before
 export const MAX = { top: 2, topHuge: 3, headlines: 1, topNow: 1, trending: 2, alsoMoving: 1, morning: 2, fullDay: 3, run: 2 }, HUGE = 25;
 
@@ -58,8 +59,12 @@ const T = r => String(typeof r === 'string' ? r : (r && (r.title || (r.item && r
 export function sameSubject(a, b) { a = T(a); b = T(b); if (a === b || oneHearing(a, b)) return true; const k = kindOf(a); return !!k && k !== 'hearing' && k === kindOf(b) && ((k === 'storm' && isStorm(a) && isStorm(b) && overlap(areasIn(a), areasIn(b))) || pair(a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`)); }
 
 // "US strikes Cuba in a major escalation" says what happened; "Democrats prepare … over Trump's Cuba strikes" is what came after
-const LATER = /\b(?:meetings?|backlash|fallout|prepares?|responds?|response|questions?|question(?:ed|ing)|weighs?|mulls?|shrugs?|vision|ploy|serves?|why|how|what|could|may|might|should|would|explained|analysis|eye opener|live updates?)\b|\?/i;
-export const saysWhat = memo1(t => { const k = kindOf(t); if (!k || reacts(t) || background(t) || LATER.test(t) || (k === 'war' && !WAR.test(t))) return false;
+const LATER = /\b(?:meetings?|backlash|fallout|prepares?|responds?|response|questions?|question(?:ed|ing)|weighs?|mulls?|shrugs?|vision|ploy|serves?|why|how|what|explained|analysis|eye opener|live updates?)\b|\?/i;
+// R155: "may" and the like make it a maybe only when they belong to the event itself: not in quotation marks, and not after a second part
+// ("US strikes Cuba and Trump …") that follows a strike already told
+const PERHAPS = /\b(?:could|may|might|should|would)\b/i;
+const maybe = t => { if (!PERHAPS.test(t) || !MAYBE_OWN) return PERHAPS.test(t); const s = t.replace(/["“][^"”]*["”]|(^|\W)['‘].*?['’](?!\w)/g, '$1'), i = s.search(/,? and /); return PERHAPS.test(i > 0 && struckFirst(s.slice(0, i)) && !/strikes? (?:on|in|at|against)\b/i.test(s.slice(0, i)) ? s.slice(0, i) : s); };
+export const saysWhat = memo1(t => { const k = kindOf(t); if (!k || reacts(t) || background(t) || LATER.test(t) || maybe(t) || (k === 'war' && !WAR.test(t))) return false;
   return kindOf(t.split(/\s(?:over|after|amid|as|following|for)\s/i)[0]) === k && (!strikeOf(t) || struckFirst(t)); });
 
 const outletsOf = r => (r._impParts || {}).outlets || r.outlets || r.clusterSize || r._clusterSize || 1, newest = r => Math.max(...(r._members || r._clusterMembers || [r]).map(m => +new Date(m.pubDate) || 0));

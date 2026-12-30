@@ -1,6 +1,6 @@
 // R122 — three pages that lived inside App.jsx and only show on their own address: one topic, Saved, Markets. Moved out as
 // they were (nothing on screen changed); App passes what they read as `ctx`. Loaded with the page, or once the app is idle.
-import { useState, useMemo, Fragment } from 'react';
+import { useState, useMemo, useEffect, useRef, Fragment } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { clusterStories } from '../clustering';
 import { TrendingPills } from '../clustering/TrendingPills.jsx'; // R143
@@ -8,6 +8,8 @@ import { opinionLabel } from '../opinion';
 import { SnapshotCard } from '../snapshot-card';
 import { ListenButton } from '../listen/ListenStub.jsx';
 import { useMarkets } from '../markets-surface/useMarkets.js';
+import { registerSpeakable } from '../listen/registry.js'; // R156
+import { marketsSpeech, MARKETS_LISTEN } from './markets-speech.js';
 
 export function EntityHub({ cat, entity, ctx }) {
   const { arts, isTopicFollowed, toggleTopic, navigate, onRead, setChatContext, breakingItems, loadCat, isSavedFn, onSave, setPerspArticle, CATS, StateOfPlay, fmtDate, teamSlug, SourcesDisagree, EmptyState, XPulse } = ctx;
@@ -140,6 +142,8 @@ export function FinancePage({ ctx }) {
     })).filter(a=>a.title&&a.link);
     return clusterStories(fmpNews.length ? fmpNews : items);
   }, [mkt, items]);
+  const speak = useRef(null); speak.current = { mkt, news: newsItems };
+  useEffect(() => registerSpeakable('page:finance', 'Markets', 'page', () => marketsSpeech(speak.current)), []); // R156: the page moved here in Round 15 and its read-out did not
   return (
     <div className="page">
       <div className="fin-header fin-header-slim">
@@ -153,7 +157,7 @@ export function FinancePage({ ctx }) {
             </div>
           </div>
           <div style={{display:'flex',alignItems:'center',gap:'12px'}}>
-            <ListenButton target="page:finance"/>
+            {MARKETS_LISTEN && <ListenButton target="page:finance"/>}
             <button className="fin-refresh" onClick={loadMarkets} disabled={mktLoading}>
               {mktLoading?'⟳ Loading…':'↺ Refresh'}
             </button>
