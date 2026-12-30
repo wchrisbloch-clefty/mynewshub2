@@ -2,19 +2,20 @@
 // phrase + whole-word boosts, recency decay, source-tier boost, typo tolerance, clustered (one story,
 // "also covered by N"). Operators from parse.js constrain the set.
 import { parseQuery, tokenMatches } from './parse.js';
+import { fold } from './fold.js'; // R154
 import { rankOf } from '../ranking/rank.js';
 import { clusterKey } from '../clustering/index.js';
 
 const TIER_BOOST = { core: 1.5, specialist: 0.8, local: 0.5, fan: 0, alt: 0 };
-const words = (s) => String(s || '').toLowerCase().match(/[a-z0-9]+/g) || [];
+const words = (s) => fold(s).match(/[a-z0-9]+/g) || [];
 
 /** Relevance score for one item against a parsed query. 0 = excluded/no match. */
 export function scoreItem(item, parsed, { now = Date.now() } = {}) {
   const title = item.title || '', desc = item.desc || '';
-  const hay = (title + ' ' + desc).toLowerCase();
+  const hay = fold(title + ' ' + desc);
   // hard filters first
-  for (const ex of parsed.excludes) if (hay.includes(ex)) return 0;
-  for (const ph of parsed.phrases) if (!hay.includes(ph.toLowerCase())) return 0;
+  for (const ex of parsed.excludes) if (hay.includes(fold(ex))) return 0;
+  for (const ph of parsed.phrases) if (!hay.includes(fold(ph))) return 0;
   if (parsed.sites.length) { const host = (() => { try { return new URL(item.link || '').host.replace(/^www\./, ''); } catch { return ''; } })(); if (!parsed.sites.some((s) => host.includes(s))) return 0; }
   if (parsed.sources.length) { const src = (item.source || '').toLowerCase(); if (!parsed.sources.some((s) => src.includes(s))) return 0; }
   if (parsed.in) { const cat = (item.cat || '').toLowerCase(); if (cat && parsed.in && cat !== parsed.in && !hay.includes(parsed.in)) return 0; }
@@ -22,7 +23,7 @@ export function scoreItem(item, parsed, { now = Date.now() } = {}) {
 
   const titleWords = words(title), descWords = words(desc);
   let score = 0;
-  const terms = parsed.terms.map((t) => t.toLowerCase()).filter((t) => t.length >= 2);
+  const terms = parsed.terms.flatMap((t) => fold(t).split(' ')).filter((t) => t.length >= 2);
   const needed = terms.length + parsed.phrases.length;
   let hit = 0;
   for (const term of terms) {
@@ -30,7 +31,7 @@ export function scoreItem(item, parsed, { now = Date.now() } = {}) {
     else if (descWords.some((w) => tokenMatches(term, w))) { score += 1; hit++; }      // desc weight
   }
   // phrases already required above; reward them
-  for (const ph of parsed.phrases) { if (title.toLowerCase().includes(ph.toLowerCase())) score += 4; else score += 2; }
+  for (const ph of parsed.phrases) { if (fold(title).includes(fold(ph))) score += 4; else score += 2; }
   if (needed > 0 && hit === 0 && parsed.phrases.length === 0) return 0; // no term matched
   // whole-term-in-title bonus (all terms in title)
   if (terms.length && terms.every((t) => titleWords.some((w) => tokenMatches(t, w)))) score += 2;

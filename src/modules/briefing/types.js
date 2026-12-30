@@ -3,7 +3,7 @@ import { rankBriefingGen } from './fiveThings.js';
 import { newsRowsGen, morningFive, fullDay } from './home-news.js'; // R116
 import { drain } from '../perf/sliced.js';
 import { briefingInputOk } from './guard.js';
-import { cleanDesc, sendable, hasVerb } from './check.js';
+import { cleanDesc, sendable, hasVerb, OWN_ONLY, PARA_MIN } from './check.js';
 import { sameStory } from '../clustering/index.js';
 import { outletFamily } from '../ranking/family.js';
 import { isPromoItem, isHardNewsTitle } from '../breaking/index.js';
@@ -74,11 +74,12 @@ const ASK = { morning: ['what changed overnight', 5], full: ['the whole day so f
 export const askCount = type => ASK[type][1];
 export const INPUT_CAP = 4900; // api/summarize.js cuts a briefing prompt at 5,000 characters
 // R107: the stories the AI may write about, in page order: the best-ranked few that say something (a verb, or a feed
-// description). A story without a description borrows one from an anchor source that carries the same story.
+// description, R153). A story without a description borrows one from an anchor source that carries the same story.
 export function aiItems(type, brief, anchors = []) {
   const all = brief.items.map((a, i) => { const own = cleanDesc(a.desc, a.title), m = own ? null : anchors.find(x => x.link !== a.link && sameStory(x, a)); return { title: tidyTitle(a.title), link: a.link, source: a.source, cat: a.cat, about: own || (m ? cleanDesc(m.desc, a.title) : ''), rank: a.rank ?? i, i }; });
   let sports = 0; const one = a => type !== 'full' || a.cat !== 'sports' || !sports++; // the paragraph has one Sports line at most
-  return all.filter(sendable).sort((x, y) => x.rank - y.rank).filter(one).slice(0, ASK[type][1]).sort((x, y) => x.i - y.i);
+  const ask = all.filter(a => sendable(a) && (!OWN_ONLY || a.about)).sort((x, y) => x.rank - y.rank).filter(one).slice(0, ASK[type][1]).sort((x, y) => x.i - y.i); // R153: without a description there is nothing to add to the headline
+  return OWN_ONLY && ask.length < PARA_MIN ? [] : ask;
 }
 const tidyTitle = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 220);
 const write = (type, items) => `Write a short news briefing about ${ASK[type][0]}. Below are ${items.length} numbered stories: headline, outlet, and the feed's own description when there is one.

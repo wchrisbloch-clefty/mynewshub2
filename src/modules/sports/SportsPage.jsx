@@ -66,8 +66,26 @@ const SPORT_KWS = {
 
 // R102: CB's own order of the league tabs. "All" stays first; the ones CB never moved keep today's order.
 const leagueTabs = (tabs, { leagues }) => { if (!leagues) return tabs; const at = t => (t.key === 'all' ? -1 : leagues.indexOf(t.key) + 1 || 99); return [...tabs].sort((a, b) => at(a) - at(b)); };
+// Team/league name → wide-scan search keyword. Short mascot names ("Rockets",
+// "Heat") are ambiguous on an open web search, so we qualify them with the league
+// (Rockets → "Rockets NBA") to pull the right sport's coverage across all outlets.
+const LEAGUE_QUALIFIER = {
+  // Sports-tab keys (Tier-3 team page derives league from the URL tab).
+  nfl: 'NFL', nba: 'NBA', mlb: 'MLB',
+  cfb: 'college football', cbb: 'college basketball',
+  cbase: 'college baseball', racing: 'horse racing', golf: 'golf',
+  // ESPN league slugs (the My-Teams hub's activeTeam.league uses these).
+  'college-football': 'college football',
+  'mens-college-basketball': 'college basketball',
+  'womens-college-basketball': 'college basketball',
+  'college-baseball': 'college baseball',
+};
+function teamScanKeyword(name, league) {
+  const q = LEAGUE_QUALIFIER[league];
+  return q ? `${name} ${q}` : name;
+} // R157: moved from App.jsx, unchanged
 export function SportsPage({ ctx }) {
-  const { hubCtx, TopicSlot, tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, openCustomize, voicesStripFor, CATS, EmptyState, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, stripParts, usePhoneWidth, storyKey, fmtDate, teamSlug, teamScanKeyword, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
+  const { hubCtx, TopicSlot, tab, subcat, tertiary, arts, loading, kw, teams, myTeams, followedTeams, interests = [], activeTeam, activeKw, activeSrc, breakingItems, feeds, health, lastUpdated, pendingNew, search, sorted, setActiveTeam, setActiveKw, setActiveSrc, setChatContext, setPerspArticle, setSearch, navigate, onRead, onSave, isSavedFn, isTeamFollowed, isTopicFollowed, followTeam, unfollowTeam, toggleTopic, loadCat, applyPending, openCustomize, voicesStripFor, CATS, EmptyState, LEAGUES, LastUpdated, Sidebar, SourceFooter, SourcesDisagree, stripParts, usePhoneWidth, storyKey, fmtDate, teamSlug, fetchDiscover, fetchWebSearch, ld, sv, opinionLabel } = ctx;
     dbgRender('SportsPage'); // D8: ?debug=1 render counter (no-op when off)
     useEffect(() => dbgMount('SportsPage'), []); // J1: remount counter (no-op when off)
     // I3: SportsPage no longer subscribes to the scores store — the live-score tile strip

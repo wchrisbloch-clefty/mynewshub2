@@ -160,3 +160,5 @@ export function swipe(fire, reason) {
   // eslint-disable-next-line no-console
   console.log(`[debug] swipe ${fire ? 'NAV ' + fire : 'ignored (' + reason + ')'} — navs ${dbg.swipeNavs} / ignored ${dbg.swipeIgnored}`);
 }
+// R157, moved from App.jsx: the last 20 events on the More button and its menu
+export function moreTrace(entry) { const a = window.__dbg.moreTrace = window.__dbg.moreTrace || []; a.push(entry); while (a.length > 20) a.shift(); }

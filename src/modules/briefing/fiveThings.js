@@ -6,14 +6,14 @@
 // same importance score as Top Stories (not recency); (3) "5 things" needs no AI at all.
 import { drain } from '../perf/sliced.js';
 import { clusterStoriesGen, onePerClusterGen } from '../clustering/index.js';
-import { importanceScore, storyBreadth, wideFirst } from '../importance/index.js';
+import { importanceScore, storyBreadth, wideFirst, hardWide } from '../importance/index.js';
 import { linkVia } from '../top-stories/event.js'; // R54 (6): distinct EVENTS, same matcher as merging
 import { isPromoItem, isJunkTitle } from '../breaking/index.js';
 import { saidNews, nudge } from '../editor/labels.js'; // R123
 import { headlineQuality } from '../top-headlines/select.js';
 import { joinEntriesGen, settle, softForm, softOf, leadOf } from '../top-stories/entries.js'; // R108
 import { adviceKind, commerceText } from '../importance/index.js';
-import { limit, MAX } from '../subject/index.js'; // R142
+import { limit, MAX, kindOf } from '../subject/index.js'; // R142
 import { hasVerb } from './check.js';
 import { isSportsContent } from '../lanes/index.js'; // R116.2: sports by what it says, not by its feed
 
@@ -85,7 +85,12 @@ export const FIVE_MIN_OUTLETS = [3, 3, 3, 2, 2];
 export const outletsOfRow = r => (r && Number.isFinite(r.outlets)) ? r.outlets : storyBreadth({ ...(r && r.item), _members: (r && r.members) || [] }).n;
 // R149: hard news four outlets carry above what one or two carry, below the first place, unless the subject limit put
 // another row there than the one that led (`was`)
-export const wide = (rows, now = Date.now(), was = rows) => wideFirst(rows, now, rows[0] === was[0] ? 1 : 0, r => ({ ...r.item, cat: r.cat, _members: r.members, _impParts: { outlets: outletsOfRow(r) } }));
+const asStory = r => ({ ...r.item, cat: r.cat, _members: r.members, _impParts: { outlets: outletsOfRow(r) } });
+export const wide = (rows, now = Date.now(), was = rows) => wideFirst(rows, now, rows[0] === was[0] ? 1 : 0, asStory);
+// R152: a sports story takes a place in the five only when no hard news story four outlets carry is waiting for one
+export const NEWS_WAITS = true;
+const EVENTS = /^(?:war|crash|fire|quake|storm|shooting|outbreak|court)$/, hard = r => hardWide(asStory(r), EVENTS.test(kindOf(String(r.item.title)) || '')); // "fighter jets collide" is a crash, whatever words the score knows
+export const isSport = r => isSportsContent(r.cat === 'sports' ? r : r.item);
 export const asEventRow = r => ({ title: r.item.title, cat: r.cat, source: r.item.source, pubDate: r.item.pubDate, members: (r.members || []).map(m => ({ link: m.link, title: m.title, source: m.source })) });
 export function pickFive(ranked) { return drain(pickFiveGen(ranked)); }
 // R142: two of the five at most are about one subject; it gets a place back only when nothing else fills it
@@ -96,7 +101,7 @@ function* pickGen(ranked) {
   const fits = (r, slot) => {
     const n = outletsOfRow(r);
     if (n < FIVE_MIN_OUTLETS[slot]) return false;
-    if (isSportsContent(r.cat === 'sports' ? r : r.item) && (sports >= 1 || (slot < 3 ? n < SPORTS_OUTLETS : n < 4))) return false;
+    if (isSport(r) && (sports >= 1 || (slot < 3 ? n < SPORTS_OUTLETS : n < 4))) return false;
     if (r.cat !== 'general' && (per.get(r.cat) || 0) >= OTHER_MAX) return false;
     if (out.some(o => o === r || linkVia(asEventRow(o), asEventRow(r)))) return false;
     return true;
@@ -104,10 +109,11 @@ function* pickGen(ranked) {
   // the fifth News story: is there a story of another category close enough to take its place?
   // …and a two-outlet story of another category waits for a News story just as strong that three outlets carry
   const other = (r, slot) => { if (r.cat !== 'general' && outletsOfRow(r) < 3 && (per.get('general') || 0) < NEWS_MAX) return ranked.find(x => x.cat === 'general' && !out.includes(x) && (x.score || 0) >= (r.score || 0) - GIVE_WAY && fits(x, 0)) || r;
-    if (r.cat !== 'general' || (per.get('general') || 0) < NEWS_MAX) return r; return ranked.find(x => x.cat !== 'general' && !isSportsContent(x.cat === 'sports' ? x : x.item) /* R116 */ && !out.includes(x) && (x.score || 0) >= (r.score || 0) - GIVE_WAY && fits(x, slot)) || r; };
-  const take = r => { out.push(r); per.set(r.cat, (per.get(r.cat) || 0) + 1); if (isSportsContent(r.cat === 'sports' ? r : r.item)) sports++; };
-  for (const r of ranked || []) { if (++_n % 20 === 0) yield; if (out.length >= 3) break; if (!out.includes(r) && fits(r, 0)) take(other(r, 0)); }   // slots 1–3: ≥3 outlets
-  for (const r of ranked || []) { if (++_n % 20 === 0) yield; if (out.length >= 5) break; if (!out.includes(r) && fits(r, 3)) take(other(r, 3)); }   // slots 4–5: ≥2 outlets
+    if (r.cat !== 'general' || (per.get('general') || 0) < NEWS_MAX) return r; return ranked.find(x => x.cat !== 'general' && !isSport(x) /* R116 */ && !out.includes(x) && (x.score || 0) >= (r.score || 0) - GIVE_WAY && fits(x, slot)) || r; };
+  const take = r => { out.push(r); per.set(r.cat, (per.get(r.cat) || 0) + 1); if (isSport(r)) sports++; };
+  const next = (r, slot, max) => { for (let x; NEWS_WAITS && isSport(r) && out.length < max && (x = ranked.find(y => !out.includes(y) && !isSport(y) && hard(y) && fits(y, slot)));) take(other(x, slot)); if (out.length < max && fits(r, slot)) take(other(r, slot)); }; // R152
+  for (const r of ranked || []) { if (++_n % 20 === 0) yield; if (out.length >= 3) break; if (!out.includes(r) && fits(r, 0)) next(r, 0, 3); }   // slots 1–3: ≥3 outlets
+  for (const r of ranked || []) { if (++_n % 20 === 0) yield; if (out.length >= 5) break; if (!out.includes(r) && fits(r, 3)) next(r, 3, 5); }   // slots 4–5: ≥2 outlets
   return out;
 }
 // The violations an old five would have (for the report + tests).

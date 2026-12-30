@@ -1,0 +1,12 @@
+// R156 — "Listen" on Markets reads the page's own numbers and stories. Pure (the button itself: night-page-r151).
+import { load } from './dec29night.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
+const { get, ok, end } = await load(), { marketsSpeech = () => ({ items: [] }) } = await get('side-pages/markets-speech.js'), { buildDigest } = await get('listen/text.js'), { PAGE_COVERAGE } = await get('listen/coverage.js');
+const mkt = { indices: [{ symbol: '^GSPC', name: 'S&P 500', price: 6912.4, pct: 0.42 }, { symbol: '^X', name: 'No price' }, { symbol: '^IXIC', name: 'Nasdaq', price: 23100, pct: -0.1 }], gainers: [{ symbol: 'AAA', name: 'Alpha', pct: 9.1 }, { symbol: 'BBB', name: 'Beta', pct: 4 }], losers: [{ symbol: 'CCC', name: 'Gamma', pct: -12 }, { symbol: 'DDD', name: 'Delta', pct: -1 }] }, news = ['Oil rises after strikes', 'Fed holds rates', 'Gold slips', 'Fourth story'].map((title, i) => ({ title, link: `m${i}` }));
+const p = marketsSpeech({ mkt, news }), d = buildDigest(p, { label: 'Markets', max: p.max, nfa: p.nfa }); console.log('    ' + d.text);
+ok(p.items.length === 8 && p.items[0].text === 'S&P 500 at 6912.4 +0.42%.' && /^Gamma -12/.test(p.items[2].text), `two indexes with a price, three movers biggest first, three stories (${p.items.length})`); ok(!/No price|NaN|undefined/.test(d.text), 'a missing number is not read'); ok((d.text.match(/Not financial advice/g) || []).length === 1, '"Not financial advice." once'); ok(/five hundred at six thousand nine hundred twelve/.test(d.text), 'the numbers are said as numbers');
+ok(d.items.length === p.items.length, 'it all fits'); ok(marketsSpeech({ news }).items.length === 3, 'no numbers yet: the stories'); ok(/Nothing to read on Markets/.test(buildDigest({ ...marketsSpeech({}) }, { label: 'Markets' }).text), 'nothing at all: it says so, never silent');
+// every page Listen button in the source has something registered for it
+const src = process.env.ROOT ? `${process.env.ROOT}/src` : new URL('../../src', import.meta.url).pathname, all = readdirSync(src, { recursive: true }).filter(f => /\.jsx?$/.test(f)).map(f => readFileSync(`${src}/${f}`, 'utf8')).join('\n'), has = k => all.includes(`registerSpeakable('${k}'`);
+for (const m of new Set([...all.matchAll(/<ListenButton target="([^"]+)"/g)].map(x => x[1]))) ok(has(m), `a button for ${m} has a read-out`); ok(PAGE_COVERAGE.length > 0, 'the list of pages stands');
+end('MARKETS-LISTEN-R156');

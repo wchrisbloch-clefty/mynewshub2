@@ -7,7 +7,7 @@ import { isPromoItem, hasStrongTerm } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 import { hasUsableImage } from '../source-image/detect.js';
 import { rankHomeTop, isWideHard, isLone, freshTopStories, TOP_FRESH_H } from './select.js';
-import { mergeSameEventGen, topicKeyOf, collapseRendered, readableVia } from './event.js';
+import { linkVia, mergeSameEventGen, topicKeyOf, collapseRendered, readableVia } from './event.js';
 import { joinEntriesGen, needsSettle, settle, softOf, named, newsAt, WIDE_FIRST } from './entries.js';
 import { nudge } from '../editor/labels.js';
 import { isEvergreen, subjectName } from '../evergreen/index.js';
@@ -19,6 +19,8 @@ import { phase } from '../perf/sliced.js';
 import { limitTop, plainFirst, withLeft } from '../subject/index.js'; // R142
 import { isRoundup, blogOnly } from '../importance/roundup.js'; // R139, R140
 
+export const LEAD_TEXT = true; // R151: off = a lead without a picture is not in Top Stories
+export const LEAD_JOINS = true; // R151: a row about the lead's own event goes into the lead
 export const storyKey = a => (((a && a.title) || '').slice(0, 60).toLowerCase().replace(/\s+/g, ''));
 
 // who may lead: the shared lane rule, with what this reader follows
@@ -40,9 +42,8 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
   // Home Top Stories = TopOfHourStrip picks (catLead + cross-category images).
   // Mirror its selection exactly so State of Play + the feed exclude what it
   // actually shows — otherwise the hero repeats as State of Play #1.
-  // L2: Top Stories = hero (image) + up to 6 more (2-3 text headlines + 3 compact
-  // rows). The hero needs an image; the rest may be text-only.
-  const picks = catLead && catLead.img ? [catLead] : [];
+  // L2: Top Stories = hero + up to 6 more (2-3 text headlines + 3 compact rows). R151: any of them may be text-only.
+  const picks = catLead && (LEAD_TEXT || catLead.img) ? [catLead] : []; // R151: without a picture it was left out here while its key went into `used`: the whole story was gone
   // Dedup by storyKey (title), not link: two syndicated copies of one story carry
   // different links but the same title, so a link-only guard let the hero reappear as
   // a text/compact row below it. storyKey matches what every downstream module dedupes on.
@@ -138,6 +139,8 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
   // R83: entries about ONE event that two LEAD headlines could not show (the hero included) become one entry
   // here, before slots are given out; its best NEWS headline leads. (top-stories/entries.js)
   { const es = pool.filter(p => !gone.has(p)).sort((x, y) => y.importance - x.importance);
+    // R151: the lead was the one entry the pass above never compared: a row with the same event key goes into it, with its outlets
+    if (LEAD_JOINS && hero0) { let i = 0; for (const p of es.slice(0, 40)) { if (++i % 8 === 0) yield; if (Math.abs(new Date(p.pubDate) - new Date(hero0.pubDate)) > 6 * 36e5 || !/^key:/.test((linkVia(hero0, p) || {}).via)) continue; heroMems.push(...p._members); gone.add(p); es.splice(es.indexOf(p), 1); } }
     if (hero0) es.unshift({ hero: 1, key: storyKey(hero0), title: hero0.title, cat: hero0.cat, importance: 0, _members: [...expandMembers(hero0).map(toMember), ...heroMems] });
     const all = es.map(e => ({ title: e.title, cat: e.cat, members: e._members }));
     for (const g of yield* joinEntriesGen(all)) {

@@ -10,7 +10,9 @@ const B = it('US propane gas storage'), C = it("The Assembly's new Photogram cel
 const bad = [[A, 'Norvania moved to criminally charge Zephyrchip for its reckless speed-hacking tech.'], [B, 'US propane-gas storage hit record levels.'], [C, "The Assembly's Photogram-savvy members sparked a fresh social-media feud."]];
 for (const [a, s] of bad) ok(whyNot(s, a), `invented → caught (${whyNot(s, a)})`);
 const r = checkLines(`[1] ${bad[0][1]}\n[2] Kelland and Norvania agreed to extend their trade truce by 90 days, with tariffs at 10%.\n[3] The storm closed three airports.`, [A, D, it('Storm closes three airports in Tolland')]);
-ok(r.sentences[0].replaced && r.body.startsWith('Norvania to bring criminal charges against Zephyrchip. ') && /trade truce by 90 days, with tariffs/.test(r.body) && !r.headlinesOnly, 'the failed sentence becomes that story\'s own headline (R134: no outlet in brackets), the others stay, in story order');
+ok(r.sentences[0].replaced && r.sentences[0].text === 'Norvania to bring criminal charges against Zephyrchip.' && !r.sentences[1].replaced && /trade truce by 90 days, with tariffs/.test(r.sentences[1].text) && r.body === '', 'the failed sentence is replaced, the honest one stands; R153: one sentence is no paragraph');
+const r2 = checkLines(`[1] ${bad[0][1]}\n[2] Kelland and Norvania agreed to extend their trade truce by 90 days, with tariffs at 10%.\n[3] The storm in Tolland closes airports, with runways under two feet of snow.`, [A, D, it('Storm closes three airports in Tolland', 'Runways were under two feet of snow.')]);
+ok(/^Kelland and Norvania agreed .* tariffs at 10%\. The storm/.test(r2.body) && !/Zephyrchip/.test(r2.body), 'R153: the paragraph is the honest sentences that say more than their headline, in story order; the failed one is not in it');
 ok(!whyNot('Prosecutors allege Zephyrchip diverted AI chips to Kelland through shell firms.', A), 'an honest sentence that uses the description passes');
 ok(!whyNot('Norvania plans to charge Zephyrchip, alleging it diverted AI chips to Kelland.', A), 'word endings are allowed');
 ok(whyNot('Norvania will charge Zephyrchip as Kelland extends its trade truce by 90 days.', A), 'a sentence that mixes two stories fails');
@@ -23,7 +25,7 @@ for (const w of ['record', 'reckless', 'sparked', 'first', 'worst', 'because', '
 const all = checkLines('[1] It hit record levels.\n[2] A feud erupted.\n[3] Storm closes three airports.', [B, C, it('Storm closes three airports in Tolland')]);
 ok(all.headlinesOnly && all.body === '' && all.sentences.length === 3, 'more than half fail → no paragraph, headlines only');
 ok(checkLines('', [A]).headlinesOnly && checkLines('Something else entirely.', [A]).headlinesOnly, 'an answer that matches nothing → headlines only, never an error');
-ok(/^Kelland and Norvania agree/.test(checkLines('Kelland and Norvania agree to extend trade truce.', [A, D]).body), 'an answer without numbers is matched to its story');
+ok(/^Kelland and Norvania agree/.test(checkLines('Kelland and Norvania agree to extend trade truce.', [A, D]).sentences[0].text), 'an answer without numbers is matched to its story');
 // what is sent
 ok(cleanDesc('<p>Prosecutors &amp; police <b>raid</b> three offices in Tolland.</p> Continue reading...', 'Raid') === 'Prosecutors & police raid three offices in Tolland.' && cleanDesc('<a href="x">Storm closes airports</a>&nbsp;&nbsp;<font>Reuters</font>', 'Storm closes airports') === '', 'descriptions lose their HTML; one that repeats the headline is no description');
 for (const t of ['US propane gas storage', "The Assembly's new Photogram celebrities", 'Weekly petroleum status report', 'Power plant services', 'Norvania and Kelland trade talks']) ok(!hasVerb(t) && !sendable(it(t)), `nothing happens in it → never sent: ${t}`);
@@ -33,7 +35,7 @@ const items = aiItems('morning', { items: [...mk(5), { title: 'US propane gas st
 ok(items.length === 5 && items.every(a => a.about.length > 100) && p.length <= INPUT_CAP && /\[5\] Norvania/.test(p) && !/propane/.test(p), `five numbered stories with descriptions, ${p.length} characters`);
 const long = mk(6).map((a, i) => ({ ...a, about: 'x '.repeat(500), title: a.title, rank: i })), lp = promptFor('full', long);
 ok(lp.length <= INPUT_CAP && long[0].about && !long[5].about && [...long].every((a, i) => !i || !a.about || long[i - 1].about), `over the cap: the lowest-ranked descriptions go first (${long.filter(a => a.about).length} of 6 kept, ${lp.length} characters)`);
-ok(aiItems('morning', { items: [{ title: 'Storm closes three airports in Tolland', link: 'a', source: 'X', desc: '' }] }, [{ title: 'Storm closes three airports in Tolland', link: 'b', source: 'AP', desc: 'Runways in Tolland were under two feet of snow on Friday.' }])[0].about.includes('two feet'), 'a story without a description borrows its anchor source\'s');
+ok(aiItems('morning', { items: [{ title: 'Storm closes three airports in Tolland', link: 'a', source: 'X', desc: '' }, ...mk(1)] }, [{ title: 'Storm closes three airports in Tolland', link: 'b', source: 'AP', desc: 'Runways in Tolland were under two feet of snow on Friday.' }])[0].about.includes('two feet'), 'a story without a description borrows its anchor source\'s');
 let calls = 0; const run = s => runBriefing({ type: 'morning', trigger: 'auto', prompt: p, items: [A, D], dateStr: 'x', startedAt: Date.now(), fetchAISummary: async () => { calls++; return s; } });
 const one = await run({ summary: `[1] ${bad[0][1]}\n[2] It ends a reckless war.` }); ok(one.headlinesOnly && !one.error && calls === 1, 'a run where everything fails: no error, one AI call');
 ok((await run({ summary: '', error: 'x' })).error === 'AI summary unavailable', 'no AI answer still says so');
