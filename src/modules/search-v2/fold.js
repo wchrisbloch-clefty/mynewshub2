@@ -12,3 +12,9 @@ export const matcher = (search, topic, source) => {
   const word = s => fold(CURLY ? straight(s).replace(/"/g, '') : s).trim(), q = word(search), t = word(topic), text = a => `${a.title} ${a.desc || ''}`;
   return a => (!q || word(`${text(a)} ${a.source || ''}`).includes(q)) && (!t || word(text(a)).includes(t)) && (!source || a.source === source || a._feedName === source);
 };
+
+// R168: ONE ROW FOR ONE LINK. Two headlines can carry the same address (one feed on two pages, a headline that was rewritten);
+// as two rows they had the same key on screen, and React left the old ones standing ("ghost rows") at every letter typed.
+export const ONE_ROW = true;
+/** A test that is true the first time an address comes by. Without an address it is always true. */
+export const firstTime = () => { const seen = new Set(); return link => { if (!ONE_ROW || !link) return true; const k = link.replace(/#.*$/, ''); return seen.has(k) ? false : !!seen.add(k); }; };

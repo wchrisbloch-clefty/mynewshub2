@@ -5,6 +5,7 @@ import { parseQuery, tokenMatches } from './parse.js';
 import { fold } from './fold.js'; // R154
 import { rankOf } from '../ranking/rank.js';
 import { clusterKey } from '../clustering/index.js';
+import { firstTime } from './fold.js';
 
 const TIER_BOOST = { core: 1.5, specialist: 0.8, local: 0.5, fan: 0, alt: 0 };
 const words = (s) => fold(s).match(/[a-z0-9]+/g) || [];
@@ -50,7 +51,9 @@ export function rankMyFeed(items, query, { now = Date.now(), limit = 40 } = {}) 
   scored.sort((a, b) => b.score - a.score || new Date(b.item.pubDate || 0) - new Date(a.item.pubDate || 0));
   // cluster: one row per story, count the rest as "also covered by N"
   const byKey = new Map();
+  const fresh = firstTime();
   for (const row of scored) {
+    if (!fresh(row.item.link)) continue; // the same article, not another outlet
     const k = clusterKey ? clusterKey(row.item.title) : (row.item.title || '').slice(0, 48).toLowerCase();
     const cur = byKey.get(k);
     if (!cur) byKey.set(k, { ...row, alsoCount: 0, _key: k });
@@ -61,12 +64,13 @@ export function rankMyFeed(items, query, { now = Date.now(), limit = 40 } = {}) 
 
 /** Merge News results from multiple providers (Google News + Bing), dedupe by cluster key. */
 export function mergeNews(lists = [], { limit = 25 } = {}) {
-  const byKey = new Map();
+  const byKey = new Map(), fresh = firstTime();
   for (const list of lists) {
     for (const it of list || []) {
+      if (!fresh(it.link)) continue;
       const k = clusterKey ? clusterKey(it.title) : (it.title || '').slice(0, 48).toLowerCase();
       const cur = byKey.get(k);
-      if (!cur) byKey.set(k, { ...it, outlets: new Set([it.source].filter(Boolean)) });
+      if (!cur) byKey.set(k, { ...it, _key: k, outlets: new Set([it.source].filter(Boolean)) });
       else if (it.source) cur.outlets.add(it.source);
     }
   }

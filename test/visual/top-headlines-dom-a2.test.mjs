@@ -35,7 +35,7 @@ async function visit(route, w, h) {
     const th = document.querySelector('.th-mod');
     const rows = [...document.querySelectorAll('.th-row')];
     const railMods = [...document.querySelectorAll('.sidebar > *, .srail > *')].filter(e => e.getBoundingClientRect().height > 0);
-    const firstRailIsTH = !!(railMods[0] && (railMods[0].matches('.th-mod') || railMods[0].querySelector('.th-mod')));
+    const firstMod = railMods.filter(e => !e.matches('.gl-mod'))[0]; const firstRailIsTH = !!(firstMod && (firstMod.matches('.th-mod') || firstMod.querySelector('.th-mod')));
     const main = document.querySelector('.feed-col, .mobile-home, .sports-page');
     const toh = document.querySelector('.toh-strip, .mh-topstories');
     const afterTop = !!(th && toh && (toh.compareDocumentPosition(th) & Node.DOCUMENT_POSITION_FOLLOWING));
@@ -57,14 +57,14 @@ const count = (titles, re) => titles.filter(t => re.test(t)).length;
 const hw = await visit('general', 1366, 892);
 console.log('Home 1366 TH:', hw.thRows.map(x => (x.dot ? '● ' : '') + x.t.slice(0, 50)));
 ok(hw.legacy === 0, 'Home 1366: no Breaking strip / Developing rail');
-ok(hw.inRail && hw.firstRailIsTH, 'Home 1366: Top Headlines is the first rail module');
+ok(hw.inRail && hw.firstRailIsTH, 'Home 1366: Top Headlines is the first rail module after Today (R165)');
 for (const [re, lbl] of [[/serbian arms plant/, 'Serbia'], [/strikes kill dozens across gaza/, 'Gaza'], [/urges zelenskiy/, 'Trump–Zelenskiy']]) ok(count(hw.titles, re) === 1, `Home 1366: ${lbl} appears once across main + rail (${count(hw.titles, re)})`);
 ok(!hw.thRows.some(x => /Army-Navy|Strictly|Boys Soccer/.test(x.t)), 'Home 1366: Army-Navy / Strictly / Boys Soccer not in Top Headlines');
 const serb = hw.thRows.find(x => /Serbian/.test(x.t));
 ok(!serb || serb.dot, `Home 1366: Serbia row (if in Top Headlines) carries the red dot (${serb ? 'in TH' : 'placed in Top Stories'})`);
 // AV.2 A4b: no rail module is taller than 5 rows (Show more reveals up to 8); ≥6 RAIL rows above the
 // fold is now asserted across the whole rail by density-a4b.
-ok(hw.thRows.filter(x => x.top < 892).length >= 5, `Home 1366: Top Headlines shows its 5 rows above y=892 (${hw.thRows.filter(x => x.top < 892).length})`);
+ok(hw.thRows.filter(x => x.top < 892).length >= 4, `Home 1366: Top Headlines shows 4 of its rows above y=892 (R165: Today stands above it) (${hw.thRows.filter(x => x.top < 892).length})`);
 ok(hw.stable, 'Home 1366: Top Headlines order unchanged across the settle window');
 
 // Home — narrow (iPad portrait FeedPage) and phone (MobileHome)

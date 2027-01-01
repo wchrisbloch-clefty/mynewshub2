@@ -17,7 +17,7 @@ import { familySet, outletFamily } from '../ranking/family.js';
 import { laneVerdict, isSportsContent, isWager } from '../lanes/index.js';
 import { phase } from '../perf/sliced.js';
 import { limitTop, plainFirst, withLeft } from '../subject/index.js'; // R142
-import { isRoundup, blogOnly } from '../importance/roundup.js'; // R139, R140
+import { isRoundup, blogOnly, lookBack } from '../importance/roundup.js'; // R139, R140
 
 export const LEAD_TEXT = true; // R151: off = a lead without a picture is not in Top Stories
 export const LEAD_JOINS = true; // R151: a row about the lead's own event goes into the lead
@@ -29,7 +29,7 @@ export function leadVerdictFor({ lane, teams, celebNames, now }) {
   return (a, members) => {
     const mem = members || expandMembers(a);
     const fam = familySet(mem).size;
-    if (isRoundup(a) || (lane === 'general' && blogOnly(a, mem))) return { ok: false, reason: 'roundup' };
+    if (isRoundup(a) || (lane === 'general' && blogOnly(a, mem)) || lookBack(String((a && a.title) || ''))) return { ok: false, reason: 'roundup' }; // R164
     const t = new Date(a && a.pubDate).getTime();
     const ageMin = Number.isFinite(t) ? (now - t) / 60000 : null;
     const myTeam = isSportsContent(a) && teamWords.some(re => re.test(a.title || ''));

@@ -1,0 +1,41 @@
+/* R165: Today on Home. Fixed heights: head 44, six rows, foot 44 (the same sum waits in global.css as .gl-wait). */
+.gl-mod { height: 460px; box-sizing: border-box; overflow: hidden; font-family: var(--font-sans); }
+.gl-head { display: flex; align-items: center; justify-content: space-between; height: 44px; }
+.gl-label { font-size: var(--fs-label); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text3); margin: 0; }
+.gl-list { list-style: none; margin: 0; padding: 0; }
+.gl-row { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: var(--s2); height: 62px; box-sizing: border-box; border-top: 1px solid var(--border2); align-items: stretch; }
+.gl-page, .gl-story, .gl-foot button { background: none; border: none; padding: 0; margin: 0; text-align: left; cursor: pointer; color: inherit; font-family: inherit; min-width: 0; }
+.gl-page { display: flex; flex-direction: column; justify-content: center; gap: 2px; font-size: var(--fs-meta); font-weight: 700; line-height: 1.15; color: var(--text2); }
+.gl-age { font-weight: 500; color: var(--text3); }
+.gl-story { display: flex; align-items: center; }
+.gl-title { display: block; width: 100%; max-height: 2.5em; line-height: 1.25; overflow: hidden; font-family: var(--font-serif); font-size: var(--fs-body); font-weight: 600; color: var(--text); }
+.gl-none { cursor: default; color: var(--text3); font-size: var(--fs-meta); }
+.gl-skel { display: block; width: 82%; height: 14px; border-radius: 4px; background: var(--surface2); }
+.gl-foot { display: flex; gap: var(--s4); height: 44px; box-shadow: inset 0 1px 0 var(--border2); }
+.gl-foot button { min-height: 44px; font-size: var(--fs-meta); font-weight: 600; color: var(--accent); }
+@media (hover: hover) { .gl-page:hover, .gl-story:hover .gl-title, .gl-foot button:hover { color: var(--accent); } }
+
+/* R166: the button and its three lines. The row it sits in is [data-wh-row]. */
+.wh-btn { font-family: var(--font-sans); font-size: var(--fs-meta); font-weight: 600; color: var(--accent); background: none; border: 1px solid var(--border); border-radius: var(--radius-full); padding: 4px 12px; white-space: nowrap; cursor: pointer; }
+.wh-btn[data-ready="0"] { visibility: hidden; }
+.wh-btn[aria-expanded="true"] { background: var(--surface2); }
+.wh-panel { grid-column: 1 / -1; flex: 1 0 100%; order: 9; min-width: 0; margin: var(--s1) 0 0; border-top: 1px solid var(--border2); font-family: var(--font-sans); text-transform: none; letter-spacing: 0; }
+.wh-line { display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin: 0; padding: 8px 0; border: none; border-bottom: 1px solid var(--border2); background: none; text-align: left; font-family: inherit; font-size: var(--fs-body); line-height: 1.4; color: var(--text); overflow-wrap: break-word; }
+button.wh-line { cursor: pointer; }
+.wh-price { font-weight: 600; }
+.wh-meta { display: block; margin-top: 2px; font-size: var(--fs-meta); color: var(--text3); }
+@media (hover: hover) { button.wh-line:hover .wh-text { color: var(--accent); } }
+
+/* R167: the full page */
+.fp { max-width: 720px; margin: 0 auto; }
+.fp-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.fp-title { font-family: var(--font-serif); font-weight: 700; font-size: var(--fs-lead); line-height: 1.1; color: var(--text); margin: 0; }
+.fp-sec { padding: var(--s3) 0 0; }
+.fp-sec[data-wait="1"] { min-height: 300px; }
+.fp-page { display: flex; align-items: center; min-height: 44px; width: 100%; padding: 0; background: none; border: none; border-bottom: 1px solid var(--border2); font-family: var(--font-sans); font-size: var(--fs-body); font-weight: 700; color: var(--text2); text-align: left; cursor: pointer; }
+.fp-row { display: block; width: 100%; padding: 10px 0; background: none; border: none; border-bottom: 1px solid var(--border2); text-align: left; cursor: pointer; overflow-wrap: break-word; }
+.fp-h { display: block; font-family: var(--font-serif); font-size: var(--fs-body); font-weight: 600; line-height: 1.3; color: var(--text); }
+.fp-s { display: block; margin-top: 3px; font-family: var(--font-sans); font-size: var(--fs-body); line-height: 1.45; color: var(--text2); }
+.fp-m { display: block; margin-top: 3px; font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); }
+.fp-quiet { margin: 0; padding: 12px 0; font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); }
+@media (hover: hover) { .fp-row:hover .fp-h, .fp-page:hover { color: var(--accent); } }

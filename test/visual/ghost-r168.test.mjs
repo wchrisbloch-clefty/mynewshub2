@@ -1,0 +1,16 @@
+// R168 — no ghost rows in the full search. Live, Dec 30: typing "snap" letter by letter left one Axios headline three times. Cause: two headlines with one address had the
+// same key on screen. Typing and deleting leaves exactly the rows of the last word; one address is one row; every row its own key. BASE = the build. Fails on d4cf369. Invented stories.
+import { engine, open, tonight, TONIGHT, SIZES5, wideOk } from './dec31.mjs';
+import { rankMyFeed, mergeNews } from '../../src/modules/search-v2/rank.js';
+const BASE = process.env.BASE || 'http://localhost:8137'; let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
+const L = 'https://www.axios.com/2026/12/30/snap-layoffs', at = (cat, title, m, link = L) => ({ cat, source: 'Axios', title, desc: '', img: '', link, pubDate: new Date(TONIGHT - m * 6e4).toISOString() });
+const SNAP = [at('tech', 'Snap cuts 500 jobs as ad sales slow', 60), at('business', 'Snap to cut 500 jobs in second round of layoffs this year', 62), at('general', 'Exclusive: Snap plans layoffs across its hardware and maps teams', 64), at('tech', 'Snapdragon chips arrive in cheaper laptops', 90, 'https://x.example/1'), at('general', 'Cold snap reaches the Gulf Coast', 95, 'https://x.example/2')];
+const r = rankMyFeed(SNAP, 'snap', { now: TONIGHT }); ok(r.length === 3 && new Set(r.map(x => x.item.link)).size === 3 && new Set(r.map(x => x._key)).size === 3, `three addresses, ${r.length} rows, ${new Set(r.map(x => x._key)).size} keys`);
+const g = mergeNews([SNAP, [{ ...SNAP[0], title: 'Snap cuts 500 jobs', source: 'Bing' }]]); ok(g.length === 3 && g.every(x => x._key), 'the News tab: the same');
+const WORDS = ['s', 'sn', 'sna', 'snap', 'sna', 'snap', 'snapd', 'snap', 'boeing', 'snap', 'sna', 'boeing'], b = await engine();
+await Promise.all(SIZES5.map(async (sz, n) => { const { ctx, p, errs } = await open(b, BASE, sz, { list: [...tonight(), ...SNAP], dark: n % 2 === 0 }); const warned = []; p.on('console', m => /same key/.test(m.text()) && warned.push(1));
+  await p.waitForTimeout(3000); await p.locator('button[aria-label="Open search"]:visible, .bottom-tab:has-text("Search"):visible').first().click(); await p.locator('.s2-input').waitFor({ timeout: 5e3 }).catch(() => {}); const phone = sz[0] < 520, box = phone ? p.locator('input[placeholder*="earch"]:visible').first() : p.locator('.s2-input'), rows = () => p.locator(phone ? '.feed-col .snap-title:visible' : '.s2-title').allTextContents(), first = {}; let bad = ''; // a phone has no full-search panel: its search is in the page
+  if (!await box.count()) ok(false, `${sz[0]}: the full search opens`); else { for (const w of WORDS) { await box.fill(w); await p.waitForTimeout(phone ? 700 : 90); const now = (await rows()).join(' | '); first[w] ??= now; if (first[w] !== now || new Set(now.split(' | ')).size !== now.split(' | ').length || (w === 'boeing' && /snap/i.test(now))) bad += `\n   "${w}": ${now}`; }
+    ok(!bad, `${sz.join('x')}: twelve changes of the word, each leaves only its own rows${phone ? " (the phone's own search)" : ''}${bad.slice(0, 500)}`); ok(!warned.length && !errs.length && await wideOk(p), `${sz[0]}: no error, nothing scrolls sideways`); }
+  await ctx.close(); }));
+await b.close(); console.log(`\nGHOST-R168 — ${fail} failure(s)`); process.exit(fail ? 1 : 0);

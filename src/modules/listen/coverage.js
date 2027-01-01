@@ -6,9 +6,10 @@ export const PAGE_COVERAGE = [
   { what: 'Energy', key: 'page:bloom' }, { what: 'AI & Tech', key: 'page:tech' },
   { what: 'Pop Culture', key: 'page:popculture' }, { what: 'Comedy', key: 'page:comedy' },
   { what: 'Health', key: 'page:health' }, { what: 'Briefing', key: 'page:briefing' },
-  { what: 'Saved', key: 'page:saved' },
+  { what: 'Saved', key: 'page:saved' }, { what: 'Today (full picture)', key: 'page:stateofplay' }, // R167
 ];
 export const MODULE_COVERAGE = [
+  { what: 'Today (Home)', key: 'module:today' }, // R165
   { what: 'Story row / cluster', key: 'item:story' }, { what: 'ArticleReader', key: 'item:article' },
   { what: 'Briefing five things', key: 'page:briefing' }, 
   { what: 'Trending list', key: 'module:trending' },

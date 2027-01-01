@@ -12,7 +12,7 @@ const BASE = process.env.BASE || 'http://localhost:8137';
 const iso = m => new Date(Date.now() - m * 60000).toISOString(); let n = 0;
 const ENERGY = ['ERCOT issues conservation appeal as winter demand climbs past forecast', 'Permian crude output hits record as drilling efficiency gains offset rig cuts', 'Midstream operator expands natural gas pipeline capacity to Gulf Coast LNG terminals', 'Refinery outage on the Gulf Coast lifts gasoline futures and downstream margins', 'Utility files plan to add gas peakers and batteries for data center load growth', 'Clean energy developers race to start solar and wind projects before credit cutoff', 'Oil prices rise as OPEC+ signals output restraint into first quarter', 'Federal regulators propose new permitting rule for interstate transmission lines']
   .map((t, i) => ({ title: t, link: `https://ex.com/a4b/${++n}`, pubDate: iso(20 + i * 15), img: '', desc: 'Energy fixture' }));
-const RAIL_ROW = '.th-row, .foryou-row, .almv-row, .tv2-row, .conn-row, .srail-move, .trend-ent-row'; // R66: the ROW (it used to match Sports Trending's whole module)
+const RAIL_ROW = '.th-row, .foryou-row, .almv-row, .tv2-row, .conn-row, .srail-move, .trend-ent-row, .gl-row'; // R66: the ROW (it used to match Sports Trending's whole module)
 const b = await chromium.launch();
 let fail = 0; const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) fail++; };
 
@@ -38,7 +38,7 @@ for (const [w, h] of [[1366, 892], [820, 1180], [390, 844]]) for (const route of
     const inRail = rail ? railRows.filter(e => rail.contains(e)) : [];
     const mods = rail ? [...rail.children].filter(vis) : [];
     const modGaps = []; for (let i = 1; i < mods.length; i++) modGaps.push({ g: Math.round(mods[i].getBoundingClientRect().top - mods[i - 1].getBoundingClientRect().bottom), pair: String(mods[i - 1].className).split(' ')[0] + '→' + String(mods[i].className).split(' ')[0] });
-    const modRows = mods.filter(m => !m.querySelector('.tv2-row')).map(m => m.querySelectorAll(RAIL_ROW).length); const trendRows = mods.reduce((n, m) => Math.max(n, m.querySelectorAll('.tv2-row').length), 0); // Trending has its own cap: 10 (R45/R66)
+    const modRows = mods.filter(m => !m.querySelector('.tv2-row, .gl-row')).map(m => m.querySelectorAll(RAIL_ROW).length); const trendRows = mods.reduce((n, m) => Math.max(n, m.querySelectorAll('.tv2-row').length), 0); // Trending has its own cap: 10 (R45/R66)
     const latest = [...document.querySelectorAll('.snap-card.snap-row:not(.snap-lead)')].filter(e => vis(e) && !e.closest('.sidebar'));
     const rowGaps = []; for (let i = 1; i < latest.length; i++) { if (latest[i].previousElementSibling !== latest[i - 1]) continue; /* a time-group label between rows is not a dead gap */ const g = latest[i].getBoundingClientRect().top - latest[i - 1].getBoundingClientRect().bottom; if (g >= 0) rowGaps.push(Math.round(g)); }
     const hdr = [...document.querySelectorAll('.page-header-row')].find(vis);
@@ -67,7 +67,8 @@ for (const [w, h] of [[1366, 892], [820, 1180], [390, 844]]) for (const route of
   }
   ok(r.railRowMax <= 64, `${tag}: rail rows ≤64px (max ${r.railRowMax})`);
   ok(r.rowGapMax <= 32, `${tag}: no gap >32px between two Latest rows (${r.rowGapMax})`);
-  if (r.hdrH != null) ok(r.hdrH <= 48, `${tag}: page header ≤48px (${r.hdrH})`);
+  const hdrMax = w <= 640 && route !== 'general' ? 92 : 48; // R166: on a phone "What's happening" has its own 44 px row, it does not fit beside the name
+  if (r.hdrH != null) ok(r.hdrH <= hdrMax, `${tag}: page header ≤${hdrMax}px (${r.hdrH})`);
   if (r.custEff) ok(r.custEff.border === '0px' && !r.custEff.text && r.custEff.h >= 44 && r.custEff.w >= 44, `${tag}: Customize is a ghost icon, ≥44 effective (${JSON.stringify(r.custEff)})`);
   if (route === 'general' && w >= 1101 && r.allLast != null) ok(r.allLast, `${tag}: scores strip "All →" sits at the right end`);
   await ctx.close();

@@ -34,9 +34,18 @@ export function YourTopics({ ctx, page }) {
     </section>
   );
 }
-// For Me with no match: three topics to add, in the same place, instead of an empty hole.
-export function ForMeEmpty({ ctx }) {
-  const { act, bar } = useHub(ctx), opened = useOpens(ctx), [done, setDone] = useState([]), first = useRef(null); if (!first.current) first.current = suggestTopics(ctx.get(), null, { opened, trending: nameTopics(ctx.trending, ctx.arts), max: 3 });
-  const rows = first.current; if (!rows.length) return <p className="hb-m">No story matches what you follow right now.</p>;
-  return <><p className="hb-m">No story matches what you follow right now. Add a topic:</p>{rows.map(r => { const on = done.includes(r.label); return <div key={r.label} className="hb-row"><span className="hb-n">{r.label}<small>{r.why}</small></span><button type="button" className="hb-b" disabled={on} aria-label={`Add ${r.label}`} onClick={() => { if (act(addTopic(ctx.get(), r.label), `${r.label} added`)) setDone(d => [...d, r.label]); }}>{on ? 'Added' : 'Add'}</button>{!on && <button type="button" className="hb-l" aria-label={`Not interested in ${r.label}`} onClick={() => { act(notInterested(ctx.get(), r.label), `${r.label} will not be suggested again`, true); first.current = rows.filter(x => x !== r); }}>Not interested</button>}</div>; })}{bar}</>;
+// For Me, topics to add: three when nothing matches, in the same place, instead of an empty hole. R163: after an add they stay, under
+// the stories that came in, until Done or until CB leaves the page; each Add can be undone, and the row under his finger stays there.
+const has = (list, label) => (list || []).some(x => norm(x) === norm(label));
+function holdStill(el) { // what comes in above this row scrolls the page by the same amount; the first touch or wheel ends it
+  const top = el.getBoundingClientRect().top, end = performance.now() + 1500; let on = true; const off = () => { on = false; }, ev = ['wheel', 'touchstart', 'keydown'];
+  ev.forEach(e => addEventListener(e, off, { once: true, passive: true }));
+  const step = () => { if (!on || !el.isConnected || performance.now() > end) return ev.forEach(e => removeEventListener(e, off)); const d = el.getBoundingClientRect().top - top; if (Math.abs(d) >= 1) window.scrollBy({ top: d, behavior: 'instant' }); requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+export function ForMeEmpty({ ctx, stories = false, onAdd, onDone }) {
+  const { act, bar } = useHub(ctx), opened = useOpens(ctx), first = useRef(null); if (!first.current) first.current = suggestTopics(ctx.get(), null, { opened, trending: nameTopics(ctx.trending, ctx.arts), max: 3 });
+  const rows = first.current, mine = ctx.get().myTopics, none = stories ? '' : <p className="hb-m">No story matches what you follow right now.{rows.length ? ' Add a topic:' : ''}</p>; if (!rows.length) return none;
+  const add = (r, e) => { holdStill(e.currentTarget.closest('.hb-row')); if (act(addTopic(ctx.get(), r.label), `${r.label} added`, true) && onAdd) onAdd(); };
+  return <div className="fm-add">{none}{rows.map(r => { const on = has(mine, r.label); return <div key={r.label} className="hb-row"><span className="hb-n">{r.label}<small>{r.why}</small></span><button type="button" className="hb-b" disabled={on} aria-label={on ? `${r.label} added` : `Add ${r.label}`} onClick={e => add(r, e)}>{on ? 'Added' : 'Add'}</button>{!on && <button type="button" className="hb-l" aria-label={`Not interested in ${r.label}`} onClick={() => { act(notInterested(ctx.get(), r.label), `${r.label} will not be suggested again`, true); first.current = rows.filter(x => x !== r); }}>Not interested</button>}</div>; })}{onDone && <button type="button" className="hb-l fm-done" onClick={onDone}>Done</button>}{bar}</div>;
 }

@@ -130,10 +130,11 @@ export function storyLine({ title, outlets, ladder, why } = {}) {
  *  every other page: top 5. Ends "That's the top five on <Page>." (+ "Not financial advice." for Markets). */
 export function buildDigest(payload, { page, label, max = DIGEST_ITEMS, nfa = false } = {}) {
   const name = label || (payload && payload.title) || page || 'this page';
-  const items = ((payload && payload.items) || []).filter(x => x && x.text).slice(0, max);
+  const whole = !!(payload && payload.whole); // R167: read all of it, nothing left out for length
+  const items = ((payload && payload.items) || []).filter(x => x && x.text).slice(0, whole ? 99 : max);
   const seen = new Set(); const lines = [];
   for (const it of items) {
-    const line = speakNumbers(clampWords(cleanForSpeech(it.text)));
+    const line = speakNumbers(whole ? cleanForSpeech(it.text) : clampWords(cleanForSpeech(it.text)));
     const k = line.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     if (!k || seen.has(k)) continue; seen.add(k); lines.push({ id: it.id, kind: it.kind, text: line });
   }
@@ -141,7 +142,7 @@ export function buildDigest(payload, { page, label, max = DIGEST_ITEMS, nfa = fa
   const own = payload && payload.closing;
   const closing = n && own ? own : n ? `That's the top ${n === 5 ? 'five' : intToWords(n)} on ${name}.` : `Nothing to read on ${name} right now.`;
   const tail = nfa ? ' Not financial advice.' : '';
-  let budget = DIGEST_MAX_CHARS - closing.length - tail.length - 2;
+  let budget = (whole ? 2e4 : DIGEST_MAX_CHARS) - closing.length - tail.length - 2;
   const kept = [];
   for (const l of lines) { if (l.text.length + 1 > budget) break; kept.push(l); budget -= l.text.length + 1; }
   const closingK = kept.length === n || own ? closing : `That's the top ${intToWords(kept.length)} on ${name}.`;

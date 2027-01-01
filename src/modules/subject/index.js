@@ -4,7 +4,7 @@
 // gives one up is listed under "+N more on: …". Pure, node-tested (test/visual/subject-r142.test.mjs).
 import { memo1 } from '../clustering/memo.js';
 import { linkNames } from '../clustering/entity.js';
-import { properName, PLACE_RE, DEMONYM_RE, NAME_WORDS, NOT_A_NAME } from '../top-stories/event.js';
+import { tariffKey, properName, PLACE_RE, DEMONYM_RE, NAME_WORDS, NOT_A_NAME } from '../top-stories/event.js';
 import { strikeOf, struckFirst, reacts, background, isRoundup } from '../importance/roundup.js';
 import { familySet } from '../ranking/family.js';
 import { STORM_WORDS, NOR, isStorm, deadlyStorm, areasIn, overlap } from '../weather/words.js'; // R144
@@ -56,7 +56,7 @@ const pair = memo1(key => { const i = key.indexOf('\u0000'), a = key.slice(0, i)
 }, 6000);
 // a headline, a story, a Briefing row or a Trending row
 const T = r => String(typeof r === 'string' ? r : (r && (r.title || (r.item && r.item.title) || r.lead || r.matchedTitle || r.term)) || '');
-export function sameSubject(a, b) { a = T(a); b = T(b); if (a === b || oneHearing(a, b)) return true; const k = kindOf(a); return !!k && k !== 'hearing' && k === kindOf(b) && ((k === 'storm' && isStorm(a) && isStorm(b) && overlap(areasIn(a), areasIn(b))) || pair(a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`)); }
+export function sameSubject(a, b) { a = T(a); b = T(b); if (a === b || oneHearing(a, b) || tariffKey(a) && tariffKey(a) === tariffKey(b)) return true; const k = kindOf(a); return !!k && k !== 'hearing' && k === kindOf(b) && ((k === 'storm' && isStorm(a) && isStorm(b) && overlap(areasIn(a), areasIn(b))) || pair(a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`)); }
 
 // "US strikes Cuba in a major escalation" says what happened; "Democrats prepare … over Trump's Cuba strikes" is what came after
 const LATER = /\b(?:meetings?|backlash|fallout|prepares?|responds?|response|questions?|question(?:ed|ing)|weighs?|mulls?|shrugs?|vision|ploy|serves?|why|how|what|explained|analysis|eye opener|live updates?)\b|\?/i;
