@@ -219,7 +219,7 @@ const prefetchCustomize = () => import('./modules/customize/CustomizePanel');
 const TopHeadlinesLazy = oneOf(() => import('./modules/top-headlines/TopHeadlines.jsx'), 'TopHeadlines');
 function TopHeadlines(props) { return <Suspense fallback={null}><TopHeadlinesLazy {...props}/></Suspense>; }
 // Round 27: what may stand high on a page (R175-R177). Health, AI & Tech and Pop Culture wait for it; a failed load judges nothing
-let standing = null; const loadStanding = () => standing ? Promise.resolve(standing) : import('./modules/standing/index.js').then(m => standing = m), STRICT = new Set(['health', 'tech', 'popculture']);
+let standing = null; const loadStanding = () => standing ? Promise.resolve(standing) : import('./modules/standing/page.js').then(m => standing = m), STRICT = new Set(['health', 'tech', 'popculture']);
 // Round 27: what chooses its rows comes with the block that draws them (asked for as the app opens), out of the first load
 let moving = null; const loadMoving = () => moving ? Promise.resolve(moving) : import('./modules/also-moving/AlsoMoving').then(m => moving = m); if (typeof window !== 'undefined') loadMoving().catch(() => {});
 const useMoving = () => { const [m, set] = useState(moving); useEffect(() => { if (!m) loadMoving().then(x => set(x), () => {}); }, [m]); return m; };
