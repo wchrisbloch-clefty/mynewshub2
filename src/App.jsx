@@ -3144,11 +3144,13 @@ function FeedPage({ cat, ctx }) {
       const opts = { lane: thLane, isCore, isKnown: isKnownOutlet, keyOf: storyKey, exclude: todayKeys.size ? new Set([...topStoryKeys, ...todayKeys]) : topStoryKeys, isClaimed: a => topStoryClaim.has(a), followedTeam: thFollowed, top: topStoriesShown, max: 8, rejected, fillTo: thLane === 'general' ? 0 : 3, celebNames }; // J2: thin category lanes fill to 3
       let rows = yield* selectTopHeadlinesGen(pageItems.filter(a => !isAltSource(a.source) && !(a._low > 2)), opts);
       const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
-      if (subActive && rows.length < 3) rows = yield* selectTopHeadlinesGen((strict && st && st.standGen ? (yield* st.standGen(cat, arts[cat] || [], [], isKnownOutlet)).rows : arts[cat] || []).filter(a => !isAltSource(a.source) && !(a._low > 2)), opts);
+      if (subActive && rows.length < 3) { const all = (arts[cat] || []).filter(a => !isAltSource(a.source)), J = strict && st && st.standGen;
+        if (J) rows = yield* selectTopHeadlinesGen((yield* J(cat, all, [], isKnownOutlet)).rows.filter(a => !(a._low > 2)), opts);
+        if (!J || !rows.length) rows = yield* selectTopHeadlinesGen(all, opts); } // R177: no chip stands empty
       { const _c = collapseRendered(rows, { membersOf: r => expandMembers(r.item || r) }); if (_c.collapsed.length) { rows = _c.kept; dlog('set', 'collapsedHeadlines', _c.collapsed); } } // R14 (c)
       if (rejected) dlog('headlineRejects', cat, rejected);
       return rows;
-    }, [pageItems, thLane, threadsT, topStoryKeys, todayKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
+    }, [pageItems, thLane, threadsT, topStoryKeys, todayKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames, st]);
     const [thBump, setThBump] = useState(0);
     // AV.2 A3: Latest never ends early — "Load more" adds 20 rows; resets when the page changes.
     const [feedLimit, setFeedLimit] = useState(20);
