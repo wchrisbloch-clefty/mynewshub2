@@ -357,7 +357,7 @@ function byScore(rows, now, home) {
   const h = rows[0], up = rows.filter(x => Math.round(x.importance) > Math.round(h.importance)).sort((a, b) => b.importance - a.importance); if (!up.length) return rows;
   const ms = x => x._members || [x], age = x => Math.min(...ms(x).map(m => (now - new Date(m.pubDate)) / 36e5 || 0)), wide = x => (x._impParts || {}).outlets || 1, _heroSkipped = [];
   for (const x of up) {
-    const f = waits(x), no = f ? `format:${f}` : labelOnly(x) && !labelOnly(h) ? 'says nothing happened' : outranks(h, x, now) || (home && wide(x) < 2 && wide(h) > 2) ? `one outlet, the lead has ${wide(h)}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? 'one outlet, 5+ core outlets have the lead' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? 'over 12 h old, the lead is fresh' : '';
+    const f = waits(x), no = f ? `format:${f}` : labelOnly(x) && !labelOnly(h) ? '#1' : /* R181: the sentences are in debug/app-log.js */ outranks(h, x, now) || (home && wide(x) < 2 && wide(h) > 2) ? `one outlet, the lead has ${wide(h)}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? '#2' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? '#3' : '';
     if (!no) return [{ ...x, _heroSkipped }, ...rows.filter(r => r !== x)];
     _heroSkipped.push({ title: x.title.slice(0, 90), reason: `score ${Math.round(x.importance)}, ${no}` });
   }

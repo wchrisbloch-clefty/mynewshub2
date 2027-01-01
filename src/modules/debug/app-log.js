@@ -2,8 +2,10 @@
 // normal page view never downloads it; App calls it through dlog(), which loads this file only under ?debug=1.
 import { laneMixDetail } from '../clustering/index.js';
 import { hasUsableImage } from '../source-image/detect.js';
-import { storyBreadth, countOutlets, expandMembers } from '../importance/index.js';
-import { outletFamily } from '../ranking/family.js';
+import { storyBreadth, countOutlets, expandMembers, clusterBreadth } from '../importance/index.js';
+import { outletFamily, familySet } from '../ranking/family.js';
+import { topicKeyOf, readableVia } from '../top-stories/event.js';
+import { sameSubject, MAX } from '../subject/index.js';
 import { laneVerdict } from '../lanes/index.js';
 import { laneForPage } from '../top-headlines/select.js';
 import { runSliced } from '../perf/sliced.js';
@@ -13,8 +15,9 @@ import { houstonLocalSignal } from '../houston.js';
 const pageOf = () => (window.__dbg.__pageOf = window.__dbg.__pageOf || {});
 
 // R101: "top importance" is said only when the lead's score IS the highest shown; otherwise the report names why not.
+const WHY = { 1: 'says nothing happened', 2: 'one outlet, 5+ core outlets have the lead', 3: 'over 12 h old, the lead is fresh' };
 export function heroReport(rows) {
-  const h = rows[0], n = Math.round(h.importance), skipped = [...(h._heroSkipped || [])];
+  const h = rows[0], n = Math.round(h.importance), skipped = (h._heroSkipped || []).map(s => ({ ...s, reason: s.reason.replace(/#(\d)$/, (x, i) => WHY[i]) }));
   for (const x of rows.slice(1)) if (Math.round(x.importance) > n && !skipped.some(s => s.title === x.title.slice(0, 90))) skipped.push({ title: x.title.slice(0, 90), reason: `score ${Math.round(x.importance)}, rose after the page was shown; the order holds until the next refresh` });
   const passed = skipped.some(s => /^score/.test(s.reason));
   const why = String(h._heroWhy || 'top importance').replace(/, score \d+$/, '').replace('top importance', passed ? 'best allowed lead' : 'top importance');
@@ -61,8 +64,18 @@ export function headlines({ cat, isHome, mkt, thLane, thPending, topHeadlines, b
   pageOf().breakingRendered = cat; const _br = topHeadlines.filter(r => r.breaking), _bc = isHome ? (breakingItems || []) : catBreaking; const _placed = _bc.filter(b => topStoryKeys.has(storyKey(b)) || topStoryClaim.has(b)); window.__dbg.breakingRendered = { cat, marketActive: !!mkt.active, candidates: _bc.length, hiddenReason: _br.length ? null : !_bc.length ? 'no-candidates' : _placed.length === _bc.length ? 'same-as-top-stories' : _placed.length ? `same-as-top-stories:${_placed.length}, below-the-cut:${_bc.length - _placed.length}` : 'below-the-cut', rows: _br.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, why: r.why, macro: MR.test(r.title || '') })) };
   pageOf().topHeadlines = cat; window.__dbg.topHeadlines = { cat, lane: thLane, pending: thPending, rows: topHeadlines.map(r => ({ title: (r.title || '').slice(0, 70), source: r.source, outlets: r.outlets, core: r.core, ageMin: r.ageMin, breaking: r.breaking, developing: r.developing, myTeam: r.myTeam, why: r.why })) };
 }
-export function omitted(cat, omittedTop, mergedEvents, topDropped) { // R7: mergedEvents[] = every R2c same-event merge
-  pageOf().importanceOmitted = cat; window.__dbg.importanceOmitted = omittedTop; pageOf().mergedEvents = cat; window.__dbg.mergedEvents = mergedEvents; window.__dbg.topStoriesDropped = topDropped;
+export function omitted(cat, omittedTop, mergedEvents, topDropped, next = [], picks = []) { // R7: mergedEvents[] = every R2c same-event merge
+  pageOf().importanceOmitted = cat; window.__dbg.importanceOmitted = omittedTop; pageOf().mergedEvents = cat; window.__dbg.mergedEvents = mergedEvents.map(eventRow); window.__dbg.topStoriesDropped = topDropped;
+  window.__dbg.wideOut = next.map(p => wideWhy(p, picks)); // R181: news six outlets carry that is not among the six, and why
+}
+export function wideWhy(p, picks) {
+  const n = picks.filter(x => sameSubject(x, p)), pub = x => outletFamily(x.source, x.title) || x.source;
+  return { title: p.title.slice(0, 90), outlets: p.clusterSize, reason: n.length >= MAX.top ? `subject-limit: ${n.length} of this subject stand` : picks.filter(x => pub(x) === pub(p)).length > 1 ? `outlet-limit: two of ${pub(p)} stand` : picks.slice(1).every(x => ((x._impParts || {}).outlets || familySet(x._members || expandMembers(x)).size) >= p.clusterSize) ? 'the six are as wide or wider: first in Top now' : 'same topic or wording as a shown story' };
+}
+// one merge, as the report shows it: [0, lead, cat, links, members, titles] or [1, lead, cat, vias, members, titles, [[title, outlets]], outlets]
+export function eventRow([joined, lead, cat, links, mems, titles, parts, families]) {
+  return { lead, entity: (!joined && (links[0] || {}).entity) || null, topicKey: topicKeyOf(lead) || null, links: joined ? links.map((via, i) => ({ a: parts[0][0].slice(0, 90), b: parts[i + 1][0].slice(0, 90), entity: null, via })) : links.map(l => ({ ...l, via: readableVia(l.via) })),
+    memberTitles: titles, members: mems.length, families: joined ? families : clusterBreadth(mems, { category: cat, repTitle: lead }).n, ...(joined ? { familiesSum: parts.reduce((t, e) => t + e[1], 0) } : null) };
 }
 export function breaking(q, _rej) {
   window.__dbg.breaking = q.map(b => ({ title: b.title, source: b.source, why: b._breakingWhy, detail: b._breakingWhyDetail ? { ...b._breakingWhyDetail, outlets: countOutlets({ ...b, _members: b._clusterMembers }) } : null, /* R35: the ONE registered count */ sources: b._clusterSources || [] })); window.__dbg.breakingRejected = _rej.slice(0, 40);
@@ -73,16 +86,32 @@ export function breaking(q, _rej) {
 export function houston(arts, houstonItems, HOUSTON_SOURCES, houstonGateOpen) {
   const src = Object.values(arts || {}).flat().filter(a => HOUSTON_SOURCES.includes(a.source)), loc = src.filter(houstonLocalSignal); window.__dbg.houstonPool = { fromHoustonSources: src.length, local: loc.length, items: houstonItems.length, inMainFeed: loc.filter(houstonGateOpen).length };
 }
-export function slowFeeds(cat, slowRep) {
+export function slowFeeds(cat, got, nameOf) {
+  const slowRep = [...got].map(([f, r]) => ({ name: nameOf(f.name), cat, fetchMs: r.ms || 0, ok: !!(r.items && r.items.length), via: r.via || '' }));
   window.__dbg.slowFeeds = [...(window.__dbg.slowFeeds||[]).filter(x=>x.cat!==cat), ...slowRep];
 }
+// R181: one source's row, put together here from what the loader had at hand: [feed, name, paced at] or [feed, name, 0, answer, status, reason, fresh, copy's age, batch ms]
+const rowsOf = new WeakMap();
+function srcRows(cat, raw) {
+  if (rowsOf.has(raw)) return rowsOf.get(raw);
+  const out = raw.map(([f, name, paced, got, st, rc, okFresh, lgcAge, ms]) => {
+    if (paced) return { id: f.url, name, category: cat, status: 'ok', reason: `paced(${Math.round((Date.now() - paced) / 60000)}m)`, httpStatus: 0, queueMs: 0, fetchMs: 0, fallbackUsed: false };
+    const { status, reason, usedFallback, primarySkipped: ps, blockedReason, primaryError, ms: fetchMs = 0 } = got || {};
+    return { id: f.url, name, note: f.note || undefined, primarySkipped: ps || undefined, blockedReason: blockedReason || undefined, category: cat, status: st,
+      reason: typeof ps === 'string' ? ps : ps ? `blocked-by-publisher: ${blockedReason}${okFresh ? '' : ' (fallback failed)'}` : lgcAge != null ? `stale(${lgcAge}m)` : rc,
+      primaryError: primaryError || (usedFallback ? (status ? `http-${status}` : (reason || 'empty')) : undefined) /* R43 (c) */, httpStatus: status || 0, queueMs: Math.max(0, ms - fetchMs), fetchMs, fallbackUsed: !!usedFallback };
+  });
+  rowsOf.set(raw, out); return out;
+}
 export function sources(cat, srcDbg) {
+  srcDbg = srcRows(cat, srcDbg);
   const s = window.__dbg.sources = window.__dbg.sources || {}; s[cat] = srcDbg.slice().sort((a,b)=>(a.status==='ok'?1:0)-(b.status==='ok'?1:0));
 }
 export function imagesInFeed(cat, clean) {
   (window.__dbg.imagesInFeed = window.__dbg.imagesInFeed || {})[cat] = { total: clean.length, withImage: clean.filter(a => hasUsableImage(a.img)).length };
 }
-export function imageless(cat, imgless, fromGnews) {
+export function imageless(cat, imgless) {
+  const fromGnews = imgless.filter(a => /news\.google\.com/i.test(a.link)).length;
   const sp = window.__dbg.imagelessSplit = window.__dbg.imagelessSplit || {}; sp[cat] = { imageless: imgless.length, fromGnewsFallback: fromGnews, feedNoImage: imgless.length - fromGnews };
 }
 export function images(cat, toEnrich, imgless) {
@@ -91,7 +120,7 @@ export function images(cat, toEnrich, imgless) {
 export function timing({ cat, t0, done, startMs, ms, srcDbg, on }) {
   (window.__dbg.categoryFirstPaintMs = window.__dbg.categoryFirstPaintMs || {})[cat] = done-t0;
   // R64: where that time went. startMs = page load → this category's turn; queueMs = the slowest source's wait for a fetch slot; fetchMs = the slowest single fetch; parseMs = client work; renderMs = commit → next frame.
-  const live=srcDbg.filter(x=>x.fetchMs>0), T=(window.__dbg.categoryTiming = window.__dbg.categoryTiming || {}), row=T[cat]={ startMs: startMs, queueMs: live.length?Math.max(...live.map(x=>x.queueMs)):0, fetchMs: live.length?Math.max(...live.map(x=>x.fetchMs)):0, batchMs: ms, parseMs: done-t0-ms, renderMs: null, totalMs: done-t0, sources: on.length };
+  const live=srcRows(cat, srcDbg).filter(x=>x.fetchMs>0), T=(window.__dbg.categoryTiming = window.__dbg.categoryTiming || {}), row=T[cat]={ startMs: startMs, queueMs: live.length?Math.max(...live.map(x=>x.queueMs)):0, fetchMs: live.length?Math.max(...live.map(x=>x.fetchMs)):0, batchMs: ms, parseMs: done-t0-ms, renderMs: null, totalMs: done-t0, sources: on.length };
   requestAnimationFrame(()=>setTimeout(()=>{ row.renderMs=Date.now()-done; },0));
 }
 export function enriched({ cat, got, out, hist, queueMs }) {

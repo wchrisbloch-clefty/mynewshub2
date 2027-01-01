@@ -11,6 +11,7 @@
 // cluster has ≥6 core outlets.
 import { memo1 } from '../clustering/memo.js';
 import { thinForm, HAPPENED, EVENT_RE } from '../importance/formats.js';
+import { tip } from '../importance/roundup.js'; // R184: it fills a place nothing else wants
 import { waits, leadOf, named } from '../top-stories/entries.js';
 import { nudge, saidNews } from '../editor/labels.js';
 import { drain } from '../perf/sliced.js';
@@ -111,7 +112,7 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
     // Health, Pop, Sports) keep their specialist-press fill — that press IS their hard news (J2).
     const notAllowed = single && HARD_LANES.test(lane) && !HARD_NEWS_SINGLE.has(outletFamily(c.source, c.title));
     if (older && !late) { rej('stale>3h'); continue; }
-    const soft = m => waits(m, outlets); let rep = c; if (soft(c)) { const news = leadOf(members); if (!news || soft(news)) { rej('quality:' + soft(c)); continue; } rep = { ...c, ...news }; } // R109
+    const soft = m => waits(m, outlets); let rep = c; const weak = late && tip(c.title); if (soft(c)) { const news = leadOf(members); if (news && !soft(news)) rep = { ...c, ...news }; else if (!weak) { rej('quality:' + soft(c)); continue; } } // R109
     { const l = named(rep, members, m => !soft(m)); if (l !== rep) rep = { ...rep, ...l }; } // R124
     // R42: on Energy, an AI MODEL named after an element (Gemini 4 Hydrogen / Helium / Carbon / Neon) is not energy
     if (lane === 'bloom' && isAiModelTitle(rep.title)) { rej('ai-model-not-energy'); continue; }
@@ -145,7 +146,7 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
     rows.push({
       key: keyOf(rep), memberKeys: members.map(keyOf), item: rep, title: rep.title, source: outletFamily(rep.source, rep.title) || rep.source,
       outlets, core: core.size, ageMin, pubDate: new Date(freshest).toISOString(), breaking, developing,
-      myTeam: !!lanePass.myTeam, score, single, older, notAllowed, ...(() => { const L = confirmationRung(outlets, members); return { rung: L.rung, rungLabel: L.label, rungWire: L.wire }; })(), // C2 (+R44 wire)
+      myTeam: !!lanePass.myTeam, score, single, older: older || tip(rep.title), notAllowed, ...(() => { const L = confirmationRung(outlets, members); return { rung: L.rung, rungLabel: L.label, rungWire: L.wire }; })(), // C2 (+R44 wire)
       why: `${outlets}src·${core.size}core·${ageMin}m${breaking ? '·breaking' : ''}${developing ? '·developing' : ''}${lanePass.myTeam ? '·myteam' : ''}`,
     });
   }

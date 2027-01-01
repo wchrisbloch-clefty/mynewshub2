@@ -7,11 +7,11 @@ import { isPromoItem, hasStrongTerm } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 import { hasUsableImage } from '../source-image/detect.js';
 import { rankHomeTop, isWideHard, isLone, freshTopStories, TOP_FRESH_H } from './select.js';
-import { linkVia, mergeSameEventGen, topicKeyOf, collapseRendered, readableVia } from './event.js';
+import { linkVia, mergeSameEventGen, topicKeyOf, collapseRendered } from './event.js';
 import { joinEntriesGen, needsSettle, settle, waits, named, newsAt, WIDE_FIRST } from './entries.js';
 import { nudge } from '../editor/labels.js';
 import { isEvergreen, subjectName } from '../evergreen/index.js';
-import { importanceScore, wideFirst, wideNews, leadFirst, takesLead, expandMembers, clusterBreadth } from '../importance/index.js';
+import { importanceScore, wideFirst, wideNews, leadFirst, takesLead, expandMembers } from '../importance/index.js';
 import { isAlt as isAltSource } from '../ranking/index.js';
 import { familySet, outletFamily } from '../ranking/family.js';
 import { laneVerdict, isSportsContent, isWager } from '../lanes/index.js';
@@ -19,6 +19,7 @@ import { phase } from '../perf/sliced.js';
 import { limitTop, plainFirst, withLeft } from '../subject/index.js'; // R142
 import { isRoundup, blogOnly, lookBack } from '../importance/roundup.js'; // R139, R140
 
+export const BIG_STANDS = true; // R181: news six outlets carry, with something new in six hours, stands in the six, or in Top now when they are full of wider ones
 export const LEAD_TEXT = true; // R151: off = a lead without a picture is not in Top Stories
 export const LEAD_JOINS = true; // R151: a row about the lead's own event goes into the lead
 export const storyKey = a => (((a && a.title) || '').slice(0, 60).toLowerCase().replace(/\s+/g, ''));
@@ -74,6 +75,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
   const pool = [];
   if (!flat.length) return null; // nothing loaded yet is not a finished ranking
   yield; const homeClusters = yield* clusterStoriesGen(flat);
+  const big = p => BIG_STANDS && p.cat === 'general' && p.clusterSize > 5 && p.importance > 0 && now - newsAt(p._members) < 216e5;
   const omittedTop = []; // R2 (a): agreement stories not shown, each with its reason
   const topDropped = []; // R9: stories over the 24 h freshness floor
   // R1: clusters whose members span lanes (sports / culture / hard news) — must be 0.
@@ -134,7 +136,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
     const imp = importanceScore({ title: lead.title, cat: lead.cat, pubDate: lead.pubDate, _clusterMembers: mems }, impCtx);
     Object.assign(lead, { importance: imp.score, _impParts: imp.parts, _members: mems, clusterSize: familySet(mems).size || 1, _angles: rows.slice(1).map(r => r.title) });
     impByKey.set(lead.key, { score: imp.score, parts: imp.parts }); membersByKey.set(lead.key, mems);
-    mergedEvents.push({ lead: lead.title, entity: (g.links[0] || {}).entity || null, topicKey: topicKeyOf(lead.title) || null, links: g.links.map(l => ({ ...l, via: readableVia(l.via) })), memberTitles: rows.map(r => r.title), members: mems.length, families: clusterBreadth(mems, { category: lead.cat, repTitle: lead.title }).n }); // R22: the ONE breadth function // R7
+    mergedEvents.push([0, lead.title, lead.cat, g.links, mems, rows.map(r => r.title)]); // R182: the report's words are put together in debug/app-log.js
     for (const r of rows.slice(1)) gone.add(r);
   }
   // R83: entries about ONE event that two LEAD headlines could not show (the hero included) become one entry
@@ -155,7 +157,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
       for (const e of xs) if (e !== x) gone.add(e);
       if (x.hero) { picks[0] = { ...art, _heroWhy: `${imp.parts.outlets} outlets covering · ${(was._heroWhy || "top importance").replace(/^\d+ outlets covering · /, "")}`, _heroSkipped: [...passed, ...(was._heroSkipped || [])] }; for (const m of members) used.add(storyKey(m)); }
       else Object.assign(x, { key: k, title: art.title, cat: art.cat, source: art.source, importance: score, _impParts: imp.parts, _members: members, clusterSize: n });
-      if (many) mergedEvents.push({ lead: art.title, entity: null, topicKey: topicKeyOf(art.title) || null, links: g.via.map((via, i) => ({ a: x.title.slice(0, 90), b: xs[i + 1].title.slice(0, 90), entity: null, via })), memberTitles: all.filter((_, i) => g.idx.includes(i)).map(e => e.title), members: members.length, families: imp.parts.outlets, familiesSum: xs.reduce((t, e) => t + familySet(e._members).size, 0) });
+      if (many) mergedEvents.push([1, art.title, art.cat, g.via, members, all.filter((_, i) => g.idx.includes(i)).map(e => e.title), xs.map(e => [e.title, familySet(e._members).size]), imp.parts.outlets]);
     } }
   phase('sort'); yield; if (gone.size) pool.splice(0, pool.length, ...pool.filter(p => !gone.has(p)));
   nudge(pool, p => ({ score: p.importance, outlets: (p._impParts || {}).outlets || 1 }), (p, to) => { p.importance = to; const k = impByKey.get(p.key); if (k) k.score = to; }); // R123
@@ -170,12 +172,12 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
     const was = [...(h ? [h] : []), ...keys.filter(k => !used.has(k)).map(k => rowOf.get(k))], pub = p => outletFamily(p.source, p.title) || p.source, n = (rows, f) => rows.filter(f).length;
     const fits = (x, rows) => x.key !== hk && n(rows, r => pub(r) === pub(x)) < 2 && (x.cat === 'general' || ((x.clusterSize > 1 || x.breaking) && !n(rows, r => r.cat !== 'general')))
       && !(topicKeyOf(x.title) && n(rows, r => topicKeyOf(r.title)) > 1) && collapseRendered([...rows, x]).kept.length > rows.length;
-    yield; const L = limitTop(was, wideFirst([...pool].sort((x, y) => y.importance - x.importance), now, 0), { fits, oneHearing: true, wide: WIDE_FIRST ? x => wideNews(x, now) : null, spare: () => best(pool.filter(p => !was.includes(p)), null).map(k => rowOf.get(k)) });
+    yield; const L = limitTop(was, wideFirst([...pool].sort((x, y) => y.importance - x.importance), now, 0), { fits, oneHearing: true, wide: WIDE_FIRST ? x => wideNews(x, now) || big(x) : null, spare: () => best(pool.filter(p => !was.includes(p)), null).map(k => rowOf.get(k)) });
     if (L.left.includes(h)) { const imp = importanceScore({ title: h.title, desc: hero.desc, cat: h.cat, pubDate: h.pubDate, _clusterMembers: hm }, impCtx); pool.push({ ...h, importance: imp.score, _impParts: imp.parts }); byKey.set(hk, hero); membersByKey.set(hk, hm); } // the Briefing still sees it
     if (L.rows !== was) L.rows = [...L.rows.slice(0, 1), ...L.rows.slice(1).sort((x, y) => (y.importance || 0) - (x.importance || 0))];
     left = L.left.map(p => (p === h ? hero : byKey.get(p.key))); picks.length = 0;
     for (const p of L.rows) { const it = p === h ? hero : byKey.get(p.key); if (it) { picks.push(p === h ? hero : { ...it, cat: it.cat || 'general' }); used.add(p.key); } } }
-  dlog('omitted', 'general', omittedTop, mergedEvents, topDropped);
+  const next = pool.filter(p => big(p) && !picks.some(x => storyKey(x) === p.key)); dlog('omitted', 'general', omittedTop, mergedEvents, topDropped, next, picks);
   // U4c: carry each pick's importance score + parts onto the rendered item (the hero/catLead
   // is excluded from the pool, so compute it here) — the why-it-matters chip and the
   // window.__dbg.importance block read `_impParts` off the Top Story items.
@@ -195,5 +197,5 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
   const rows = _col.kept, wideHard = rows.some(p => isWideHard({ title: p.title, clusterSize: (p._impParts || {}).outlets, pubDate: p.pubDate }, now)), lone = p => isLone(p, carried);
   const led = leadFirst(wideHard ? [...rows.filter(p => !lone(p)), ...rows.filter(lone)] : rows, now, { home: true });
   let top = plainFirst(led); if (top[0] !== led[0]) top = takesLead(top, top[0], () => 'the news itself stands above its follow-up', led[0]);
-  return { top: withLeft(wideFirst(top, now), left), pool, byKey, membersByKey };
+  top = withLeft(wideFirst(top, now), left); top.next = next.flatMap(p => p._members.map(storyKey)); return { top, pool, byKey, membersByKey };
 }

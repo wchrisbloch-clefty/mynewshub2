@@ -3,7 +3,8 @@
 import { linkNames as entityTokensRaw, linkText } from '../clustering/entity.js';
 import { drain, phase } from '../perf/sliced.js'; // R68
 import { memo1 } from '../clustering/memo.js';
-import { isRoundup } from '../importance/roundup.js'; // R139
+import { isRoundup, firstPart } from '../importance/roundup.js'; // R139, R182
+import { isStorm, areasIn, CITIES } from '../weather/words.js'; // R181
 // R59: the merge pass is O(n²) over pair checks, and every check recomputed the same per-TITLE features
 // (content words, subject names, capitalised runs, entities, event classes) with regexes — on a 200-row
 // live pool that was ~0.7 s on desktop (≈1.6 s on iPad), long enough to block the first "More" tap.
@@ -193,11 +194,24 @@ export const starApart = (a, b) => { if (!OTHER_STAR) return false; const x = st
   const inY = x.head.filter(w => y.words.has(w)).length, inX = y.head.filter(w => x.words.has(w)).length, none = !inY && !inX; if (!none && !(x.day && y.day && inY === x.head.length && inX === y.head.length)) return false;
   for (const w of x.words) if (y.words.has(w) && !plain(w) && (none ? !(x.two && y.two && x.shown.has(w) && y.shown.has(w)) : !x.head.includes(w) && !y.head.includes(w))) return false;
   return true; };
+// R181: two storms in two countries are two stories, whatever words they share ("storm", "rain", "travel"), unless they carry one name.
+// North America is one place to a storm.
+export const TWO_STORMS = true;
+const AMERICA = /\b(?:u\.s\.|us|texas|florida|california|ohio|georgia|virginia|houston|dallas|austin|chicago|york|canad\w+|mexic\w+)(?!\w)/g, FAR = /\b(?:indonesia|philippines|pakistan|australia|new zealand|vietnam|ireland)/g;
+const stormAt = memo1(t => { const s = t.toLowerCase(); if (!isStorm(t) && !/hurricane|typhoon|cyclone/.test(s)) return null; const at = [...landsOf(s.replace(AMERICA, ' ').replace(/\b(?:uk|england|london|scotland|wales)\b/g, 'britain').replace(/\bparis\b/g, 'france')), ...(s.match(FAR) || [])]; if (s.match(AMERICA) || areasIn(t).length) at.push('us');
+  return at.length ? { at, name: (/(?:torm|cane|hoon|clone) ([A-Z]\w+)/.exec(t) || [])[1] } : null; });
+export const stormApart = (a, b) => { const x = TWO_STORMS && stormAt(a), y = x && stormAt(b); return !!y && !x.at.some(p => y.at.includes(p)) && !(x.name && y.name === x.name); };
+// R182: one of them has a second part, and their first parts share no word that says anything: two stories
+const told = memo1(t => [...wordsIn(t.replace(/white house/i, ' '))].filter(w => !plain(w)));
+const sideApart = (a, b) => { const x = firstPart(a), y = firstPart(b); return (x !== a || y !== b) && !told(x).some(w => told(y).includes(w)); };
+// R183: a storm in one state is one story that day; a town's own, and what a storm did to a game, are not
+export const ONE_STORY = true;
+const stormKey = t => { if (!ONE_STORY) return null; const s = t.split(/ (?:amid|due to|because of|after|as) /i)[0], at = [...new Set(areasIn(s))]; return at.length === 1 && /\b(?:storms?|blizzards?)\b/i.test(s) && isStorm(s) && !t.split(/[^\w.]+/).some((w, i, l) => CITIES.test(w) || CITIES.test(`${w} ${l[i + 1]}`)) && !/\b(?:County|Parish)\b/.test(t) ? `storm:${at}` : null; };
 // R180: a company that gave data away by mistake; the same ban in the same country; a bill on the same goods and country about to be law
-const factKey = memo1(t => { const s = t.toLowerCase(), m = /^(\S+) (?:says it )?['‘“]?(?:mistaken|unintentional|accidental)ly['’”]? (?:sent|shared|exposed|leaked)\b.*?\b(chat|location|password)/.exec(s), at = [...new Set(landsOf(s.replace(/\buk\b/, 'britain')))].sort(), b = /\b(smoking|vaping|phone)[- ]ban\b/.exec(s), on = /\bbecomes? law\b/.test(s) ? goodsOf(s) : [];
+const factKey = memo1(t => { const g = stormKey(t); if (g) return g; const s = t.toLowerCase(), m = /^(\S+) (?:says it )?['‘“]?(?:mistaken|unintentional|accidental)ly['’”]? (?:sent|shared|exposed|leaked)\b.*?\b(chat|location|password)/.exec(s), at = [...new Set(landsOf(s.replace(/\buk\b/, 'britain')))].sort(), b = /\b(smoking|vaping|phone)[- ]ban\b/.exec(ONE_STORY ? s.replace(/smoke-?free generation/, 'smoking ban') : s), on = /\bbecomes? law\b/.test(s) ? goodsOf(s) : [];
   return m ? m[1] + m[2] : at.length && (b || on.length) ? `${b ? b[1] : on}:${at}` : null; });
 export const tariffKey = t => (tariffOf(t) || {}).key || tollKey(t) || factKey(t);
-export const tariffApart = (a, b) => { const x = tariffOf(a), y = x && tariffOf(b); return starApart(a, b) || !!y && !!(x.key || y.key) && ['who', 'at', 'on'].some(k => x[k].length && y[k].length && !x[k].some(v => y[k].includes(v))); };
+export const tariffApart = (a, b) => { const k = factKey(a); if (k && k === factKey(b)) return false; const x = tariffOf(a), y = x && tariffOf(b); return stormApart(a, b) || sideApart(a, b) || starApart(a, b) || !!y && !!(x.key || y.key) && ['who', 'at', 'on'].some(k => x[k].length && y[k].length && !x[k].some(v => y[k].includes(v))); };
 const COMMON_ENTITY = new Set('power project energy grid service customer firm access high clean data market trade tariff season holiday strike city state plan deal report rule rules sector industry company group people world nation country region'.split(' ').map(stem));
 function subjectNames(title) { return memo('subj', title, subjectNamesRaw); }
 function subjectNamesRaw(title) {
@@ -363,7 +377,7 @@ export function collapseRendered(rows, { membersOf = r => r._members || r._clust
   const kept = [], collapsed = [];
   for (const r of rows || []) {
     const w = contentWords(r && r.title); const urls = new Set(membersOf(r).map(m => m && m.link).filter(Boolean));
-    const dup = kept.find(k => { const kw = contentWords(k.title); let n = 0; for (const x of w) if (kw.has(x)) n++; if (n >= 3) return true; return membersOf(k).some(m => m && m.link && urls.has(m.link)); });
+    const dup = kept.find(k => { const kw = contentWords(k.title); let n = 0; for (const x of w) if (kw.has(x)) n++; return n >= 3 && !stormApart(k.title, r.title) || membersOf(k).some(m => m && m.link && urls.has(m.link)); });
     if (dup) collapsed.push({ kept: String(dup.title || '').slice(0, 80), dropped: String(r.title || '').slice(0, 80) }); else kept.push(r);
   }
   return { kept, collapsed };

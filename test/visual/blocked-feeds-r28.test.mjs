@@ -37,6 +37,7 @@ ok(feedHeaders(EIA.url, { 'User-Agent': 'Mozilla' })['User-Agent'] === EIA_UA, '
 ok(feedHeaders(CNBC.url, { 'User-Agent': 'Mozilla' })['User-Agent'] === 'Mozilla', 'other hosts unchanged');
 ok(blockedReason({ name: 'EIA Today in Energy' }) && blockedReason({ name: '247Sports' }) && blockedReason({ name: 'Watcher Guru' }) && !blockedReason({ name: 'VentureBeat' }) && !blockedReason({ name: 'Hydrocarbon Processing' }), 'flag by NAME (saved lists covered); VentureBeat / Hydrocarbon untouched');
 const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
-ok(/primarySkipped: \(byFeed\.get\(f\)\|\|\{\}\)\.primarySkipped/.test(app) && /blocked-by-publisher: \$\{/.test(app), 'debug report rows carry primarySkipped + blocked-by-publisher reason');
+const log = readFileSync(new URL('../../src/modules/debug/app-log.js', import.meta.url), 'utf8'); // R181: the rows are put together there
+ok(/srcDbg\.push\(\[f, name, 0, byFeed\.get\(f\)/.test(app) && /primarySkipped: ps \|\| undefined/.test(log) && /blocked-by-publisher: \$\{/.test(log), 'debug report rows carry primarySkipped + blocked-by-publisher reason');
 ok(/fetchRSS\(f\.url,f\.fallbackUrl,f\.mergeFallbackUrl,f\)/.test(app), 'background poll path honours the flag too');
 console.log(fail ? `\n${fail} FAILED` : '\nALL PASS'); process.exit(fail ? 1 : 0);

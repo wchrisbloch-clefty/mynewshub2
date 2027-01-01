@@ -248,11 +248,12 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
     // with an urgent word is not Breaking). And a podcast/serial title (or a 2+-pipe byline/show
     // title) can NEVER be Breaking and never leads a rail.
     const coreCount = new Set(members.filter(m => rankOf(m && m.source) === 'core').map(m => String((m && m.source) || '').toLowerCase()).filter(Boolean)).size;
+    const no = reason => rejected && rejected.push({ title: c.title, outlets: outletCount, reason });
     const titleOf = x => (x && x.title) || '';
     const isPodcastish = (x) => { const t = titleOf(x); return /\b(podcast|48 hours|case by case|episode)\b/i.test(t) || (t.match(/\|/g) || []).length >= 2; };
     // R41: a cluster made only of archive / look-back / evergreen pieces is never Breaking
-    if ([c, ...members].every(x => isEvergreen(x && x.title))) { if (rejected) rejected.push({ title: c.title, outlets: outletCount, reason: 'retrospective-only' }); continue; }
-    if (isPodcastish(c) || members.some(isPodcastish)) { if (rejected) rejected.push({ title: c.title, outlets: outletCount, reason: 'podcast/serial-never-breaking' }); continue; }
+    if ([c, ...members].every(x => isEvergreen(x && x.title))) { no('retrospective-only'); continue; }
+    if (isPodcastish(c) || members.some(isPodcastish)) { no('podcast/serial-never-breaking'); continue; }
     const newestT = Math.max(...members.map(m => new Date(m.pubDate).getTime()).filter(Number.isFinite), new Date(c.pubDate).getTime());
     const within2h = newestT > twoHoursAgo;
     const multiOutlet = outletCount >= 3 && within2h;        // the original ≥3-in-2h significance
@@ -284,7 +285,7 @@ export function* qualifyBreakingGen(articles, { // R68: sliced
     else if (trending && outletCount >= 2) sig = 'trending';
     else reason = outletCount < 2 ? 'single-outlet-not-tier1' : (strong ? 'strong-term-under-2-core' : 'below-threshold');
     if (sig && [c, ...members].every(x => softOf(x, outletCount))) { sig = null; reason = 'soft-only'; } // R101: Breaking needs one news headline
-    if (!sig) { if (rejected) rejected.push({ title: c.title, outlets: outletCount, reason: reason || 'below-threshold' }); continue; }
+    if (!sig) { no(reason || 'below-threshold'); continue; }
     const ageMin = Math.max(0, Math.round((now - newestT) / 60000));
     const why = (sig === 'multi' || outletCount >= 2) ? `${outletCount} outlets · ${ageMin}m`
       : sig === 'strong' ? `Breaking · ${ageMin}m`

@@ -2,10 +2,10 @@
 // retrospective ("Never forget the time …") and the obituary it belongs to stayed two entries, and the
 // retrospective took slot 1. This pass runs AFTER it and BEFORE slots are given out; `linkVia` is unchanged.
 // Pure, node-tested (test/visual/one-event-r83.test.mjs).
-import { linkVia, tariffKey, contentWords, NOT_A_NAME } from './event.js';
+import { linkVia, tariffApart, tariffKey, contentWords, NOT_A_NAME } from './event.js';
 import { threadOf } from '../threads/index.js';
 import { formatOf, thinForm } from '../importance/formats.js';
-import { isRoundup, reacts, background, strikeOf, struckFirst, lookBack, filler } from '../importance/roundup.js'; // R139
+import { isRoundup, reacts, background, strikeOf, struckFirst, lookBack, filler, firstPart } from '../importance/roundup.js'; // R139
 import { outletFamily, isAggregator } from '../ranking/family.js';
 import { rankOf } from '../ranking/rank.js';
 import { memo1 } from '../clustering/memo.js';
@@ -28,7 +28,9 @@ export const softOf = (a, n) => { if (isRoundup(a)) return 'roundup'; const w = 
 // R171: what stands behind the news: every soft form, and an outlook, a review, a round-up
 export const waits = (a, n) => softOf(a, n) || filler(a.title) || (a._low ? 'low' : null);
 // R124: the same story by an outlet with a name, when the one that would lead came through Google News without one
-export const named = (a, members, ok = () => true) => (a && isAggregator(a.source) && (members || []).find(m => m && m.title && !isAggregator(m.source) && ok(m))) || a;
+// R182: nor does a headline with a second part lead a story that has a plain one of its own
+export const named = (a, members, ok = () => true) => { const f = (x, t) => a && x && (members || []).find(m => m && m.title && !isAggregator(m.source) && ok(m) && (!t || (two(t) && !two(m.title) && !tariffApart(t, m.title)))); return f(isAggregator((a || {}).source)) || f(1, (a || {}).title) || a; };
+const two = t => firstPart(t) !== t;
 const EVENT_VERB = /\b(dies|died|dead|kill(s|ed)|sa(ys|id)|signs?|signed|strikes?|struck|announce[sd]?|pass(es|ed)|charged|arrest(s|ed)|approve[sd]|vote[sd]?|wins?|won|sue[sd]?|buy(s|ing)|sells?|sold|files?|filed|orders?|ordered|resign(s|ed)|fire[sd]|names?|named|hits?|launch(es|ed)|reject(s|ed)|warn(s|ed)|agree[sd]?|bans?|banned|blocks?|blocked|rule[sd]|cuts?|raise[sd]|closes?|closed|beats?|pardon(s|ed)|sentenced|convicted|indicted|recalls?|crash(es|ed)|collapse[sd]?)\b/i;
 // "Clint Eastwood, tough-guy movie star, dies at 96" → "clint eastwood" (the person right before the verb)
 const DEATH = /([A-Z][\w'’.-]+ (?:[A-Z]\. )?[A-Z][\w'’-]+)(?:,[^,]+(?:,[^,]+)?,)? (?:has |is )?(?:[Dd]ies|[Dd]ied|[Dd]ead)\b(?! (?:down|out|off|in (?:[Cc]ommittee|(?:the )?(?:[Hh]ouse|[Ss]enate))|heat|end))/;
@@ -147,7 +149,7 @@ export function bestHeadline(members, { ok = () => true } = {}) {
   let best = null, bs = -Infinity, bt = 0;
   pool.forEach((m, i) => {
     const same = new Set(); pool.forEach((o, j) => { let c = 0; for (const w of W[i]) if (W[j].has(w)) c++; if (c > 2 || norm(o.title) === norm(m.title)) same.add(fam(o)); });
-    const s = (EVENT_VERB.test(m.title) ? 3 : 0) + (deathOf(m.title) ? 2 : 0) + (struckFirst(m.title) ? 3 : 0) + (deadlyStorm(m.title) ? saysStorm(m.title) ? 6 : 4 : 0) + (rankOf(m.source) === 'core' ? 2 : 0) + 3 * same.size / pool.length + Math.min(2, same.size / 4) - (softForm(m.title) ? 8 : reacts(m.title) || background(m.title) ? 6 : 0) - (fam(m) === m.source && isAggregator(m.source) ? 6 : 0); // R124: a real outlet leads before "Google News"
+    const s = (EVENT_VERB.test(m.title) ? 3 : 0) + (deathOf(m.title) ? 2 : 0) + (struckFirst(m.title) ? 3 : 0) + (deadlyStorm(m.title) ? saysStorm(m.title) ? 6 : 4 : 0) + (rankOf(m.source) === 'core' ? 2 : 0) + 3 * same.size / pool.length + Math.min(2, same.size / 4) - (two(m.title) ? 5 : 0) - (softForm(m.title) ? 8 : reacts(m.title) || background(m.title) ? 6 : 0) - (fam(m) === m.source && isAggregator(m.source) ? 6 : 0); // R124: a real outlet leads before "Google News"
     const t = new Date(m.pubDate).getTime() || 0;
     if (s > bs + 1e-9 || (s > bs - 1e-9 && t > bt)) { best = m; bs = s; bt = t; }
   });
