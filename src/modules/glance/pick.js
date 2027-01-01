@@ -14,7 +14,7 @@ import { isHardNewsTitle } from '../breaking/index.js';
 import { isPreview, isWager } from '../lanes/index.js';
 import { contentClass } from '../opinion/index.js';
 import { isAlt } from '../ranking/index.js';
-import { NEWS_ONLY, newsKind, lasting, own } from './news.js'; // R169
+import { NEWS_ONLY, newsKind, lasting, own, ready } from './news.js'; // R169
 import { splitSentences } from '../listen/text.js';
 import { priceTiles } from '../energy-prices/index.js';
 
@@ -36,10 +36,10 @@ const hard = (a, n) => { const t = str(a.title).replace(/[‘’]/g, "'"); retur
 // R169: what the page itself puts first. The same scores through the page's own two rules (importance/index.js newsFirst, leadFirst), over the
 // stories the page looks at: its newest 20 and whatever two outlets carry; all of them where that is fewer than six.
 export const BIG_FIRST = true; // R170
-export function pageTops(rows, now = Date.now(), n = 3) {
+export function* pageTops(rows, now = Date.now(), n = 3) {
   const at = r => +new Date(r.item.pubDate), last = [...rows].sort((a, b) => at(b) - at(a)).slice(0, 20), near = rows.filter(r => r.outlets > 1 || last.includes(r)), as = new Map();
-  for (const r of near.length < 6 ? rows : near) as.set({ ...r.item, cat: r.cat, importance: r.score, _members: r.members, _impParts: { outlets: r.outlets } }, r);
-  const list = leadFirst(newsFirst([...as.keys()], now).slice(0, 6), now), by = new Map([...as].map(([a, r]) => [storyKey(a), r]));
+  for (const r of near.length < 6 ? rows : near) { as.set({ ...r.item, cat: r.cat, importance: r.score, _members: r.members, _impParts: { outlets: r.outlets } }, r); } yield;
+  const first = newsFirst([...as.keys()], now).slice(0, 6); yield; const list = leadFirst(first, now), by = new Map([...as].map(([a, r]) => [storyKey(a), r]));
   return list.slice(0, n).map(a => by.get(storyKey(a))).filter(Boolean);
 }
 
@@ -50,12 +50,15 @@ export function* rankPageGen(arts, page, { now = Date.now(), ctx = {} } = {}) {
   if (was && was.at === at && was.page === page && was.lists.every((l, i) => l === lists[i])) return was.rows;
   const may = leadVerdictFor({ lane: laneForPage(page, page === 'general'), teams: ctx.followedTeams, now });
   const all = yield* rankBriefingGen(Object.fromEntries(feedsOf(page).map((c, i) => [c, lists[i]])), { now, ctx: { ...ctx, cat: page } }), rows = [];
-  let i = 0; for (const r of all) { if (++i % 10 === 0) yield; const members = r.members || [r.item], n = outletsOfRow(r);
+  if (NEWS_ONLY) yield* ready();
+  let i = 0; for (const r of all) { if (++i % 10 === 0 || NEWS_ONLY) yield; const members = r.members || [r.item], n = outletsOfRow(r);
     // the page's headline for it is one that may stand here; a story with none is left out
-    const ok = [r.item, ...members].map(m => (m.cat ? m : { ...m, cat: r.cat })).filter(m => !barred(m, n) && may(m, members).ok), of = m => (NEWS_ONLY ? grade(m, n) : +hard(m, n));
+    const ok = []; let k = 0; for (const m0 of [r.item, ...members]) { if (++k % 3 === 0) yield; const m = m0.cat ? m0 : { ...m0, cat: r.cat }; if (!barred(m, n) && may(m, members).ok) ok.push(m); }
+    if (NEWS_ONLY) for (const m of ok) { yield; newsKind(m); } // R169: each headline is read once (memo), a few at a time, so a tap never waits for it
+    const of = m => (NEWS_ONLY ? grade(m, n) : +hard(m, n));
     const item = NEWS_ONLY ? ok.find(m => of(m) > 1) || ok.find(m => of(m)) : ok[0];
     if (item) rows.push({ page, item, cat: r.cat, score: r.score, outlets: n, members, hard: of(item), own: +own(page, item.title, r.cat), top: 0 }); }
-  if (NEWS_ONLY) { yield; for (const r of pageTops(rows, now)) r.top = 1; }
+  if (NEWS_ONLY) { yield; for (const r of yield* pageTops(rows, now)) r.top = 1; }
   // news, then the page's own subject, then the page's first three Top Stories; News itself goes by how many outlets carry it (R170)
   const byOutlets = BIG_FIRST && page === 'general' ? (a, b) => b.outlets - a.outlets : () => 0;
   rows.sort((a, b) => (b.hard - a.hard) || (BIG_FIRST ? b.own - a.own : 0) || byOutlets(a, b) || (b.top - a.top) || ((b.outlets > 1) - (a.outlets > 1)) || (b.score - a.score));

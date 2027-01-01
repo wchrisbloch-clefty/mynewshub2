@@ -291,7 +291,7 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
     if (freshStrong.length) { freshStrong.sort((a, b) => b.score - a.score || a.ageH - b.ageH); win = freshStrong[0]; }
   }
   // R109: a gallery, retrospective, show, stock tip or any other soft form leads only a page that has no news story at all.
-  const famN = x => familySet(x.c.members).size, soft = x => softOf(x.c.rep, famN(x)) || (filler(x.c.rep.title) && 'filler'), kind = soft(win); // R83: retrospectives, reactions and service pieces too
+  const famN = x => familySet(x.c.members).size, soft = x => softOf(x.c.rep, famN(x)) || filler(x.c.rep.title), kind = soft(win); // R83: retrospectives, reactions and service pieces too
   if (kind) {
     const outletsOf = x => realOutlets({ _clusterMembers: x.c.members }, { category: x.c.rep && x.c.rep.cat }).size;
     const news = pool.filter(x => !soft(x));
@@ -357,7 +357,7 @@ function byScore(rows, now, home) {
   const h = rows[0], up = rows.filter(x => Math.round(x.importance) > Math.round(h.importance)).sort((a, b) => b.importance - a.importance); if (!up.length) return rows;
   const ms = x => x._members || [x], age = x => Math.min(...ms(x).map(m => (now - new Date(m.pubDate)) / 36e5 || 0)), wide = x => (x._impParts || {}).outlets || 1, _heroSkipped = [];
   for (const x of up) {
-    const f = softOf(x) || (filler(x.title) && 'filler'), no = f ? `format:${f}` : labelOnly(x) && !labelOnly(h) ? 'says nothing happened' : outranks(h, x, now) || (home && wide(x) < 2 && wide(h) > 2) ? `one outlet, the lead has ${wide(h)}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? 'one outlet, 5+ core outlets have the lead' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? 'over 12 h old, the lead is fresh' : '';
+    const f = softOf(x) || filler(x.title), no = f ? `format:${f}` : labelOnly(x) && !labelOnly(h) ? 'says nothing happened' : outranks(h, x, now) || (home && wide(x) < 2 && wide(h) > 2) ? `one outlet, the lead has ${wide(h)}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? 'one outlet, 5+ core outlets have the lead' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? 'over 12 h old, the lead is fresh' : '';
     if (!no) return [{ ...x, _heroSkipped }, ...rows.filter(r => r !== x)];
     _heroSkipped.push({ title: x.title.slice(0, 90), reason: `score ${Math.round(x.importance)}, ${no}` });
   }

@@ -22,7 +22,7 @@ const H = drain(happeningGen({ arts, page: 'bloom', now: LATE })); ok(H[0].text 
 // the same background sentence under a headline that IS news: the headline stands in its place
 const lib = { ...arts, bloom: [{ ...arts.bloom[0], title: 'Libya signs oil field deal with two drillers', desc: LIBYA, link: 'x1' }] }, L = drain(happeningGen({ arts: lib, page: 'bloom', now: LATE })); ok(lasting(LIBYA) && L.some(l => l.text === 'Libya signs oil field deal with two drillers'), 'a background sentence is replaced by the headline');
 ok(!own('bloom', 'Trump hikes Canada auto tariffs to 35%') && own('bloom', OIL) && own('sports', 'anything') && own('tech', 'FTC sues a game maker', 'tech'), "a page's own subject");
-ok(pageTops([], LATE).length === 0, 'no stories, no top');
+ok(drain(pageTops([], LATE)).length === 0, 'no stories, no top');
 
 // R171
 for (const t of [STOOD.bloom, STOOD.tech, FILLERS[4], FILLERS[5], "See the photos: New Year's celebrations around the world", 'Hyundai Ioniq 9 review: big and quiet']) ok(filler(t), `waits behind the news: ${t.slice(0, 60)}`);

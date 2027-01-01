@@ -3367,8 +3367,8 @@ function FeedPage({ cat, ctx }) {
     }, [dedupedFeed, rankV2, isHome]);
     const orderedFeed = keep('orderedFeed', () => {
       if (!rankV2 || !topNowSet.size) return dedupedFeed;
-      const at = a => (topNowSet.has(a.link || a) ? +filler(a.title) : 2);
-      return [0, 1, 2].flatMap(n => dedupedFeed.filter(a => at(a) === n));
+      const at = a => (topNowSet.has(a.link || a) ? +!!filler(a.title) : 2);
+      return [...dedupedFeed].sort((a, b) => at(a) - at(b));
     }, [dedupedFeed, topNowSet, rankV2]);
     // AQ10.2: which rendered rows are new since the last visit (keys for the per-row dot) + the count
     // and the "since HH:MM" label for the header chip. Skipped on keyword/source/search views.

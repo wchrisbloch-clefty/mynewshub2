@@ -97,7 +97,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
     // one story, one place: any member the hero already holds drops the whole cluster.
     if (memKeys.some(k => used.has(k))) { const u = [...new Set(memKeys)]; if (u.filter(k => used.has(k)).length >= u.length * 0.6) for (const m of mems) heroMems.push(toMember(m)); continue; } // R83: mostly the hero's own headlines → its outlets count for the hero
     // the cluster's lead: the highest-tier NON-alt, non-promo member (AF2.3: alt never leads).
-    const soft = m => softOf(m, famN) || (filler(m.title) && 'filler'), fit = m => m && !isPromoItem(m) && !isAltSource(m.source) && !blogOnly(m, mems) && !isWager(m), may = m => fit(m) && !soft(m), each = [c, ...mems], a = named(each.find(may) || each.find(m => fit(m) && soft(m) === 'filler'), mems, may); // R109, R117: a show, a stock tip, an opinion piece or any other soft form is never a Top Story
+    const soft = m => softOf(m, famN) || filler(m.title), fit = m => m && !isPromoItem(m) && !isAltSource(m.source) && !blogOnly(m, mems) && !isWager(m), may = m => fit(m) && !soft(m), each = [c, ...mems], a = named(each.find(may) || each.find(m => fit(m) && soft(m) === 'filler'), mems, may); // R109, R117: a show, a stock tip, an opinion piece or any other soft form is never a Top Story
     if (!a) continue;
     const k = storyKey(a);
     if (used.has(k) || byKey.has(k)) continue;

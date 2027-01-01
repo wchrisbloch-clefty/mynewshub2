@@ -58,3 +58,7 @@ const OWN = { bloom: /\b(?:oil|hormuz|tankers?|crude|brent|wti|opec|gas|gasoline
   health: /\b(?:health\w*|medic\w*|drugs?|diseases?|patients?|hospitals?|doctors?|cancers?|tumou?rs?|vaccin\w*|virus\w*|flu|covid|measles|outbreak|brain|heart|blood|cells?|proteins?|genes?|genetic|therap\w+|diets?|sleep|exercise|fda|cdc|trials?|stud(?:y|ies)|scientists?|researchers?|compounds?|aging|diabetes|alzheimer\w*|pills?|surger\w+|nutrition|vitamins?|treatments?|disorders?|insulin|obesity|kidney|lungs?|liver|bones?|muscles?|infections?|mental|nurses?)\b/i };
 // Energy is strict: its feeds carry tariffs and politics too. On the other two a story from the page's own feeds is at home.
 export const own = (page, title, cat) => !OWN[page] || OWN[page].test(title) || (page !== 'bloom' && cat === page);
+
+// The first use of a long word list is the slow one: they are read in one at a time, before the first headline, so a tap never waits for all of them
+let warm = false;
+export function* ready() { if (warm) return; warm = true; for (const r of [...NEVER.map(x => x[1]), SAYS, HARD, MORE, COULD, ASKS, VIEW, EVENT_RE, LASTING, ...Object.values(OWN)]) { yield; r.test('a story of two words'); } yield; hasVerb('a story of two words'); yield; filler('a story of two words'); }
