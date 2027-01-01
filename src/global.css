@@ -3691,7 +3691,8 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 .gl-wait{height:460px;}
 .vs-wait{min-height:220px;}
 .home-feed .gl-mod,.home-feed .gl-wait{margin:var(--s3) 0;}
-.wh-slot{display:inline-flex;align-items:center;justify-content:flex-end;flex:0 0 auto;min-width:136px;height:32px;}
+.wh-slot{display:inline-flex;align-items:center;justify-content:flex-end;flex:0 0 auto;min-width:140px;height:32px;}
+@media(min-width:641px){.fin-header-top > .wh-slot{margin-top:6px;}} .fin-header-top[data-wh-row]{column-gap:10px;} .fin-header-top[data-wh-row] > :first-child{margin-right:auto;} .fin-header-top > .wh-slot{order:3;} /* Markets: last in the row, so nothing beside it pushes it */
 .page-header-row[data-wh-row]{column-gap:10px;} .page-header-row[data-wh-row] > .page-header{margin-right:auto;}
 .wh-slot .wh-btn{min-height:32px;position:relative;}
 .wh-slot .wh-btn::after{content:'';position:absolute;inset:-7px 0;}

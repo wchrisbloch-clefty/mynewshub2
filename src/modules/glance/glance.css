@@ -32,7 +32,7 @@ button.wh-line { cursor: pointer; }
 .fp-title { font-family: var(--font-serif); font-weight: 700; font-size: var(--fs-lead); line-height: 1.1; color: var(--text); margin: 0; }
 .fp-sec { padding: var(--s3) 0 0; }
 .fp-sec[data-wait="1"] { min-height: 300px; }
-.fp-page { display: flex; align-items: center; min-height: 44px; width: 100%; padding: 0; background: none; border: none; border-bottom: 1px solid var(--border2); font-family: var(--font-sans); font-size: var(--fs-label); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text2); text-align: left; cursor: pointer; }
+.fp-page { display: flex; align-items: center; min-height: 44px; width: 100%; padding: 0; background: none; border: none; border-bottom: 1px solid var(--border2); font-family: var(--font-sans); font-size: var(--fs-body); font-weight: 700; color: var(--text2); text-align: left; cursor: pointer; }
 .fp-row { display: block; width: 100%; padding: 10px 0; background: none; border: none; border-bottom: 1px solid var(--border2); text-align: left; cursor: pointer; overflow-wrap: break-word; }
 .fp-h { display: block; font-family: var(--font-serif); font-size: var(--fs-body); font-weight: 600; line-height: 1.3; color: var(--text); }
 .fp-s { display: block; margin-top: 3px; font-family: var(--font-sans); font-size: var(--fs-body); line-height: 1.45; color: var(--text2); }
