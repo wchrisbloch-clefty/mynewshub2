@@ -82,11 +82,11 @@ Counts kept in a server's memory start again when that server restarts, so the l
 | gate | limit | now |
 |---|---|---|
 | Non-browser suites | all pass | 211 of 211 |
-| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 122 of 126: only those four |
+| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | the four, and `trending-page-r100` once under load (1 of 12 slow loads on live too) |
 | Consistency sweep | 410 of 410 | 410 of 410 |
 | Startup race | the new build no slower than live | pass |
-| First paint against live | within 50 ms | at most 8 ms later |
-| First load of JavaScript | 178,300 B | 177,991 B |
+| First paint against live | within 50 ms | at most 20 ms later |
+| First load of JavaScript | 178,300 B | 177,742 B |
 | Files in `api/` | 12 | 12 |
 | Movement on Home and AI & Tech at phone width | 0 | 0 |
 
@@ -98,7 +98,7 @@ After a merge: `node test/live/check-home.mjs` (rule 10). It needs `VERCEL_AUTOM
 - First paint on a return visit at a third of the speed is 68 ms later than before Round 17.
 - The right-hand column on desktop moves a little, up to 0.09.
 - Category pages other than AI & Tech jump once when opened straight from a link on a phone (0.70); by tapping a tab they do not.
-- The first load is 309 B under its limit.
+- The first load is 558 B under its limit.
 - Radar is 5 px wider than a 393 px phone.
 - Running lists ("The AI graveyard: a running list ...") are out of Today but can still stand in Top Stories.
 - Today's rules read headlines with word lists: an unusual verb can make a news story wait as a maybe.

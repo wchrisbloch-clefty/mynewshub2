@@ -8,7 +8,7 @@ All times are Central (CT), read from the clock. Start: **Friday, January 1, 202
 | unit | label | proof |
 |---|---|---|
 | R174 Real news feeds | DONE | Nine feeds, added once and only added. Tested: a saved list, one with two feeds removed and one off, a synced account, a new device. Podcasts take no news place. `newspages-r174`: 35 failures before, 0 now. `feeds-r174`: 11 before, 0 now |
-| R175 A search result earns its place | DONE | None of section 4's junk stands in a news place. Four search words of the app's own per page. 50 failures before, 0 now |
+| R175 A search result earns its place | DONE | None of section 4's junk stands in a news place. Four searches of the app's own per page. 54 failures before, 0 now |
 | R176 News leads | DONE | The squid, the trailer and Dracula are in Latest only. Health's button appears. 110 failures before, 0 now |
 | R177 The chips too | DONE | Same rules under every chip, and none is empty because of it. 45 failures before, 0 now |
 | R178 One story is one story | DONE | The three wrong pairs are apart, the ceasefire pair is one. No real story of three or more outlets falls apart. 10 failures before, 0 now. `onestory-r178`: 6 before, 0 now |
@@ -35,7 +35,31 @@ On the real page, by touch up to 1106 px and by click at 1440 px, light and dark
 
 The brief asks for R180 at 1106 and 393 px.
 
-@@PAGES@@
+## The three pages, at 1106 px (the six Top Stories are the same at 393 px)
+"Real" headlines are from the brief; "invented" ones were written by Code to fill the pool. The descriptions were not recorded, so **every sentence in "What's happening" is invented**; each one here stands for a real headline.
+
+| | Health | AI & Tech | Pop Culture |
+|---|---|---|---|
+| Top 1 | N.Y. Hospital Made Lucrative Deals to Give U.S. Organs to Overseas Patients (real) | SpaceXSI launches Grok 5 in beta ... (real) | Alicia Keys to Return as Host of the 2027 Grammys (real) |
+| Top 2 | Lifelong smoking ban for under-18s starts in UK (real) | OpenAI, Anthropic, and SpaceX face 72-hour AI safety reporting deadline ... (real) | Louie Pérez, Los Lobos Co-Founder & Lyricist, Dies at 73 (real) |
+| Top 3 | South Africa confirms Zika virus in traveler from Vietnam (real) | China proposes law to curb runaway AI models ... (real) | Lana Del Rey Announces New Albums ... (real) |
+| Top 4 | With few federal or state rules on kratom, counties make their own (real) | Anthropic's data scandal grows ... (real) | Netflix Officially Confirms 'The Witcher' Season 5 Release Window (real) |
+| Top 5 | Study links overlooked RNA sequences to ALS ... (real) | Microsoft patches Windows flaw used in hospital attacks (invented) | Raye Closes Out the Year With Plenty of 'Joy' ... (real) |
+| Top 6 | New year flu surge possible ... (real) | Waymo opens robotaxi service in Denver (invented) | Kiefer Sutherland Charged With Battery and Assault ... (real) |
+| Top now | New compound slows bone loss in mice / FDA approves first vaccine against Lyme disease / Scientists find gene behind rare heart defect (all invented) | Engineers print a working battery on paper / Intel sells its network chip unit for $4 billion / Simon reads the new model card (all invented) | Andy Cohen Details Proposal ... (real) / Anderson Cooper Loses It ... (real) / Warner Bros. delays superhero film to 2028 (invented) |
+| Top Headlines | none left | Apple loses appeal over App Store fees / Rocket carrying 24 satellites fails after launch / Quantum computer corrects its own errors for an hour (all invented) | 'Avatar' sequel passes $1 billion (invented) / Pitchfork Festival moves to Detroit (invented) / Taylor Swift Surprises ... (real) |
+| Also moving | Nutrition coach says ... (real) | Bill Ackman Says ... (real) / Physical AI's big year ... (real) | Lainey Wilson Announces ... (real) / Prime Video's 8-Part Sci-Fi Masterpiece ... (real) |
+| What's happening, for | organ deals / smoking ban / Zika | Grok 5 / China's law / data scandal | Alicia Keys / Louie Pérez / Lana Del Rey |
+
+## Today
+| page | picked | |
+|---|---|---|
+| Business & Markets | Oil falls 3% as OPEC+ agrees to raise output in February, 1 h | invented |
+| Energy | Freeport LNG shuts one train after power failure, 1 h | invented |
+| AI & Tech | SpaceXSI launches Grok 5 in beta ..., 1 h | real |
+| Sports | Texans quarterback C.J. Stroud out for Sunday with ankle sprain, 2 h | invented |
+| Health | N.Y. Hospital Made Lucrative Deals ..., 14 h | real |
+| Pop Culture | Alicia Keys to Return as Host of the 2027 Grammys, 9 h | real |
 
 ## Pairs over the recorded pools
 **Newly joined (1):** "Russia violated new year ceasefire killing six people, says Ukraine" and "Russian attacks kill six in Ukraine during new year ceasefire, Kyiv says".
@@ -57,13 +81,29 @@ The brief asks for R180 at 1106 and 393 px.
 
 No wrong join. Stories of three or more outlets are the same in every recorded pool, except that the ceasefire story lost the prisoner exchange, which was wrongly in it.
 
-@@MOVE@@
+## Movement while loading (0 is still)
+Highest of the quiet loads, live against new.
+
+| page | 393 to 500 px | 820 px | 1106 px | 1440 px |
+|---|---|---|---|---|
+| Home | 0 / 0 | .0018 / .0018 | .0245 / **.0255** | .0251 / **.0284** |
+| AI & Tech | 0 / 0 (40 loads at 500 px; once .93 on live at 430) | .234 / .002 | .264 / .005 | .218 / .005 |
+| Health | 0 / 0 | .097 / .088 | .0061 / .0061 | .0066 / .0060 |
+| Pop Culture | 0 / 0 | .017 / .015 | .103 / .006 | .129 / .007 |
+| Today, full page | .053 / **.054**, at 500 px .044 / **.054** | same | same | same |
+
+**In bold is where the new build is higher.** With the same stories on both builds, Home and Today are not higher. Here the new feeds put other stories there: Today's Health part has stories where it was empty, and the row above "Trending" is taller. Not fixed.
+
+One more case: when Health has only **four** news stories, its Top Stories block is shorter than the room kept for it, and the page moves .018 at 1106 px and .013 at 1440 px (live .006 and .007). On live, podcasts filled that room.
+
+Other pages: same as live. Markets jumps between two values on both builds (up to .31), and a direct link to Business or Health on a phone can jump once on both (.65, and Health .49 on live, .37 now).
 
 ## Found by the gates before the merge, and fixed
 - A chip tapped **before** the page's stories were in could leave AI & Tech with no story at all. The consistency sweep found it in one cell of 410; repeated, 5 loads of 144, and never on the live build. Top Headlines now falls back to the page's own stories. The new test holds the feeds back until the chip is tapped: it fails at all five sizes without the fix.
 - Three silent new feeds held all of Health. The new feeds now have their own batch; the page waits for them at most 1.5 seconds.
 - AI & Tech drew search results first and then its own stories, so it moved. It now waits for its own.
 - Under a chip, off-subject search results were filled in to reach 15 stories. They no longer are.
+- On iPad and desktop the line "What X says about" and the right column came in after the rows and pushed them down. On these three pages they now come together.
 - Invented headlines of the same form ("... Announces New Album for March") were still joined. They are not now.
 
 ## Decisions I made
@@ -84,4 +124,18 @@ No wrong join. Stories of three or more outlets are the same in every recorded p
 - Once signed in, the account profile may be fetched more often than needed.
 - Markets jumps between two values while loading, on both builds.
 
-@@GATES@@
+## Gates
+| gate | limit | result |
+|---|---|---|
+| Suites without a browser | all pass | 225 of 225 (211 in `test/visual`, 14 beside the code) |
+| Browser suites | only the allowed four fail | the allowed four, and `trending-page-r100` once; see below |
+| Consistency sweep | 410 of 410 | 410 of 410 |
+| Startup race | no slower than live | all pass, no tie-break. iPad: tap 105 to 117 ms, longest slice 32 to 30.5, longest gap 167 to 150. Phone: 89 to 97, 28.5 to 29, 133 to 133 |
+| First paint | within 50 ms of live | at most 20 ms later (return visit at a third of the speed); a first visit is 4 to 32 ms earlier |
+| First paint, three new feeds silent | within 50 ms of live | at most 8 ms later |
+| First load | 178,300 B, 300 B free | 177,742 B, 558 B free |
+| Files in `api/` | 12 | 12 |
+
+**`trending-page-r100` under rule 2:** its check "the button opens Interests" failed once in the full run, with other tests running beside it, and passed twice alone. In 12 alternating loads per build and speed: at normal speed it opened every time (slowest 51 ms on live, 55 ms new); at a third of the speed it failed to open in 1 of 12 on live and 1 of 12 on the new build. This round changed what the settings panel saves about feeds, not this button or the Interests part.
+
+All gates ran on the last version of the code and the tests. Only this report and `STATUS.md` were written after them.
