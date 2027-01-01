@@ -23,6 +23,8 @@ import { outletFamily } from '../ranking/family.js';
 import { get as voicesNow, subscribe as onVoices } from '../voices-page/store.js'; // R48
 import { trendingStatus, heatingUp, cacheAgeMin, TRENDING_COPY } from './view.js';
 
+export const HEAD_FITS = true; // R173: the heading and its four controls fit the narrow right column
+
 let HOME = null; // R100: the topic rows Home last showed → the Trending page lists the same ones
 const WORLD_GEOS = ['US', 'GB', 'CA', 'AU', 'IN', 'DE', 'JP', 'BR', 'MX'];
 const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
@@ -238,7 +240,7 @@ export function TrendingV2Section({ articles = [], interests = [], onFollow, onM
   if (variant === 'strip' && view === 'ok' && stripShown.length === 0) return null;
   return (
     <section className={`tv2 tv2-${variant}`} data-no-swipe>
-      <div className="tv2-head">
+      <div className={HEAD_FITS ? 'tv2-head tv2-fit' : 'tv2-head'}>
         <span className="section-label">Trending</span>{/* W1: count removed */}
         <div className="tv2-head-controls">
           <div className="tv2-region" role="tablist" aria-label="Trending region">

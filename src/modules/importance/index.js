@@ -9,7 +9,7 @@
 // Each part is returned under `parts` for the ?debug=1 `importance` block.
 import { formatOf, sharesName, isLabel } from './formats.js';
 import { outletFamily, familySet } from '../ranking/family.js';
-import { strikeOf, background } from './roundup.js'; // R141
+import { strikeOf, background, filler } from './roundup.js'; // R141
 import { deadlyStorm, isStorm } from '../weather/words.js'; // R144
 import { isSportsContent, isPreview } from '../lanes/index.js';
 import { teamMatchEvidence } from '../sports/team-match.js'; // R37
@@ -291,10 +291,10 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
     if (freshStrong.length) { freshStrong.sort((a, b) => b.score - a.score || a.ageH - b.ageH); win = freshStrong[0]; }
   }
   // R109: a gallery, retrospective, show, stock tip or any other soft form leads only a page that has no news story at all.
-  const famN = x => familySet(x.c.members).size, kind = softOf(win.c.rep, famN(win)); // R83: retrospectives, reactions and service pieces too
+  const famN = x => familySet(x.c.members).size, soft = x => softOf(x.c.rep, famN(x)) || (filler(x.c.rep.title) && 'filler'), kind = soft(win); // R83: retrospectives, reactions and service pieces too
   if (kind) {
     const outletsOf = x => realOutlets({ _clusterMembers: x.c.members }, { category: x.c.rep && x.c.rep.cat }).size;
-    const news = pool.filter(x => !softOf(x.c.rep, famN(x)));
+    const news = pool.filter(x => !soft(x));
     const next = news.find(x => sharesName(x.c.rep.title, win.c.rep.title)) || news[0];
     if (next) {
       const g = win.c.rep, same = sharesName(next.c.rep.title, g.title);
@@ -321,9 +321,10 @@ export const nudgeRows = rows => { if (!anyLabels()) return rows; const out = ro
 const labelOnly = x => wideOf(x) < 2 && isLabel(x.title);
 export function newsFirst(rows, now = Date.now()) {
   rows = nudgeRows(rows); // R123
-  const news = rows.filter(x => !softOf(x)), out = [];
+  const own = rows.filter(x => !softOf(x)), wait = own.filter(x => filler(x.title)), news = wait.length < own.length ? own.filter(x => !wait.includes(x)) : own, out = []; // R171
   for (const x of (news.length ? news : rows).sort((a, b) => b.importance - a.importance)) { let i = out.length; while (i && outranks(x, out[i - 1], now)) i--; out.splice(i, 0, x); }
   const i = out.findIndex(x => !labelOnly(x)); if (i > 0) out.unshift(...out.splice(i, 1));
+  if (news !== own && out.length < 6) out.push(...wait.slice(0, 6 - out.length)); // no page gets shorter
   return out;
 }
 // x moves to slot 1; the lead it passes, and every higher score, is named in the report with the reason
@@ -341,7 +342,7 @@ function clearLead(rows, now) {
 // R149: on Home, the Morning five and Full day, hard news four or more outlets carry, with a report under twelve hours old, stands above
 // what one or two outlets carry, whatever the keyword points say. Slot 1 (`from` = 1) keeps its own rule. `of`: a row as a story.
 const SHOW_BIZ = /\b(?:box office|movies?|films?|albums?|concerts?|premieres?|trailers?|sequels?|netflix)\b/i;
-const notSoft = r => !SHOW_BIZ.test(r.title) && !softOf(r) && !background(r.title) && !labelOnly(r) && !isSportsContent(r) && !isCelebText(r.title.toLowerCase());
+const notSoft = r => !filler(r.title) && !SHOW_BIZ.test(r.title) && !softOf(r) && !background(r.title) && !labelOnly(r) && !isSportsContent(r) && !isCelebText(r.title.toLowerCase());
 export const hardWide = (r, event) => wideOf(r) >= 4 && notSoft(r) && (hardNews(r) || !!event && categoryWeight(r, {}) >= 0.6); // R152: or the caller knows it for an event
 export const wideNews = (r, now) => now - newsAt(r._members || [r]) < 432e5 && hardWide(r);
 export function wideFirst(rows, now = Date.now(), from = 1, of = r => r) {
@@ -356,7 +357,7 @@ function byScore(rows, now, home) {
   const h = rows[0], up = rows.filter(x => Math.round(x.importance) > Math.round(h.importance)).sort((a, b) => b.importance - a.importance); if (!up.length) return rows;
   const ms = x => x._members || [x], age = x => Math.min(...ms(x).map(m => (now - new Date(m.pubDate)) / 36e5 || 0)), wide = x => (x._impParts || {}).outlets || 1, _heroSkipped = [];
   for (const x of up) {
-    const f = softOf(x), no = f ? `format:${f}` : labelOnly(x) && !labelOnly(h) ? 'says nothing happened' : outranks(h, x, now) || (home && wide(x) < 2 && wide(h) > 2) ? `one outlet, the lead has ${wide(h)}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? 'one outlet, 5+ core outlets have the lead' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? 'over 12 h old, the lead is fresh' : '';
+    const f = softOf(x) || (filler(x.title) && 'filler'), no = f ? `format:${f}` : labelOnly(x) && !labelOnly(h) ? 'says nothing happened' : outranks(h, x, now) || (home && wide(x) < 2 && wide(h) > 2) ? `one outlet, the lead has ${wide(h)}` : wide(x) < 2 && age(h) <= 2 && coreFamilies(ms(h)) >= 5 ? 'one outlet, 5+ core outlets have the lead' : age(x) > 12 && age(h) <= 3 && wide(h) > 2 ? 'over 12 h old, the lead is fresh' : '';
     if (!no) return [{ ...x, _heroSkipped }, ...rows.filter(r => r !== x)];
     _heroSkipped.push({ title: x.title.slice(0, 90), reason: `score ${Math.round(x.importance)}, ${no}` });
   }

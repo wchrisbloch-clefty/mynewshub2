@@ -132,7 +132,7 @@ import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf,
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { selectForMe } from './modules/interests/forMe.js'; // AV.2 A3
 import { outletFamily } from './modules/ranking/family.js'; // AV.2 J1b / B6
-import { lookBack } from './modules/importance/roundup.js'; // R164
+import { lookBack, filler } from './modules/importance/roundup.js'; // R164
 import { laneVerdict, isSportsContent, isPreview, celebNamesFrom } from './modules/lanes/index.js'; // AV.2 J1c / B3
 import { composePage, composeUsedSet, composeLayout, storyKeysOf } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
@@ -3085,7 +3085,7 @@ function FeedPage({ cat, ctx }) {
       const catDropped = [];
       const rows = freshTopStories(isTech && wideMod.joinRows ? yield* wideMod.joinRows({ rows: [lead, ...ranked], items: activeFilteredItems, arts, cat, make: withImp, may: (a, m) => leadVerdict(a, m).ok }) : [lead, ...ranked], { dropped: catDropped });
       // R117: places a soft form left empty go to today's hard news from further down the page (Also moving and Top now included)
-      const room = 6 - rows.filter(a => !softOf(a)).length, more = []; if (room > 0) for (const a of rest) { if (more.length > 59) break; const k = storyKey(a); if (seen.has(k) || !(Date.now() - new Date(a.pubDate) < 864e5) || !isHardNewsTitle(a) || softOf(a) || isAltSource(a.source) || !leadVerdict(a).ok) continue; seen.add(k); more.push(withImp(a)); if (more.length % 10 === 0) yield; }
+      const room = 6 - rows.filter(a => !softOf(a) && !filler(a.title)).length, more = []; if (room > 0) for (const a of rest) { if (more.length > 59) break; const k = storyKey(a); if (seen.has(k) || !(Date.now() - new Date(a.pubDate) < 864e5) || !isHardNewsTitle(a) || softOf(a) || filler(a.title) || isAltSource(a.source) || !leadVerdict(a).ok) continue; seen.add(k); more.push(withImp(a)); if (more.length % 10 === 0) yield; }
       if (more.length) rows.push(...more.sort((a, b) => b.importance - a.importance).slice(0, room));
       const two = (x, at) => Object.assign(isTech && wideMod.wideFirst ? wideMod.wideFirst(x) : x, { at }), fresh = two(newsFirst(rows)); // R133, R136
       dlog('set', 'topStoriesDropped', catDropped);
@@ -3336,7 +3336,7 @@ function FeedPage({ cat, ctx }) {
     const topNowSet = keep('topNowSet', () => {
       const set = new Set();
       if (!rankV2) return set;
-      const now = Date.now(); const perPub = {}, subj = places(MAX.topNow);
+      const now = Date.now(); const perPub = {}, late = [], subj = places(MAX.topNow);
       let _staleDropped = 0;
       for (const a of dedupedFeed) {
         // ADD-7.4: a time-sensitive band must trust its dates. freshMs drops a missing/epoch-0/
@@ -3355,18 +3355,20 @@ function FeedPage({ cat, ctx }) {
         const pub = a.source || '?'; const c = perPub[pub] || 0;
         if (c >= 2) continue;
         if (isPreview(a) || lookBack(a.title)) continue; // R145, R164
+        if (filler(a.title)) { late.push(a); continue; } // R171: behind the news, and only in a place that is free
         if (!subj.may(a)) continue; subj.add(a); // R142
         perPub[pub] = c + 1; set.add(a.link || a);
         if (set.size >= 5) break; // AV.2 A3: Top now is Latest's first bucket, <=5
       }
+      for (const a of late) if (set.size < 5) set.add(a.link || a);
       // ADD-7.4: surface how many items the freshness guard dropped from Top now, for the ?debug report.
       if (DEBUG) window.__freshness = { topNowStaleDropped: _staleDropped };
       return set;
     }, [dedupedFeed, rankV2, isHome]);
     const orderedFeed = keep('orderedFeed', () => {
       if (!rankV2 || !topNowSet.size) return dedupedFeed;
-      const inTop = a => topNowSet.has(a.link || a);
-      return [...dedupedFeed.filter(inTop), ...dedupedFeed.filter(a => !inTop(a))];
+      const at = a => (topNowSet.has(a.link || a) ? +filler(a.title) : 2);
+      return [0, 1, 2].flatMap(n => dedupedFeed.filter(a => at(a) === n));
     }, [dedupedFeed, topNowSet, rankV2]);
     // AQ10.2: which rendered rows are new since the last visit (keys for the per-row dot) + the count
     // and the "since HH:MM" label for the header chip. Skipped on keyword/source/search views.
@@ -3881,25 +3883,7 @@ export default function App() {
   });
   // AH2: after first paint, lazily patch saved feeds with the dead-feed fallbacks (idempotent; the
   // patch module is in its own lazy chunk, out of the initial bundle). Applies the next refresh.
-  useEffect(() => { (async () => {
-    // AF1: Z2 (category moves) then AE (add-only new defaults + de-dup) — chained, both idempotent, once per device.
-    if (ld('feeds', null) && ld('feedsMigV', 0) < FEEDS_MIG_V) await import('./modules/feeds-migrate').then(m => setFeeds(prev => {
-      const z2 = m.migrateFeedsZ2(prev), ae = m.migrateFeedsAE(z2.feeds, DEFAULT_FEEDS), next = dropRemovedFeeds(ae.feeds);
-      try { sv('feeds', next); sv('feedsMigV', FEEDS_MIG_V); sv('feedsAEAdded', ae.added); } catch {}
-      return next;
-    })).catch(() => {});
-    import('./modules/feeds-migrate/ah').then(m => setFeeds(prev => {
-      const r = m.migrateFeedsAH(prev, DEFAULT_FEEDS);
-      if (r.changed) { try { sv('feeds', r.feeds); } catch {} return r.feeds; }
-      return prev;
-    })).catch(() => {});
-    // R26: booth-verified feed URL changes + Axios Markets removal, patched onto SAVED feeds by name
-    if (ld('feeds', null)) import('./modules/feeds-migrate/later').then(m => setFeeds(prev => { // R26, R127
-      const r = m.laterMoves(prev, DEFAULT_FEEDS);
-      if (r.changed) { try { sv('feeds', r.feeds); } catch {} return r.feeds; }
-      return prev;
-    })).catch(() => {});
-  })(); }, []);
+  useEffect(() => { import('./modules/feeds-migrate/run.js').then(m => m.bringUpToDate({ ld, sv, setFeeds, dropRemovedFeeds, DEFAULT_FEEDS, FEEDS_MIG_V })).catch(() => {}); }, []);
   // AF2.2: "Show alternative perspective" — default ON. When off, items from `alt` sources
   // (Daily Wire / ZeroHedge / Watcher Guru) are hidden on every page/band. Stored with prefs.
   const [showAlt, setShowAlt] = useState(() => ld('showAlt', true));
@@ -3914,26 +3898,9 @@ export default function App() {
     return Object.values(feeds || {}).some(list =>
       (list || []).some(f => f.on && (f.name || '').trim().toLowerCase() === n));
   }, [feeds]);
-  const followSource = useCallback(async (name, url = '') => {
+  const followSource = useCallback((name, url = '') => {
     if (!name) return;
-    if (!url) url = await footers().then(m => m.SOURCE_URLS[name] || '', () => '');
-    const n = name.trim().toLowerCase();
-    setFeeds(prev => {
-      const next = JSON.parse(JSON.stringify(prev || {}));
-      let found = false;
-      for (const c of Object.keys(next)) {
-        for (const f of (next[c] || [])) {
-          if ((f.name || '').trim().toLowerCase() === n) { f.on = true; found = true; }
-        }
-      }
-      if (!found) {
-        const cat = tab || 'general';
-        if (!next[cat]) next[cat] = [];
-        next[cat].push({ name, url, on: true, tier: 'reported' });
-      }
-      sv('feeds', next);
-      return next;
-    });
+    import('./modules/follow-source/add.js').then(m => m.addSource(name, url, { tab, sv, setFeeds, footers })).catch(() => {});
   }, [tab]);
   // AQ9.5: de-duplicate the "+ Follow" chip. Each source shows a persistent chip on its
   // FIRST row on screen; later rows reveal it on hover. A chip claims "first" by its useId
@@ -4515,12 +4482,7 @@ export default function App() {
     // energy waited 1.7–2.5 s in the queue behind general + business. Capped, so one slow feed can't hold the rest.
     Promise.race([first.catch(() => {}), new Promise(r => setTimeout(r, 1500))]).then(() => ric(pump)); // then 2 at a time
     // AN6: batch the 9 podcast feeds into ONE /api/feed call at first load (was 9 separate GETs).
-    ric(async () => {
-      const PODCAST_FEEDS = await podFeeds();
-      PODCAST_FEEDS.forEach(p => setPodLoading(l => ({ ...l, [p.name]: true })));
-      const by = await fetchFeedsBatched(PODCAST_FEEDS, 'podcasts');
-      PODCAST_FEEDS.forEach(p => { const r = by.get(p); if (r) setPodEps(prev => ({ ...prev, [p.name]: (r.items || []).map(e => ({ ...e, show: p.name, host: p.host, emoji: p.emoji })) })); setPodLoading(l => ({ ...l, [p.name]: false })); });
-    });
+    ric(() => import('./modules/podcasts/feeds.js').then(m => m.loadAll({ fetchFeedsBatched, setPodLoading, setPodEps })));
     configureScores(fetchAllScores); // I1: wire the store's fetcher, then load once
     loadScores();
     loadMarketData(); // preload so RightNowStrip + watchlist widgets have ticker data

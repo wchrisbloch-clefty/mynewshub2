@@ -12,7 +12,7 @@ import { isAlt } from '../ranking/index.js';
 import { isPromoItem } from '../breaking/index.js';
 import { excludeFromBreadth } from '../opinion/index.js';
 import { softOf } from './entries.js';
-import { isRoundup } from '../importance/roundup.js'; // R139
+import { isRoundup, filler } from '../importance/roundup.js'; // R139, R171
 export { foldTechmeme } from './oneArticle.js'; // R133: only this page needs it
 
 const H = 36e5; export const YOUNG_H = 12, COUNT_H = 72; // COUNT_H: how old a story Trending still counts
@@ -65,7 +65,7 @@ export function* joinRows({ rows, items, arts, cat, make, may, now = Date.now() 
   for (const g of yield* storiesAcross({ items, arts, cat, now })) {
     yield; if (used.has(g.lead)) continue; const mine = g.entries.filter(a => !used.has(a));
     const members = g.members.map(m => ({ source: m.source, pubDate: m.pubDate, cat: m.cat || cat, title: m.title, link: m.link, _opinion: excludeFromBreadth(m) }));
-    const best = mine.filter(a => now - newest(a) < YOUNG_H * H && outletsOf(expandMembers(a)) && !softOf(a) && may(a, g.members)).map(a => make(a, members)).sort((x, y) => y.importance - x.importance)[0];
+    const best = mine.filter(a => now - newest(a) < YOUNG_H * H && outletsOf(expandMembers(a)) && !softOf(a) && !filler(a.title) && may(a, g.members)).map(a => make(a, members)).sort((x, y) => y.importance - x.importance)[0];
     if (!best) continue;
     best._impParts = { ...best._impParts, outlets: g.n }; add.push(best); for (const a of mine) { used.add(a); for (const m of expandMembers(a)) gone.add(m.link); }
   }

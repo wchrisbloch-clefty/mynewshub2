@@ -76,7 +76,7 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
   const late = fillTo > 0 && lane !== 'general'; // R117: today's older hard news may fill a thin category module, never replace a fresher row
   const pool = (items || []).filter(a => a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && Number.isFinite(tsOf(a)) && now - tsOf(a) <= (late ? 24 : 12) * H && tsOf(a) - now <= 10 * 60e3);
   yield; const clusters = yield* clusterStoriesGen(pool);
-  const rows = [];
+  const rows = [], drop = (r, reason) => rejected && rejected.push({ title: r.title, reason });
   for (const c of clusters) {
     yield;
     // FeedPage passes pre-clustered representatives (each with its own _clusterMembers) — flatten so
@@ -156,7 +156,7 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
   for (const r of rows) {
     const prev = perOutlet.get(r.source) || [];
     // scoped like the allowlist: Energy's single-outlet trade-press fill (J2, ≥3 rows) is one outlet by design
-    if (HARD_LANES.test(lane) && prev.length && !(r.outlets >= 3 && prev.every(p => p.outlets >= 3))) { if (rejected) rejected.push({ title: r.title, reason: 'outlet-cap' }); continue; }
+    if (HARD_LANES.test(lane) && prev.length && !(r.outlets >= 3 && prev.every(p => p.outlets >= 3))) { drop(r, 'outlet-cap'); continue; }
     prev.push(r); perOutlet.set(r.source, prev); capped.push(r);
   }
   // R17 (b): a lone non-allowlisted outlet never fills a hard-news lane — UNLESS the module would
@@ -164,13 +164,13 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
   // present (A2). Live Business always has allowlisted rows, so this only fires on thin data.
   const allowed = capped.filter(r => !r.notAllowed);
   const fallback = allowed.length ? [] : capped.filter(r => r.notAllowed).slice(0, 1);
-  for (const r of capped) if (r.notAllowed && !fallback.includes(r) && rejected) rejected.push({ title: r.title, reason: 'single-outlet-not-allowlisted' });
+  for (const r of capped) if (r.notAllowed && !fallback.includes(r)) drop(r, 'single-outlet-not-allowlisted');
   capped.length = 0; capped.push(...allowed, ...fallback);
   const multi = capped.filter(r => !r.single && !r.older);
   const all = multi.length >= (fillTo || 0) ? multi : capped.slice(0, Math.max(multi.length, fillTo));
   // R142: one row per subject, none when Top Stories already has two of it
   const { kept, left } = limit(all, MAX.headlines, { taken: top.filter(t => top.filter(x => sameSubject(x, t)).length > 1), min: Math.min(3, all.length) });
-  if (rejected) for (const r of left) rejected.push({ title: r.title, reason: 'subject-limit' });
+  for (const r of left) drop(r, 'subject-limit');
   return kept.slice(0, max);
 }
 

@@ -41,17 +41,18 @@ function laneTermsInTitle(title, pageCat, kwHits) {
 export function selectAlsoMoving(pool, opts = {}) {
   const { excludeKeys = new Set(), storyKey, kwMatch, cat, followedTeams = [], trendingHas, voiceFlag, max = 5, rejected = null, subject = places(MAX.alsoMoving) } = opts;
   const key = storyKey || (a => (a.title || '').slice(0, 60).toLowerCase().replace(/\s+/g, ''));
+  const rej = (a, reason, more) => rejected && rejected.push({ title: String(a.title).slice(0, 80), cat: a.cat, reason, ...more });
   const out = [];
   const pubCount = {};
   for (const a of pool || []) {
     if (!a || !a.title || !a.link || excludeKeys.has(key(a))) continue;
     if (isFilingNoise(a.title)) continue;
     if (headlineQuality(a.title)) continue; // R17: clickbait / listicle / advice never "also moves"
-    if (cat === 'bloom' && isAiModelTitle(a.title)) { if (rejected) rejected.push({ title: String(a.title).slice(0, 80), cat: a.cat, reason: 'ai-model-not-energy', outlet: a.source || null, sourceClass: sourceClassOf(a.source) }); continue; } // R42
+    if (cat === 'bloom' && isAiModelTitle(a.title)) { rej(a, 'ai-model-not-energy', { outlet: a.source || null, sourceClass: sourceClassOf(a.source) }); continue; } // R42
     // R24: a science/medical journal needs ≥2 lane terms in the title on a topic page, whatever the reason
     // R30: a journal / medical / gadget source away from its home lane needs ≥2 lane terms in the title
     { const cls = cat && cat !== 'general' ? offLaneClass(a.source, cat) : null;
-      if (cls && laneTermsInTitle(a.title, cat, kwMatch ? (kwMatch(a, cat) || []) : []) < 2) { if (rejected) rejected.push({ title: String(a.title).slice(0, 80), cat: a.cat, reason: 'source-class-off-lane', sourceClass: cls }); continue; } }
+      if (cls && laneTermsInTitle(a.title, cat, kwMatch ? (kwMatch(a, cat) || []) : []) < 2) { rej(a, 'source-class-off-lane', { sourceClass: cls }); continue; } }
     const pub = (a.source || '').toLowerCase();
     if ((pubCount[pub] || 0) >= 2) continue;
 
@@ -74,13 +75,13 @@ export function selectAlsoMoving(pool, opts = {}) {
       // "hydrogen") needs ≥2 distinct lane terms in the TITLE — one shared word is not relevance.
       // R24: WIDE-DISCOVERY items (keyword web search) are stamped with the PAGE's cat (`_wide`), so the
       // cat test alone never fired live — their origin is off-lane by definition.
-      if (offLane(a.cat, cat) && !a._wide && laneTermsInTitle(a.title, cat, kwHits) < 2) { if (rejected) rejected.push({ title: String(a.title).slice(0, 80), cat: a.cat, reason: 'off-lane-keyword', sourceClass: sourceClassOf(a.source) }); continue; } // R30: a wide-discovery row on its OWN keyword is in-lane unless its source class says otherwise
+      if (offLane(a.cat, cat) && !a._wide && laneTermsInTitle(a.title, cat, kwHits) < 2) { rej(a, 'off-lane-keyword', { sourceClass: sourceClassOf(a.source) }); continue; } // R30: a wide-discovery row on its OWN keyword is in-lane unless its source class says otherwise
       why = `Your keyword: ${kwHits[0]}`;
     }
     else if (teamHit) why = `Your team: ${teamHit}`;
     else continue;
 
-    if (!subject.may(a)) { if (rejected) rejected.push({ title: String(a.title).slice(0, 80), cat: a.cat, reason: 'subject-limit' }); continue; } // R142
+    if (!subject.may(a)) { rej(a, 'subject-limit'); continue; } // R142
     pubCount[pub] = (pubCount[pub] || 0) + 1; subject.add(a);
     out.push({ item: a, why });
     if (out.length >= max) break;

@@ -19,3 +19,10 @@ export function fmtDuration(s) {
   const h=Math.floor(tot/3600), m=Math.floor((tot%3600)/60);
   return h>0?`${h}h ${m}m`:`${m}m`;
 }
+
+// The first load of every show in one call, moved out of App.jsx as it was (Round 26: room in the first load)
+export async function loadAll({ fetchFeedsBatched, setPodLoading, setPodEps }) {
+  PODCAST_FEEDS.forEach(p => setPodLoading(l => ({ ...l, [p.name]: true })));
+  const by = await fetchFeedsBatched(PODCAST_FEEDS, 'podcasts');
+  PODCAST_FEEDS.forEach(p => { const r = by.get(p); if (r) setPodEps(prev => ({ ...prev, [p.name]: (r.items || []).map(e => ({ ...e, show: p.name, host: p.host, emoji: p.emoji })) })); setPodLoading(l => ({ ...l, [p.name]: false })); });
+}

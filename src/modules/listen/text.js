@@ -74,12 +74,16 @@ export function speakNumbers(text) {
 }
 
 const ABBR = /\b(?:U\.S|U\.K|U\.N|E\.U|D\.C|Mr|Mrs|Ms|Dr|St|Jr|Sr|Gov|Sen|Rep|Gen|Lt|Col|Inc|Co|Corp|Ltd|vs|No|Mt|Ft|a\.m|p\.m|e\.g|i\.e|etc|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.$/i;
+// R172: a sentence also ends at a full stop inside its closing quote mark ("misbehaving." "They're …"), straight or curly. After "!" or "?" only when
+// a new quote opens, because "Are we done?" Smith asked is one sentence.
+export const QUOTE_END = true;
+const ENDS = QUOTE_END ? /(?<=[.!?])\s+|(?<=\.["'”’]{1,2})\s+(?=["'“‘]?[A-Z0-9])|(?<=[!?]["'”’]{1,2})\s+(?=["'“‘][A-Z0-9])/ : /(?<=[.!?])\s+/;
 /** Sentence split that keeps "U.S." / "Mr." / "a.m." whole. */
 export function splitSentences(text) {
   const s = String(text || '').replace(/\s+/g, ' ').trim();
   if (!s) return [];
   const out = []; let cur = '';
-  const parts = s.split(/(?<=[.!?])\s+/);
+  const parts = s.split(ENDS);
   for (const p of parts) {
     cur = cur ? cur + ' ' + p : p;
     const lastWord = cur.split(' ').pop();

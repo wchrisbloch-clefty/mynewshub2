@@ -8,12 +8,13 @@ import { leadVerdictFor, storyKey } from '../top-stories/home.js';
 import { linkVia } from '../top-stories/event.js';
 import { sameSubject } from '../subject/index.js';
 import { sameStoryStrong, mayBeSame } from '../clustering/index.js';
-import { expandMembers } from '../importance/index.js';
+import { expandMembers, newsFirst, leadFirst } from '../importance/index.js';
 import { laneForPage } from '../top-headlines/select.js';
 import { isHardNewsTitle } from '../breaking/index.js';
 import { isPreview, isWager } from '../lanes/index.js';
 import { contentClass } from '../opinion/index.js';
 import { isAlt } from '../ranking/index.js';
+import { NEWS_ONLY, newsKind, lasting, own } from './news.js'; // R169
 import { splitSentences } from '../listen/text.js';
 import { priceTiles } from '../energy-prices/index.js';
 
@@ -28,7 +29,19 @@ const GUESS = /\bpredict(?:s|ed|ions?|ing)?\b|\bwhat to (?:expect|watch|know)\b|
 const FEATURE = /^(?:how|why|what|when|where|who|inside|meet|the (?:story|rise|fall|case|secret)|a look|one (?:man|woman|family)|from )\b|\b(?:here(?:'s| is| are)|explained|profile|memoir|recipe)\b/i;
 const MAYBE = /\b(?:could|may|might|eyes|weighs?|considers?|mulls?|rumou?rs?|reportedly)\b/i; // not wrong, but it waits for what has happened
 export const barred = (a, outlets = 1) => { const t = str(a && a.title).replace(/[‘’]/g, "'"); return !t || /\?["')\]]*\s*$/.test(t) ? 'question' : GALLERY.test(t) ? 'gallery' : GUESS.test(t) ? 'guess' : isAlt(a.source) ? 'alt' : isPreview(a) ? 'preview' : isWager(a) ? 'wager' : contentClass(a) ? 'opinion' : notAStory(a, outlets); };
+// R169: 2 = the day's news, 1 = its main point has not happened yet (or only says how things are), 0 = no row for it, whatever else there is
+const grade = (a, n) => { const k = newsKind(a); return k === 'news' ? 2 : k === 'maybe' ? 1 : k === null && n > 2 ? 1 : 0; };
 const hard = (a, n) => { const t = str(a.title).replace(/[‘’]/g, "'"); return hasVerb(t) && !FEATURE.test(t) && !MAYBE.test(t) && (n > 1 || isHardNewsTitle(a)); };
+
+// R169: what the page itself puts first. The same scores through the page's own two rules (importance/index.js newsFirst, leadFirst), over the
+// stories the page looks at: its newest 20 and whatever two outlets carry; all of them where that is fewer than six.
+export const BIG_FIRST = true; // R170
+export function pageTops(rows, now = Date.now(), n = 3) {
+  const at = r => +new Date(r.item.pubDate), last = [...rows].sort((a, b) => at(b) - at(a)).slice(0, 20), near = rows.filter(r => r.outlets > 1 || last.includes(r)), as = new Map();
+  for (const r of near.length < 6 ? rows : near) as.set({ ...r.item, cat: r.cat, importance: r.score, _members: r.members, _impParts: { outlets: r.outlets } }, r);
+  const list = leadFirst(newsFirst([...as.keys()], now).slice(0, 6), now), by = new Map([...as].map(([a, r]) => [storyKey(a), r]));
+  return list.slice(0, n).map(a => by.get(storyKey(a))).filter(Boolean);
+}
 
 // One page's stories of the last 24 hours, best first. A page's list is ranked once: the same lists give the same rows.
 const KNOWN = new WeakMap();
@@ -39,9 +52,13 @@ export function* rankPageGen(arts, page, { now = Date.now(), ctx = {} } = {}) {
   const all = yield* rankBriefingGen(Object.fromEntries(feedsOf(page).map((c, i) => [c, lists[i]])), { now, ctx: { ...ctx, cat: page } }), rows = [];
   let i = 0; for (const r of all) { if (++i % 10 === 0) yield; const members = r.members || [r.item], n = outletsOfRow(r);
     // the page's headline for it is one that may stand here; a story with none is left out
-    const item = [r.item, ...members].find(m => !barred({ ...m, cat: m.cat || r.cat }, n) && may({ ...m, cat: m.cat || r.cat }, members).ok);
-    if (item) rows.push({ page, item, cat: r.cat, score: r.score, outlets: n, members, hard: hard(item, n) }); }
-  rows.sort((a, b) => (b.hard - a.hard) || ((b.outlets > 1) - (a.outlets > 1)) || (b.score - a.score));
+    const ok = [r.item, ...members].map(m => (m.cat ? m : { ...m, cat: r.cat })).filter(m => !barred(m, n) && may(m, members).ok), of = m => (NEWS_ONLY ? grade(m, n) : +hard(m, n));
+    const item = NEWS_ONLY ? ok.find(m => of(m) > 1) || ok.find(m => of(m)) : ok[0];
+    if (item) rows.push({ page, item, cat: r.cat, score: r.score, outlets: n, members, hard: of(item), own: +own(page, item.title, r.cat), top: 0 }); }
+  if (NEWS_ONLY) { yield; for (const r of pageTops(rows, now)) r.top = 1; }
+  // news, then the page's own subject, then the page's first three Top Stories; News itself goes by how many outlets carry it (R170)
+  const byOutlets = BIG_FIRST && page === 'general' ? (a, b) => b.outlets - a.outlets : () => 0;
+  rows.sort((a, b) => (b.hard - a.hard) || (BIG_FIRST ? b.own - a.own : 0) || byOutlets(a, b) || (b.top - a.top) || ((b.outlets > 1) - (a.outlets > 1)) || (b.score - a.score));
   if (lists[0].length) KNOWN.set(lists[0], { at, page, lists, rows }); return rows;
 }
 
@@ -57,7 +74,7 @@ export function sentenceOf(row) {
   for (const m of [row.item, ...(row.members || [])]) {
     if (!m || !m.desc || isAlt(m.source)) continue;
     const s = str(splitSentences(cleanDesc(m.desc, m.title, 700))[0]).replace(LEAD_IN, '').trim(), words = s.split(/\s+/).length;
-    if (words < 6 || words > 45 || s.length > 260 || !/[.!]["'”’)]*$/.test(s) || /\.\.\.["']?$|…/.test(s) || NOISE.test(s) || !/^["'“‘(]?[A-Z0-9$€£]/.test(s)) continue;
+    if (words < 6 || words > 45 || s.length > 260 || !/[.!]["'”’)]*$/.test(s) || /\.\.\.["']?$|…/.test(s) || NOISE.test(s) || (BIG_FIRST && lasting(s)) || !/^["'“‘(]?[A-Z0-9$€£]/.test(s)) continue;
     if (!cleanDesc(s, row.item.title) || !cleanDesc(s, m.title)) continue; // it says only what the headline says
     return { text: s, source: m.source || row.item.source, pubDate: m.pubDate || row.item.pubDate, item: m };
   }
@@ -69,7 +86,7 @@ function* takeGen(rows, taken, n, said) {
   const out = [], shaped = new Map(), of = r => { let s = shaped.get(r); if (!s) shaped.set(r, s = shapeRow(r)); return s; };
   for (const clash of [near, same]) { let i = 0; for (const r of rows) { if (out.length >= n) return out; if (++i % 4 === 0) yield; if (out.includes(r)) continue;
     const s = of(r); if (taken.some(t => clash(s, t))) continue;
-    const say = said ? sentenceOf(r) : undefined; if (said && !say) continue;
+    const say = said ? sentenceOf(r) : undefined; if (said && !say && !BIG_FIRST) continue; // R170: a big story with no usable sentence stands with its headline
     out.push(said ? Object.assign(r, { say }) : r); taken.push(s); } }
   return out;
 }
@@ -104,8 +121,8 @@ export function priceLine(page, q = {}) {
     : page === 'business' ? IDX.map(([s, l]) => { const x = q && q[s]; return x && x.price > 0 && Number.isFinite(x.pct) ? `${l} ${Math.round(x.price).toLocaleString('en-US')}, ${pct(x.pct)}` : null; }).filter(Boolean) : [];
   return bits.map(x => x.replace(/ /g, '\u00a0')).join(' · '); // a price never breaks away from its name
 }
-/** What the page's three biggest stories say, in their feeds' words. */
-export function* happeningGen({ arts, page, now = Date.now(), ctx = {} }) { const [{ rows }] = yield* pagesGen({ arts, pages: [page], n: 3, said: true, now, ctx }); return rows.map(r => ({ ...r.say, row: r })); }
+/** What the page's three biggest stories say, in their feeds' words; the headline where the feed gives no usable sentence (R170). A line is news. */
+export function* happeningGen({ arts, page, now = Date.now(), ctx = {} }) { const [{ rows }] = yield* pagesGen({ arts, pages: [page], n: 3, said: true, now, ctx }); return rows.filter(r => !NEWS_ONLY || r.hard > 1).map(r => ({ ...(r.say || { text: r.item.title, source: r.item.source, pubDate: r.item.pubDate, item: r.item, headline: true }), row: r })); }
 /** The page's three lines: on Energy and Markets the prices come first. Fewer than two → []. */
 export function linesOf(page, quotes, stories) { const price = priceLine(page, quotes), l = [...(price ? [{ price }] : []), ...stories].slice(0, 3); return l.length > 1 ? l : []; }
 export const ageOf = (d, now = Date.now()) => { const m = Math.max(0, Math.round((now - new Date(d)) / 6e4)); return !Number.isFinite(m) ? '' : m < 1 ? 'now' : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`; };

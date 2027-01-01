@@ -79,12 +79,12 @@ export function tonight() { const [out, at] = build(E, TONIGHT, 'dec31'); TARIFF
 export const secondDay = () => build(D2, TONIGHT, 'day2')[0];
 export const QUOTES = [['^GSPC', 'S&P 500', 6912.4, 0.42], ['^DJI', 'Dow', 48211.3, -0.18], ['^IXIC', 'Nasdaq', 23904.8, 0.71], ['CL=F', 'Crude Oil', 57.31, -3.04], ['NG=F', 'Natural Gas', 4.38, 6.05]].map(([symbol, name, price, pct]) => ({ symbol, name, price, pct, change: +(price * pct / 100).toFixed(2) }));
 /** One page at 8:24 pm CT. `store` = localStorage, `quotes` false = no prices. */
-export async function open(b, base, [w, h], { path = '/', list = tonight(), dark = false, store = {}, quotes = true, slow = 0 } = {}) {
+export async function open(b, base, [w, h], { path = '/', list = tonight(), dark = false, store = {}, quotes = true, slow = 0, at = TONIGHT } = {}) {
   const touch = w < 1180, ctx = await b.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: w < 520, colorScheme: dark ? 'dark' : 'light', timezoneId: 'America/Chicago', reducedMotion: 'reduce' }), errs = [], calls = [];
-  await ctx.clock.install({ time: TONIGHT }); await installEvening(ctx, { now: TONIGHT, base: list });
+  await ctx.clock.install({ time: at }); await installEvening(ctx, { now: at, base: list });
   if (slow) await ctx.route('**/api/feed**', async r => { await new Promise(z => setTimeout(z, slow)); return r.fallback(); });
   await ctx.route('**/api/discover**', r => r.fulfill({ json: { items: [], results: [] } }));
-  await ctx.route('**/api/markets**', r => { calls.push(r.request().url()); return r.fulfill({ json: quotes ? { asOf: new Date(TONIGHT).toISOString(), indices: QUOTES, quotes: QUOTES, gainers: [], losers: [], actives: [], news: [] } : { indices: [], gainers: [], losers: [], actives: [], news: [] } }); });
+  await ctx.route('**/api/markets**', r => { calls.push(r.request().url()); return r.fulfill({ json: quotes ? { asOf: new Date(at).toISOString(), indices: QUOTES, quotes: QUOTES, gainers: [], losers: [], actives: [], news: [] } : { indices: [], gainers: [], losers: [], actives: [], news: [] } }); });
   await ctx.route('**/api/quote**', r => { const u = new URL(r.request().url()).searchParams, many = u.get('syms'), of = y => { const q = quotes && QUOTES.find(z => z.symbol === y); return q ? { price: q.price, chg: q.change, pct: q.pct } : null; };
     return r.fulfill({ json: many ? { quotes: Object.fromEntries(many.split(',').map(y => [y, of(y)]).filter(z => z[1])) } : of(u.get('sym')) || {} }); });
   await ctx.route('**/api/listen**', r => r.fulfill({ json: { ok: false, fallback: 'device', why: 'needs-key' } }));
