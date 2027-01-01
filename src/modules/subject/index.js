@@ -4,8 +4,8 @@
 // gives one up is listed under "+N more on: …". Pure, node-tested (test/visual/subject-r142.test.mjs).
 import { memo1 } from '../clustering/memo.js';
 import { linkNames } from '../clustering/entity.js';
-import { tariffKey, properName, PLACE_RE, DEMONYM_RE, NAME_WORDS, NOT_A_NAME } from '../top-stories/event.js';
-import { strikeOf, struckFirst, reacts, background, isRoundup } from '../importance/roundup.js';
+import { ONE_STORY, stormApart, tariffKey, properName, PLACE_RE, DEMONYM_RE, NAME_WORDS, NOT_A_NAME } from '../top-stories/event.js';
+import { strikeOf, struckFirst, reacts, background, isRoundup, lookBack, firstPart } from '../importance/roundup.js';
 import { familySet } from '../ranking/family.js';
 import { STORM_WORDS, NOR, isStorm, deadlyStorm, areasIn, overlap } from '../weather/words.js'; // R144
 
@@ -30,7 +30,7 @@ const KINDS = [
   ['vote', /\b(?:elections?|polls?|ballots?|candidates?|primary)\b/i],
   ['law', /\b(?:bill|law|act|legislation|tariffs?|sanctions?|ban(?:s|ned)?|rules?|export)\b/i],
   ['money', /\b(?:earnings|shares|stocks?|ipo|merger|acqui\w*|buyout|deal)\b/i],
-  ['war', /\b(?:allies|u\.?n\.?|united nations|security council|escalat\w*|diplomatic|retaliat\w*|condemn\w*)(?!\w)/i], // what follows a strike, when nothing else says what it is about
+  ['war', /\b(?:allies|u\.?n\.?|united nations|security council|escalat\w*|diplomatic|retaliat\w*|condemn\w*|(?:staff|pull\w*|withdr\w+|evacuat\w*)\b.*\bembass(?:y|ies)|embassy (?:staff|evac\w*))(?!\w)/i], // what follows a strike, when nothing else says what it is about
 ];
 // R150: people called to testify. The same group (the heads of the AI companies) or two shared names, and a hearing: one subject.
 export const HEARINGS = true;
@@ -54,9 +54,10 @@ const pair = memo1(key => { const i = key.indexOf('\u0000'), a = key.slice(0, i)
     if (!MANY.test(c) || ++many > 1 || c === at(x || y || '>')) return true; }
   return false;
 }, 6000);
+const FOR = / (?:amid|due to|because of) /i; // R183: a game put off because of a storm is about the game
 // a headline, a story, a Briefing row or a Trending row
 const T = r => String(typeof r === 'string' ? r : (r && (r.title || (r.item && r.item.title) || r.lead || r.matchedTitle || r.term)) || '');
-export function sameSubject(a, b) { a = T(a); b = T(b); if (a === b || oneHearing(a, b) || tariffKey(a) && tariffKey(a) === tariffKey(b)) return true; const k = kindOf(a); return !!k && k !== 'hearing' && k === kindOf(b) && ((k === 'storm' && isStorm(a) && isStorm(b) && overlap(areasIn(a), areasIn(b))) || pair(a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`)); }
+export function sameSubject(a, b) { a = T(a); b = T(b); if (a === b) return true; if (lookBack(a) || lookBack(b) || stormApart(a, b)) return false; a = firstPart(a); b = firstPart(b); if (a === b || oneHearing(a, b) || tariffKey(a) && tariffKey(a) === tariffKey(b)) return true; const k = kindOf(a); return !!k && k !== 'hearing' && k === kindOf(b) && ((k === 'storm' && isStorm(a) && isStorm(b) && !FOR.test(a) && !FOR.test(b) && (overlap(areasIn(a), areasIn(b)) || (ONE_STORY && areasIn(a).some(x => areasIn(b).includes(x))))) || pair(a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`)); }
 
 // "US strikes Cuba in a major escalation" says what happened; "Democrats prepare … over Trump's Cuba strikes" is what came after
 const LATER = /\b(?:meetings?|backlash|fallout|prepares?|responds?|response|questions?|question(?:ed|ing)|weighs?|mulls?|shrugs?|vision|ploy|serves?|why|how|what|explained|analysis|eye opener|live updates?)\b|\?/i;
@@ -102,8 +103,8 @@ export function limitTop(rows, pool, { fits = () => true, max = MAX.top, spare =
   }
   for (const pick of [() => pool.filter(x => outletsOf(x) > 1), spare]) if (out.length < rows.length) for (const x of pick()) if (out.length < rows.length && !out.includes(x) && !left.includes(x) && room(x) && fits(x, out)) out.push(x);
   while (out.length < rows.length && left.length) out.push(left.shift());
-  if (wide) for (const x of pool) { if (out.includes(x) || left.includes(x) || !wide(x)) continue; // R149: nor does a two-outlet row keep a place from one of these
-    let i = out.length - 1; while (i > 0 && outletsOf(out[i]) > 2) i--; if (i < 1) break; const was = out, no = out[i]; out = out.filter(o => o !== no); if (room(x) && fits(x, out)) { out.splice(i, 0, x); left.push(no); } else out = was; }
+  if (wide) for (const x of pool) { if (out.includes(x) || left.includes(x) || !wide(x)) continue; // R149, R181: nor does a row fewer outlets carry keep a place from one of these
+    const n = Math.max(2, outletsOf(x) > 5 && outletsOf(x) - 1); let i = out.length - 1; while (i > 0 && outletsOf(out[i]) > n) i--; if (i < 1) break; const was = out, no = out[i]; out = out.filter(o => o !== no); if (room(x) && fits(x, out)) { out.splice(i, 0, x); left.push(no); } else out = was; }
   return left.length || out.length !== rows.length ? { rows: out, left } : { rows, left };
 }
 // the first shown story of a subject carries what gave up a place, for "+N more on"

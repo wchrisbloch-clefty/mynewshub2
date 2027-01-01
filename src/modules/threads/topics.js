@@ -13,7 +13,7 @@ import { isAggregatorSource } from '../breaking/index.js';
 import { memo1 } from '../clustering/memo.js';
 import { linkText } from '../clustering/entity.js'; // R113
 import { drain } from '../perf/sliced.js';
-import { isRoundup } from '../importance/roundup.js'; // R139
+import { isRoundup, firstPart } from '../importance/roundup.js'; // R139
 import { areasIn, isWeather } from '../weather/words.js'; // R98
 
 export const TOPIC_MIN_STORIES = 3, TOPIC_MIN_OUTLETS = 2, TOPIC_NEWEST_H = 36, TOPIC_STORY_H = 72, TOPIC_ANCIENT_H = 168;
@@ -148,11 +148,13 @@ export const printed = s => { const t = String(s.title || '').replace(/\s+/g, ' 
 const flatten = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const shares = (a, b) => { const x = specific(a), y = specific(b); let n = 0; for (const w of x) if (y.has(w)) n++; return n; };
 // A headline that names two of the topic's events ("the sale, … the meeting") leads and names it only as a last choice.
+// R182: nor does one about something else, with this topic in its second part ("game put off due to storm", "X as Y weighs Z")
+const second = t => firstPart(t) !== t || / (?:amid|due to|because of) .*\bstorms?\b/i.test(t);
 function* markTwo(r, owner) {
   const st = r.st;
   const by = new Map(); for (const s of st) for (const w of nameToks(s.title)) if (w[0] !== '@' && !NAME_WORDS.has(w)) { if (!by.has(w)) by.set(w, new Set()); by.get(w).add(s); } yield;
   const only = (x, y) => { let c = 0; for (const s of by.get(x)) if (!by.get(y).has(s) && ++c > 1) return true; return false; }; let k = 0;
-  for (const s of st) { if (++k % 8 === 0) yield; const w = [...nameToks(s.title)].filter(y => by.has(y)); s.two = w.some((a, i) => (owner.has(a) && owner.get(a) !== r && by.get(a).size <= st.length / 2) || w.slice(i + 1).some(b => only(a, b) && only(b, a))); }
+  for (const s of st) { if (++k % 8 === 0) yield; const w = [...nameToks(s.title)].filter(y => by.has(y)); s.two = second(s.title) || w.some((a, i) => (owner.has(a) && owner.get(a) !== r && by.get(a).size <= st.length / 2) || w.slice(i + 1).some(b => only(a, b) && only(b, a))); }
 }
 // The shortest headline of ≤80 characters that names the topic's main words and is worded like at least half of its
 // stories; from its newest six hours when it has one there. None → the lead's own headline (it wraps to two lines).
@@ -294,7 +296,7 @@ export function* topicRowsGen(items, { isAlt = () => false, now = Date.now(), ma
     r.leads = [r.lead]; r.parts = [{ st: r.st }]; r.mergedFrom = [r.threadId]; out.push(r);
   }
   const owner = new Map(); for (const r of out) { yield; const n = new Map(); for (const s of r.st) for (const w of nameToks(s.title)) if (w[0] !== '@' && !NAME_WORDS.has(w)) n.set(w, (n.get(w) || 0) + 1); for (const [w, c] of n) if (c > r.st.length / 2 && !owner.has(w)) owner.set(w, r); } // the row a name belongs to
-  for (const r of out) { yield* markTwo(r, owner); const l = r.may.sort((a, b) => a.two - b.two || best(a, b))[0]; r.lead = l.title; r.show = r.curated || (yield* headlineLabel(r.may, r.st, l)); r.same = !r.curated && r.show === printed(l); yield; } // R110
+  for (const r of out) { yield* markTwo(r, owner); const l = r.may.sort((a, b) => a.two - b.two || best(a, b))[0]; r.lead = l.title; r.show = r.curated || (yield* headlineLabel(r.may.filter(s => l.two || !second(s.title)), r.st, l)); r.same = !r.curated && r.show === printed(l); yield; } // R110
   yield; out.sort((a, b) => score(b) - score(a)); yield;
   // the booth's audit: why the old one-word rows are gone (generic / collapsed / incoherent)
   if (rejected) {

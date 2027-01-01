@@ -4,7 +4,7 @@
 // A topic is a small registry entry (`all` terms must all match, plus at least one `any` term), so adding a
 // thread later is one line. Pure + node-tested.
 import { drain } from '../perf/sliced.js'; // R76
-import { linkVia, readableVia } from '../top-stories/event.js';
+import { linkVia, readableVia, stormApart } from '../top-stories/event.js';
 import { entityTokens } from '../clustering/entity.js';
 import { weatherOf, sameWeather } from '../top-stories/entries.js'; // R98
 import { isWeather } from '../weather/words.js';
@@ -57,10 +57,10 @@ export function* buildThreadsGen(topStories, pageItems, { keyOf }) { let n = 0;
   for (const b of pageItems || []) { if (++n % 12 === 0) yield; if (b && b.title) kindOf(b.title); // R142: read once, in slices
     if (!b || !b.title || isBreaking(b) || isRoundup(b)) continue; const k = keyOf(b); if (placed.has(k) || hiddenKeys.has(k)) continue;
     // R79: a gallery / video / quiz about a lead's subject is a link under that lead, not a row of its own
-    const g = formatOf(b.title) ? shown.find(a => !formatOf(a.title) && sharesName(a.title, b.title)) : null;
+    const g = formatOf(b.title) ? shown.find(a => !formatOf(a.title) && sharesName(a.title.replace(/New Year/, ' '), b.title)) : null; // R182: the day is not what a story is about
     if (g) { link(g, b, k, `format:${formatOf(b.title)}`, 'rel:gallery'); continue; }
     // R111: the storm a Top Story is about shows once on the page; its other write-ups are links under that story
-    if (storms.length && isWeather(b.title)) { const w = weatherOf({ ...b, members: membersOf(b) }), hit = w && storms.map(([a, s]) => [a, sameWeather(s, w) || (w.wide && !w.area.size && !w.local && !s.local && Math.abs(s.at - w.at) <= 864e5 && 'weather:holiday-travel')]).find(x => x[1]);
+    if (storms.length && isWeather(b.title)) { const w = weatherOf({ ...b, members: membersOf(b) }), hit = w && storms.map(([a, s]) => [a, !stormApart(a.title, b.title) && (sameWeather(s, w) || (w.wide && !w.area.size && !w.local && !s.local && Math.abs(s.at - w.at) <= 864e5 && 'weather:holiday-travel'))]).find(x => x[1]);
       if (hit) { link(hit[0], b, k, hit[1], 'rel:weather'); continue; } }
     let eb = null;
     for (let i = 0; i < shown.length; i++) {

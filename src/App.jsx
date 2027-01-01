@@ -3311,7 +3311,7 @@ function FeedPage({ cat, ctx }) {
     // eligible stories within 24h, max 2 per publisher, cap 6 — a multi-outlet story, never a lone
     // fan/alt/local post (coverage>=1). Latest = the rest, kept in order. News adds the AF4 rule
     // (a single non-core source can't enter Top now). Pure recency (legacy) shows no split.
-    const last = a => (a._low || filler(a.title) ? 1 : 0); // R171: behind the news, and only in a place that is free
+    const last = a => (a._low || filler(a.title) ? 1 : (liveTopStoryItems.next || NO_ROWS).includes(storyKey(a)) ? -1 : 0); // R171: behind the news, and only in a place that is free
     const topNowSet = keep('topNowSet', () => {
       const set = new Set();
       if (!rankV2) return set;
@@ -3341,7 +3341,7 @@ function FeedPage({ cat, ctx }) {
       // ADD-7.4: surface how many items the freshness guard dropped from Top now, for the ?debug report.
       if (DEBUG) window.__freshness = { topNowStaleDropped: _staleDropped };
       return set;
-    }, [dedupedFeed, rankV2, isHome, span]);
+    }, [dedupedFeed, rankV2, isHome, span, liveTopStoryItems.next]);
     const orderedFeed = keep('orderedFeed', () => {
       if (!rankV2 || !topNowSet.size) return dedupedFeed;
       const at = a => (topNowSet.has(a.link || a) ? last(a) : 2);
@@ -4236,13 +4236,13 @@ export default function App() {
     // items (no reorder). If they land before this load commits, they wait for the commit.
     let committed=false, lateBuf=null, have=new Set(); feedsIn(cat, onAll.length-on.length, onAll.length);
     const applyLate=(m)=>{
-      const lateItems=[], slowRep=[];
-      for (const [f,r] of m) { const name=sourceLabel(f.name); slowRep.push({ name, cat, fetchMs: r.ms||0, ok: !!(r.items&&r.items.length), via: r.via||'' });
+      const lateItems=[];
+      for (const [f,r] of m) { const name=sourceLabel(f.name);
         if (r.items&&r.items.length) { lgcSet(f.name, r.items.map(i=>({...i,source:name}))); for (const i of r.items) if (i.title&&i.link) lateItems.push(fromFeed(i,f,cat,name)); } }
       const fresh=dropBadScript(gateAncient(lateItems, { log: ancientLog() }).filter(a=>!isPromoItem(a)&&!isJunkTitle(a)), scriptLog()); // R12
       const add=fresh.filter(x=>!have.has(x.link)); for (const x of add) have.add(x.link);
       if (add.length) setPendingNew(p=>({...p,[cat]:[...(p[cat]||[]),...add]}));
-      dlog('slowFeeds', cat, slowRep); if ([...m.keys()].some(f=>(byFeed.get(f)||{}).pending)) feedsIn(cat, onAll.length, onAll.length);
+      dlog('slowFeeds', cat, m, sourceLabel); if ([...m.keys()].some(f=>(byFeed.get(f)||{}).pending)) feedsIn(cat, onAll.length, onAll.length);
     };
     const byFeed=await fetchFeedsBatched(on, cat, (m)=>{ if (committed) applyLate(m); else lateBuf=new Map([...(lateBuf||[]),...m]); });
     const ms=Date.now()-t0;
@@ -4250,7 +4250,7 @@ export default function App() {
     for (const f of onAll) { if (performance.now()-_s1>8) { noteSlice(cat, performance.now()-_s1); await turn(cat===activeTabRef.current); _s1=performance.now(); }
       const name=sourceLabel(f.name);
       const pc=paced.get(f);
-      if (pc) { srcDbg.push({ id:f.url, name, category:cat, status:'ok', reason:`paced(${Math.round((Date.now()-pc.at)/60000)}m)`, httpStatus:0, queueMs:0, fetchMs:0, fallbackUsed:false }); hUpdates[f.name]='green'; fhUpdates[f.name]={code:0, ok:true, reason:'paced', usedFallback:false, stale:false}; pc.v.forEach((i,ix)=>{if(i.title&&i.link)results.push(fromFeed(i,f,cat,name,{_feedPos:ix,_lastGoodAt:pc.at}));}); continue; } // R36: a paced feed's last-good copy keeps its feed ORDER (rivalDelta's reference was blind on Home)
+      if (pc) { srcDbg.push([f, name, pc.at]); hUpdates[f.name]='green'; fhUpdates[f.name]={code:0, ok:true, reason:'paced', usedFallback:false, stale:false}; pc.v.forEach((i,ix)=>{if(i.title&&i.link)results.push(fromFeed(i,f,cat,name,{_feedPos:ix,_lastGoodAt:pc.at}));}); continue; } // R36: a paced feed's last-good copy keeps its feed ORDER (rivalDelta's reference was blind on Home)
       const skipped=!on.includes(f);
       const {items=[],status,reason,usedFallback,pending,ms:fetchMs=0}=skipped?{}:(byFeed.get(f)||{});
       const okFresh=items.length>0;
@@ -4268,7 +4268,7 @@ export default function App() {
       // accumulates the names so the report shows which sources were persistently quiet this session.
       const st = sourceStatus({ okFresh, stale, skipped, reason, status });
       noteSourceLoad(f.name, st); // R60: consecutive-failure streak for the header chip
-      srcDbg.push({ id:f.url, name, note:f.note||undefined, primarySkipped: (byFeed.get(f)||{}).primarySkipped||undefined, blockedReason: (byFeed.get(f)||{}).blockedReason||undefined, category:cat, status: st, reason: typeof (byFeed.get(f)||{}).primarySkipped === 'string' ? (byFeed.get(f)||{}).primarySkipped : (byFeed.get(f)||{}).primarySkipped ? `blocked-by-publisher: ${(byFeed.get(f)||{}).blockedReason}${okFresh?'':' (fallback failed)'}` : (stale?`stale(${lgcAge}m)`:rc), primaryError: (byFeed.get(f)||{}).primaryError || (usedFallback ? (status ? `http-${status}` : (reason || 'empty')) : undefined) /* R43 (c) */, httpStatus: status||0, queueMs: Math.max(0, ms-fetchMs), fetchMs, fallbackUsed: !!usedFallback });
+      srcDbg.push([f, name, 0, byFeed.get(f), st, rc, okFresh, lgcAge, ms]);
       if (st === 'quiet' || st === 'down') dlog('quiet', name, st, cat);
       used.forEach((i,ix)=>{if(i.title&&i.link)results.push(fromFeed(i,f,cat,name,{_stale:stale||!!i._at||undefined,_feedPos:ix,_lastGoodAt:stale&&lgcAge!=null?Date.now()-lgcAge*60000:i._at}));}); // C1: feed ORDER (rivalDelta's reference top-10)
     }
@@ -4305,8 +4305,7 @@ export default function App() {
     // AQ4: AFTER paint, enrich up to 10 image-less items with og:image (skip gnews redirect links).
     // Split the image-less items into "gnews-fallback" vs "feed had no image" for the ?debug report.
     const imgless = clean.filter(a => !hasUsableImage(a.img) && a.link);
-    const fromGnews = imgless.filter(a => /news\.google\.com/i.test(a.link)).length;
-    dlog('imageless', cat, imgless, fromGnews);
+    dlog('imageless', cat, imgless);
     // S2: enrich only the TOP 24 image-less items, and NEVER attempt a known-bad/aggregator host or a
     // link that already failed this session (so wasted attempts = 0). The rest are counted as skipped.
     // T5: take from the GLOBAL ≤24/page-load budget (highest-priority rows first), not 24 per category.

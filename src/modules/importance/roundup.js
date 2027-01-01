@@ -55,7 +55,11 @@ export const lookBack = memo1(t => (!LISTS_WAIT || !/year|20\d\d|lesson/i.test(t
 // news in Top Stories and Top now, and stay in Latest. "OPEC cuts its demand outlook for 2027" is news.
 export const FILLERS_WAIT = true;
 const WAITS = /^(?:\S+ ){1,5}outlook(?: (?:for|in) .{2,30})?(?::|$)|\b(?:themes|trends|stocks|sectors) to watch\b|^predictions?:|\breview(?:ed)?:|^(?:first drive|hands.on|we tried|(?:we )?tested)\b|\b(?:sounds|drives|handles) like an? |^around the web\b|^see the photos\b/i;
-export const filler = memo1(t => FILLERS_WAIT && WAITS.test(t) && !/\b(?:cuts?|raises?|lowers?|trims?) .*outlook\b/i.test(t) && 'filler');
+// R184: this week's list of songs or films, a list of stocks, a count from an old show, praise of an old line, what a series should do next
+export const LISTS_TOO = true;
+const TIP = /\b(?:songs?|albums?|movies|films|shows|music|books|streaming)\b.{0,40}\bthis (?:week(?:end)?|month)$|\b(?:\d+|three|five|ten) (?:[\w&-]+ ){0,4}(?:stocks|etfs) (?:for|to|that|i|you|with)\b|\bgrow your (?:wealth|money)\b|^(?:\d+|ten) times (?!more|as |the |higher|larger)|\bthe (?:best|greatest) (?:\S+ ){0,3}(?:lines?|quotes?|scenes?|jokes?)\b|\b(?:season \d+|sequel|series|franchise)\b.{0,30}\b(?:should|needs? to|can only)\b/i;
+export const tip = memo1(t => LISTS_TOO && TIP.test(t));
+export const filler = memo1(t => (tip(t) || FILLERS_WAIT && WAITS.test(t) && !/\b(?:cuts?|raises?|lowers?|trims?) .*outlook\b/i.test(t)) && 'filler');
 
 // ONE MILITARY STRIKE, ONE ENTRY: "Trump's Cuba strikes draw …" and "UK 'concerned' after US military strike on Cuba"
 // share only a place and an action, so no word rule joins them. → "who>where", or null. The place has to be what was
@@ -76,6 +80,13 @@ export const strikeOf = memo1(t => {
 export const offStrike = (a, b) => strikeOf(a) !== strikeOf(b) && /\bU\.S\b/.test(a) && /\bU\.S\b/.test(b) ? 1 : 0;
 // … and the headline that opens with who struck says it best ("Cuba says 12 killed in U.S. strikes" is what came after)
 export const struckFirst = t => { const s = strikeOf(t), m = s && plain(t).match(WHO); return !!m && plain(t).startsWith(m[0]) && s.startsWith(/^(?:us|am|pe|tr|he)/.test(m[0]) ? 'us' : key(m[0])); };
+
+// R182: "X happens as Y weighs Z" is about X. What follows is left out when it brings in a place the first part does not have:
+// "UK pulls embassy staff from Iran as Trump weighs strikes" is about Iran as a whole. "Cuba, Iran" is about the first of them.
+export const FIRST_PART = true;
+const TAIL = /\s(as|while)\s(?:\S+\s){1,3}?(?:weigh|mull|consider|threaten)\w*\s.*|, (?:replac|succeed)ing\s.*|,?\sfrom\s.+\sto\s.+\sto\s.*/i, LANDS = new RegExp(`\\b${LAND}`, 'gi'), PAIR = new RegExp(`\\b${LAND}, ${LAND}`, 'i');
+export const firstPart = memo1(t => { if (!FIRST_PART) return t; const m = TAIL.exec(t), s = m && t.slice(0, m.index);
+  return (s && s.split(' ').length > 2 && (!m[1] || (m[0].match(LANDS) || []).some(w => !s.toLowerCase().includes(key(w.toLowerCase())))) ? s : t).replace(PAIR, '$1'); });
 
 // R140: one writer's blog or newsletter. It may lead AI & Tech; on Home and in the Morning five only what three real outlets carry.
 const HOST = /^https?:\/\/(?:[\w-]+\.)*(?:(?:substack|medium|beehiiv|wordpress|blogspot|buttondown|tumblr|thezvi|stratechery)\.com|(?:ghost|github)\.io|simonwillison\.net|platformer\.news|oneusefulthing\.org|latent\.space)\//i;

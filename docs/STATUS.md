@@ -1,6 +1,6 @@
 # mynewshub2: where it stands
 
-Written at the close of Round 27, January 1, 2027. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
+Written at the close of Round 28, January 1, 2027. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
 
 ## What it does today
 - **Home**: Top Stories, Houston, Top Headlines, Top now, your topics, Latest, Trending. It draws once and holds still. New stories wait behind a button; a return visit shows the last six at once.
@@ -9,8 +9,10 @@ Written at the close of Round 27, January 1, 2027. Rules for working on it: `cod
 - **Health, AI & Tech, Pop Culture**: news first, advice, shopping, tests and "what to expect" behind it. A search result needs the page's subject and an outlet the app knows (or a second outlet); otherwise it stays in Latest or out. Health may reach back 48 hours in Top Stories and Top now before it shows advice. Nine feeds of large newsrooms were added in Round 27, once per account.
 - **For Me**: has Edit in its heading; while you add topics the other suggestions stay until Done.
 - **Ranking**: by how many outlets carry a story, how new it is and what it is about. The row says Single source, Developing or Confirmed. Alt view and Satire are labeled and never counted as confirmation. A newsletter headline that names two events joins nothing and leads nothing; it stays in Latest. One military strike is one entry. One writer's blog is not in Home's Top Stories unless three outlets carry the story. On AI & Tech a story under 12 hours old from two or more outlets leads before any one-outlet story.
-- **One event, a limited number of places**: two of the six Top Stories (three when 25 outlets are on it), one Top Headline, two of the Morning five, two Trending rows on Home. One hearing gets one of the six, unless four outlets carry each story. The rest is behind "+N more on" and in Latest. The widest hard news story leads Home, with or without a picture.
-- **Storms, betting, background**: a storm told in different words is one story, and a deadly one is hard news. Betting and game previews stay in Latest and Sports. A piece on how it came to this stands below the news.
+- **One event, a limited number of places**: two of the six Top Stories (three when 25 outlets are on it), one Top Headline, two of the Morning five, two Trending rows on Home. One hearing gets one of the six, unless four outlets carry each story. The rest is behind "+N more on" and in Latest. The widest hard news story leads Home, with or without a picture. News that six outlets carry, with something new in six hours, stands in the six, or first in Top now when the six are as wide or wider; `?debug=1` names any other one under `wideOut`, with the reason.
+- **Storms, betting, background**: a storm told in different words is one story, and a deadly one is hard news. Two storms in two countries are two stories, unless they carry one name (North America counts as one place). Betting and game previews stay in Latest and Sports. A piece on how it came to this stands below the news.
+- **Two-part headlines**: "X happens as Y weighs Z" is about X. It joins nothing because of Y and Z, and does not lead a story that has a plain headline. A look back at the year belongs to no story.
+- **Lists and tips**: this week's songs or films, lists of stocks, counts from old shows, praise of an old line and what a series should do next wait behind news on every page and are not in Today.
 - **The Briefing**: Morning, Full day and Industry. The list always stands; the paragraph holds only sentences that passed every check and say something their headline does not. Two are enough; with fewer there is no paragraph. A sports story is in the Morning five only when no hard news story from four outlets waits, and a game is told by its result.
 - **Search**: works from every page. Pages with a list of stories filter it (phone: the small field); all others open the full search. With a search, a topic or a source on, the page shows only stories that match, newest first; the rest of the page returns when it is cleared.
 - **Also**: article summaries, listen, search, paste a link to summarize it, edit my hub, scores, weather, market prices. Works offline from the last copy.
@@ -51,6 +53,11 @@ Written at the close of Round 27, January 1, 2027. Rules for working on it: `cod
 | `NEWS_ONLY` (Today, "What's happening" and the full page pick news only) | on | `src/modules/glance/news.js` |
 | `BIG_FIRST` (the full page by outlets; a headline may stand alone) | on | `src/modules/glance/pick.js` |
 | `FILLERS_WAIT` (outlooks, stock predictions, reviews, web round-ups and galleries wait behind news in Top Stories, Top now and Top Headlines) | on | `src/modules/importance/roundup.js` |
+| `BIG_STANDS` (news six outlets carry has a place on Home) | on | `src/modules/top-stories/home.js` |
+| `TWO_STORMS` (two storms in two countries are two stories) | on | `src/modules/top-stories/event.js` |
+| `FIRST_PART` (a two-part headline is about its first part) | on | `src/modules/importance/roundup.js` |
+| `ONE_STORY` (one state's storm that day, and one country's smoking ban, are one story) | on | `src/modules/top-stories/event.js` |
+| `LISTS_TOO` (weekly lists, stock tips and old shows wait) | on | `src/modules/importance/roundup.js` |
 | `NEW_FEEDS` (the nine feeds of Round 27) | on | `src/App.jsx` |
 | `WIDE_EARNS` (a search result earns its place) | on | `src/modules/standing/index.js` |
 | `NEWS_LEADS` (news before advice, shopping and tests on Health, AI & Tech and Pop Culture) | on | `src/modules/standing/index.js` |
@@ -81,12 +88,12 @@ Counts kept in a server's memory start again when that server restarts, so the l
 ## Gates and their numbers
 | gate | limit | now |
 |---|---|---|
-| Non-browser suites | all pass | 211 of 211 |
-| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | the four, and `trending-page-r100` once under load (1 of 12 slow loads on live too) |
+| Non-browser suites | all pass | 226 of 226 |
+| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | the four |
 | Consistency sweep | 410 of 410 | 410 of 410 |
 | Startup race | the new build no slower than live | pass |
 | First paint against live | within 50 ms | at most 20 ms later |
-| First load of JavaScript | 178,300 B | 177,976 B |
+| First load of JavaScript | 178,300 B | 177,994 B |
 | Files in `api/` | 12 | 12 |
 | Movement on Home and AI & Tech at phone width | 0 | 0 |
 
@@ -98,7 +105,7 @@ After a merge: `node test/live/check-home.mjs` (rule 10). It needs `VERCEL_AUTOM
 - First paint on a return visit at a third of the speed is 68 ms later than before Round 17.
 - The right-hand column on desktop moves a little, up to 0.09.
 - Category pages other than AI & Tech jump once when opened straight from a link on a phone (0.70); by tapping a tab they do not.
-- The first load is 324 B under its limit.
+- The first load is 306 B under its limit. A new rule for the first screen needs room made for it first.
 - Radar is 5 px wider than a 393 px phone.
 - Running lists ("The AI graveyard: a running list ...") are out of Today but can still stand in Top Stories.
 - Today's rules read headlines with word lists: an unusual verb can make a news story wait as a maybe.
