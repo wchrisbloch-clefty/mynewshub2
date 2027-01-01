@@ -1,10 +1,12 @@
 # mynewshub2: where it stands
 
-Written at the close of Round 24, December 30, 2026. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
+Written at the close of Round 25, December 31, 2026. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
 
 ## What it does today
 - **Home**: Top Stories, Houston, Top Headlines, Top now, your topics, Latest, Trending. It draws once and holds still. New stories wait behind a button; a return visit shows the last six at once.
 - **Pages**: Home, Business & Markets (with Mailbox Money), Energy, AI & Tech, Sports, Health, Pop Culture, Trending, Radar, Voices, Podcasts, Sources, Saved.
+- **Today**: a block on Home with one line for each page (its biggest news that is not in Top Stories), first in the right column on wide screens, under Top Stories elsewhere. "Full picture" opens the page Today (`/stateofplay`): News and the six pages, three stories each with a sentence. It is at the top of the More menu on every size. Each page has a button "What's happening" with three lines. All from the feeds, no AI.
+- **For Me**: has Edit in its heading; while you add topics the other suggestions stay until Done.
 - **Ranking**: by how many outlets carry a story, how new it is and what it is about. The row says Single source, Developing or Confirmed. Alt view and Satire are labeled and never counted as confirmation. A newsletter headline that names two events joins nothing and leads nothing; it stays in Latest. One military strike is one entry. One writer's blog is not in Home's Top Stories unless three outlets carry the story. On AI & Tech a story under 12 hours old from two or more outlets leads before any one-outlet story.
 - **One event, a limited number of places**: two of the six Top Stories (three when 25 outlets are on it), one Top Headline, two of the Morning five, two Trending rows on Home. One hearing gets one of the six, unless four outlets carry each story. The rest is behind "+N more on" and in Latest. The widest hard news story leads Home, with or without a picture.
 - **Storms, betting, background**: a storm told in different words is one story, and a deadly one is hard news. Betting and game previews stay in Latest and Sports. A piece on how it came to this stands below the news.
@@ -39,6 +41,13 @@ Written at the close of Round 24, December 30, 2026. Rules for working on it: `c
 | `CURLY` (curly double quotes work like straight ones) | on | `src/modules/search-v2/fold.js` |
 | `MONEY_WORDS` (Listen says dollars and percentages as people do) | on | `src/modules/listen/text.js` |
 | `SNUG` (room for two sentences in the Briefing, "Show all" for more) | on | `src/modules/briefing/TypedBriefing.jsx` |
+| `FORME_EDIT` (For Me can be edited where it stands) | on | `src/modules/interests/ForYouLane.jsx` |
+| `TARIFFS` (one tariff on one country's goods is one story) | on | `src/modules/top-stories/event.js` |
+| `LISTS_WAIT` (lists of the year and investing lessons stay in Latest) | on | `src/modules/importance/roundup.js` |
+| `TODAY` (the block on Home; off brings back the "Today's Briefing" box) | on | `src/modules/glance/flags.js` |
+| `HAPPENING` (the "What's happening" button) | on | `src/modules/glance/flags.js` |
+| `FULL` (the full picture; off brings back State of Play) | on | `src/modules/glance/flags.js` |
+| `ONE_ROW` (one search row for one link) | on | `src/modules/search-v2/fold.js` |
 | `MARKETS_LISTEN` (the Listen button on Markets) | on | `src/modules/side-pages/markets-speech.js` |
 | `MAYBE_OWN` ("may" counts only when it belongs to the event) | on | `src/modules/subject/index.js` |
 | `R102_EDITOR`, `R103_BRIEFINGS`, `R104_MAILBOX`, `R105_TOPICS`, `R106_LINKS` | on | `src/modules/hub/flags.js` |
@@ -59,12 +68,12 @@ Counts kept in a server's memory start again when that server restarts, so the l
 ## Gates and their numbers
 | gate | limit | now |
 |---|---|---|
-| Non-browser suites | all pass | 219 of 219 |
-| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 107 of 111: only those four |
+| Non-browser suites | all pass | 210 of 210 |
+| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 121 of 125: only those four |
 | Consistency sweep | 410 of 410 | 410 of 410 |
 | Startup race | the new build no slower than live | pass |
-| First paint against live | within 50 ms | at most 16 ms later |
-| First load of JavaScript | 178,300 B | 177,557 B |
+| First paint against live | within 50 ms | at most 28 ms later |
+| First load of JavaScript | 178,300 B | 177,986 B |
 | Files in `api/` | 12 | 12 |
 | Movement on Home and AI & Tech at phone width | 0 | 0 |
 
@@ -76,7 +85,7 @@ After a merge: `node test/live/check-home.mjs` (rule 10). It needs `VERCEL_AUTOM
 - First paint on a return visit at a third of the speed is 68 ms later than before Round 17.
 - The right-hand column on desktop moves a little, up to 0.09.
 - Category pages other than AI & Tech jump once when opened straight from a link on a phone (0.70); by tapping a tab they do not.
-- The first load is 743 B under its limit.
+- The first load is 314 B under its limit.
 - Radar is 5 px wider than a 393 px phone.
 - Kentucky sports has no feed of its own.
 - `topics-page-r105`, `trending-sleek-w2` and `startup-taps-r68` fail now and then on a slow machine, on older builds too.
