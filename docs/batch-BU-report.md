@@ -20,7 +20,11 @@ Why, and what changed (general words, each with a test that failed before):
 
 Not fixed, because it is outside the three pages: Today's Business row was a stock-pick column ("Warren Buffett found 3 'magic beans' ...") and its Energy row a market column ("AMERICAN ENERGY SNAPSHOT ...").
 
-FOLLOWGATES
+Gates of the follow-up, all after the last change of code and tests, compared with the build that was live (`9ed78a2`):
+- Suites without a browser 225 of 225. New checks that failed before: 15 in `standing-r175`, 4 in `onestory-r178`. Sweep 410 of 410. `newspages-r174` 0 failures at all five sizes. First load 177,976 B, 324 B free. `api/` 12 files.
+- Browser suites: the allowed four, and two that depend on timing. Rule 2, 12 alternating loads per build and speed (failures live / new): `houston-phone-r46` at normal speed 3 / 3, at a third of the speed 0 / 2, always the same "2 images instead of 0" from picture addresses that are blocked here; `more-cold-r59` at normal speed 0 / 0 (slowest 118 / 94 ms), at a third 5 / 4 (slowest 499 / 491 ms).
+- Startup race all pass. Phone: tap 123 to 128 ms, longest slice 47.5 to 38, longest gap 175 to 167. First paint at most 20 ms later.
+- Movement: Home 0 at 393 and 500 px. **AI & Tech at 500 px is not always 0**: it jumped in 5 of 300 loads on live and 2 of 300 on the new build, worst .67 on both. It is an old, rare jump, not fixed. The other pages are as on live.
 
 ## Units
 "Before" is the same browser test on `e7bd8b0`. Each unit also has checks without a browser.
