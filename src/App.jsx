@@ -3146,7 +3146,7 @@ function FeedPage({ cat, ctx }) {
       const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
       if (subActive && rows.length < 3) { const all = (arts[cat] || []).filter(a => !isAltSource(a.source)), J = strict && st && st.standGen;
         if (J) rows = yield* selectTopHeadlinesGen((yield* J(cat, all, [], isKnownOutlet)).rows.filter(a => !(a._low > 2)), opts);
-        if (!J || !rows.length) rows = yield* selectTopHeadlinesGen(all, opts); } // R177: no chip stands empty
+        if (!J || !rows.length) rows = yield* selectTopHeadlinesGen(all, opts); } // R177: the strict door never empties this block
       { const _c = collapseRendered(rows, { membersOf: r => expandMembers(r.item || r) }); if (_c.collapsed.length) { rows = _c.kept; dlog('set', 'collapsedHeadlines', _c.collapsed); } } // R14 (c)
       if (rejected) dlog('headlineRejects', cat, rejected);
       return rows;

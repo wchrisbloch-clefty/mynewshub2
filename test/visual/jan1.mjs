@@ -97,10 +97,11 @@ export const jan1 = () => [...rowsOf(false).map(({ _feedName, ...a }) => a), ...
 export const jan1Arts = () => { const o = {}; for (const a of [...rowsOf(true), ...rest()]) (o[a.cat] = o[a.cat] || []).push(a); return o; };
 export const wideRows = (cat, ms = 0) => (WIDE[cat] || []).map(([title, source, min], k) => ({ title, source, link: `https://wide.example/${cat}/${k}`, pubDate: new Date(MORNING + ms - min * 6e4).toISOString(), outlets: [source], outletCount: 1, tier: 'reported' }));
 /** One page at 9:10 am CT. `wide` false: the wide scan answers with nothing. `dead`: feeds that answer with nothing. `asked` holds the search words. */
-export async function open(b, base, size, { wide = true, dead = null, list = jan1(), at: now = MORNING, hang = null, path = '/', ...o } = {}) {
+export async function open(b, base, size, { wide = true, dead = null, list = jan1(), at: now = MORNING, hang = null, gate = null, path = '/', ...o } = {}) {
   const rows = dead ? list.filter(a => !dead(a)) : list, x = await openAt(b, base, size, { list: rows, at: now, path: '/__blank', ...o }), asked = []; x.asked = asked;
   await x.ctx.route('**/api/discover**', r => { const q = r.request().postDataJSON() || {}; asked.push(q); return r.fulfill({ json: { items: wide && q.mode === 'feed' ? wideRows(q.category, now - MORNING) : [], results: [] } }); });
   if (hang) await x.ctx.route('**/api/feed**', async r => { const u = (r.request().postDataJSON() || {}).urls || []; if (u.some(hang)) return new Promise(() => {}); return r.fallback(); });
+  if (gate) await x.ctx.route('**/api/feed**', async r => { await gate; return r.fallback(); }); // no story arrives before the test says so
   await x.p.goto(base + path, { waitUntil: 'domcontentloaded' }); return x;
 }
 export { NEW };
