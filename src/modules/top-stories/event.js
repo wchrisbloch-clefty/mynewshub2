@@ -174,8 +174,27 @@ export const tariffOf = memo1(t => {
   const told = m && m[1] && all.startsWith(s) && !/\b(?:could|may|might|would|if|why|how|not|threat\w*|weigh\w*|consider\w*|mull\w*|vows?|wants?|urge\w*|plans?)\b/.test(pre);
   return { who: who ? [who] : [], at: landsOf(rest), on: goodsOf(rest), key: told && who && at.length && on.length ? `${who}>${[...new Set(at)].sort()}:${on}` : null };
 });
-export const tariffKey = t => (tariffOf(t) || {}).key;
-export const tariffApart = (a, b) => { const x = tariffOf(a), y = x && tariffOf(b); return !!y && !!(x.key || y.key) && ['who', 'at', 'on'].some(k => x[k].length && y[k].length && !x[k].some(v => y[k].includes(v))); };
+// R178: ONE STORY IS ONE STORY, AND ONLY THEN. The same act, the same places and the same number of dead on the same occasion is one story however
+// it is worded ("Russian attacks kill six in Ukraine during new year ceasefire"). Every name in the headline is part of the key.
+export const SAME_TOLL = true, OTHER_STAR = true;
+const NUMBERS = 'one two three four five six seven eight nine ten eleven twelve'.split(' '), COUNT = `(\\d+|${NUMBERS.join('|')})`, FOLK = '(?: (?:more )?(?:people|civilians|soldiers|children|men|women))?';
+const TOLL = new RegExp(`\\bkill(?:s|ed|ing)? (?:at least )?${COUNT}\\b(?! (?:hurt|injured))|\\b${COUNT}${FOLK} (?:are |were )?(?:killed|dead|die|died)\\b`);
+const ACTS = [['war', /\b(?:attacks?|strikes?|shell\w*|drones?|missiles?|bomb\w*|ceasefire|truce)\b/], ['shooting', /\b(?:shooting|shot|gunm[ae]n|gunfire)\b/], ['crash', /\bcrash\w*\b/], ['fire', /\b(?:fire|blaze)\b/]];
+const OCCASION = /\b(?:ceasefire|truce|new year|christmas|thanksgiving|easter|parade|festival|wedding|funeral|concert|rally)\b/g, SEAT = { kyiv: 'ukraine', kiev: 'ukraine', moscow: 'russia', jerusalem: 'israel', tehran: 'iran', beijing: 'china' };
+const tollKey = memo1(t => { const s = t.toLowerCase().replace(/nye\b/g, 'new year'), m = SAME_TOLL && TOLL.exec(s); if (!m) return null;
+  const act = ACTS.find(x => x[1].test(s)), when = [...new Set(s.match(OCCASION))].map(w => (w === 'truce' ? 'ceasefire' : w)).sort(), at = [...new Set([...entityTokens(linkText(t))].map(w => SEAT[w] || (DEMONYM_RE.test(w) ? w.replace(/n$/, '') : w)))].sort();
+  return act && when.length && at.length ? `${NUMBERS.indexOf(m[1] || m[2]) + 1 || m[1] || m[2]} dead:${act[0]}:${when}:${at}` : null; });
+// … and the same show, holiday or format is not the same story when the main person is another one ("X Announces New Album", "Y Announces New Album").
+const FORMAT = /^(?:announc|album|single|song|track|tour|date|special|perform|season|series|episode|trailer|teaser|film|movie|releas|shar|reveal|unveil|music|host|return|upcoming|debut|final|before|ahead|next|eve$|nye$|party|night|have$|coverage|christmas|thanksgiving|halloween|(?:for|the|and|with|from|his|her|january|february|march|april|may|june|july|august|september|october|november|december)$)/, plain = w => FORMAT.test(w) || STOP.has(w) || GENERIC_WORDS.has(stem(w)); // the words no pair may rest on, and those of a show
+const wordsIn = t => new Set((t.toLowerCase().replace(/[’']s\b/g, '').match(/[a-z0-9]{3,}/g) || [])), HOLIDAY = /\bnye\b|\b(?:new year|christmas|thanksgiving|halloween)/i, SHOWN = /(?:^|[\s(])['‘"“]([A-Z].{2,40}?)['’"”](?=$|[\s,.:;!?)])/g;
+const starOf = memo1(t => { const m = /^([A-Z][\w.’'-]+)(?: (?:(?:de|del|von|van|la) )?([A-Z][\w.’'-]+))?/.exec(t); if (!m) return null;
+  const head = [...wordsIn(`${m[1]} ${m[2] || ''}`)].filter(w => !plain(w)); return { head, two: /^[A-Z][a-z]+ [A-Z][a-z]+ [A-Z]?[a-z]+(?:s|ed)\b/.test(t), words: wordsIn(t), day: HOLIDAY.test(t), shown: new Set([...t.matchAll(SHOWN)].flatMap(x => [...wordsIn(x[1])])) }; });
+export const starApart = (a, b) => { if (!OTHER_STAR) return false; const x = starOf(a), y = x && starOf(b); if (!y || !x.head.length || !y.head.length || x.head.some(w => y.head.includes(w))) return false;
+  const inY = x.head.filter(w => y.words.has(w)).length, inX = y.head.filter(w => x.words.has(w)).length, none = !inY && !inX; if (!none && !(x.day && y.day && inY === x.head.length && inX === y.head.length)) return false;
+  for (const w of x.words) if (y.words.has(w) && !plain(w) && (none ? !(x.two && y.two && x.shown.has(w) && y.shown.has(w)) : !x.head.includes(w) && !y.head.includes(w))) return false;
+  return true; };
+export const tariffKey = t => (tariffOf(t) || {}).key || tollKey(t);
+export const tariffApart = (a, b) => { const x = tariffOf(a), y = x && tariffOf(b); return starApart(a, b) || !!y && !!(x.key || y.key) && ['who', 'at', 'on'].some(k => x[k].length && y[k].length && !x[k].some(v => y[k].includes(v))); };
 const COMMON_ENTITY = new Set('power project energy grid service customer firm access high clean data market trade tariff season holiday strike city state plan deal report rule rules sector industry company group people world nation country region'.split(' ').map(stem));
 function subjectNames(title) { return memo('subj', title, subjectNamesRaw); }
 function subjectNamesRaw(title) {

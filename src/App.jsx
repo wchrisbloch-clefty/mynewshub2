@@ -71,7 +71,7 @@ import { partitionSatire } from './modules/satire';
 import { DEBUG, dbgRender, dbgPoll, dbgMount, DebugOverlay } from './modules/debug';
 import { evaluateSwipe } from './modules/swipe-gesture';
 import { useScores, configureScores, loadScores as loadScoresStore, anyLiveGame } from './state';
-import { makeVoice, upsertVoice, removeVoice as removeVoiceModel, mergeVoices, clearTombstone, voiceId, VOICE_PLATFORMS } from './modules/voices/model';
+import { makeVoice, upsertVoice, removeVoice as removeVoiceModel, clearTombstone, voiceId, VOICE_PLATFORMS } from './modules/voices/model';
 // AG5: SEED_VOICES + the AetherHub roster are loaded lazily (see seedBase) so they stay OUT of the
 // initial chunk — freeing room under the +1.1% cap for AG5.2/AG5.3/AG4.
 // G4: code-split heavy, not-needed-at-first-paint surfaces. Home is never lazy.
@@ -129,7 +129,6 @@ import { importanceScore, whyItMatters as impWhyRaw, pickHeroGen, leadFirst, new
 const impWhy = (parts, a) => impWhyRaw(parts && a ? { ...parts, merged: a._merged, outlets: countOutlets(a) } : parts); // U1/U4c/V2.1b: importance score + chip reason + hero-by-importance
 import { setMarketQuotes, getMarketQuotes, subscribeMarketQuotes, marketMode } from './modules/market/quote-cache'; // U4c3/V2.2: shared ticker quotes → importance ctx + banner + market-day dominance
 import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf, interleaveByPublisher, ensureGeoMix, DOWNRANK, nonUsCultureDownrank, selectHero } from './modules/ranking';
-import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { selectForMe } from './modules/interests/forMe.js'; // AV.2 A3
 import { outletFamily } from './modules/ranking/family.js'; // AV.2 J1b / B6
 import { lookBack, filler } from './modules/importance/roundup.js'; // R164
@@ -154,6 +153,7 @@ const MarketsSurfaceLazy = oneOf(() => import('./modules/markets-surface/Markets
 function MarketsSurface(props) { return <Suspense fallback={null}><MarketsSurfaceLazy {...props} /></Suspense>; }
 import { parseRoute, buildPath } from './modules/routing';
 import { FEEDS_MIG_V } from './modules/feeds-migrate/version.js';
+import { addOnce } from './modules/feeds-migrate/once.js'; // R174
 import { PROMPT_VERSION } from '../lib/ai-models.js';
 import { cleanTitle, dekIsRedundant, repeatedSuffixes, stripSuffixes, outletOf, realDesc, viaTechmeme, noBracket } from '../lib/titles.js'; // AP5/AP4/AQ5: suffix + dek guards
 import { createLastGood } from './modules/source-health/lastGood.js'; // R8
@@ -218,7 +218,12 @@ const prefetchCustomize = () => import('./modules/customize/CustomizePanel');
 // AV.2 A2: the Top Headlines VIEW is a lazy chunk (selection stays in the main bundle for dedupe).
 const TopHeadlinesLazy = oneOf(() => import('./modules/top-headlines/TopHeadlines.jsx'), 'TopHeadlines');
 function TopHeadlines(props) { return <Suspense fallback={null}><TopHeadlinesLazy {...props}/></Suspense>; }
-const AlsoMoving = oneOf(() => import('./modules/also-moving/AlsoMoving'), 'AlsoMoving');
+// Round 27: what may stand high on a page (R175-R177). Health, AI & Tech and Pop Culture wait for it; a failed load judges nothing
+let standing = null; const loadStanding = () => standing ? Promise.resolve(standing) : import('./modules/standing/page.js').then(m => standing = m), STRICT = new Set(['health', 'tech', 'popculture']);
+// Round 27: what chooses its rows comes with the block that draws them (asked for as the app opens), out of the first load
+let moving = null; const loadMoving = () => moving ? Promise.resolve(moving) : import('./modules/also-moving/AlsoMoving').then(m => moving = m); if (typeof window !== 'undefined') loadMoving().catch(() => {});
+const useMoving = () => { const [m, set] = useState(moving); useEffect(() => { if (!m) loadMoving().then(x => set(x), () => {}); }, [m]); return m; };
+const AlsoMoving = oneOf(loadMoving, 'AlsoMoving');
 const EnergyPrices = oneOf(() => import('./modules/energy-prices/EnergyPrices'), 'EnergyPrices'); // C4
 // AJ2: Trending v2 — lazy surface (two lanes + why-lines + region toggle). Engine/signals are inside.
 const TrendingV2Section = oneOf(() => import('./modules/trending-v2/TrendingV2Section'), 'TrendingV2Section');
@@ -409,6 +414,7 @@ const DEFAULT_KW = {
   health:     ['longevity','healthspan','sleep','nutrition','metabolic health','supplements','exercise','fasting','VO2 max','protein','zone 2','glucose','cardiovascular','Alzheimer','muscle','omega-3','sauna','biomarkers'],
 };
 
+const NEW_FEEDS = true; // R174
 const DEFAULT_FEEDS = {
   general: [
     // Z2: NEWS is headlines-first. The clearly non-news publishers that were in the general bucket
@@ -604,6 +610,9 @@ const DEFAULT_FEEDS = {
     { name:'Techmeme',          url:'https://www.techmeme.com/feed.xml',                          on:true,  _ae:true },
     { name:'Simon Willison',    url:'https://simonwillison.net/atom/everything/',                 on:true,  _ae:true, sub:'staycurrent' },
     { name:'One Useful Thing',  url:'https://www.oneusefulthing.org/feed',                        on:true,  _ae:true, sub:'staycurrent' },
+    { name:'NYT Technology', url:'https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml', on:NEW_FEEDS, _new:true },
+    { name:'CNBC Tech', url:'https://www.cnbc.com/id/19854910/device/rss/rss.html', on:NEW_FEEDS, _new:true },
+    { name:'BBC Technology', url:'https://feeds.bbci.co.uk/news/technology/rss.xml', on:NEW_FEEDS, _new:true },
   ],
   comedy: [
     { name:'The Babylon Bee', url:'https://babylonbee.com/feed',  on:true },
@@ -617,53 +626,16 @@ const DEFAULT_FEEDS = {
     { name:'Huberman Lab',        url:'https://feeds.megaphone.fm/hubermanlab',                on:true, tier:'reported' },
     { name:'Peter Attia — The Drive', url:'https://peterattiadrive.libsyn.com/rss',            on:true, tier:'reported' },
     { name:'FoundMyFitness',      url:'https://podcast.foundmyfitness.com/rss',                on:true, tier:'reported' },
+    // R174: read by the booth through production on Jan 1, 2027. `_new` feeds join a saved list once (feeds-migrate/once.js).
+    { name:'NYT Health', url:'https://rss.nytimes.com/services/xml/rss/nyt/Health.xml', on:NEW_FEEDS, _new:true },
+    { name:'STAT', url:'https://www.statnews.com/feed/', on:NEW_FEEDS, _new:true },
+    { name:'BBC Health', url:'https://feeds.bbci.co.uk/news/health/rss.xml', on:NEW_FEEDS, _new:true },
+    { name:'NPR Health', url:'https://feeds.npr.org/1128/rss.xml', on:NEW_FEEDS, _new:true },
+    { name:'Medical Xpress', url:'https://medicalxpress.com/rss-feed/', on:NEW_FEEDS, _new:true },
+    { name:'KFF Health News', url:'https://kffhealthnews.org/feed/', on:NEW_FEEDS, _new:true },
   ],
 };
 
-const DEFAULT_SOCIAL = {
-  general: {
-    twitter:   ['@Bloomberg','@Reuters','@WSJ','@FoxNews','@CNN','@CNBC','@BBCWorld','@DailyWire','@HoustonChron','@Axios'],
-    linkedin:  [],
-    instagram: [],
-    youtube:   ['AssociatedPress','CNBC','BloombergTelevision'],
-  },
-  sports: {
-    twitter:   ['@HoustonTexans','@HoustonRockets','@astros','@Braves','@KentuckyMBB','@UKFootball','@ClemsonFB','@247Sports','@Rivals','@On3Sports','@espn'],
-    linkedin:  [],
-    instagram: ['@houstontexans','@houstonrockets','@astros','@braves','@kentuckymbb','@ukfootball','@clemsonfootball','@espn','@nfl','@mlb','@nba'],
-    youtube:   ['ESPN','NFL','NBA','MLB'],
-  },
-  business: {
-    twitter:   ['@OilandGasJnl','@HartEnergy','@UtilityDive','@EENewsUpdates','@POWERmagazine','@DCDnews','@Rigzone','@OpenAI','@nvidia'],
-    linkedin:  ['Marathon Petroleum','ExxonMobil','Chevron','Shell','NRG Energy','Bloom Energy','Google DeepMind','NVIDIA','Microsoft'],
-    instagram: [],
-    youtube:   ['bloomenergy','Bloomberg','CNBC'],
-  },
-  finance: {
-    twitter:   ['@MarketWatch','@YahooFinance','@Kiplinger','@MotleyFool','@Investopedia','@BiggerPockets','@CNBC','@FinancialTimes'],
-    linkedin:  ['Marathon Petroleum','Bloom Energy'],
-    instagram: [],
-    youtube:   ['BloombergTelevision','CNBCtelevision','YahooFinance'],
-  },
-  bloom: {
-    twitter:   ['@BloomEnergy','@UtilityDive','@POWERmagazine','@DCDnews','@CanaryMediaInc'],
-    linkedin:  ['Bloom Energy','Marathon Petroleum','ExxonMobil','NRG Energy'],
-    instagram: ['@bloomenergy'],
-    youtube:   ['bloomenergy'],
-  },
-  popculture: {
-    twitter:   ['@Variety','@EW','@Vulture','@THR','@VanityFair','@RollingStone','@pitchfork'],
-    linkedin:  [],
-    instagram: ['@variety','@ew','@vultureinsta','@hollywoodreporter','@vanityfair','@rollingstone'],
-    youtube:   ['Variety','EW','Vulture'],
-  },
-  comedy: {
-    twitter:   ['@TheBabylonBee','@TheOnion','@ClickHole'],
-    linkedin:  [],
-    instagram: ['@thebabylonbee','@theonion'],
-    youtube:   ['TheBabylonBee','TheOnion'],
-  },
-};
 
 // ── THE 7 DEFAULT TEAMS ──────────────────────────────────────────────────────
 // DEFAULT_TEAMS is the single source of the seeded follows: the `teams` state falls
@@ -2978,6 +2950,8 @@ function FeedPage({ cat, ctx }) {
     // capped at 'reported' tier (_tier:'reported', _wide:true) so breadth never borrows
     // a verified source's authority — the tier-aware cluster rep keeps verified locals.
     const [catWideItems, setCatWideItems] = useState(NO_ROWS);
+    const strict = STRICT.has(cat), [st, setSt] = useState(standing); useEffect(() => { let on = !st; if (on) loadStanding().catch(() => ({})).then(m => on && setSt(m)); return () => { on = false; }; }, [st]);
+    const span = (cat === 'health' && st && st.HEALTH_H || 24) * 36e5; // R176.5: yesterday's news before today's advice
     // R136: AI & Tech joins its stories with every loaded section first (top-stories/across.js), in slices, and draws once
     const isTech = cat === 'tech', [wideMod, setWideMod] = useState(across || 0), pageAt = lastUpdated[cat], now136 = useRef(); now136.current = { feeds: pageAt, others: poolSize({ ...arts, tech: 0 }), scan: catWideItems !== NO_ROWS };
     useEffect(() => { let on = isTech && !wideMod; if (on) loadAcross().then(async m => { if (m.settled) await m.settled(() => on ? now136.current : { scan: 1 }); on && setWideMod(m); }); return () => { on = 0; }; }, [isTech, wideMod]);
@@ -2986,11 +2960,10 @@ function FeedPage({ cat, ctx }) {
       if (chip !== 'all' && !isTech && !chips) return undefined;
       const subKws = chip !== 'all' && !isTech ? chips.chipWords(cat, chip) : [];
       const base = DEFAULT_KW[cat] || [];
-      const kws = (subKws.length ? [...subKws.slice(0, 3), base[0]] : base.slice(0, 4)).filter(Boolean);
-      if (!kws.length) { setCatWideItems([]); return () => { alive = false; }; }
-      fetchDiscover(cat, kws, [], 'feed').then(r => {
+      if (!base.length) { setCatWideItems([]); return () => { alive = false; }; }
+      loadStanding().catch(() => ({})).then(m => alive && fetchDiscover(cat, (m.searchWords && m.searchWords(cat, chip)) || (subKws.length ? [...subKws.slice(0, 3), base[0]] : base.slice(0, 4)).filter(Boolean), [], 'feed')).then(r => { // R175: the app's own search words
         if (!alive) return;
-        const rows = ((r && r.items) || []).map(x => ({ ...x, cat, _tier: 'reported', _wide: true })).filter(a => !isPromoItem(a) && !isAncient(a)); // K3, R71
+        const rows = ((r && r.items) || []).map(x => ({ ...x, cat, _tier: 'reported', _wide: true, _low: 3 })).filter(a => !isPromoItem(a) && !isAncient(a)); // K3, R71
         setCatWideItems(rows);
       });
       return () => { alive = false; };
@@ -3009,14 +2982,15 @@ function FeedPage({ cat, ctx }) {
     // Fold the wide-discovery rows into the active feed (deduped by storyKey, then
     // re-sorted by recency), so every category shows headlines from ANY outlet — not
     // just the reader's toggled-on feeds (Pass L item 2).
-    const activeFilteredItems = keep('activeFilteredItems', () => {
-      const fold = isTech && wideMod.foldTechmeme || (x => x); // R133
-      if (!catWideItems.length && !onlyHits) return fold(baseFilteredItems);
-      const have = new Set(baseFilteredItems.map(storyKey));
-      const extra = catWideItems.filter(a => a.title && (!onlyHits || passes(a)) && !have.has(storyKey(a))); // R158: the wide scan passes the page's own test
-      if (!extra.length && !onlyHits) return fold(baseFilteredItems);
-      return fold([...baseFilteredItems, ...extra]).sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
-    }, [baseFilteredItems, catWideItems, cat, wideMod, passes]);
+    const activeFilteredItems = keep.steps('activeFilteredItems', function* () {
+      const fold = isTech && wideMod.foldTechmeme || (x => x), J = st && st.standGen; // R133
+      if (!catWideItems.length && !onlyHits && !(J && strict)) return fold(baseFilteredItems);
+      const { rows, extra: wide } = J ? yield* J(cat, baseFilteredItems, catWideItems, isKnownOutlet, chip) : { rows: baseFilteredItems, extra: catWideItems }; // R175, R176
+      const have = new Set(rows.map(storyKey));
+      const extra = wide.filter(a => a.title && (!onlyHits || passes(a)) && !have.has(storyKey(a))); // R158: the wide scan passes the page's own test
+      if (!extra.length && !onlyHits) return fold(rows);
+      return fold([...rows, ...extra]).sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0));
+    }, [baseFilteredItems, catWideItems, cat, wideMod, passes, st, chip]);
     // AF2.3: an `alt` source NEVER leads (AE1 governance: alt never leads/breaks/raises a tier,
     // never counts toward coverage). It is kept out of the hero/lead pool here and out of the Top
     // Stories pool below, so it surfaces only in the feed's "Latest" with its "Alternative
@@ -3039,17 +3013,18 @@ function FeedPage({ cat, ctx }) {
     // AV.2 B3: celebrity names learned from the Pop Culture feeds' recent titles (≥2 headlines).
     const celebNames = keep('celebNames', () => celebNamesFrom((arts.popculture || []).slice(0, 200).map(a => a.title)), [arts.popculture]);
     const leadLane = laneForPage(cat, cat === 'general');
-    const leadVerdict = leadVerdictFor({ lane: leadLane, teams, celebNames, now: _heroNow });
+    const _verdict = leadVerdictFor({ lane: leadLane, teams, celebNames, now: _heroNow }), leadVerdict = (a, m) => (a._low > 2 ? { ok: false, reason: 'latest-only' } : _verdict(a, m)); // R175, R176
     const _leadPool = keep('leadPool', () => activeFilteredItems.filter(a => !isAltSource(a.source) && leadVerdict(a).ok), [activeFilteredItems, celebNames, teams, cat]);
     const catLead = keep.steps('catLead', function* () {
     const _heroPick = yield* pickHeroGen(_leadPool.length ? _leadPool : activeFilteredItems.filter(a => !isAltSource(a.source)),
       { now: _heroNow, cat, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap },
       { storyKey, usableImage: hasUsableImage, now: _heroNow });
-    return (_heroPick && _heroPick.hero && { ..._heroPick.hero, _heroWhy: _heroPick.why, _heroSkipped: _heroPick.skipped })
+    const pick = (_heroPick && _heroPick.hero && { ..._heroPick.hero, _heroWhy: _heroPick.why, _heroSkipped: _heroPick.skipped })
       || selectHero(heroItems, { now: _heroNow, coverageOf, scoreOf: a => scoreStory(a, { cat, now: _heroNow, majorEvent: isMajorLocalEvent(a) }) })
-      || heroItems[0] || null; }, [activeFilteredItems, celebNames, kw, teams, mkt, cat]); // eslint-disable-line react-hooks/exhaustive-deps
+      || heroItems[0] || null; return pick && pick._low > 2 ? null : pick; }, [activeFilteredItems, celebNames, kw, teams, mkt, cat]); // eslint-disable-line react-hooks/exhaustive-deps
     const feedItems = keep('feedItems', () => { const one = firstTime(); return onlyHits ? activeFilteredItems.filter(a => one(a.link)) : catLead && !(search && cat === 'general') ? activeFilteredItems.filter(a => a.link !== catLead.link) : activeFilteredItems; }, [activeFilteredItems, catLead, search, cat, onlyHits]); // R154, R158: a filtered page draws no lead, so its best match stays in the list R168: and one row for one link
 
+    const early = strict && (!st || isLoading && !baseFilteredItems.length); // R175: what a search found is never picked or drawn before the page's own stories
     const isHome = cat === 'general', openTopic = t => { setSearch && setSearch(t.q || t.term); window.scrollTo(0, 0); };
     const catKws = kw[cat] || [];
 
@@ -3066,7 +3041,7 @@ function FeedPage({ cat, ctx }) {
         const r = prep === PREP_PENDING && !hold.late ? null : yield* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV2, dlog });
         return r ? r.top : TOP_PENDING; // nothing loaded yet is not a finished ranking
       }
-      if (isTech && !(wideMod && catLead)) return TOP_PENDING;
+      if (early || isTech && !(wideMod && catLead)) return TOP_PENDING;
       if (!catLead) return [];   // category Top Stories = hero + 5 secondaries (6 shown total)
       // U4c2: rank the category's secondaries by IMPORTANCE (the same scorer as Home), not raw feed
       // order, and carry importance + _impParts so the why-it-matters chip and __dbg work on category
@@ -3080,23 +3055,24 @@ function FeedPage({ cat, ctx }) {
       const seen = new Set([catLead, ...expandMembers(catLead)].map(storyKey)); if (catLead._gallery) seen.add(storyKey(catLead._gallery));
       const ranked = [], rest = [];
       // R109: the newest 20, and any older story of today that two outlets carry (it used to be out of reach behind 20 newer posts)
-      for (const [i, a] of feedItems.entries()) { if (i > 19 && (expandMembers(a).length < 2 || Date.now() - new Date(a.pubDate) > 864e5)) { rest.push(a); continue; } const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); if (i % 20 === 19) yield; if (!leadVerdict(a).ok) continue; ranked.push(withImp(a)); } // J1c: lane rule
+      for (const [i, a] of feedItems.entries()) { if (i > 19 && (expandMembers(a).length < 2 || Date.now() - new Date(a.pubDate) > span)) { rest.push(a); continue; } const k = storyKey(a); if (seen.has(k)) continue; seen.add(k); if (i % 20 === 19) yield; if (!leadVerdict(a).ok) continue; ranked.push(withImp(a)); } // J1c: lane rule
       // R9: freshness floor — every Top Story (lead included) ≤24 h; fewer rows beat a 6-day-old one.
       const catDropped = [];
-      const rows = freshTopStories(isTech && wideMod.joinRows ? yield* wideMod.joinRows({ rows: [lead, ...ranked], items: activeFilteredItems, arts, cat, make: withImp, may: (a, m) => leadVerdict(a, m).ok }) : [lead, ...ranked], { dropped: catDropped });
+      const rows = freshTopStories(isTech && wideMod.joinRows ? yield* wideMod.joinRows({ rows: [lead, ...ranked], items: activeFilteredItems, arts, cat, make: withImp, may: (a, m) => leadVerdict(a, m).ok }) : [lead, ...ranked], { dropped: catDropped, maxH: span / 36e5 });
       // R117: places a soft form left empty go to today's hard news from further down the page (Also moving and Top now included)
-      const room = 6 - rows.filter(a => !waits(a)).length, more = []; if (room > 0) for (const a of rest) { if (more.length > 59) break; const k = storyKey(a); if (seen.has(k) || !(Date.now() - new Date(a.pubDate) < 864e5) || !isHardNewsTitle(a) || waits(a) || isAltSource(a.source) || !leadVerdict(a).ok) continue; seen.add(k); more.push(withImp(a)); if (more.length % 10 === 0) yield; }
+      const room = 6 - rows.filter(a => !waits(a)).length, more = []; if (room > 0) for (const a of rest) { if (more.length > 59) break; const k = storyKey(a); if (seen.has(k) || !(Date.now() - new Date(a.pubDate) < span) || !isHardNewsTitle(a) || waits(a) || isAltSource(a.source) || !leadVerdict(a).ok) continue; seen.add(k); more.push(withImp(a)); if (more.length % 10 === 0) yield; }
       if (more.length) rows.push(...more.sort((a, b) => b.importance - a.importance).slice(0, room));
-      const two = (x, at) => Object.assign(isTech && wideMod.wideFirst ? wideMod.wideFirst(x) : x, { at }), fresh = two(newsFirst(rows)); // R133, R136
+      const two = (x, at) => Object.assign(isTech && wideMod.wideFirst ? wideMod.wideFirst(x) : strict && st.severalFirst ? st.severalFirst(x) : x, { at }), fresh = two(newsFirst(rows)); // R133, R136
       dlog('set', 'topStoriesDropped', catDropped);
       const once = collapseRendered(fresh.slice(0, 12), { membersOf: p => p._members || [p] }).kept; yield;
       const L = limitTop(once.slice(0, 6), [...once.slice(6), ...fresh.slice(12)], { fits: (x, r) => collapseRendered([...r, x], { membersOf: p => p._members || [p] }).kept.length > r.length }); // R142
       return two(withLeft(leadFirst(L.rows), L.left), onlyHits ? 0 : pageAt); // R158: a ranking of a filtered page is never the page's choice
-    }, [isHome, leadKey, isHome ? prep === PREP_PENDING && !hold.late : activeFilteredItems, isHome ? arts : null, kw, teams, mkt, isTech && wideMod, isTech && pageAt], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome && !isTech, pending: TOP_PENDING, pause: keep.pause });
+    }, [isHome, leadKey, isHome ? prep === PREP_PENDING && !hold.late : activeFilteredItems, isHome ? arts : null, kw, teams, mkt, isTech && wideMod, isTech && pageAt, early], { label: `top-stories:${cat}`, resetKey: cat, now: () => !isHome && !isTech, pending: TOP_PENDING, pause: keep.pause });
     // R68: Home's first ranking is computed in slices too — until it is ready the page keeps its loading layout
     // (same reserved heights), so nothing shifts and a tap on More is answered at once.
     keep.watch('top', liveTopStoryItems);
-    const topPending = !homeReady || isHome && (prep === PREP_PENDING || liveTopStoryItems === TOP_PENDING || breakingItems === BREAKING_PENDING) && poolSize(arts) > 0 || isTech && !!catLead && liveTopStoryItems === TOP_PENDING;
+    const XP = strict && st && st.XPulse || XPulse;
+    const topPending = !homeReady || isHome && (prep === PREP_PENDING || liveTopStoryItems === TOP_PENDING || breakingItems === BREAKING_PENDING) && poolSize(arts) > 0 || isTech && !!catLead && liveTopStoryItems === TOP_PENDING || early;
     const techAt = useRef(); if (!isTech) techAt.current = 0; else if (!techAt.current || liveTopStoryItems.at > 0) techAt.current = liveTopStoryItems.at; // R158: while a filter is on or clearing, the last real pick's time (a list without one has the array method `at` here)
     const pickedAt = isTech ? (ONLY_MATCHES ? techAt.current : liveTopStoryItems.at) : pageAt; // R136: a refresh picks again when its own ranking is ready, not before
     const pageItems = topPending ? NO_ROWS : activeFilteredItems, pageFeed = topPending ? NO_ROWS : feedItems, pageLoading = isLoading || topPending;
@@ -3167,13 +3143,15 @@ function FeedPage({ cat, ctx }) {
     const liveTopHeadlines = keep.steps('liveTopHeadlines', function* () {
       const rejected = DEBUG ? [] : null;
       const opts = { lane: thLane, isCore, isKnown: isKnownOutlet, keyOf: storyKey, exclude: todayKeys.size ? new Set([...topStoryKeys, ...todayKeys]) : topStoryKeys, isClaimed: a => topStoryClaim.has(a), followedTeam: thFollowed, top: topStoriesShown, max: 8, rejected, fillTo: thLane === 'general' ? 0 : 3, celebNames }; // J2: thin category lanes fill to 3
-      let rows = yield* selectTopHeadlinesGen(pageItems.filter(a => !isAltSource(a.source)), opts);
+      let rows = yield* selectTopHeadlinesGen(pageItems.filter(a => !isAltSource(a.source) && !(a._low > 2)), opts);
       const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
-      if (subActive && rows.length < 3) rows = yield* selectTopHeadlinesGen((arts[cat] || []).filter(a => !isAltSource(a.source)), opts);
+      if (subActive && rows.length < 3) { const all = (arts[cat] || []).filter(a => !isAltSource(a.source)), J = strict && st && st.standGen;
+        if (J) rows = yield* selectTopHeadlinesGen((yield* J(cat, all, [], isKnownOutlet)).rows.filter(a => !(a._low > 2)), opts);
+        if (!J || !rows.length) rows = yield* selectTopHeadlinesGen(all, opts); } // R177: the strict door never empties this block
       { const _c = collapseRendered(rows, { membersOf: r => expandMembers(r.item || r) }); if (_c.collapsed.length) { rows = _c.kept; dlog('set', 'collapsedHeadlines', _c.collapsed); } } // R14 (c)
       if (rejected) dlog('headlineRejects', cat, rejected);
       return rows;
-    }, [pageItems, thLane, threadsT, topStoryKeys, todayKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
+    }, [pageItems, thLane, threadsT, topStoryKeys, todayKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames, st]);
     const [thBump, setThBump] = useState(0);
     // AV.2 A3: Latest never ends early — "Load more" adds 20 rows; resets when the page changes.
     const [feedLimit, setFeedLimit] = useState(20);
@@ -3333,7 +3311,7 @@ function FeedPage({ cat, ctx }) {
     // eligible stories within 24h, max 2 per publisher, cap 6 — a multi-outlet story, never a lone
     // fan/alt/local post (coverage>=1). Latest = the rest, kept in order. News adds the AF4 rule
     // (a single non-core source can't enter Top now). Pure recency (legacy) shows no split.
-    const last = a => (filler(a.title) ? 1 : 0); // R171: behind the news, and only in a place that is free
+    const last = a => (a._low || filler(a.title) ? 1 : 0); // R171: behind the news, and only in a place that is free
     const topNowSet = keep('topNowSet', () => {
       const set = new Set();
       if (!rankV2) return set;
@@ -3344,7 +3322,7 @@ function FeedPage({ cat, ctx }) {
         // misparsed date (the "3y ago" items) AND a future-dated item (its negative age used to
         // slip past the >24h check). Only a plausible date within 24h enters Top now.
         const t = freshMs(a.pubDate, { now });
-        if (!Number.isFinite(t) || (now - t) > 24 * 3_600_000) { _staleDropped++; continue; }
+        if (!Number.isFinite(t) || (now - t) > span) { _staleDropped++; continue; }
         const cov = coverageOf(a);
         const realCoverage = cov.core + cov.specialist;
         // AF4.1: a local story is eligible only when the Houston gate is open (>=2 outlets or a
@@ -3355,7 +3333,7 @@ function FeedPage({ cat, ctx }) {
         if (isHome && !localGateOpen && cov.core < 1 && realCoverage < 2) continue;
         const pub = a.source || '?'; const c = perPub[pub] || 0;
         if (c >= 2) continue;
-        if (isPreview(a) || lookBack(a.title)) continue; // R145, R164
+        if (isPreview(a) || lookBack(a.title) || a._low > 2) continue; // R145, R164
         if (!subj.may(a)) continue; subj.add(a); // R142
         perPub[pub] = c + 1; set.add(a.link || a);
         if (set.size >= 5) break; // AV.2 A3: Top now is Latest's first bucket, <=5
@@ -3363,7 +3341,7 @@ function FeedPage({ cat, ctx }) {
       // ADD-7.4: surface how many items the freshness guard dropped from Top now, for the ?debug report.
       if (DEBUG) window.__freshness = { topNowStaleDropped: _staleDropped };
       return set;
-    }, [dedupedFeed, rankV2, isHome]);
+    }, [dedupedFeed, rankV2, isHome, span]);
     const orderedFeed = keep('orderedFeed', () => {
       if (!rankV2 || !topNowSet.size) return dedupedFeed;
       const at = a => (topNowSet.has(a.link || a) ? last(a) : 2);
@@ -3393,18 +3371,18 @@ function FeedPage({ cat, ctx }) {
     // score-ordered feed (already minus Top Stories / Breaking / SoP / Houston); we further exclude
     // the Top-now rows and the glance's pinned leads. Keyword/team qualify now; trending (AG4) and
     // voice flags (AG5) feed in later via trendingHas/voiceFlag.
-    const alsoMovingRows = keep('alsoMovingRows', () => {
-      if (activeKw || activeSrc || search || !rankV2) return [];
+    const movingMod = useMoving(), alsoMovingRows = keep('alsoMovingRows', () => {
+      if (!movingMod || activeKw || activeSrc || search || !rankV2) return [];
       // Pool = the score-ordered feed minus the Top-now rows (dedupedFeed already excludes Top Stories
       // / Breaking / State of Play / Houston); Also-moving's own keys are excluded from Latest below.
       const pool = dedupedFeed.filter(a => !topNowSet.has(a.link || a));
       // AG5.3: bind the lazy voice-flag matcher to this category's voice-signal tiles.
       const voiceFlag = (voiceFlagFn && voiceTiles && voiceTiles.length) ? (a => voiceFlagFn(a, voiceTiles)) : null;
       const amRej = []; // R19 (a): off-lane keyword items that did not qualify
-      const rows = selectAlsoMoving(pool.filter(a => !isPreview(a)), { storyKey, kwMatch, cat, followedTeams, trendingHas, voiceFlag, rejected: amRej });
+      const rows = movingMod.selectAlsoMoving(pool.filter(a => !isPreview(a) && !(a._low > 1)).sort((a, b) => (a._low || 0) - (b._low || 0)), { storyKey, kwMatch, cat, followedTeams, trendingHas, voiceFlag, rejected: amRej });
       dlog('set', 'alsoMovingRejected', amRej.slice(0, 20), cat);
       return rows;
-    }, [dedupedFeed, topNowSet, cat, activeKw, activeSrc, search, rankV2, followedTeams, kwMatch, trendingHas, voiceFlagFn, voiceTiles]);
+    }, [dedupedFeed, topNowSet, cat, activeKw, activeSrc, search, rankV2, followedTeams, kwMatch, trendingHas, voiceFlagFn, voiceTiles, movingMod]);
     // AV.2 A3: the final ASSEMBLY — main column and rail in ONE explicit precedence pass (composeLayout):
     // Top Stories → Top Headlines → For Me → Also Moving → Latest (Top now is Latest's first bucket).
     // Any row whose story (rep, cluster member or same-title copy) an earlier surface placed is dropped,
@@ -3731,7 +3709,7 @@ function FeedPage({ cat, ctx }) {
                           ("Last hour" / "Earlier today" / "Yesterday") label the Latest stream. */}
                       {showGrp && <span className="eyebrow feed-rank-eyebrow feed-time-group">{grp}</span>}
                       <SnapshotCard a={a} meta={CATS[cat]||CATS.general} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={i>=3} lead={false} newSince={newSince.keys.has(a.link||a)} local={houstonLocalSignal(a) || /\b(louisville|kentucky)\b/i.test(a.title||'')}/>
-                      {i===2 && !onlyHits && <XPulse story={topStoryItems[0] || a} topic={(topStoryItems[0] || a).title} variant="feed"/>}
+                      {i===2 && !onlyHits && <XP story={topStoryItems[0] || a} topic={(topStoryItems[0] || a).title} variant="feed"/>}
                     </Fragment>
                     );
                   }); })()}
@@ -3798,7 +3776,7 @@ function FeedPage({ cat, ctx }) {
             <SocialFollows cat={cat} social={social}/>
             <SourceFooter cat={cat} feeds={feeds} arts={arts}/>
           </div>{/* /feed-col */}
-          {!(isTech && isWide && topPending) && <Sidebar cat={cat} hideSopMobile voicesNode={voicesStripFor(cat)} arts={arts} kw={kw} health={health}
+          {!(strict && isWide && topPending) && <Sidebar cat={cat} hideSopMobile voicesNode={voicesStripFor(cat)} arts={arts} kw={kw} health={health}
             activeKw={activeKw} setActiveKw={k=>{setActiveKw(k);setActiveSrc(null);}}
             activeSource={activeSrc} setActiveSource={s=>{setActiveSrc(s);setActiveKw(null);}}
             onRead={onRead}
@@ -3876,9 +3854,11 @@ export default function App() {
   const [kw, setKw]             = useState(()=>ld('kw',DEFAULT_KW));
   const [alerts, setAlerts]     = useState(()=>ld('alerts',['Texans','Astros','Kentucky','Clemson','ERCOT','Bloom Energy','fuel cell','hurricane','earthquake','breaking']));
   const [feeds, setFeeds]       = useState(()=>{
-    const saved = ld('feeds', null);
-    if (saved == null) return DEFAULT_FEEDS;              // fresh browser — already Z2-tagged
-    return dropRemovedFeeds(saved);  // respect later user edits (R60: minus removed feeds); an older saved list is brought up to date below
+    const saved = ld('feeds', null), h = ld('hub', {}), once = NEW_FEEDS && !h.f27; // R174: `hub` is synced, so this is asked once per account
+    if (once) sv('hub', { ...h, f27: 1 });
+    if (saved == null) { sv('feedsMigV', FEEDS_MIG_V); return DEFAULT_FEEDS; } // fresh browser, already Z2-tagged: no older upgrade has anything to add here
+    const list = once ? addOnce(saved, DEFAULT_FEEDS) : saved; if (once) sv('feeds', list);
+    return dropRemovedFeeds(list);  // respect later user edits (R60: minus removed feeds); an older saved list is brought up to date below
   });
   // AH2: after first paint, lazily patch saved feeds with the dead-feed fallbacks (idempotent; the
   // patch module is in its own lazy chunk, out of the initial bundle). Applies the next refresh.
@@ -4060,7 +4040,7 @@ export default function App() {
   const [briefingExclude, setBriefingExclude] = useState(()=>ld('briefingExclude',['comedy']));
   const [briefingSources, setBriefingSources] = useState(()=>ld('briefingSources',[]));
   const [marketData, setMarketData] = useState({});
-  const [social, setSocial]     = useState(()=>ld('social',DEFAULT_SOCIAL));
+  const [social, setSocial]     = useState(()=>ld('social',null));
   const [arts, setArts]         = useState({general:[],sports:[],business:[],finance:[],bloom:[],tech:[],popculture:[],comedy:[]});
   const artsRef = useRef(arts); artsRef.current = arts;               // live mirror for background poll
   const [pendingNew, setPendingNew] = useState({});                    // v46: staged fresh articles for "N new stories" pill
@@ -4077,7 +4057,7 @@ export default function App() {
   useEffect(() => {
     if ((!showPanel && tab !== 'voices') || seedBase.length) return;
     let alive = true;
-    import('./modules/voices/seed-queue.js').then(m => { if (alive) setSeedBase(m.seedList(DEFAULT_SOCIAL)); }).catch(() => {});
+    import('./modules/voices/seed-queue.js').then(m => { if (alive) setSeedBase(m.seedList()); }).catch(() => {});
     return () => { alive = false; };
   }, [showPanel, tab, seedBase.length]);
   // R69: the 23 AetherHub people CB confirmed ship in the repo but only became voices after a tap on "Import
@@ -4099,7 +4079,7 @@ export default function App() {
   // after first paint — the tap then only waits for the view's own data. No initial-bundle cost (the
   // import() calls are the same chunks the lazy() wrappers load; they are cached by the module system).
   useEffect(() => {
-    const go = () => { loadAcross(); loadChips().catch(() => {}); import('./modules/trending-v2/TrendingV2Section'); import('./modules/radar/RadarPage'); import('./modules/podcasts/PodcastsPage'); import('./modules/sources/SourcesPage'); import('./modules/briefing/BriefingPage'); };
+    const go = () => { loadAcross(); loadStanding().catch(() => {}); loadChips().catch(() => {}); import('./modules/trending-v2/TrendingV2Section'); import('./modules/radar/RadarPage'); import('./modules/podcasts/PodcastsPage'); import('./modules/sources/SourcesPage'); import('./modules/briefing/BriefingPage'); };
     const id = typeof requestIdleCallback === 'function' ? requestIdleCallback(go, { timeout: 4000 }) : setTimeout(go, 2500);
     return () => { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id); else clearTimeout(id); };
   }, []);
@@ -4587,48 +4567,14 @@ export default function App() {
        weatherCities, hiddenIndices, briefingExclude, briefingSources, myTeams, myTopics, removedTeams,
        voices, voiceTombstones]);
 
-  // Apply a downloaded profile onto local state (+ localStorage), keying defensively.
-  const applyCloudConfig = useCallback((cfg) => {
-    if (!cfg || typeof cfg !== 'object') return;
-    const put = (key, val, setter) => { if (val !== undefined && val !== null) { setter(val); sv(key, val); } };
-    // Removal tombstones are UNIONed (never clobbered) with the local set, then the
-    // pulled teams/myTeams are filtered through them. This is what stops an old cloud
-    // profile that still holds a removed default from resurrecting it on sign-in.
-    const mergedRemoved = Array.from(new Set([...(removedTeams || []), ...((Array.isArray(cfg.removedTeams) ? cfg.removedTeams : []))]));
-    put('removedTeams', mergedRemoved, setRemovedTeams);
-    const tomb = new Set(mergedRemoved);
-    const dropTomb = (list, nameOf) => (Array.isArray(list) ? list.filter(t => !tomb.has(teamKeyOf(nameOf(t), t.league))) : list);
-    put('kw', cfg.kw, setKw);
-    put('teams', dropTomb(cfg.teams, t => t.team || t.name), setTeams);
-    put('feeds', cfg.feeds, setFeeds);
-    put('alerts', cfg.alerts, setAlerts);
-    put('urgent', cfg.urgent, setUrgent);
-    put('social', cfg.social, setSocial);
-    put('watchlist', cfg.watchlist, setWatchlist);
-    put('weatherCities', cfg.weatherCities, setWeatherCities);
-    put('hiddenIndices', cfg.hiddenIndices, setHiddenIndices);
-    put('briefingExclude', cfg.briefingExclude, setBriefingExclude);
-    put('briefingSources', cfg.briefingSources, setBriefingSources);
-    put('myTeams', cfg.myTeams ? dropTomb(normalizeMyTeams(cfg.myTeams), t => t.name) : cfg.myTeams, setMyTeams);
-    put('myTopics', cfg.myTopics, setMyTopics);
-    if (cfg.hub) setHub(cfg.hub); // the parts this device has and the account has not are kept
-    // this device's own choices join the account once; from then on the account's copy is the one
-    if (cfg.interestMeta) { put('interestMeta', ld('metaSynced', 0) ? cfg.interestMeta : { ...interestMeta, ...cfg.interestMeta }, setInterestMeta); sv('metaSynced', 1); }
-    // E1: voices — same union-merge + tombstone contract as teams, via the model.
-    const mergedVoiceTombs = Array.from(new Set([...(voiceTombstones || []), ...(Array.isArray(cfg.voiceTombstones) ? cfg.voiceTombstones : [])]));
-    put('voiceTombstones', mergedVoiceTombs, setVoiceTombstones);
-    if (cfg.voices !== undefined) {
-      const mergedVoices = mergeVoices(voices, Array.isArray(cfg.voices) ? cfg.voices : [], mergedVoiceTombs);
-      put('voices', mergedVoices, setVoices);
-    }
-  }, [removedTeams, voices, voiceTombstones, interestMeta, setHub]);
-
   const pullCloudProfile = useCallback(async (uid) => {
     if (!uid) return;
-    const cfg = await loadProfileFromCloud(uid);
-    applyCloudConfig(cfg);
+    const [cfg, m] = await Promise.all([loadProfileFromCloud(uid), import('./modules/cloud/apply.js')]); // Round 27: moved out as it was
+    m.applyCloudConfig(cfg, cloudNow.current);
     cloudLoadedRef.current = true;
-  }, [applyCloudConfig]);
+  }, [removedTeams, voices, voiceTombstones, interestMeta, setHub]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cloudNow = useRef(); cloudNow.current = { ld, sv, DEFAULT_FEEDS, NEW_FEEDS, setHub, setFeeds, setKw, setTeams, setAlerts, setUrgent, setSocial, setWatchlist, setWeatherCities, setHiddenIndices, setBriefingExclude, setBriefingSources,
+    setMyTeams, setMyTopics, setRemovedTeams, setInterestMeta, setVoices, setVoiceTombstones, removedTeams, voices, voiceTombstones, interestMeta, normalizeMyTeams, teamKeyOf };
 
   // On load: adopt an existing session and pull its profile; then react to sign-in/out.
   useEffect(() => {
@@ -4665,31 +4611,8 @@ export default function App() {
   };
   const handleSignOut = async () => { await signOut(); setUserId(null); setShowAuth(false); };
 
-  const handleCustomizeSave = ({feeds:nf,kw:nk,alerts:na,urgent:nu,social:ns,watchlist:nw,teams:nt,weatherCities:nwx,hiddenIndices:ni,briefingExclude:nbe,briefingSources:nbs})=>{
-    setFeeds(nf);sv('feeds',nf);
-    setKw(nk);sv('kw',nk);
-    setAlerts(na);sv('alerts',na);
-    if(nu){setUrgent(nu);sv('urgent',nu);}
-    setSocial(ns);sv('social',ns);
-    if(nw){setWatchlist(nw);sv('watchlist',nw);}
-    if(nt){
-      setTeams(nt);sv('teams',nt);
-      // Keep tombstones in sync with the Customize edit: un-tombstone every team kept
-      // in the saved list, and tombstone any seeded team the edit removed — so both
-      // Customize removes and the Following-row × stay removed across a cloud sync.
-      const keptKeys = new Set(nt.map(t => teamKeyOf(t.team || t.name, t.league)));
-      const removedByEdit = (teams || []).map(t => teamKeyOf(t.team || t.name, t.league)).filter(k => !keptKeys.has(k));
-      setRemovedTeams(prev => {
-        const next = Array.from(new Set([...prev.filter(k => !keptKeys.has(k)), ...removedByEdit]));
-        sv('removedTeams', next); return next;
-      });
-    }
-    if(nwx){setWeatherCities(nwx);sv('weatherCities',nwx);}
-    if(ni!=null){setHiddenIndices(ni);sv('hiddenIndices',ni);}
-    if(nbe!=null){setBriefingExclude(nbe);sv('briefingExclude',nbe);}
-    if(nbs!=null){setBriefingSources(nbs);sv('briefingSources',nbs);}
-    setShowPanel(false);refreshAll();
-  };
+  // Round 27: what Save in Customize does is in its own file (loaded with the panel), as it was.
+  const handleCustomizeSave = draft => import('./modules/customize/save.js').then(m => m.saveCustomize(draft, { ...cloudNow.current, teams, setShowPanel, refreshAll }));
 
   const openCustomize = (initialTab='keywords',initialCat='general')=>{
     setPanelInitial({tab:initialTab,cat:initialCat});setShowPanel(true);
@@ -5088,7 +5011,7 @@ export default function App() {
           voices={voices} onAddVoice={addOrUpdateVoice} removeVoiceById={removeVoiceById} reorderVoice={reorderVoice}
           onResolveVoice={resolveVoiceFlow} seedQueue={seedQueue} onAcceptSeed={resolveVoiceFlow} onSkipSeed={skipSeed} onFindVoices={findVoices} onImportAether={importAetherVoices} onSetVoices={(list)=>{setVoices(list||[]);try{sv('voices',list||[]);}catch{}}}
           onTestVoices={testVoices} voicesTest={voicesTest} searchKeyPresent={false}
-          CATS={CATS} INDICES={INDICES} DEFAULT_WEATHER_CITIES={DEFAULT_WEATHER_CITIES} DEFAULT_SOCIAL={DEFAULT_SOCIAL}
+          CATS={CATS} INDICES={INDICES} DEFAULT_WEATHER_CITIES={DEFAULT_WEATHER_CITIES}
           BRIEFING_PRIORITY_SOURCES={BRIEFING_PRIORITY_SOURCES}
           onClose={()=>setShowPanel(false)} onSave={handleCustomizeSave}/></Suspense>}
         {/* E2: Voices add+confirm discovery modal (lazy). */}

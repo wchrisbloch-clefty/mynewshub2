@@ -1,6 +1,6 @@
 // R83/R84 — the evening of Dec 23 as CB's report showed it: headlines and outlet counts per event, spread over the
 // app's real feed list. Used by the pure tests and by the browser tests (installEvening).
-import { FEEDS } from './livepool.mjs';
+import { FEEDS, NEW } from './livepool.mjs';
 const G = FEEDS.general.map(f => f.name).filter(n => !/houston|click2|khou|chron|kprc|abc13|zerohedge|daily wire|breitbart|watcher|babylon|onion/i.test(n));
 // [event, category, [headlines], outlet count, newest age in minutes, minutes between items]
 export const EVENTS = [
@@ -28,7 +28,7 @@ export function evening({ now = Date.now() } = {}) {
   return out;
 }
 export async function installEvening(ctx, { now = Date.now(), extra = [], base = evening({ now }) } = {}) {
-  const url = Object.fromEntries(Object.values(FEEDS).flat().map(f => [f.name, f.url])), by = new Map();
+  const url = Object.fromEntries([...Object.values(FEEDS).flat(), ...NEW].map(f => [f.name, f.url])), by = new Map();
   for (const a of [...base, ...extra]) { const u = url[a.source]; if (!u) throw new Error(`no feed for ${a.source}`); if (!by.has(u)) by.set(u, []); by.get(u).push(a); }
   const one = u => ({ url: u, items: (by.get(u) || []).map(({ ev, cat, source, ...x }) => x), status: 200 }); // eslint-disable-line no-unused-vars
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect fill="#5a6b7c" width="480" height="270"/></svg>';

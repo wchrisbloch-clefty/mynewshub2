@@ -2,6 +2,7 @@
 // bordered chip). The "inferred" label is a tooltip on the heading; the why ("3 outlets", "Your
 // keyword: X") is muted meta text. Lazy. Rows come from selectAlsoMoving in FeedPage so their keys
 // are registered with the composer. Empty → renders nothing (no empty box).
+export { selectAlsoMoving } from './select.js';
 import './AlsoMoving.css';
 
 export function AlsoMoving({ rows = [], onRead, formatDate }) {

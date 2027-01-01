@@ -2,6 +2,7 @@
 // layouts. Nothing here is on screen at startup; markup and styles are unchanged.
 import React, { useState, useEffect } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { DEFAULT_SOCIAL } from '../social/defaults.js';
 import { matcher } from '../search-v2/fold.js';
 export function socialUrl(platform, handle) {
   const h = handle.replace(/^@/,'');
@@ -105,7 +106,7 @@ export function ExplainContent({ text }) {
 
 
 export function SocialFollows({cat, social}) {
-  const catSocial = social[cat];
+  const catSocial = (social || DEFAULT_SOCIAL)[cat];
   if (!catSocial) return null;
   const platforms = Object.keys(catSocial).filter(p=>catSocial[p]&&catSocial[p].length>0);
   if (!platforms.length) return null;

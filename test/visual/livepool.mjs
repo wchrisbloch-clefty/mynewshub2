@@ -6,6 +6,8 @@ import { readFileSync } from 'fs';
 const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
 export const FEEDS = (() => { const s = app.slice(app.indexOf('const DEFAULT_FEEDS = {')); const body = s.slice(0, s.indexOf('\n};')); const out = {}; let cat = null;
   for (const l of body.split('\n')) { const c = /^ {2}(\w+)\s*:\s*\[/.exec(l); if (c) out[cat = c[1]] = []; const m = /name:\s*'((?:[^'\\]|\\.)*)'.*?url:\s*'([^']+)'/.exec(l); if (m && cat && /on:\s*true/.test(l) && !/^\s*\/\//.test(l)) out[cat].push({ name: m[1], url: m[2] }); } return out; })();
+// Round 27's nine feeds (`on:NEW_FEEDS`) stand apart, so every recorded pool stays what it was
+export const NEW = [...app.matchAll(/name:\s*'([^']+)',\s*url:\s*'([^']+)',\s*on:NEW_FEEDS/g)].map(m => ({ name: m[1], url: m[2] }));
 // [category, also-in category | null, headlines n, subject, verbs, object]
 const EVENTS = [
   ['general', 'finance', 22, 'Trump', ['threatens new tariffs on', 'vows higher tariffs against', 'weighs fresh tariffs for', 'warns of steep tariffs on'], ['European carmakers', 'EU car exports', 'Europe auto industry', 'German car exports']],

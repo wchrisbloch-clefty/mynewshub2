@@ -15,6 +15,7 @@ import { isPreview, isWager } from '../lanes/index.js';
 import { contentClass } from '../opinion/index.js';
 import { isAlt } from '../ranking/index.js';
 import { NEWS_ONLY, newsKind, lasting, own, ready } from './news.js'; // R169
+import { levelOf, STRICT, NEWS_LEADS, HEALTH_H } from '../standing/index.js'; // R176
 import { splitSentences } from '../listen/text.js';
 import { priceTiles } from '../energy-prices/index.js';
 
@@ -43,17 +44,19 @@ export function* pageTops(rows, now = Date.now(), n = 3) {
   return list.slice(0, n).map(a => by.get(storyKey(a))).filter(Boolean);
 }
 
+// R176.5: Health moves slower: 48 hours there, and what is older than 24 stands behind everything newer
+export const hoursOf = page => (page === 'health' ? HEALTH_H : 24);
 // One page's stories of the last 24 hours, best first. A page's list is ranked once: the same lists give the same rows.
 const KNOWN = new WeakMap();
 export function* rankPageGen(arts, page, { now = Date.now(), ctx = {} } = {}) {
   const lists = feedsOf(page).map(c => (arts || {})[c] || []), at = Math.floor(now / 6e5), was = KNOWN.get(lists[0]);
   if (was && was.at === at && was.page === page && was.lists.every((l, i) => l === lists[i])) return was.rows;
   const may = leadVerdictFor({ lane: laneForPage(page, page === 'general'), teams: ctx.followedTeams, now });
-  const all = yield* rankBriefingGen(Object.fromEntries(feedsOf(page).map((c, i) => [c, lists[i]])), { now, ctx: { ...ctx, cat: page } }), rows = [];
+  const all = yield* rankBriefingGen(Object.fromEntries(feedsOf(page).map((c, i) => [c, lists[i]])), { now, maxH: hoursOf(page), ctx: { ...ctx, cat: page } }), rows = [], strict = NEWS_LEADS && STRICT.has(page);
   if (NEWS_ONLY) yield* ready();
   let i = 0; for (const r of all) { if (++i % 10 === 0 || NEWS_ONLY) yield; const members = r.members || [r.item], n = outletsOfRow(r);
     // the page's headline for it is one that may stand here; a story with none is left out
-    const ok = []; let k = 0; for (const m0 of [r.item, ...members]) { if (++k % 3 === 0) yield; const m = m0.cat ? m0 : { ...m0, cat: r.cat }; if (!barred(m, n) && may(m, members).ok) ok.push(m); }
+    const ok = []; let k = 0; for (const m0 of [r.item, ...members]) { if (++k % 3 === 0) yield; const m = m0.cat ? m0 : { ...m0, cat: r.cat }; if (!barred(m, n) && !(strict && levelOf(page, m)) && may(m, members).ok) ok.push(m); }
     if (NEWS_ONLY) for (const m of ok) { yield; newsKind(m); } // R169: each headline is read once (memo), a few at a time, so a tap never waits for it
     const of = m => (NEWS_ONLY ? grade(m, n) : +hard(m, n));
     const item = NEWS_ONLY ? ok.find(m => of(m) > 1) || ok.find(m => of(m)) : ok[0];
@@ -61,7 +64,8 @@ export function* rankPageGen(arts, page, { now = Date.now(), ctx = {} } = {}) {
   if (NEWS_ONLY) { yield; for (const r of yield* pageTops(rows, now)) r.top = 1; }
   // news, then the page's own subject, then the page's first three Top Stories; News itself goes by how many outlets carry it (R170)
   const byOutlets = BIG_FIRST && page === 'general' ? (a, b) => b.outlets - a.outlets : () => 0;
-  rows.sort((a, b) => (b.hard - a.hard) || (BIG_FIRST ? b.own - a.own : 0) || byOutlets(a, b) || (b.top - a.top) || ((b.outlets > 1) - (a.outlets > 1)) || (b.score - a.score));
+  const young = r => +(now - new Date(r.item.pubDate) <= 24 * H);
+  rows.sort((a, b) => (young(b) - young(a)) || (b.hard - a.hard) || (BIG_FIRST ? b.own - a.own : 0) || byOutlets(a, b) || (b.top - a.top) || ((b.outlets > 1) - (a.outlets > 1)) || (b.score - a.score));
   if (lists[0].length) KNOWN.set(lists[0], { at, page, lists, rows }); return rows;
 }
 
@@ -105,7 +109,7 @@ export function* pagesGen({ arts, pages = ROWS, taken = [], n = 1, said = false,
 export function* todayGen({ arts, prev, key, lastUpdated, loading = {}, top = [], beside, ctx = {}, now = Date.now() }) {
   const loaded = c => !lastUpdated || (!!lastUpdated[c] && !loading[c]), [heads = [], local = []] = (beside && beside.current) || [];
   const shown = [...top, ...heads.map(r => r.item), ...local].filter(Boolean).map(shape), rows = ROWS.map(page => ({ page, row: null, wait: true }));
-  if (prev && prev.key === key) prev.rows.forEach((p, i) => { if (!p.row || now - new Date(p.row.item.pubDate) > 24 * H) return; const s = shapeRow(p.row); if (!shown.some(t => same(s, t))) { rows[i] = p; shown.push(s); } });
+  if (prev && prev.key === key) prev.rows.forEach((p, i) => { if (!p.row || now - new Date(p.row.item.pubDate) > hoursOf(p.page) * H) return; const s = shapeRow(p.row); if (!shown.some(t => same(s, t))) { rows[i] = p; shown.push(s); } });
   for (const [i, r] of rows.entries()) { if (r.row || !loaded(r.page)) continue; yield; const [row] = yield* takeGen(yield* rankPageGen(arts, r.page, { now, ctx }), shown, 1); rows[i] = { page: r.page, row: row || null, wait: false }; }
   const sig = rows.map(r => (r.row ? storyKey(r.row.item) : r.wait ? '~' : '-')).join('|'), flat = Object.values(arts || {});
   if (prev && prev.key === key && prev.sig === sig && prev.flat.length === flat.length && prev.flat.every((l, i) => l === flat[i])) return prev;

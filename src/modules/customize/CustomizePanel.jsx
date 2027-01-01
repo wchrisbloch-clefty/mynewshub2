@@ -5,6 +5,7 @@
 // avoid a circular import; VOICE_PLATFORMS is imported from the voices model. Styles are
 // the global .cp-* rules. Lazy-loaded + idle/hover-prefetched by App (fallback null — a
 // prefetched overlay, same convention as the other lazy modals).
+import { DEFAULT_SOCIAL } from '../social/defaults.js';
 import { useState, useRef } from 'react';
 import { ChevronDown, X as XIcon, CheckSquare, Square } from 'lucide-react';
 import { VOICE_PLATFORMS } from '../voices/model';
@@ -67,7 +68,7 @@ export function CustomizePanel(p) {
 function Panel({hubCtx, feeds, kw, alerts, urgent, social, watchlist, teams, health, arts, weatherCities, hiddenIndices, briefingExclude, briefingSources, initialTab, initialCat, onClose, onSave,
   voices, onAddVoice, removeVoiceById, reorderVoice, onResolveVoice, onTestVoices, voicesTest, searchKeyPresent,
   seedQueue, onAcceptSeed, onSkipSeed, onFindVoices, onImportAether, onSetVoices, aeAdded = 0, showAlt = true, onToggleAlt, fetchRSS,
-  CATS, INDICES, DEFAULT_WEATHER_CITIES, DEFAULT_SOCIAL, BRIEFING_PRIORITY_SOURCES,
+  CATS, INDICES, DEFAULT_WEATHER_CITIES, BRIEFING_PRIORITY_SOURCES,
   localAreas = ALL_AREAS, onToggleArea,
   interests = [], onCycleInterest, onAddInterest}) {
   const [lf, setLf] = useState(JSON.parse(JSON.stringify(feeds)));
@@ -79,7 +80,7 @@ function Panel({hubCtx, feeds, kw, alerts, urgent, social, watchlist, teams, hea
   const [lbs, setLbs] = useState([...(briefingSources||[])]);
   const [newSym, setNewSym] = useState('');
   const [newSymName, setNewSymName] = useState('');
-  const [ls, setLs] = useState(JSON.parse(JSON.stringify(social)));
+  const [ls, setLs] = useState(JSON.parse(JSON.stringify(social || DEFAULT_SOCIAL)));
   const [lwx, setLwx] = useState(JSON.parse(JSON.stringify(weatherCities||DEFAULT_WEATHER_CITIES)));
   const [lhi, setLhi] = useState([...(hiddenIndices||[])]);
   const [newCityName, setNewCityName] = useState('');

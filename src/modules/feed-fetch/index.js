@@ -251,6 +251,15 @@ export function markDead(res, now = Date.now()) {
 export async function loadCategory(feeds, opts = {}) { const { onLate } = opts; return markDead(await loadFeeds(feeds, { ...opts, ...(onLate ? { onLate: m => onLate(markDead(m)) } : {}) })); }
 
 export async function loadFeeds(feeds, { doFetch, batch, gnews, section, slowCapMs = 1500, hnFallback = null, onLate = null } = {}) {
+  // R174: the feeds added in Round 27 go in a batch of their own beside the page's own, and the page waits for them 1.5 s at most (or as long
+  // as its own take). Silent ones cost nothing more; what comes later joins like any late source.
+  const added = onLate && batch ? (feeds || []).filter(f => f._new) : [], own = added.length ? feeds.filter(f => !f._new) : [];
+  if (own.length) {
+    const o = { doFetch, batch, gnews, section, slowCapMs, hnFallback, onLate }, late = loadFeeds(added, o), soon = capped(late, slowCapMs), r = await loadFeeds(own, o), n = await soon;
+    if (n) return new Map([...r, ...n]);
+    late.then(onLate).catch(() => {});
+    return new Map([...r, ...added.map(f => [f, { items: [], status: 0, pending: true, usedFallback: false, reason: 'pending-late', ms: 0 }])]);
+  }
   // R28: publisher-blocked sources skip their primary entirely
   const blocked = (feeds || []).filter(f => blockedReason(f));
   if (blocked.length) {

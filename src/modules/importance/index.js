@@ -321,7 +321,7 @@ export const nudgeRows = rows => { if (!anyLabels()) return rows; const out = ro
 const labelOnly = x => wideOf(x) < 2 && isLabel(x.title);
 export function newsFirst(rows, now = Date.now()) {
   rows = nudgeRows(rows); // R123
-  const own = rows.filter(x => !softOf(x)), news = own.filter(x => !filler(x.title)), out = []; // R171
+  const own = rows.filter(x => !softOf(x)), news = own.filter(x => !x._low && !filler(x.title)), out = []; // R171
   for (const x of (news.length ? news : own.length ? own : rows).sort((a, b) => b.importance - a.importance)) { let i = out.length; while (i && outranks(x, out[i - 1], now)) i--; out.splice(i, 0, x); }
   const i = out.findIndex(x => !labelOnly(x)); if (i > 0) out.unshift(...out.splice(i, 1));
   if (news.length && out.length < 6) out.push(...own.filter(x => !news.includes(x)).slice(0, 6 - out.length)); // no page gets shorter
