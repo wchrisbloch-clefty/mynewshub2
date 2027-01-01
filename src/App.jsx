@@ -109,7 +109,7 @@ function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props}
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { freshTopStories } from './modules/top-stories/select';
 import { rankHomeGen, leadVerdictFor, storyKey } from './modules/top-stories/home.js'; // R116
-import { softOf, named } from './modules/top-stories/entries.js';
+import { waits, named } from './modules/top-stories/entries.js';
 import { EDITOR_ON, adopt as adoptLabels } from './modules/editor/labels.js'; // R123
 import { feedsIn } from './modules/feed-fetch/feeds-in.js'; // R115
 import { dropBadScript } from './modules/title-script/index.js'; // R12
@@ -3075,7 +3075,7 @@ function FeedPage({ cat, ctx }) {
       // AV.2 J1b (D2): a feed item is a cluster REP — score its real members (nested + same-title copies).
       for (const a of [catLead, ...feedItems]) { if (!a) continue; const k = storyKey(a); if (!catMembers.has(k)) catMembers.set(k, []); for (const m of expandMembers(a)) catMembers.get(k).push({ source: m.source, pubDate: m.pubDate, cat: m.cat || a.cat || cat, title: m.title, link: m.link, _opinion: excludeFromBreadth(m) }); }
       const catImpCtx = { now: Date.now(), marketTrigger: mkt.moving, marketDominant: mkt.active, marketRecap: mkt.recap, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [], cat };
-      const withImp = (a0, all) => { if (all) catMembers.set(storyKey(a0), all); const l = named(a0, expandMembers(a0), m => m.link && !softOf(m)), a = l === a0 ? a0 : { ...a0, title: l.title, link: l.link, source: l.source, desc: l.desc || '', pubDate: l.pubDate }; const k = storyKey(a0); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
+      const withImp = (a0, all) => { if (all) catMembers.set(storyKey(a0), all); const l = named(a0, expandMembers(a0), m => m.link && !waits(m)), a = l === a0 ? a0 : { ...a0, title: l.title, link: l.link, source: l.source, desc: l.desc || '', pubDate: l.pubDate }; const k = storyKey(a0); const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat || cat, pubDate: a.pubDate, _clusterMembers: catMembers.get(k) }, catImpCtx); return { ...a, importance: imp.score, _impParts: imp.parts, _members: catMembers.get(k) }; };
       const lead = withImp(catLead);
       const seen = new Set([catLead, ...expandMembers(catLead)].map(storyKey)); if (catLead._gallery) seen.add(storyKey(catLead._gallery));
       const ranked = [], rest = [];
@@ -3085,7 +3085,7 @@ function FeedPage({ cat, ctx }) {
       const catDropped = [];
       const rows = freshTopStories(isTech && wideMod.joinRows ? yield* wideMod.joinRows({ rows: [lead, ...ranked], items: activeFilteredItems, arts, cat, make: withImp, may: (a, m) => leadVerdict(a, m).ok }) : [lead, ...ranked], { dropped: catDropped });
       // R117: places a soft form left empty go to today's hard news from further down the page (Also moving and Top now included)
-      const room = 6 - rows.filter(a => !softOf(a) && !filler(a.title)).length, more = []; if (room > 0) for (const a of rest) { if (more.length > 59) break; const k = storyKey(a); if (seen.has(k) || !(Date.now() - new Date(a.pubDate) < 864e5) || !isHardNewsTitle(a) || softOf(a) || filler(a.title) || isAltSource(a.source) || !leadVerdict(a).ok) continue; seen.add(k); more.push(withImp(a)); if (more.length % 10 === 0) yield; }
+      const room = 6 - rows.filter(a => !waits(a)).length, more = []; if (room > 0) for (const a of rest) { if (more.length > 59) break; const k = storyKey(a); if (seen.has(k) || !(Date.now() - new Date(a.pubDate) < 864e5) || !isHardNewsTitle(a) || waits(a) || isAltSource(a.source) || !leadVerdict(a).ok) continue; seen.add(k); more.push(withImp(a)); if (more.length % 10 === 0) yield; }
       if (more.length) rows.push(...more.sort((a, b) => b.importance - a.importance).slice(0, room));
       const two = (x, at) => Object.assign(isTech && wideMod.wideFirst ? wideMod.wideFirst(x) : x, { at }), fresh = two(newsFirst(rows)); // R133, R136
       dlog('set', 'topStoriesDropped', catDropped);
@@ -3333,12 +3333,13 @@ function FeedPage({ cat, ctx }) {
     // eligible stories within 24h, max 2 per publisher, cap 6 — a multi-outlet story, never a lone
     // fan/alt/local post (coverage>=1). Latest = the rest, kept in order. News adds the AF4 rule
     // (a single non-core source can't enter Top now). Pure recency (legacy) shows no split.
+    const last = a => (filler(a.title) ? 1 : 0); // R171: behind the news, and only in a place that is free
     const topNowSet = keep('topNowSet', () => {
       const set = new Set();
       if (!rankV2) return set;
-      const now = Date.now(); const perPub = {}, late = [], subj = places(MAX.topNow);
+      const now = Date.now(); const perPub = {}, subj = places(MAX.topNow);
       let _staleDropped = 0;
-      for (const a of dedupedFeed) {
+      for (const a of [...dedupedFeed].sort((a, b) => last(a) - last(b))) {
         // ADD-7.4: a time-sensitive band must trust its dates. freshMs drops a missing/epoch-0/
         // misparsed date (the "3y ago" items) AND a future-dated item (its negative age used to
         // slip past the >24h check). Only a plausible date within 24h enters Top now.
@@ -3355,19 +3356,17 @@ function FeedPage({ cat, ctx }) {
         const pub = a.source || '?'; const c = perPub[pub] || 0;
         if (c >= 2) continue;
         if (isPreview(a) || lookBack(a.title)) continue; // R145, R164
-        if (filler(a.title)) { late.push(a); continue; } // R171: behind the news, and only in a place that is free
         if (!subj.may(a)) continue; subj.add(a); // R142
         perPub[pub] = c + 1; set.add(a.link || a);
         if (set.size >= 5) break; // AV.2 A3: Top now is Latest's first bucket, <=5
       }
-      for (const a of late) if (set.size < 5) set.add(a.link || a);
       // ADD-7.4: surface how many items the freshness guard dropped from Top now, for the ?debug report.
       if (DEBUG) window.__freshness = { topNowStaleDropped: _staleDropped };
       return set;
     }, [dedupedFeed, rankV2, isHome]);
     const orderedFeed = keep('orderedFeed', () => {
       if (!rankV2 || !topNowSet.size) return dedupedFeed;
-      const at = a => (topNowSet.has(a.link || a) ? +!!filler(a.title) : 2);
+      const at = a => (topNowSet.has(a.link || a) ? last(a) : 2);
       return [...dedupedFeed].sort((a, b) => at(a) - at(b));
     }, [dedupedFeed, topNowSet, rankV2]);
     // AQ10.2: which rendered rows are new since the last visit (keys for the per-row dot) + the count

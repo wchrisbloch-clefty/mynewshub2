@@ -52,8 +52,8 @@ export const lookBack = memo1(t => (!LISTS_WAIT || !/year|20\d\d|lesson/i.test(t
 // R171: an outlook, a prediction about one stock, a review of a car or a product, somebody else's links, a gallery. They wait behind the
 // news in Top Stories and Top now, and stay in Latest. "OPEC cuts its demand outlook for 2027" is news.
 export const FILLERS_WAIT = true;
-const WAITS = /^(?:\S+ ){1,5}outlook(?: (?:for|in) .{2,30})?(?::|$)|\b(?:themes|trends|stocks|sectors) to watch\b|^predictions?:|\breview(?:ed)?:|^(?:first drive|hands.on|we tried|(?:we )?tested)\b|\b(?:sounds|drives|handles) like an? |^(?:around|from) the web\b|^see (?:the )?(?:photos|pictures)\b/i;
-export const filler = memo1(t => FILLERS_WAIT && WAITS.test(t) && !/\b(?:cuts?|raises?|lowers?|trims?|under|court|judicial|safety|orders?|after) (?:\S+ ){0,3}(?:outlook|review)\b/i.test(t) && 'filler');
+const WAITS = /^(?:\S+ ){1,5}outlook(?: (?:for|in) .{2,30})?(?::|$)|\b(?:themes|trends|stocks|sectors) to watch\b|^predictions?:|\breview(?:ed)?:|^(?:first drive|hands.on|we tried|(?:we )?tested)\b|\b(?:sounds|drives|handles) like an? |^around the web\b|^see the photos\b/i;
+export const filler = memo1(t => FILLERS_WAIT && WAITS.test(t) && !/\b(?:cuts?|raises?|lowers?|trims?) .*outlook\b/i.test(t) && 'filler');
 
 // ONE MILITARY STRIKE, ONE ENTRY: "Trump's Cuba strikes draw …" and "UK 'concerned' after US military strike on Cuba"
 // share only a place and an action, so no word rule joins them. → "who>where", or null. The place has to be what was

@@ -11,7 +11,7 @@
 // cluster has ≥6 core outlets.
 import { memo1 } from '../clustering/memo.js';
 import { thinForm, HAPPENED, EVENT_RE } from '../importance/formats.js';
-import { softOf, leadOf, named } from '../top-stories/entries.js';
+import { waits, leadOf, named } from '../top-stories/entries.js';
 import { nudge, saidNews } from '../editor/labels.js';
 import { drain } from '../perf/sliced.js';
 import { clusterStoriesGen } from '../clustering/index.js';
@@ -111,8 +111,8 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
     // Health, Pop, Sports) keep their specialist-press fill — that press IS their hard news (J2).
     const notAllowed = single && HARD_LANES.test(lane) && !HARD_NEWS_SINGLE.has(outletFamily(c.source, c.title));
     if (older && !late) { rej('stale>3h'); continue; }
-    let rep = c; if (softOf(c, outlets)) { const news = leadOf(members); if (!news || softOf(news, outlets)) { rej('quality:' + softOf(c, outlets)); continue; } rep = { ...c, ...news }; } // R109
-    { const l = named(rep, members, m => !softOf(m, outlets)); if (l !== rep) rep = { ...rep, ...l }; } // R124
+    const soft = m => waits(m, outlets); let rep = c; if (soft(c)) { const news = leadOf(members); if (!news || soft(news)) { rej('quality:' + soft(c)); continue; } rep = { ...c, ...news }; } // R109
+    { const l = named(rep, members, m => !soft(m)); if (l !== rep) rep = { ...rep, ...l }; } // R124
     // R42: on Energy, an AI MODEL named after an element (Gemini 4 Hydrogen / Helium / Carbon / Neon) is not energy
     if (lane === 'bloom' && isAiModelTitle(rep.title)) { rej('ai-model-not-energy'); continue; }
     const q = saidNews(rep) ? null : headlineQuality(rep.title); // R9: quality gate (listicle / newsletter / advice / fluff)

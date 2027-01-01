@@ -8,7 +8,7 @@ import { excludeFromBreadth } from '../opinion/index.js';
 import { hasUsableImage } from '../source-image/detect.js';
 import { rankHomeTop, isWideHard, isLone, freshTopStories, TOP_FRESH_H } from './select.js';
 import { linkVia, mergeSameEventGen, topicKeyOf, collapseRendered, readableVia } from './event.js';
-import { joinEntriesGen, needsSettle, settle, softOf, named, newsAt, WIDE_FIRST } from './entries.js';
+import { joinEntriesGen, needsSettle, settle, waits, named, newsAt, WIDE_FIRST } from './entries.js';
 import { nudge } from '../editor/labels.js';
 import { isEvergreen, subjectName } from '../evergreen/index.js';
 import { importanceScore, wideFirst, wideNews, leadFirst, takesLead, expandMembers, clusterBreadth } from '../importance/index.js';
@@ -17,7 +17,7 @@ import { familySet, outletFamily } from '../ranking/family.js';
 import { laneVerdict, isSportsContent, isWager } from '../lanes/index.js';
 import { phase } from '../perf/sliced.js';
 import { limitTop, plainFirst, withLeft } from '../subject/index.js'; // R142
-import { isRoundup, blogOnly, lookBack, filler } from '../importance/roundup.js'; // R139, R140
+import { isRoundup, blogOnly, lookBack } from '../importance/roundup.js'; // R139, R140
 
 export const LEAD_TEXT = true; // R151: off = a lead without a picture is not in Top Stories
 export const LEAD_JOINS = true; // R151: a row about the lead's own event goes into the lead
@@ -97,7 +97,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
     // one story, one place: any member the hero already holds drops the whole cluster.
     if (memKeys.some(k => used.has(k))) { const u = [...new Set(memKeys)]; if (u.filter(k => used.has(k)).length >= u.length * 0.6) for (const m of mems) heroMems.push(toMember(m)); continue; } // R83: mostly the hero's own headlines → its outlets count for the hero
     // the cluster's lead: the highest-tier NON-alt, non-promo member (AF2.3: alt never leads).
-    const soft = m => softOf(m, famN) || filler(m.title), fit = m => m && !isPromoItem(m) && !isAltSource(m.source) && !blogOnly(m, mems) && !isWager(m), may = m => fit(m) && !soft(m), each = [c, ...mems], a = named(each.find(may) || each.find(m => fit(m) && soft(m) === 'filler'), mems, may); // R109, R117: a show, a stock tip, an opinion piece or any other soft form is never a Top Story
+    const soft = m => waits(m, famN), fit = m => m && !isPromoItem(m) && !isAltSource(m.source) && !blogOnly(m, mems) && !isWager(m), may = m => fit(m) && !soft(m), each = [c, ...mems], a = named(each.find(may) || each.find(m => fit(m) && soft(m) === 'filler'), mems, may); // R109, R117: a show, a stock tip, an opinion piece or any other soft form is never a Top Story
     if (!a) continue;
     const k = storyKey(a);
     if (used.has(k) || byKey.has(k)) continue;
