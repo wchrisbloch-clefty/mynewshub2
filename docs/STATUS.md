@@ -49,7 +49,7 @@ Written at the close of Round 26, December 31, 2026. Rules for working on it: `c
 | `FULL` (the full picture; off brings back State of Play) | on | `src/modules/glance/flags.js` |
 | `NEWS_ONLY` (Today, "What's happening" and the full page pick news only) | on | `src/modules/glance/news.js` |
 | `BIG_FIRST` (the full page by outlets; a headline may stand alone) | on | `src/modules/glance/pick.js` |
-| `FILLERS_WAIT` (outlooks, stock predictions, reviews, web round-ups and galleries wait behind news in Top Stories and Top now) | on | `src/modules/importance/roundup.js` |
+| `FILLERS_WAIT` (outlooks, stock predictions, reviews, web round-ups and galleries wait behind news in Top Stories, Top now and Top Headlines) | on | `src/modules/importance/roundup.js` |
 | `QUOTE_END` (a sentence may end inside a closing quote) | on | `src/modules/listen/text.js` |
 | `HEAD_FITS` (the Trending heading fits the narrow right column) | on | `src/modules/trending-v2/TrendingV2Section.jsx` |
 | `ONE_ROW` (one search row for one link) | on | `src/modules/search-v2/fold.js` |
@@ -74,11 +74,11 @@ Counts kept in a server's memory start again when that server restarts, so the l
 | gate | limit | now |
 |---|---|---|
 | Non-browser suites | all pass | 211 of 211 |
-| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | BROWSER |
+| Browser suites | only the allowed four fail: `alt-governance`, `images-ap3`, `metric-images-t5`, `top-stories-images-s1` | 122 of 126: only those four |
 | Consistency sweep | 410 of 410 | 410 of 410 |
 | Startup race | the new build no slower than live | pass |
-| First paint against live | within 50 ms | at most 28 ms later |
-| First load of JavaScript | 178,300 B | 178,000 B |
+| First paint against live | within 50 ms | at most 8 ms later |
+| First load of JavaScript | 178,300 B | 177,991 B |
 | Files in `api/` | 12 | 12 |
 | Movement on Home and AI & Tech at phone width | 0 | 0 |
 
@@ -90,7 +90,7 @@ After a merge: `node test/live/check-home.mjs` (rule 10). It needs `VERCEL_AUTOM
 - First paint on a return visit at a third of the speed is 68 ms later than before Round 17.
 - The right-hand column on desktop moves a little, up to 0.09.
 - Category pages other than AI & Tech jump once when opened straight from a link on a phone (0.70); by tapping a tab they do not.
-- The first load is 300 B under its limit.
+- The first load is 309 B under its limit.
 - Radar is 5 px wider than a 393 px phone.
 - Running lists ("The AI graveyard: a running list ...") are out of Today but can still stand in Top Stories.
 - Today's rules read headlines with word lists: an unusual verb can make a news story wait as a maybe.
