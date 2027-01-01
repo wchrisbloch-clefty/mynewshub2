@@ -3071,6 +3071,7 @@ function FeedPage({ cat, ctx }) {
     // R68: Home's first ranking is computed in slices too — until it is ready the page keeps its loading layout
     // (same reserved heights), so nothing shifts and a tap on More is answered at once.
     keep.watch('top', liveTopStoryItems);
+    const XP = strict && st && st.XPulse || XPulse;
     const topPending = !homeReady || isHome && (prep === PREP_PENDING || liveTopStoryItems === TOP_PENDING || breakingItems === BREAKING_PENDING) && poolSize(arts) > 0 || isTech && !!catLead && liveTopStoryItems === TOP_PENDING || early;
     const techAt = useRef(); if (!isTech) techAt.current = 0; else if (!techAt.current || liveTopStoryItems.at > 0) techAt.current = liveTopStoryItems.at; // R158: while a filter is on or clearing, the last real pick's time (a list without one has the array method `at` here)
     const pickedAt = isTech ? (ONLY_MATCHES ? techAt.current : liveTopStoryItems.at) : pageAt; // R136: a refresh picks again when its own ranking is ready, not before
@@ -3708,7 +3709,7 @@ function FeedPage({ cat, ctx }) {
                           ("Last hour" / "Earlier today" / "Yesterday") label the Latest stream. */}
                       {showGrp && <span className="eyebrow feed-rank-eyebrow feed-time-group">{grp}</span>}
                       <SnapshotCard a={a} meta={CATS[cat]||CATS.general} isSaved={isSavedFn(a)} onSave={onSave} onRead={onRead} onPerspectives={setPerspArticle} onAsk={setChatContext} formatDate={fmtDate} opinionLabel={opinionLabel(a)} hideImage={i>=3} lead={false} newSince={newSince.keys.has(a.link||a)} local={houstonLocalSignal(a) || /\b(louisville|kentucky)\b/i.test(a.title||'')}/>
-                      {i===2 && !onlyHits && <XPulse story={topStoryItems[0] || a} topic={(topStoryItems[0] || a).title} variant="feed"/>}
+                      {i===2 && !onlyHits && <XP story={topStoryItems[0] || a} topic={(topStoryItems[0] || a).title} variant="feed"/>}
                     </Fragment>
                     );
                   }); })()}
@@ -3775,7 +3776,7 @@ function FeedPage({ cat, ctx }) {
             <SocialFollows cat={cat} social={social}/>
             <SourceFooter cat={cat} feeds={feeds} arts={arts}/>
           </div>{/* /feed-col */}
-          {!(isTech && isWide && topPending) && <Sidebar cat={cat} hideSopMobile voicesNode={voicesStripFor(cat)} arts={arts} kw={kw} health={health}
+          {!(strict && isWide && topPending) && <Sidebar cat={cat} hideSopMobile voicesNode={voicesStripFor(cat)} arts={arts} kw={kw} health={health}
             activeKw={activeKw} setActiveKw={k=>{setActiveKw(k);setActiveSrc(null);}}
             activeSource={activeSrc} setActiveSource={s=>{setActiveSrc(s);setActiveKw(null);}}
             onRead={onRead}

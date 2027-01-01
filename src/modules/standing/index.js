@@ -6,6 +6,7 @@
 //   2  a buying guide, a product test, a coupon: it waits, and leaves Also moving too
 //   3  Latest only: off the page's subject, a search result that has not earned its place, a digest, a podcast on Health
 // Nothing is deleted except search results off the subject. Pure, node-tested (test/visual/standing-r175.test.mjs).
+export { XPulse } from '../x-pulse'; // comes with the rules, before the page draws: it used to push the rows under it down
 import { drain } from '../perf/sliced.js';
 import { memo1 } from '../clustering/memo.js';
 import { mayBeSame, sameStoryStrong } from '../clustering/index.js';
