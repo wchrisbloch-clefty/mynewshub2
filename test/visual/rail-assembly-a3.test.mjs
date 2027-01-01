@@ -47,7 +47,7 @@ async function visit(route, w, h) {
       { id: 'topHeadlines', el: pos(rail, '.th-mod') }, { id: 'forMe', el: pos(rail, '.foryou') },
       { id: 'alsoMoving', el: pos(rail, '.almv') }, { id: 'trending', el: pos(rail, '.tv2') }, { id: 'connections', el: pos(rail, '.conn-section') },
     ]);
-    const railFirst = rail ? [...rail.children].find(vis) : null;
+    const railFirst = rail ? [...rail.children].filter(e => !e.matches('.gl-mod')).find(vis) : null;
     const narrow = seq([
       { id: 'topStories', el: pos(doc, '.toh-strip') }, { id: 'topHeadlines', el: pos(doc, '.th-mod') },
       { id: 'latest', el: pos(main, '.snap-feed') }, { id: 'forMe', el: pos(doc, '.foryou') }, { id: 'alsoMoving', el: pos(doc, '.almv') },
@@ -76,7 +76,7 @@ for (const route of ['general', 'bloom', 'business', 'tech']) {
   console.log(`${route} 1366 rail:`, wv.wideRail.order.join(' → '), '| layout', JSON.stringify(wv.layout));
   ok(wv.legacy === 0, `${route} 1366: no Breaking / Developing / Source Directory / sectioned phone Home`);
   ok(wv.mainWideBad === 0, `${route} 1366: main column has no Top Headlines / For Me / Also Moving / Trending (${wv.mainWideBad})`);
-  ok(wv.wideRail.ok && (wv.railFirstIsTH || !wv.wideRail.order.includes('topHeadlines')), `${route} 1366: rail order ${wv.wideRail.order.join(' → ')} (Top Headlines first when present)`);
+  ok(wv.wideRail.ok && (wv.railFirstIsTH || !wv.wideRail.order.includes('topHeadlines')), `${route} 1366: rail order ${wv.wideRail.order.join(' → ')} (Top Headlines first after Today, R165, when present)`);
   ok(wv.dupes.length === 0, `${route} 1366: 0 duplicate stories across main + rail ${wv.dupes.length ? JSON.stringify(wv.dupes) : ''}`);
   ok(wv.forMeRows <= 5 && wv.forMeBecause, `${route} 1366: For Me ≤5 rows with "because you follow" (${wv.forMeRows})`);
   if (route === 'general') ok(wv.forMeRows > 0 && wv.forMeInRail, `general 1366: For Me renders in the rail (${wv.forMeRows} rows)`);

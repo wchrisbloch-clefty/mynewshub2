@@ -25,9 +25,9 @@ ok(q.br && (q.br.rows.length > 0) === (q.br.hiddenReason === null), `R72: breaki
 await p.evaluate(() => window.__nav('briefing')); await p.waitForTimeout(2000); await p.evaluate(() => { const g = [...document.querySelectorAll('button')].find(e => /generate|refresh briefing|regenerate/i.test(e.textContent)); if (g) g.click(); });
 await p.waitForFunction(() => ((window.__dbg.briefingAi || {}).lastRun || {}).timing, null, { timeout: 12000 }).catch(() => {}); const t = await p.evaluate(() => ((window.__dbg.briefingAi || {}).lastRun || {}).timing);
 ok(t && t.prep && ['chunkMs', 'sortMs', 'promptMs', 'stories'].every(k => Number.isFinite(t.prep[k])) && Math.abs(t.prep.chunkMs + t.prep.sortMs + t.prep.promptMs - t.prepMs) <= 3, `R74: live split ${JSON.stringify(t)}`);
-// R72: with a briefing saved, Home's sidebar shows "View all →" (it was 61×16)
-await p.evaluate(() => window.__nav('general')); await p.waitForSelector('.sidebar-sec-action', { timeout: 10000 }).catch(() => {});
-const act = await p.evaluate(() => [...document.querySelectorAll('.sidebar-sec-action')].map(e => { const r = e.getBoundingClientRect(), h = e.closest('.sidebar-sec-head').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(h.height)]; }).filter(x => x[0]));
+// R72, since R165: the way to the Briefing stands in the last line of Today ("View all →" in the old box was 61×16)
+await p.evaluate(() => window.__nav('general')); await p.waitForSelector('.gl-foot button', { timeout: 10000 }).catch(() => {});
+const act = await p.evaluate(() => [...document.querySelectorAll('.gl-foot button')].map(e => { const r = e.getBoundingClientRect(), h = e.closest('.gl-foot').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(h.height)]; }).filter(x => x[0]));
 ok(act.length > 0 && act.every(([w, h]) => w >= 44 && h >= 44), `R72: sidebar action target ≥44×44 (w, h, header h) ${JSON.stringify(act)}`);
 ok(asked != null && !/Dominion/.test(asked), 'the AI briefing prompt never sees the old story');
 ok(!p.errs.length, `no page errors ${p.errs[0] || ''}`); await b.close();

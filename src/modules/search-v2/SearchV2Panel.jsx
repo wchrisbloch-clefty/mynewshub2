@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import './SearchV2Panel.css';
 import { parseQuery, whenToken } from './parse.js';
 import { rankMyFeed, mergeNews } from './rank.js';
+import { firstTime, ONE_ROW } from './fold.js';
 
 const SCOPES = [['feed', 'My feed'], ['news', 'News'], ['web', 'Web'], ['sources', 'Sources']];
 const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
@@ -52,7 +53,8 @@ export function SearchV2Panel({ articles = [], initialQuery = '', onReadItem, on
           if (!signal.aborted) setNews(mergeNews(lists));
         } else {
           const r = await fetch('/api/discover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'search', q: parsed.raw || q }), signal });
-          if (!signal.aborted) setWeb(r.ok ? await r.json() : { results: [], provider: 'handoff', handoffs: [] });
+          const got = r.ok ? await r.json() : { results: [], provider: 'handoff', handoffs: [] }, fresh = firstTime();
+          if (!signal.aborted) setWeb({ ...got, results: (got.results || []).filter(x => fresh(x.url)) }); // R168
         }
       } catch { if (!signal.aborted) { scope === 'news' ? setNews([]) : setWeb({ results: [], provider: 'handoff', handoffs: [] }); } }
     }, 300);
@@ -95,7 +97,7 @@ export function SearchV2Panel({ articles = [], initialQuery = '', onReadItem, on
 
           {q.trim() && scope === 'feed' && (
             feedRows.length ? feedRows.map((r, i) => (
-              <button key={r.item.link || i} className="s2-row" onClick={() => open(r.item)}>
+              <button key={ONE_ROW ? r._key : r.item.link || i} className="s2-row" onClick={() => open(r.item)}>
                 <div className="s2-title">{r.item.title}</div>
                 <div className="s2-meta"><span>{r.item.source}</span>{r.alsoCount > 0 && <span className="s2-also">also covered by {r.alsoCount}</span>}</div>
               </button>
@@ -105,7 +107,7 @@ export function SearchV2Panel({ articles = [], initialQuery = '', onReadItem, on
           {q.trim() && scope === 'news' && (
             news === null ? <div className="s2-empty">Searching news…</div>
               : news.length ? news.map((r, i) => (
-                <button key={r.link || i} className="s2-row" onClick={() => open(r)}>
+                <button key={ONE_ROW ? r._key : r.link || i} className="s2-row" onClick={() => open(r)}>
                   <div className="s2-title">{r.title}</div>
                   <div className="s2-meta"><span>{r.source || host(r.link)}</span>{r.alsoCount > 0 && <span className="s2-also">+{r.alsoCount} more</span>}</div>
                 </button>

@@ -3,7 +3,9 @@
 // bundle under budget). Pure module: every App-internal value AND the App-defined
 // components/helpers it uses arrive through ONE ctx object (no circular import back into
 // App). Lazy-loaded + idle/hover-prefetched; a skeleton is the Suspense fallback.
-import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, Fragment, lazy, Suspense } from 'react';
+import { HAPPENING } from '../glance/flags.js';
+const Happening = lazy(() => import('../glance/index.js').then(m => ({ default: m.Happening }))); // R166
 import { registerSpeakable } from '../listen/registry.js'; // R47
 import { ListenButton } from '../listen/ListenStub.jsx';
 import { ExternalLink, Star, Trophy, X as XIcon } from 'lucide-react';
@@ -36,7 +38,7 @@ import { sameStory } from '../clustering/index.js';
 import { R105_TOPICS } from '../hub/flags.js';
 import { selectForMe } from '../interests/forMe.js'; // AV.2 A3: For Me (followed topics + teams) in the Sports rail
 import { selectAlsoMoving } from '../also-moving/select.js';
-import { ForYouLane } from '../interests/ForYouLane.jsx';
+import { ForYouLane, FORME_EDIT } from '../interests/ForYouLane.jsx';
 import { AlsoMoving } from '../also-moving/AlsoMoving.jsx';
 import { movesInjuries } from './rail-select.js';
 import { composeLayout, storyKeysOf } from '../compose/composePage.js';
@@ -392,7 +394,7 @@ export function SportsPage({ ctx }) {
     // R49 H2 (phone): the last-seen boundary — older rows wait under "Earlier".
     const cut = plain && phoneW ? splitSeen(listItems) : null;
     const sportsMoreN = spLayout.slots.latest.length - listItems.length;
-    const forMeNode = spLayout.slots.forMe.length ? <ForYouLane rows={spLayout.slots.forMe} onRead={onRead} formatDate={fmtDate}/> : null;
+    const forMeNode = spLayout.slots.forMe.length || (FORME_EDIT && plain) ? <ForYouLane sports ctx={hubCtx} rows={spLayout.slots.forMe} onRead={onRead} formatDate={fmtDate}/> : null;
     const alsoMovingNode = spLayout.slots.alsoMoving.length ? <AlsoMoving rows={spLayout.slots.alsoMoving} onRead={onRead} formatDate={fmtDate}/> : null;
     const movesRows = spLayout.slots.moves;
     // AV.2 A6 (D9-4 guarantee 2): each followed team's latest headline (newest, never a betting item)
@@ -469,7 +471,7 @@ export function SportsPage({ ctx }) {
             same component as every category's sub-topic row. Counts are muted tabular numerals. A thin
             league (College Baseball, minCount) and 0-count leagues are hidden unless selected. ── */}
         {/* R47: Listen rides at the end of the leagues tab row — no extra chrome row (A5 order, V1b ≤230px). */}
-        <div ref={sportTabsRef} className="sports-tabs-wrap">
+        <div ref={sportTabsRef} className="sports-tabs-wrap" data-wh-row={HAPPENING || undefined}>
           <ChipRow
             variant="tabs"
             ariaLabel="Leagues"
@@ -488,6 +490,7 @@ export function SportsPage({ ctx }) {
               count: undefined, // W1: league tabs are label-only (counts removed; leagueCounts still gates thin/empty leagues above)
             }))}
           />
+          {HAPPENING && !teamName && <span className="wh-slot"><Suspense fallback={null}><Happening page="sports" arts={arts} onRead={onRead} ctx={{ followedTeams: teams || [], keywords: Object.values(kw || {}).flat() }}/></Suspense></span>}
           <ListenButton target="page:sports"/>
         </div>
 

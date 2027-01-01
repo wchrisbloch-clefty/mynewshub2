@@ -1,7 +1,10 @@
 /* AJ3 → AV.2 A3: For Me — the one rail container style (flat on white, 1px top hairline, 16px above the
    label, 12px small-caps label). Text rows, no image slots. Tokens only. */
 .foryou { border-top: 1px solid var(--border); padding-top: var(--s3); min-width: 0; }
-.foryou-head { margin-bottom: var(--s1); }
+.foryou-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s1); }
+/* R163: 44px to tap: it reaches up into the free space above the heading, never down over the first line */
+.foryou-edit { min-width: 44px; height: 44px; margin: -16px 0 -4px; padding: 12px 4px 0; border: 0; background: none; color: var(--accent); font: 600 var(--fs-meta)/1.2 var(--font-sans); text-align: right; cursor: pointer; position: relative; z-index: 1; }
+.foryou-edit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .foryou-label { font-family: var(--font-sans); font-size: var(--fs-label); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text3); margin: 0; }
 .foryou-list { display: flex; flex-direction: column; }
 .foryou-row { display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 44px; text-align: left; background: none; border: none; border-top: 1px solid var(--border2); font-family: inherit; cursor: pointer; padding: 4px 0; gap: 1px; }
@@ -11,4 +14,4 @@
 .foryou-meta { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .foryou-because { font-family: var(--font-sans); font-size: var(--fs-meta); color: var(--text3); }
 /* R102: the empty state keeps its room while its code loads, so nothing under it moves */
-.foryou-none { min-height: 236px; }
+.foryou-none { min-height: 244px; }

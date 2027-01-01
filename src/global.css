@@ -3686,3 +3686,18 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid var(--border);border-r
 /* R105: the space for "Your topics" (heading + two lines of 44 px chips), kept from the first paint */
 .yt-slot{min-height:148px;margin:8px 0 16px;box-sizing:border-box;grid-column:1/-1;}
 @media (min-width:1101px){.yt-slot{min-height:76px;margin:4px 0 8px;}} /* beside the rail the chips fit on one line, so the stories below stay above the fold */
+
+/* Round 25: places that are there before their lazy parts are (R165 Today on Home, R166 the "What's happening" button). */
+.gl-wait{height:460px;}
+.vs-wait{min-height:220px;}
+.home-feed .gl-mod,.home-feed .gl-wait{margin:var(--s3) 0;}
+.wh-slot{display:inline-flex;align-items:center;justify-content:flex-end;flex:0 0 auto;min-width:136px;height:32px;}
+.page-header-row[data-wh-row]{column-gap:10px;} .page-header-row[data-wh-row] > .page-header{margin-right:auto;}
+.wh-slot .wh-btn{min-height:32px;position:relative;}
+.wh-slot .wh-btn::after{content:'';position:absolute;inset:-7px 0;}
+[data-wh-row]:has(> .wh-panel){flex-wrap:wrap;}
+@media(max-width:640px){
+  .page-header-row[data-wh-row]{display:grid;grid-template-columns:minmax(0,1fr) auto auto;column-gap:8px;align-items:center;} .sports-tabs-wrap[data-wh-row]{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center;}
+  [data-wh-row] > .wh-slot{grid-column:1/-1;order:3;height:44px;justify-self:start;justify-content:flex-start;}
+  .wh-slot .wh-btn{min-height:44px;border-radius:var(--radius-full);} .wh-slot .wh-btn::after{content:none;}
+}

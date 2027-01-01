@@ -1,3 +1,4 @@
+import { FULL } from '../glance/flags.js';
 // The phone's More sheet (bottom bar → More). Moved out of App.jsx as it was, in R102: it is built just after startup, so it does
 // not need to be in the first load. New here: Edit my hub, and Search when CB took it off the bar.
 
@@ -39,7 +40,7 @@ export function MenuSheet({ open, tab, onTabChange, onClose, onCustomize, onRefr
         <button className={`menu-sheet-item ${tab==='stateofplay'?'active':''}`}
           onClick={() => { onTabChange('stateofplay'); onClose(); }}>
           <span className="menu-sheet-item-emoji">◆</span>
-          <span className="menu-sheet-item-label">State of Play</span>
+          <span className="menu-sheet-item-label">{FULL ? 'Today' : 'State of Play'}</span>
           <span className="menu-sheet-item-chevron">›</span>
         </button>
         {items.map(it => (

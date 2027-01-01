@@ -40,6 +40,15 @@ export const BACKGROUND = true;
 const BEFORE = /\b(?:comes?|came|caps?|capped|follow(?:s|ed)) (?:(?:after|amid|on|at|off|the|end|heels|of|an?|more|than|nearly|almost|about|over|many|several|long|\d+|two|three) )*(?:years?|months?|weeks?|decades?)\b|\bwhat led (?:up )?to\b|\bhow we got here\b|\b(?:years?|months?|weeks?|decades?)[- ]in the making\b|\bthe (?:long )?(?:road|path|run-?up|events? leading) to\b|\b(?:a|the) (?:brief |short |long )?(?:timeline|history) of\b|^(?:timeline|background)\b/i;
 export const background = memo1(t => BACKGROUND && BEFORE.test(t));
 
+// R164: a list of the year's stories ("This Year's Biggest News Stories") and what a month on the market teaches investors. Neither is
+// news: no place in Top Stories or in a briefing; both stay in Latest. "This year's biggest storm hits Houston" is news.
+export const LISTS_WAIT = true;
+const LIST = '(?:stories|headlines|news|moments|articles|photos|pictures|images|videos|reads|interviews|surprises|trends|winners|losers|deals|movies|films|shows|books|songs|albums|podcasts|recipes|games|quotes|names|searches|lessons|failures|breakthroughs|discoveries|products|gadgets|events)';
+const BIG = '(?:biggest|best|worst|top|greatest|wildest|defining|most[- ](?:popular|read|watched|viewed|shared|searched|memorable|important|talked[- ]about|streamed|clicked|loved|unforgettable|surprising))', OF_YEAR = "(?:of|in|from) (?:the year\\b(?!['’]s)|(?:19|20)\\d\\d\\b)";
+const YEARLY = new RegExp(`\\b(?:this|the|last|past) year['’]s (?:\\d+ )?${BIG} (?:[a-z-]+ ){0,2}?${LIST}\\b|^(?:(?:the|our|here are|a look back at) )*(?:\\d+ )?${BIG} (?:[a-z-]+ ){0,4}?${LIST}\\b(?: [a-z-]+){0,3} ${OF_YEAR}|^(?:the |our )?(?:\\d+ )?most[- ](?:popular|read|watched|viewed|searched)\\b.{2,40} ${OF_YEAR}|\\b(?:stories|moments|photos|headlines) (?:that|which) (?:defined|shaped|made|marked) (?:the year|20\\d\\d)\\b|\\b(?:the year|20\\d\\d) in (?:review|pictures|photos|news|headlines)\\b`, 'i');
+const TEACHES = /\blessons?\b.{0,30}\b(?:investors?|investing|stock market|portfolio|retire\w*)\b|\b(?:investors?|investing|stock market)\b.{0,30}\blessons?\b/i;
+export const lookBack = memo1(t => (!LISTS_WAIT || !/year|20\d\d|lesson/i.test(t) ? null : YEARLY.test(t) ? 'year' : TEACHES.test(t) ? 'tip' : null));
+
 // ONE MILITARY STRIKE, ONE ENTRY: "Trump's Cuba strikes draw …" and "UK 'concerned' after US military strike on Cuba"
 // share only a place and an action, so no word rule joins them. → "who>where", or null. The place has to be what was
 // struck, and somebody else has to have struck it, so labour strikes, "strikes a deal", travel and baseball say null.

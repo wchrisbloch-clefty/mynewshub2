@@ -2,10 +2,10 @@
 // retrospective ("Never forget the time …") and the obituary it belongs to stayed two entries, and the
 // retrospective took slot 1. This pass runs AFTER it and BEFORE slots are given out; `linkVia` is unchanged.
 // Pure, node-tested (test/visual/one-event-r83.test.mjs).
-import { linkVia, contentWords, NOT_A_NAME } from './event.js';
+import { linkVia, tariffKey, contentWords, NOT_A_NAME } from './event.js';
 import { threadOf } from '../threads/index.js';
 import { formatOf, thinForm } from '../importance/formats.js';
-import { isRoundup, reacts, background, strikeOf, struckFirst } from '../importance/roundup.js'; // R139
+import { isRoundup, reacts, background, strikeOf, struckFirst, lookBack } from '../importance/roundup.js'; // R139
 import { outletFamily, isAggregator } from '../ranking/family.js';
 import { rankOf } from '../ranking/rank.js';
 import { memo1 } from '../clustering/memo.js';
@@ -21,7 +21,7 @@ const SOFT = [
   ['service', /^(where|how|why|what|who|when)\b(?!.{0,80}\b(dies|died|dead|killed)\b)|\b(what|things|everything) (you need )?to know\b|\bhow to (watch|stream)\b|\bexplained\b|\bexplainer\b/i],
 ];
 // 'retrospective' | 'reaction' | 'service' | 'gallery' | 'video' | … | null (= a news headline)
-export const softForm = memo1(t => { for (const [k, re] of SOFT) if (re.test(t)) return k; return formatOf(t) || thinForm(t); }); // R109: shows and stock tips too
+export const softForm = memo1(t => { for (const [k, re] of SOFT) if (re.test(t)) return k; return formatOf(t) || thinForm(t) || lookBack(t); }); // R109: shows and stock tips too
 // R117: the same question about an ARTICLE: its title, or an address under /opinion/, a labelled section, an opinion outlet
 // R123: the AI editor's label, when this headline has one, is asked too (`n` = outlets carrying the story, where the caller knows)
 export const softOf = (a, n) => { if (isRoundup(a)) return 'roundup'; const w = softForm(String((a && a.title) || '')) || (contentClass(a) === 'opinion' ? 'opinion' : null); return a ? judged(a, w, n) : w; };
@@ -133,7 +133,7 @@ export function* joinEntriesGen(entries, { top = 40 } = {}) {
   if (ws.filter(Boolean).length > 1) { yield; for (const [p, q, via] of weatherGroups(ws)) { groups[p].idx.push(...groups[q].idx); groups[p].via.push(via, ...groups[q].via); groups[q] = null; } }
   // R139: one military strike, one entry, whatever its headlines dwell on. At least a third of an entry's headlines name it.
   const hit = new Map(); for (const [k, g] of groups.entries()) { if (!g) continue; if (k % 40 === 39) yield;
-    const ms = g.idx.flatMap(i => [entries[i], ...(entries[i].members || [])]), ts = [...titlesOf(ms).values()].map(m => String(m.title)), [s] = often(ts, t => [strikeOf(t)].filter(Boolean), 0.34); if (!s) continue;
+    const ms = g.idx.flatMap(i => [entries[i], ...(entries[i].members || [])]), ts = [...titlesOf(ms).values()].map(m => String(m.title)), [s] = often(ts, t => [strikeOf(t) || tariffKey(t)].filter(Boolean), 0.34); if (!s) continue;
     const at = Math.max(...ms.map(m => new Date(m.pubDate).getTime() || 0)), to = hit.get(s); if (!to) hit.set(s, { g, at }); else if (Math.abs(to.at - at) <= 864e5) { to.g.idx.push(...g.idx); to.g.via.push(`strike:${s}`, ...g.via); groups[k] = null; } }
   return groups.filter(Boolean);
 }

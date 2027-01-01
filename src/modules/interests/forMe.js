@@ -24,7 +24,7 @@ export function selectForMe(articles, { interests = [], excludeKeys, storyKey, n
     if (!a || !a.title) continue;
     d.scanned++;
     let because = null, inTitle = true;
-    if (topics.length) { let hit = known.get(a.title); if (hit === undefined) { const t = topics.find(([, m]) => m(a.title)), d = t || (a.desc && topics.find(([, m]) => m(a.desc))); known.set(a.title, hit = d ? [d[0], !!t] : null); } if (hit) [because, inTitle] = hit; }
+    if (topics.length) { let hit = known.get(a.title); if (hit === undefined) { const f = x => topics.filter(([, m]) => m(x)).map(t => t[0]), t = f(a.title), d = t.length ? t : f(a.desc || ''); known.set(a.title, hit = d.length ? [d, !!t.length] : null); } if (hit) { inTitle = hit[1]; because = hit[0].reduce((b, l) => ((per[l] || 0) < (per[b] || 0) ? l : b)); } } // R163: a story on two topics goes to the one with fewer rows
     if (!because && rest.length) because = interestBoost(a, rest).matched[0] || null;
     if (!because && extraMatch) because = extraMatch(a) || null;
     if (!because || BETTING_RE.test(a.title)) continue; // AV.2 A6: betting never rides a follow into the rail

@@ -36,7 +36,7 @@
 //  • Storage v25a_ → v25b_, migration from v25a/v24/v23/v22
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { matcher, ONLY_MATCHES } from './modules/search-v2/fold.js';
+import { matcher, ONLY_MATCHES, firstTime } from './modules/search-v2/fold.js';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment, lazy, Suspense, startTransition } from 'react';
 import { createPortal } from 'react-dom'; // AQ1: portal the More menu to body (escapes .nav-tabs overflow:hidden clip)
 // Extracted, dependency-isolated capability modules (see src/modules/*/README.md)
@@ -53,7 +53,8 @@ const later = (name, wait) => { const L = lazy(() => Promise.resolve(wait).then(
 const SocialFollows = later('SocialFollows', rested), SourceFooter = later('SourceFooter', rested), TakeawaysContent = later('TakeawaysContent'), ExplainContent = later('ExplainContent'), WebResults = later('WebResults'), RailSources = later('RailSources'), RailFiltered = later('RailFiltered');
 const WeatherSheet = lazy(() => import('./modules/weather/WeatherSheet.jsx')); // AL1: lazy weather detail
 // R4 bundle: ShareControl is only handed to the (lazy) Podcasts page — load it lazily too
-const ShareControl = lazy(() => import('./modules/share').then(m => ({ default: m.ShareControl })));
+const oneOf = (load, name) => lazy(() => load().then(m => ({ default: m[name] })));
+const ShareControl = oneOf(() => import('./modules/share'), 'ShareControl');
 import { gateAncient, isAncient, newest, whenMs } from './modules/freshness-gate.js'; // R71
 import { useSliced, useSlicedMemo } from './modules/perf/useSliced.js'; // R68
 import { useKept, markBackground, once } from './modules/perf/useKept.js';
@@ -62,7 +63,7 @@ import { qualifyBreakingGen, isPromoItem, isJunkTitle, hasStrongTerm, isHardNews
 import { claimConnections, claimAcrossSections, makeClusterClaim } from './modules/dedup/railDedup';
 import { R104_MAILBOX, R102_EDITOR, R105_TOPICS } from './modules/hub/flags.js';
 import { TopicSlot } from './modules/hub/TopicSlot.jsx';
-const SearchSources = lazy(() => import('./modules/hub/SearchSources.jsx').then(m => ({ default: m.SearchSources })));
+const SearchSources = oneOf(() => import('./modules/hub/SearchSources.jsx'), 'SearchSources');
 import { ChipRow } from './modules/chip-row/ChipRow'; // T2: one shared sub-topic chip row
 import { useHomeHold, saveTop, newRows } from './modules/home-hold/index.js';
 import { reconcileHeld, refreshHeld } from './modules/stable-list/heldList';
@@ -78,18 +79,22 @@ import { makeVoice, upsertVoice, removeVoice as removeVoiceModel, mergeVoices, c
 // AE2 bundle offset: the rail ConnectionsStrip (one use, below the fold) is split off the initial
 // chunk. A self-wrapping lazy keeps the call site unchanged. R111: so is its logic (4 kB, a block below the fold).
 let connMod = null; const useConnMod = () => { const [m, set] = useState(connMod); useEffect(() => { if (!m) import('./modules/connections/connections.js').then(x => { connMod = x; set(x); }).catch(() => {}); }, [m]); return m; };
+import { TODAY, HAPPENING, FULL } from './modules/glance/flags.js'; // Round 25
+let glance = null; const loadGlance = () => import('./modules/glance/index.js').then(m => glance = m);
+const useGlance = on => { const [m, set] = useState(glance); useEffect(() => { if (on && !m) loadGlance().then(x => set(x), () => {}); }, [on, m]); return on ? m : null; };
+const HappeningLazy = oneOf(loadGlance, 'Happening'), FullPage = oneOf(loadGlance, 'FullPage');
+const lateParts = () => import('./modules/late-parts/index.js'), VoicesStrip = oneOf(lateParts, 'VoicesStrip'), FollowingModule = oneOf(lateParts, 'FollowingModule'), PtrIndicator = oneOf(lateParts, 'PtrIndicator'), EnergyBanner = oneOf(lateParts, 'EnergyBanner');
 let across = null; const loadAcross = () => across ? Promise.resolve(across) : import('./modules/top-stories/across.js').then(m => across = m, () => NO_ROWS); // R136
-const ConnectionsStripLazy = lazy(() => import('./modules/connections/ConnectionsStrip.jsx').then(m => ({ default: m.ConnectionsStrip })));
+const ConnectionsStripLazy = oneOf(() => import('./modules/connections/ConnectionsStrip.jsx'), 'ConnectionsStrip');
 function ConnectionsStrip(props) { return <Suspense fallback={null}><ConnectionsStripLazy {...props} /></Suspense>; }
 // AF1 bundle offset: StateOfPlay (~10.8KB) renders in the rail (isolated from the feed via
 // .sop-hoist, and below the fold on phone) and loads its own data async, so it is split off the
 // initial chunk; selectStateOfPlay (logic) stays eager. Self-wrapping lazy, null fallback (no
 // empty box — the component owns its own skeleton/empty states once loaded).
-const StateOfPlayLazy = lazy(() => import('./modules/state-of-play/StateOfPlay.jsx').then(m => ({ default: m.StateOfPlay })));
+const StateOfPlayLazy = oneOf(() => import('./modules/state-of-play/StateOfPlay.jsx'), 'StateOfPlay');
 function StateOfPlay(props) { return <Suspense fallback={null}><StateOfPlayLazy {...props} /></Suspense>; }
-const ResolveModal = lazy(() => import('./modules/voices/ResolveModal').then(m => ({ default: m.ResolveModal })));
-const VoiceFinderModal = lazy(() => import('./modules/voices/VoiceFinderModal').then(m => ({ default: m.VoiceFinderModal })));
-import { VoicesStrip } from './modules/voices/VoicesStrip';
+const ResolveModal = oneOf(() => import('./modules/voices/ResolveModal'), 'ResolveModal');
+const VoiceFinderModal = oneOf(() => import('./modules/voices/VoiceFinderModal'), 'VoiceFinderModal');
 // AE2 bundle offset: the extractor is imported on demand at its reader/analyze call site (below),
 // not here, so it leaves the initial chunk.
 // AE2 bundle offset: retrieval (retrieveFeedContext / buildFeedContextBlock) is used ONLY by the
@@ -99,7 +104,7 @@ import { VoicesStrip } from './modules/voices/VoicesStrip';
 // in the reader — never on the phone-Home first screen — so it is split off the initial chunk.
 // A self-wrapping lazy component keeps every <XPulse/> call site unchanged; fallback={null}
 // (the collapsed trigger is below the first screen and non-blocking).
-const XPulseLazy = lazy(() => import('./modules/x-pulse').then(m => ({ default: m.XPulse })));
+const XPulseLazy = oneOf(() => import('./modules/x-pulse'), 'XPulse');
 function XPulse(props) { return <Suspense fallback={null}><XPulseLazy {...props} /></Suspense>; }
 // X3c (V6): selectStateOfPlay/filterSopByCategory no longer used in App — the SoP component/page keep their own.
 import { freshTopStories } from './modules/top-stories/select';
@@ -127,6 +132,7 @@ import { scoreStory, rankMode, coverageOf, isAlt as isAltSource, isCore, rankOf,
 import { selectAlsoMoving } from './modules/also-moving/select'; // AG3
 import { selectForMe } from './modules/interests/forMe.js'; // AV.2 A3
 import { outletFamily } from './modules/ranking/family.js'; // AV.2 J1b / B6
+import { lookBack } from './modules/importance/roundup.js'; // R164
 import { laneVerdict, isSportsContent, isPreview, celebNamesFrom } from './modules/lanes/index.js'; // AV.2 J1c / B3
 import { composePage, composeUsedSet, composeLayout, storyKeysOf } from './modules/compose/composePage'; // X3a: the pure page composer (dedupe cascade)
 import { sourcesForSub } from './modules/feeds-sub'; // AH3.1: canonical sub keys
@@ -140,11 +146,11 @@ import { cleanSourceName } from './modules/source-name';
 import { SnapshotCard, CoverageList } from './modules/snapshot-card';
 // Z7: lazy-split the phone/iPad-portrait Home surface off the initial chunk (it never renders on
 // desktop). The Suspense fallback reserves full height so the chunk swap causes no layout shift.
-const MobileHome = lazy(() => import('./modules/mobile-home').then(m => ({ default: m.MobileHome })));
+const MobileHome = oneOf(() => import('./modules/mobile-home'), 'MobileHome');
 import { FollowSourceContext, FollowSourceChip } from './modules/follow-source';
 // AE2 bundle offset: the ~6KB MarketsSurface component renders only on the Markets tab, so it is
 // split off the initial chunk; Self-wrapping lazy.
-const MarketsSurfaceLazy = lazy(() => import('./modules/markets-surface/MarketsSurface.jsx').then(m => ({ default: m.MarketsSurface })));
+const MarketsSurfaceLazy = oneOf(() => import('./modules/markets-surface/MarketsSurface.jsx'), 'MarketsSurface');
 function MarketsSurface(props) { return <Suspense fallback={null}><MarketsSurfaceLazy {...props} /></Suspense>; }
 import { parseRoute, buildPath } from './modules/routing';
 import { FEEDS_MIG_V } from './modules/feeds-migrate/version.js';
@@ -154,35 +160,34 @@ import { createLastGood } from './modules/source-health/lastGood.js'; // R8
 import { isRetiredFeed, hostBackoffMs } from '../lib/feed-hosts.js'; // AR3: retired-feed hiding + 429 backoff
 import { selectTopHeadlinesGen, laneForPage, headlineQuality } from './modules/top-headlines/select.js'; // AV.2 A2
 import { tagProvenance, TierBadge } from './modules/provenance';
-const ChatBot = lazy(() => import('./modules/concierge').then(m => ({ default: m.ChatBot })));
+const ChatBot = oneOf(() => import('./modules/concierge'), 'ChatBot');
 // R76: opened by a tap, or empty until data comes — none of it draws the first page
-const AuthModal = lazy(() => import('./modules/account/AuthModal.jsx').then(m => ({ default: m.AuthModal })));
-const PerspectivesPanel = lazy(() => import('./modules/analyze/PerspectivesPanel.jsx').then(m => ({ default: m.PerspectivesPanel })));
-const PredictionMarketsLazy = lazy(() => import('./modules/prediction/PredictionMarkets.jsx').then(m => ({ default: m.PredictionMarkets })));
-const RailPredictions = lazy(() => import('./modules/prediction/PredictionMarkets.jsx').then(m => ({ default: m.RailPredictions }))); // R147
+const AuthModal = oneOf(() => import('./modules/account/AuthModal.jsx'), 'AuthModal');
+const PerspectivesPanel = oneOf(() => import('./modules/analyze/PerspectivesPanel.jsx'), 'PerspectivesPanel');
+const PredictionMarketsLazy = oneOf(() => import('./modules/prediction/PredictionMarkets.jsx'), 'PredictionMarkets');
+const RailPredictions = oneOf(() => import('./modules/prediction/PredictionMarkets.jsx'), 'RailPredictions'); // R147
 function PredictionMarkets(props) { return <Suspense fallback={null}><PredictionMarketsLazy {...props} ld={ld} sv={sv}/></Suspense>; }
-const GithubSignalLazy = lazy(() => import('./modules/analyze/GithubSignal.jsx').then(m => ({ default: m.GithubSignal })));
-const SourcesDisagreeLazy = lazy(() => import('./modules/analyze/SourcesDisagree.jsx').then(m => ({ default: m.SourcesDisagree })));
+const GithubSignalLazy = oneOf(() => import('./modules/analyze/GithubSignal.jsx'), 'GithubSignal');
+const SourcesDisagreeLazy = oneOf(() => import('./modules/analyze/SourcesDisagree.jsx'), 'SourcesDisagree');
 const SIDE_WAIT = <div className="page" style={{minHeight:'100vh'}} aria-busy="true"/>;
 function SourcesDisagree(props) { return <Suspense fallback={null}><SourcesDisagreeLazy {...props}/></Suspense>; }
-const FollowAdd = lazy(() => import('./modules/interests/FollowAdd.jsx').then(m => ({ default: m.FollowAdd })));
-const AnalyzePanel = lazy(() => import('./modules/analyze/AnalyzePanel').then(m => ({ default: m.AnalyzePanel })));
+const AnalyzePanel = oneOf(() => import('./modules/analyze/AnalyzePanel'), 'AnalyzePanel');
 // ADD-2 (lazy): the new AI-panel extras (Short|Detailed toggle, basis chip, thin-text block) — loaded
 // only when a reader AI panel opens, so 0 bytes in the initial chunk.
-const AiExtras = lazy(() => import('./modules/analyze/AiExtras').then(m => ({ default: m.AiExtras })));
-const ArticleReader = lazy(() => import('./modules/reader/ArticleReader').then(m => ({ default: m.ArticleReader })));
+const AiExtras = oneOf(() => import('./modules/analyze/AiExtras'), 'AiExtras');
+const ArticleReader = oneOf(() => import('./modules/reader/ArticleReader'), 'ArticleReader');
 // I2: full pages are code-split and lazy. Each has an idle prefetch (prefetchLazy) and a
 // hover prefetch (prefetchPage) so the chunk is warm before the reader clicks its nav tab.
-const PodcastsPage = lazy(() => import('./modules/podcasts/PodcastsPage').then(m => ({ default: m.PodcastsPage })));
-const SourcesPage = lazy(() => import('./modules/sources/SourcesPage').then(m => ({ default: m.SourcesPage })));
-const CustomizePanel = lazy(() => import('./modules/customize/CustomizePanel').then(m => ({ default: m.CustomizePanel })));
-const MailboxPage = lazy(() => import('./modules/mailbox/MailboxPage').then(m => ({ default: m.MailboxPage }))); // R104
-const BriefingPage = lazy(() => import('./modules/briefing/BriefingPage').then(m => ({ default: m.BriefingPage })));
-const SportsPage = lazy(() => import('./modules/sports/SportsPage').then(m => ({ default: m.SportsPage })));
-const StateOfPlayPage = lazy(() => import('./modules/state-of-play-page/StateOfPlayPage').then(m => ({ default: m.StateOfPlayPage })));
+const PodcastsPage = oneOf(() => import('./modules/podcasts/PodcastsPage'), 'PodcastsPage');
+const SourcesPage = oneOf(() => import('./modules/sources/SourcesPage'), 'SourcesPage');
+const CustomizePanel = oneOf(() => import('./modules/customize/CustomizePanel'), 'CustomizePanel');
+const MailboxPage = oneOf(() => import('./modules/mailbox/MailboxPage'), 'MailboxPage'); // R104
+const BriefingPage = oneOf(() => import('./modules/briefing/BriefingPage'), 'BriefingPage');
+const SportsPage = oneOf(() => import('./modules/sports/SportsPage'), 'SportsPage');
+const StateOfPlayPage = FULL ? null : lazy(() => import('./modules/state-of-play-page/StateOfPlayPage').then(m => ({ default: m.StateOfPlayPage })));
 const sidePages = () => import('./modules/side-pages/index.jsx'), sidePage = n => lazy(() => sidePages().then(m => ({ default: m[n] }))), EntityHub = sidePage('EntityHub'), SavedPage = sidePage('SavedPage'), FinancePage = sidePage('FinancePage'); // R122
-const DesignPage = lazy(() => import('./modules/design-page/DesignPage').then(m => ({ default: m.DesignPage }))); // U7: URL-only /design
-const PAGE_IMPORTERS = { finance: sidePages, saved: sidePages, podcasts: () => import('./modules/podcasts/PodcastsPage'), sources: () => import('./modules/sources/SourcesPage'), briefing: () => import('./modules/briefing/BriefingPage'), sports: () => import('./modules/sports/SportsPage'),
+const DesignPage = oneOf(() => import('./modules/design-page/DesignPage'), 'DesignPage'); // U7: URL-only /design
+const PAGE_IMPORTERS = { stateofplay: loadGlance, finance: sidePages, saved: sidePages, podcasts: () => import('./modules/podcasts/PodcastsPage'), sources: () => import('./modules/sources/SourcesPage'), briefing: () => import('./modules/briefing/BriefingPage'), sports: () => import('./modules/sports/SportsPage'),
   // AL3: More-menu destinations prefetch too (were missing → first open paid the chunk cost).
   trending: () => import('./modules/trending-v2/TrendingV2Section'), radar: () => import('./modules/radar/RadarPage'), voices: () => import('./modules/voices-page/VoicesPage') };
 export const prefetchPage = (name) => { const f = PAGE_IMPORTERS[name]; return f ? Promise.resolve().then(f).catch(() => {}) : Promise.resolve(); };
@@ -211,21 +216,21 @@ const prefetchCustomize = () => import('./modules/customize/CustomizePanel');
 // W5: AcrossOutlets retired — Connections (the locked cross-category component) is the single surface.
 // AG3: "Also moving" strip — lazy (not first paint).
 // AV.2 A2: the Top Headlines VIEW is a lazy chunk (selection stays in the main bundle for dedupe).
-const TopHeadlinesLazy = lazy(() => import('./modules/top-headlines/TopHeadlines.jsx').then(m => ({ default: m.TopHeadlines })));
+const TopHeadlinesLazy = oneOf(() => import('./modules/top-headlines/TopHeadlines.jsx'), 'TopHeadlines');
 function TopHeadlines(props) { return <Suspense fallback={null}><TopHeadlinesLazy {...props}/></Suspense>; }
-const AlsoMoving = lazy(() => import('./modules/also-moving/AlsoMoving').then(m => ({ default: m.AlsoMoving })));
-const EnergyPrices = lazy(() => import('./modules/energy-prices/EnergyPrices').then(m => ({ default: m.EnergyPrices }))); // C4
+const AlsoMoving = oneOf(() => import('./modules/also-moving/AlsoMoving'), 'AlsoMoving');
+const EnergyPrices = oneOf(() => import('./modules/energy-prices/EnergyPrices'), 'EnergyPrices'); // C4
 // AJ2: Trending v2 — lazy surface (two lanes + why-lines + region toggle). Engine/signals are inside.
-const TrendingV2Section = lazy(() => import('./modules/trending-v2/TrendingV2Section').then(m => ({ default: m.TrendingV2Section })));
+const TrendingV2Section = oneOf(() => import('./modules/trending-v2/TrendingV2Section'), 'TrendingV2Section');
 // AJ3: For You lane — lazy; interest-matched stories with "because you follow X".
-const ForYouLane = lazy(() => import('./modules/interests/ForYouLane').then(m => ({ default: m.ForYouLane })));
+const ForYouLane = oneOf(() => import('./modules/interests/ForYouLane'), 'ForYouLane');
 // AJ1: Search v2 full page — lazy (the small search input stays in the initial chunk).
-const SearchV2Panel = lazy(() => import('./modules/search-v2/SearchV2Panel').then(m => ({ default: m.SearchV2Panel })));
+const SearchV2Panel = oneOf(() => import('./modules/search-v2/SearchV2Panel'), 'SearchV2Panel');
 // AI3: Radar tab — lazy chunk (0 bytes on first paint).
-const VoicesPage = lazy(() => import('./modules/voices-page/VoicesPage').then(m => ({ default: m.VoicesPage }))); // R48
-const RadarPage = lazy(() => import('./modules/radar/RadarPage').then(m => ({ default: m.RadarPage })));
-const SmartBriefCard = lazy(() => import('./modules/smartbrief/SmartBriefCard').then(m => ({ default: m.SmartBriefCard }))); // AO5
-const SourceHealthSheet = lazy(() => import('./modules/source-health/SourceHealthSheet').then(m => ({ default: m.SourceHealthSheet }))); // AQ2
+const VoicesPage = oneOf(() => import('./modules/voices-page/VoicesPage'), 'VoicesPage'); // R48
+const RadarPage = oneOf(() => import('./modules/radar/RadarPage'), 'RadarPage');
+const SmartBriefCard = oneOf(() => import('./modules/smartbrief/SmartBriefCard'), 'SmartBriefCard'); // AO5
+const SourceHealthSheet = oneOf(() => import('./modules/source-health/SourceHealthSheet'), 'SourceHealthSheet'); // AQ2
 const prefetchLazy = () => { import('./modules/concierge'); import('./modules/voices/ResolveModal'); import('./modules/x-pulse'); import('./modules/analyze/AnalyzePanel'); import('./modules/reader/ArticleReader'); prefetchCustomize(); Object.values(PAGE_IMPORTERS).forEach(f => f()); };
 // Icons: single set (lucide-react), fixed size per context — item 7.
 import { Settings, RefreshCw, Moon, Sun, User,
@@ -1538,8 +1543,8 @@ function ActiveScoresBar({ onGoToSports, favTeams, hold }) {
 // R143: "Today's Briefing" in the side column shows only when a briefing was made on this device today, so its code loads
 // only then: asked for as the app opens, long before the stories beside it arrive, or on the return from the Briefing page.
 const madeToday = () => { const c = ld('briefingCache', null); return !!c && c.date === new Date().toDateString(); };
-const loadTeaser = () => import('./modules/briefing/BriefingTeaser.jsx').catch(() => ({ default: () => null })), BriefingTeaserLazy = lazy(loadTeaser);
-if (typeof window !== 'undefined' && madeToday()) loadTeaser();
+const loadTeaser = () => import('./modules/briefing/BriefingTeaser.jsx').catch(() => ({ default: () => null })), BriefingTeaserLazy = TODAY ? null : lazy(loadTeaser);
+if (!TODAY && typeof window !== 'undefined' && madeToday()) loadTeaser();
 function BriefingTeaser(props) {
   const [on, setOn] = useState(madeToday);
   useEffect(() => { const f = () => setOn(madeToday()); window.addEventListener('focus', f); return () => window.removeEventListener('focus', f); }, []);
@@ -1619,7 +1624,7 @@ function Sidebar({ cat, arts, kw, health, activeKw, setActiveKw, activeSource, s
       {/* 3) TODAY'S BRIEFING — its own module (Pass J item 3): pulls from followed
             morning-email/newsletter sources, distinct from State of Play. BriefingTeaser
             already renders a consistent .sidebar-section with its own label. */}
-      {showBriefing && (
+      {!TODAY && showBriefing && (
         <BriefingTeaser onOpenFull={onOpenBriefing}/>
       )}
 
@@ -1676,7 +1681,7 @@ function Sidebar({ cat, arts, kw, health, activeKw, setActiveKw, activeSource, s
 // customize) so the bottom tab bar can stay focused on the 3 primary
 // destinations a mobile user actually uses for quick check-ins.
 // R76: the sheet owns its open state — opening More on a phone used to re-render the whole page underneath it.
-const MenuSheet = lazy(() => import('./modules/hub/MenuSheet.jsx').then(m => ({ default: m.MenuSheet })));
+const MenuSheet = oneOf(() => import('./modules/hub/MenuSheet.jsx'), 'MenuSheet');
 function MenuSheetHost({ openRef, ...props }) {
   // The sheet is built once, just after startup, and kept parked (laid out, invisible): building it on every tap was most of
   // what a tap on More cost on a phone. While it is closed the same element is reused, so new stories never re-render it.
@@ -1722,17 +1727,6 @@ function BottomTabBar({ tab, bar, onRefresh, onTabChange, onMenuOpen, onSearchOp
 // Circular pull-to-refresh spinner. Rotates proportionally to pull distance
 // (0 to threshold = 0° to 360°), then snaps to continuous spin when the
 // actual refresh is in flight. `top` follows the finger so it feels attached.
-function PtrIndicator({ distance, threshold, refreshing }) {
-  const visible = distance > 10 || refreshing;
-  const progress = Math.min(distance / threshold, 1);
-  const top = refreshing ? 18 : Math.max(distance - 36, -20);
-  return (
-    <div className={`ptr-indicator ${!visible?'hidden':''} ${refreshing?'refreshing':''}`}
-         style={{ top:`${top}px`, transform:`translateX(-50%) rotate(${progress * 360}deg)` }}>
-      <span className={refreshing?'ptr-spin':''}><RefreshCw size={14} aria-hidden="true"/></span>
-    </div>
-  );
-}
 
 // RIGHT NOW strip — unified "what's happening this minute" row sitting
 // above the hero on Today. Merges three live signals:
@@ -1912,6 +1906,7 @@ function LastUpdated({ timestamp, onRefresh, what = null }) {
 const NAV_PRIMARY = ['general','business','bloom','tech','sports','health','popculture','briefing','podcasts'];
 // AM: Trending (AL2) and Radar (C2) are destinations with no primary-nav chip, so they ALWAYS live
 // in the desktop/iPad More menu (like Sources/Saved) — otherwise they were unreachable there.
+const NAV_FIRST = FULL ? ['stateofplay'] : []; // R167: Today, at the top of every More menu
 const NAV_ALWAYS_MORE = ['sources','saved','trending','radar','voices'];
 const NAV_MORE_RESERVE = 104; // AN1: px kept free for the "More (N) ▾" button (was 172 — too wide,
 // it was forcing primary tabs into More even at 1440; the button is ~96px, so 104 covers it + a gap)
@@ -1982,7 +1977,7 @@ function PriorityNav({ tab, onPick, labels, classes }) {
   }, [menuOpen]);
 
   const visible = NAV_PRIMARY.slice(0, visibleCount);
-  const moreItems = [...NAV_PRIMARY.slice(visibleCount), ...NAV_ALWAYS_MORE];
+  const moreItems = [...NAV_FIRST, ...NAV_PRIMARY.slice(visibleCount), ...NAV_ALWAYS_MORE];
   const activeInMore = moreItems.some(isActive);
 
   return (
@@ -2082,7 +2077,7 @@ function Wordmark({ height = 24 }) {
 // in DOM. CSS media queries decide which is visible. `hidden` prop drives
 // the auto-hide-on-scroll-down behavior (mobile only — drives translate).
 // AL3: stable (module-scope) tab label/class maps — see note at their use in TopBar.
-const TAB_LABELS_M = {general:'News',business:'Business & Markets',bloom:'Energy',finance:'Markets',tech:'AI & Tech',health:'Health',popculture:'Pop Culture',podcasts:'Podcasts',sources:'Sources',saved:'Saved',briefing:'Briefing',trending:'Trending',radar:'Radar',voices:'Voices'};
+const TAB_LABELS_M = {general:'News',business:'Business & Markets',bloom:'Energy',finance:'Markets',tech:'AI & Tech',health:'Health',popculture:'Pop Culture',podcasts:'Podcasts',sources:'Sources',saved:'Saved',briefing:'Briefing',trending:'Trending',radar:'Radar',voices:'Voices',stateofplay:'Today'};
 const TAB_CLASS_M  = {general:'t-general',sports:'t-sports',business:'t-business',finance:'t-finance',bloom:'t-bloom',tech:'t-tech',popculture:'t-popculture',podcasts:'t-podcasts'};
 function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatOpen,
                  onCustomize, onHub, onRefresh, breakingItems, onTickerClick,
@@ -2141,7 +2136,7 @@ function TopBar({tab, setTab, search, setSearch, dark, setDark, onAskChat, chatO
   // D1: desktop search collapses to an icon (reclaims width for the nav); mobile
   // "More" chip opens a sheet holding Briefing/Podcasts/Sources/Saved.
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
-  const MORE_SHEET_TABS = ['briefing','trending','radar','voices','podcasts','sources','saved']; // AI3 Radar + AL2 Trending in More
+  const MORE_SHEET_TABS = [...NAV_FIRST, 'briefing','trending','radar','voices','podcasts','sources','saved']; // AI3 Radar + AL2 Trending in More
   useEffect(() => {
     if (!moreSheetOpen) return;
     const onKey = e => { if (e.key === 'Escape') setMoreSheetOpen(false); };
@@ -2827,7 +2822,7 @@ function TopOfHourStrip({ onRead, stories, pageCat = null, kwFor = null, onFull 
 // receives everything via one ctx object; rendered in App under <Suspense>.
 
 // R68: up to this many stories the heavy page math runs at once (first paint); above it, in slices.
-const SYNC_POOL = 700; const NO_ROWS = []; const TOP_PENDING = [], BREAKING_PENDING = [], PREP_PENDING = { raw: NO_ROWS, items: NO_ROWS };
+const SYNC_POOL = 700; const NO_ROWS = [], NO_KEYS = new Set(); const TOP_PENDING = [], BREAKING_PENDING = [], PREP_PENDING = { raw: NO_ROWS, items: NO_ROWS };
 const rowSig = a => `${a.title}|${a.link}|${a.pubDate}|${a.img || ''}|${(a.desc || '').length}|${(a._dups || NO_ROWS).length}|${(a.matchedKw || NO_ROWS).length}|${a._stale ? 1 : 0}`;
 const sameRows = (x, y) => x.length === y.length && x.every((a, i) => rowSig(a) === rowSig(y[i]));
 // R76: ask the per-title questions once, in a slice, so the render that follows only reads the answers
@@ -2843,8 +2838,6 @@ function FeedPage({ cat, ctx }) {
     dbgRender('FeedPage'); // J1: render counter
     useEffect(() => dbgMount('FeedPage'), []); // J1: remount counter
     const cc=CATS[cat];
-    const [showFollowAdd, setShowFollowAdd] = useState(false);
-    const [followingOpen, setFollowingOpen] = useState(() => ld('followingOpen', false)); // K5: Following collapsed by default
     // AQ10.2: "new since your last visit". Capture the PREVIOUS visit time once per session
     // (FeedPage is mounted once, App re-renders don't remount it), then stamp "now" for next time.
     const lastVisitRef = useRef(null);
@@ -3055,7 +3048,7 @@ function FeedPage({ cat, ctx }) {
     return (_heroPick && _heroPick.hero && { ..._heroPick.hero, _heroWhy: _heroPick.why, _heroSkipped: _heroPick.skipped })
       || selectHero(heroItems, { now: _heroNow, coverageOf, scoreOf: a => scoreStory(a, { cat, now: _heroNow, majorEvent: isMajorLocalEvent(a) }) })
       || heroItems[0] || null; }, [activeFilteredItems, celebNames, kw, teams, mkt, cat]); // eslint-disable-line react-hooks/exhaustive-deps
-    const feedItems = keep('feedItems', () => catLead && !(onlyHits || search && cat === 'general') ? activeFilteredItems.filter(a => a.link !== catLead.link) : activeFilteredItems, [activeFilteredItems, catLead, search, cat, onlyHits]); // R154, R158: a filtered page draws no lead, so its best match stays in the list
+    const feedItems = keep('feedItems', () => { const one = firstTime(); return onlyHits ? activeFilteredItems.filter(a => one(a.link)) : catLead && !(search && cat === 'general') ? activeFilteredItems.filter(a => a.link !== catLead.link) : activeFilteredItems; }, [activeFilteredItems, catLead, search, cat, onlyHits]); // R154, R158: a filtered page draws no lead, so its best match stays in the list R168: and one row for one link
 
     const isHome = cat === 'general', openTopic = t => { setSearch && setSearch(t.q || t.term); window.scrollTo(0, 0); };
     const catKws = kw[cat] || [];
@@ -3161,16 +3154,26 @@ function FeedPage({ cat, ctx }) {
       return a => rx.test((a && a.title) || '');
     }, [followedTeams]);
     const topStoryClaim = keep('topStoryClaim', () => makeClusterClaim(storyKey, sameStoryStrong, mayBeSame).claimAll(topStoryItems), [topStoryItems]);
+    // R165: Today, one story for each page. Picked after Top Stories, Top Headlines and Houston stand, so none of them waits for it;
+    // from then on its stories are left out of every other block, like Top Stories' own.
+    const glM = useGlance(TODAY && isHome), todayRef = useRef(null), besideRef = useRef(NO_ROWS);
+    const glCtx = { marketTrigger: mkt.moving, keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] };
+    const today = useSlicedMemo(function* () { return glM && homeMain && !pageLoading ? yield* glM.todayGen({ arts, prev: todayRef.current, key: hold.key, lastUpdated, loading, top: topStoryItems, beside: besideRef, ctx: glCtx }) : todayRef.current; },
+      [glM, homeMain && !pageLoading, arts, topStoryItems, hold.key, lastUpdated, loading], { label: 'glance', pending: null });
+    todayRef.current = today; const todayKeys = today && isHome ? today.keys : NO_KEYS, todayItems = today && isHome ? today.items : NO_ROWS;
+    const topsDrawn = (topStoriesCommitted || !pageLoading) && topStoriesShown.length > 0;
+    const tdHold = !isWide && pageLoading; // the "+N more on" lines above it come with News: until then its rows stay empty, so no headline moves
+    const todayNode = TODAY && homeMain ? (glM ? <glM.Today key={topsDrawn ? tdHold ? 't1' : 't2' : 't0'} today={tdHold ? null : today} onRead={onRead} onPage={handleTabChange}/> : <div key="w" className="gl-wait"/>) : null;
     const liveTopHeadlines = keep.steps('liveTopHeadlines', function* () {
       const rejected = DEBUG ? [] : null;
-      const opts = { lane: thLane, isCore, isKnown: isKnownOutlet, keyOf: storyKey, exclude: topStoryKeys, isClaimed: a => topStoryClaim.has(a), followedTeam: thFollowed, top: topStoriesShown, max: 8, rejected, fillTo: thLane === 'general' ? 0 : 3, celebNames }; // J2: thin category lanes fill to 3
+      const opts = { lane: thLane, isCore, isKnown: isKnownOutlet, keyOf: storyKey, exclude: todayKeys.size ? new Set([...topStoryKeys, ...todayKeys]) : topStoryKeys, isClaimed: a => topStoryClaim.has(a), followedTeam: thFollowed, top: topStoriesShown, max: 8, rejected, fillTo: thLane === 'general' ? 0 : 3, celebNames }; // J2: thin category lanes fill to 3
       let rows = yield* selectTopHeadlinesGen(pageItems.filter(a => !isAltSource(a.source)), opts);
       const subActive = (cat === 'bloom' && enSubTab !== 'all') || (cat === 'tech' && tcSubTab !== 'all') || (cat === 'popculture' && pcSubTab !== 'all');
       if (subActive && rows.length < 3) rows = yield* selectTopHeadlinesGen((arts[cat] || []).filter(a => !isAltSource(a.source)), opts);
       { const _c = collapseRendered(rows, { membersOf: r => expandMembers(r.item || r) }); if (_c.collapsed.length) { rows = _c.kept; dlog('set', 'collapsedHeadlines', _c.collapsed); } } // R14 (c)
       if (rejected) dlog('headlineRejects', cat, rejected);
       return rows;
-    }, [pageItems, thLane, threadsT, topStoryKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
+    }, [pageItems, thLane, threadsT, topStoryKeys, todayKeys, topStoryClaim, thFollowed, cat, enSubTab, tcSubTab, pcSubTab, arts, celebNames]);
     const [thBump, setThBump] = useState(0);
     // AV.2 A3: Latest never ends early — "Load more" adds 20 rows; resets when the page changes.
     const [feedLimit, setFeedLimit] = useState(20);
@@ -3220,7 +3223,7 @@ function FeedPage({ cat, ctx }) {
     // excludes all of those plus Developing — one story in the highest-priority module only.
     // A2: the Developing rail is retired (Top Headlines replaced it). Trending excludes Top Stories +
     // Top Headlines (+ near-dups on Home) — one story in the highest-priority module only.
-    const trendExcludeKeys = keep('trendExcludeKeys', () => { const s = new Set(topStoryKeys); catBreakingKeys.forEach(k => s.add(k)); if (isHome) homeDupKeys.forEach(k => s.add(k)); return s; }, [isHome, topStoryKeys, catBreakingKeys, homeDupKeys]);
+    const trendExcludeKeys = keep('trendExcludeKeys', () => { const s = new Set(topStoryKeys); catBreakingKeys.forEach(k => s.add(k)); if (isHome) homeDupKeys.forEach(k => s.add(k)); todayKeys.forEach(k => s.add(k)); return s; }, [isHome, topStoryKeys, catBreakingKeys, homeDupKeys, todayKeys]);
     // State of Play ranks only from what Top Stories didn't already take.
     // D2: promos/sportsbook content are excluded from SoP ranking too, not just Breaking.
     // NB: breaking is NOT subtracted here — selectStateOfPlay already drops any ranked row that
@@ -3247,15 +3250,16 @@ function FeedPage({ cat, ctx }) {
         // AF4.1: a local story that passes the Houston gate (>=2 outlets or a major-event term)
         // leaves the strip and flows into the main feed / Top now; the rest stay local-only.
         .filter(a => !houstonGateOpen(a))
-        .filter(a => !topStoryKeys.has(storyKey(a)) && !catBreakingKeys.has(storyKey(a)))
+        .filter(a => !topStoryKeys.has(storyKey(a)) && !catBreakingKeys.has(storyKey(a)) && !todayKeys.has(storyKey(a)))
         .filter(a => { const k = storyKey(a); if (seen.has(k)) return false; seen.add(k); return true; })
         // ADD-8: the areas CB FOLLOWS (Customize > Local) lead the strip — Bellaire/West U/River
         // Oaks/Meyerland +3, Heights/Galleria/Memorial +2 — then most-recent first.
         .sort((a, b) => (followedBoost(b, localAreas) - followedBoost(a, localAreas)) || (new Date(b.pubDate) - new Date(a.pubDate)))
         .slice(0, 8); // R65: phone shows up to 8 (5 + Show more); iPad/desktop still render 6
-    }, [isHome, arts, topStoryKeys, catBreakingKeys, localAreas]);
+    }, [isHome, arts, topStoryKeys, catBreakingKeys, todayKeys, localAreas]);
     const { items: houstonItems } = useHeldList(liveHouston, { keyOf: storyKey, target: 9, done: !pageLoading, fix: homeMain, refreshKey: lastUpdated[cat], off: onlyHits }); // R132
     keep('houstonPool', () => { if (isHome) dlog('houston', arts, houstonItems, HOUSTON_SOURCES, houstonGateOpen); }, [isHome, arts, houstonItems]); // R70
+    besideRef.current = [topHeadlines, houstonItems]; // what Today may not repeat
     const houstonKeys = keep('houstonKeys', () => new Set(houstonItems.map(storyKey)), [houstonItems]);
     // AV.2 A3: For Me (renamed from For You) — a RAIL module now, registered with the composer ahead of
     // Also Moving and Latest so a followed-topic story shows once. <=5 rows, fresh within 72 h.
@@ -3281,7 +3285,7 @@ function FeedPage({ cat, ctx }) {
       // rankV2 ordering stays here as the `rank` closure (keeps scoreStory/interleave/geo-mix in
       // scope) so the output is identical. `placed` is the feed column's precedence, highest first.
       function* () {
-        const placed = [topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, homeDupKeys], now = Date.now();
+        const placed = [topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, homeDupKeys, todayKeys], now = Date.now();
         const _base = yield* onePerClusterGen(pageFeed.filter(a => { const k = storyKey(a); return !placed.some(s => s.has(k)); })); // R76: the two long steps can pause
         // AI1.10: a major local event (severe-weather alert etc.) from a local OR core outlet gets a
         // surfacing boost so it leads Top now immediately (the Houston hail/damaging-winds case).
@@ -3304,7 +3308,7 @@ function FeedPage({ cat, ctx }) {
         return out;
         } }).dedupedFeed;
       },
-      [pageFeed, topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, homeDupKeys, rankV2, cat]);
+      [pageFeed, topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, homeDupKeys, todayKeys, rankV2, cat]);
     // R47: this page's toSpeech() — the rows it SHOWS, in order (Top Stories first, then the feed).
     // Each item: headline + "N outlets" + C2 ladder label + one-line why. Digest = top 5 (engine).
     const speakRowsRef = useRef([]);
@@ -3350,7 +3354,7 @@ function FeedPage({ cat, ctx }) {
         if (isHome && !localGateOpen && cov.core < 1 && realCoverage < 2) continue;
         const pub = a.source || '?'; const c = perPub[pub] || 0;
         if (c >= 2) continue;
-        if (isPreview(a)) continue; // R145
+        if (isPreview(a) || lookBack(a.title)) continue; // R145, R164
         if (!subj.may(a)) continue; subj.add(a); // R142
         perPub[pub] = c + 1; set.add(a.link || a);
         if (set.size >= 5) break; // AV.2 A3: Top now is Latest's first bucket, <=5
@@ -3410,11 +3414,12 @@ function FeedPage({ cat, ctx }) {
       return composeLayout([
         { id: 'topStories', rows: topStoriesShown, keysOf: ks, keep: true },
         { id: 'topHeadlines', rows: topHeadlines, keysOf: r => r.memberKeys || [r.key], keep: true },
+        { id: 'today', rows: todayItems, keysOf: ks, keep: true }, // R165
         { id: 'forMe', rows: forMeRows, keysOf: r => ks(r.item) },
         { id: 'alsoMoving', rows: alsoMovingRows, keysOf: r => ks(r.item) },
         { id: 'latest', rows: orderedFeed, keysOf: ks, arrange: r => noRuns(r) },
       ]);
-    }, [filteredView, pageFeed, topStoriesShown, topHeadlines, forMeRows, alsoMovingRows, orderedFeed]);
+    }, [filteredView, pageFeed, topStoriesShown, topHeadlines, todayItems, forMeRows, alsoMovingRows, orderedFeed]);
     const forMeShown = layout.slots.forMe;
     const alsoMovingShown = layout.slots.alsoMoving;
     const latestAll = layout.slots.latest;
@@ -3432,6 +3437,7 @@ function FeedPage({ cat, ctx }) {
     const forMeNode = forMeShown.length || (R102_EDITOR && homeMain && !pageLoading) ? alone(<ForYouLane ctx={hubCtx} rows={forMeShown} onRead={onRead} formatDate={fmtDate}/>) : null;
     // C4: Energy-only "Prices" tiles, placed between Top Headlines and For Me (lazy chunk, no new fetch)
     const pricesNode = cat === 'bloom' && !activeKw && !activeSrc && !search ? <Suspense fallback={null}><EnergyPrices/></Suspense> : null;
+    const trendNode = <TrendingV2Section onOpenTopic={openTopic} articles={pageItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.compact || t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/>;
     const alsoMovingNode = alsoMovingShown.length ? alone(<AlsoMoving rows={alsoMovingShown} onRead={onRead} formatDate={fmtDate}/>) : null;
 
     // X3c (V6): the COVERAGE-GAP fetch is removed — it only fed State of Play's gap rows, which no
@@ -3455,11 +3461,11 @@ function FeedPage({ cat, ctx }) {
     const { railConnections } = keep('railConnections', () => {
       // X3a: the shared used-key set is built by the pure composeUsedSet() — the feed column's
       // placed surfaces + the deduped feed — so the rail excludes everything the column placed.
-      const used = composeUsedSet({ placed: [topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys], dedupedFeed, storyKey });
+      const used = composeUsedSet({ placed: [topStoryKeys, catBreakingKeys, todayKeys, forMeKeys, houstonKeys], dedupedFeed, storyKey });
       // W5: Connections is the single cross-category surface (Across MyNewsHub retired).
       const conn = claimConnections(railConnCandidates, used, storyKey), railConnections = conn.length < 2 ? NO_ROWS : conn.slice(0, 3); // R128
       return { railConnections };
-    }, [topStoryKeys, catBreakingKeys, forMeKeys, houstonKeys, dedupedFeed, railConnCandidates]);
+    }, [topStoryKeys, catBreakingKeys, todayKeys, forMeKeys, houstonKeys, dedupedFeed, railConnCandidates]);
     // W7: "Across MyNewsHub" is still LOADING while any of its source categories is fetching. While
     // loading we reserve a floor so the streaming sections (0->N) do not shove the rail; once this is
     // false the module is KNOWN and sizes to content (and renders nothing if it resolved empty).
@@ -3471,38 +3477,7 @@ function FeedPage({ cat, ctx }) {
     // remembered), and the whole module is HIDDEN when N = 0. Add still adds teams or
     // topics (teams route to Sports). Topic follow also works from Customize.
     const followingCount = myTopics.length;
-    const followingModule = (isHome && followingCount > 0) ? (
-      <div className="sidebar-section sb-following">
-        <button className="sidebar-sec-collapse" onClick={()=>setFollowingOpen(o=>{const n=!o;sv('followingOpen',n);return n;})} aria-expanded={followingOpen}>
-          <span className="sidebar-sec-label">Following · {followingCount}</span>
-          <ChevronDown size={13} aria-hidden="true" style={{transform:followingOpen?'none':'rotate(-90deg)',transition:'transform .15s',color:'var(--text4)'}}/>
-        </button>
-        {followingOpen && (
-          <div className="following-chips">
-            {myTopics.map((t, i) => (
-              <span key={`tp-${i}`} className="following-chip">
-                <button type="button" className="following-chip-main" onClick={()=>navigate('general','topic',teamSlug(t))}>
-                  <span className="following-chip-name">{t}</span>
-                </button>
-                <button type="button" className="following-chip-x" onClick={()=>toggleTopic(t)} aria-label={`Unfollow ${t}`}><XIcon size={16} aria-hidden="true"/></button>
-              </span>
-            ))}
-            <div className="follow-add-wrap">
-              {R102_EDITOR && <button className="following-add-btn" onClick={() => hubCtx.edit('topics')} aria-label="Edit my hub">Edit</button>}
-              <button className="following-add-btn" onClick={()=>setShowFollowAdd(v=>!v)} aria-expanded={showFollowAdd}>+ Add</button>
-              {showFollowAdd && (
-                <Suspense fallback={null}><FollowAdd
-                  isFollowingTeam={t => isTeamFollowed(t.name, t.league)}
-                  isTopicFollowed={isTopicFollowed}
-                  onAddTeam={t => followTeam(t.name, t.league)}
-                  onAddTopic={topic => toggleTopic(topic)}
-                  onClose={() => setShowFollowAdd(false)}/></Suspense>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-    ) : null;
+    const followingModule = isHome && followingCount > 0 ? <Suspense fallback={<div className="sidebar-section sb-following" style={{ minHeight: 36 }}/>}><FollowingModule {...{ myTopics, navigate, toggleTopic, hubCtx, isTeamFollowed, isTopicFollowed, followTeam, teamSlug, ld, sv }}/></Suspense> : null; // R165: out of the first load, as it was
 
     const bizChips = { items: [{ key: 'all', label: 'All' }, { key: 'business', label: 'Business' }, { key: 'markets', label: 'Markets' }, R104_MAILBOX && { key: 'mailbox', label: 'Mailbox Money' }], active: bizFilter, onSelect: k => (k === 'markets' ? navigate('finance') : navigate('business', k === 'all' ? null : k)) };
     if (R104_MAILBOX && bizFilter === 'mailbox') return <div className="page"><ChipRow {...bizChips} ariaLabel="Business sub-topics" variant="tabs"/><Suspense fallback={null}><MailboxPage onRead={onRead}/></Suspense></div>;
@@ -3548,11 +3523,11 @@ function FeedPage({ cat, ctx }) {
              shows the move, and the hero keeps its inline market chip. Breaking is just the strip. */
           // A2: the main-column Breaking strip is gone — Top Headlines (rail on wide, after Top Stories on narrow).
           const topHeadlinesNarrow = <TopHeadlines rows={topHeadlines} onRead={onRead} compact pendingCount={thPending} onShowPending={() => setThBump(b => b + 1)}/>;
-          const topStories = (topStoriesCommitted || !pageLoading) && topStoriesShown.length
+          const topStories = topsDrawn
             ? <TopOfHourStrip onRead={onRead} stories={topStoriesShown} pageCat={null} kwFor={kwMatch} onFull={setPerspArticle}/>
             : (pageLoading ? <div className="toh-reserve" aria-hidden="true"/> : null);
           const threadRelated = <ThreadRelated threads={threadsT} leads={(topStoriesCommitted || !pageLoading) ? topStoriesShown.slice(0, 6) : []} onRead={onRead}/>; // R57
-          const trending = <Suspense fallback={null}><TrendingV2Section onOpenTopic={openTopic} articles={pageItems} interests={interests} onFollow={(t) => toggleTopic && toggleTopic(t.compact || t.term)} onMute={onMuteInterest} onSeeAll={() => handleTabChange('trending')} onSetInterests={() => openCustomize && openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>;
+          const trending = <Suspense fallback={null}>{trendNode}</Suspense>;
           // AV.2 A3: For Me + Also Moving are RAIL modules (precomputed + composed above). On wide they
           // sit in railTop; on narrow they follow Latest in the stacked order.
           const forMe = forMeNode;
@@ -3588,13 +3563,13 @@ function FeedPage({ cat, ctx }) {
           // Top now before For you; narrow puts For you first (after the inlined Developing/Trending).
           if (feedCore) return isWide
             ? <>{header}{topStories}{threadRelated}{feedCore}</>
-            : <>{header}{topStories}{threadRelated}{topHeadlinesNarrow}{feedCore}</>;
+            : <>{header}{topStories}{threadRelated}{todayNode}{topHeadlinesNarrow}{feedCore}</>;
           // AV.2 A3: main column = header → Top Stories → Latest (Top now bucket first, then time
           // groups) → Load more. Narrow appends the stacked rail order: For Me → Also Moving → Trending
           // (Connections follows in the stacked sidebar).
           return isWide
             ? <>{header}{topStories}{threadRelated}{topNowBlock}{tail}</>
-            : <>{header}{topStories}{threadRelated}{phoneW ? houston : null}{topHeadlinesNarrow}{topNowBlock}{tail}<div className="rail-stack">{pricesNode}{forMe}{alsoMovingBlock}{trending}</div></>;
+            : <>{header}{topStories}{threadRelated}{todayNode}{phoneW ? houston : null}{topHeadlinesNarrow}{topNowBlock}{tail}<div className="rail-stack">{pricesNode}{forMe}{alsoMovingBlock}{trending}</div></>;
         })()}
 
 
@@ -3642,7 +3617,7 @@ function FeedPage({ cat, ctx }) {
         {/* Pop Culture sub-tabs → shared ChipRow (T2). Home Trending / For You / Houston render in the
             home-main block; their dead shared paths were removed (U1). */}
 
-            {!homeMain && <div className="page-header-row phr-desktop">
+            {!homeMain && <div className="page-header-row phr-desktop" data-wh-row={HAPPENING && !isHome || undefined}>
               <span className="page-header" data-cat={cat} style={{fontFamily:'var(--font-sans)'}}>
                 {cc.label}
                 {/* D6: per-page refresh — always present (shows "Refresh" before the first stamp). */}
@@ -3655,6 +3630,9 @@ function FeedPage({ cat, ctx }) {
                   const down = unavailableCount(srcRows);
                   return down>0 ? <button className="feed-degraded" title="Some sources failed to load — tap for details" onClick={()=>setSrcSheet(true)}>{down} source{down===1?'':'s'} unavailable</button> : null;
                 })()}
+              </div>
+              {HAPPENING && !isHome && cat !== 'comedy' && !filteredView && <span className="wh-slot"><Suspense fallback={null}><HappeningLazy key={cat} page={cat} arts={arts} onRead={onRead} ctx={glCtx}/></Suspense></span>}
+              <div style={{display:'flex',alignItems:'center',gap:'10px'}}>
                 <ListenButton target={'page:' + cat}/>
                 <button className="page-customize-btn" aria-label="Customize" title="Customize" onClick={()=>openCustomize('sources',cat)}><IconGear/></button>
               </div>
@@ -3664,15 +3642,7 @@ function FeedPage({ cat, ctx }) {
             {/* Energy sub-category pills moved to the top of the page (Pass J item 8) —
                 see the block at the start of the feed column. */}
             {cat === 'bloom' && enSubTab !== 'all' && !activeKw && !activeSrc && !search && (
-              <div className="sport-hub-banner" style={{background:'linear-gradient(135deg,var(--accent) 0%,var(--accent) 100%)'}}>
-                <div className="sport-hub-inner">
-                  <div>
-                    <div className="team-hub-title">{EN_SUBTABS.find(t=>t.key===enSubTab)?.label || enSubTab}</div>
-                    <div className="team-hub-count">Energy</div>
-                  </div>
-                  <button className="team-hub-back" onClick={()=>setEnSubTab('all')}>← All Energy</button>
-                </div>
-              </div>
+              <Suspense fallback={null}><EnergyBanner label={EN_SUBTABS.find(t=>t.key===enSubTab)?.label || enSubTab} onBack={()=>setEnSubTab('all')}/></Suspense>
             )}
             {/* Active search banner — shows result count + clear button */}
             {search && (
@@ -3777,7 +3747,7 @@ function FeedPage({ cat, ctx }) {
                 {forMeNode}
                 {alsoMovingNode}
             <Suspense fallback={null}>
-              <TrendingV2Section onOpenTopic={openTopic} articles={pageItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.compact || t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/>
+              {trendNode}
             </Suspense>
               </div>
             )}
@@ -3836,14 +3806,15 @@ function FeedPage({ cat, ctx }) {
                  Also Moving → Trending → Connections (empty modules render nothing). Narrow screens
                  stack the same modules after Latest instead. */
               <>
+                {todayNode}
                 <TopHeadlines rows={topHeadlines} onRead={onRead} pendingCount={thPending} onShowPending={() => setThBump(b => b + 1)}/>
-                <Suspense fallback={null}>{pricesNode}{forMeNode}{alsoMovingNode}<TrendingV2Section onOpenTopic={openTopic} articles={pageItems} interests={interests} onFollow={(t)=>toggleTopic&&toggleTopic(t.compact || t.term)} onMute={onMuteInterest} onSeeAll={()=>handleTabChange('trending')} onSetInterests={()=>openCustomize&&openCustomize('interests')} variant="strip" exclude={layout.used} keyOf={storyKey} laneCat={isHome ? null : cat}/></Suspense>
+                <Suspense fallback={null}>{pricesNode}{forMeNode}{alsoMovingNode}{trendNode}</Suspense>
               </>
             ) : null}
             formatDate={fmtDate}
             connItems={!activeKw && !activeSrc && !search ? railConnections : null}
             followingModule={followingModule}
-            showBriefing={isHome} onOpenBriefing={() => handleTabChange('briefing')} />}{/* R136: drawn with the stories, or it is pushed down */}
+            showBriefing={!TODAY && isHome} onOpenBriefing={() => handleTabChange('briefing')} />}{/* R136: drawn with the stories, or it is pushed down */}
         </div>{/* /page-grid */}
       </div>
     );
@@ -4083,7 +4054,7 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
   const refreshVoiceSignals = useCallback((cat) => { voicesLoadedRef.current.delete(cat); loadVoiceSignals(cat); }, [loadVoiceSignals]);
-  const voicesStripFor = (cat) => { const s = voiceSignals[cat] || {}; return <VoicesStrip tiles={s.tiles || []} failures={s.failures || []} loading={!!s.loading} hasX={!!s.hasX} xLoaded={!!s.xLoaded} onLoadX={() => loadVoiceSignals(cat, { includeX: true })}/>; };
+  const voicesStripFor = (cat) => { const s = voiceSignals[cat] || {}; return s.loading || s.hasX || (s.tiles || s.failures || '').length ? <Suspense fallback={<div className="vs-wait"/>}><VoicesStrip tiles={s.tiles || []} failures={s.failures || []} loading={!!s.loading} hasX={!!s.hasX} xLoaded={!!s.xLoaded} onLoadX={() => loadVoiceSignals(cat, { includeX: true })}/></Suspense> : null; };
   // The review queue: name-only suggestions (E4 list) + migrated social, minus anything
   // already added or tombstoned (Skip tombstones so it won't re-suggest).
   // AG5: SEED_VOICES is lazy-loaded into seedBase (below) so it is not in the initial chunk.
@@ -4918,6 +4889,7 @@ export default function App() {
   // Scoped StateOfPlay + "Trending for [entity]" + the entity's deduped feed. Text
   // header only (no logo — sports teams keep their own Tier-3 page with a logo).
 
+  const trendingPage = variant => <TrendingV2Section variant={variant} articles={Object.values(arts).flat()} interests={interests} onFollow={(t)=>{ if(t&&t.term) toggleTopic(t.compact || t.term); }} onOpenTopic={t => { setSearch(t.q || t.term); setTab('general'); }} onMute={muteTopic} onSeeAll={() => handleTabChange('trending')} onSetInterests={()=>openCustomize('interests')}/>;
   const sideCtx = () => ({ arts, isTopicFollowed, toggleTopic, navigate, onRead, setChatContext, breakingItems, loadCat, isSavedFn, onSave, setPerspArticle, CATS, StateOfPlay, fmtDate, teamSlug, SourcesDisagree, EmptyState, XPulse, clicks, readLinks, saved, sorted, openCustomize, watchlist, marketData, social, feeds, voicesStripFor, kw, health, activeKw, setActiveKw, setActiveSrc, activeSrc, ld, sv, MarketsSurface, IconGear, SocialFollows, SourceFooter, Sidebar }); // R122: what the pages in modules/side-pages read
 
   // J3: FeedPage hoisted to a module-level component (see above); rendered below as
@@ -4978,7 +4950,7 @@ export default function App() {
           onGoToSports={() => handleTabChange('sports')}/>
 
         {/* Pull-to-refresh indicator (mobile, touch-only) */}
-        {isMobile && <PtrIndicator distance={ptrDistance} threshold={70} refreshing={refreshing}/>}
+        {isMobile && <Suspense fallback={null}><PtrIndicator distance={ptrDistance} threshold={70} refreshing={refreshing}/></Suspense>}
 
         {/* M4.1: swipe-to-change-category handlers live ONLY on the page-content wrapper, never
             on `.hub`. That structurally excludes the fixed chrome — the header/TopBar (with its
@@ -5061,10 +5033,7 @@ export default function App() {
               {tab==='trending'&&(
                 <div className="page trending-page">{/* R10: same page padding + max-width as every other page */}
                 <Suspense fallback={<TrendRadarSkeleton/>}>
-                  <TrendingV2Section variant="page" articles={Object.values(arts).flat()} interests={interests}
-                    onFollow={(t)=>{ if(t&&t.term) toggleTopic(t.compact || t.term); }} onOpenTopic={t => { setSearch(t.q || t.term); setTab('general'); }}
-                    onMute={muteTopic}
-                    onSetInterests={()=>openCustomize('interests')}/>
+                  {trendingPage('page')}
                 </Suspense>
                 </div>
               )}
@@ -5098,11 +5067,13 @@ export default function App() {
               {tab==='saved'&&<Suspense fallback={SIDE_WAIT}><SavedPage ctx={sideCtx()}/></Suspense>}
               {tab==='stateofplay'&&(
                 <Suspense fallback={<SourcesSkeleton/>}>
-                  <StateOfPlayPage ctx={{
+                  {FULL ? <FullPage arts={arts} lastUpdated={lastUpdated} loading={loading} onRead={onRead} onPage={handleTabChange} ctx={{ keywords: Object.values(kw || {}).flat(), followedTeams: teams || [] }}
+                    trending={trendingPage('strip')}/>
+                  : <StateOfPlayPage ctx={{
                     arts, breakingItems, kw, health, onRead, setChatContext, fmtDate, setSearch,
                     isTopicFollowed, toggleTopic, isPromoItem, storyKey, CATS,
                     PredictionMarkets, cleanSourceName,
-                  }}/>
+                  }}/>}
                 </Suspense>
               )}
               {/* U7: URL-only living design-system reference (not in nav / More sheet). */}

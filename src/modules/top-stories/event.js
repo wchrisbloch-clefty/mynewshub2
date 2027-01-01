@@ -161,6 +161,21 @@ const HUB_RE = /^(ap|ap news|associated press|reuters|google news)\b/i;
 // entity:power, entity:americans). Subject names = capitalised tokens that are neither (sentence case: any
 // position; Title Case can't tell names apart, so none) — plus tokens with internal caps/& (AT&T, OpenAI).
 export const DEMONYM_RE = /^(american|americans|ukrainian|ukrainians|russian|russians|chinese|israeli|israelis|palestinian|palestinians|british|briton|britons|european|europeans|iranian|iranians|indian|indians|mexican|mexicans|canadian|canadians|german|germans|french|japanese|korean|koreans|saudi|saudis|syrian|syrians|venezuelan|venezuelans|cuban|cubans|turkish|african|africans|asian|asians|latino|latinos|arab|arabs|kurdish|afghan|afghans|polish|italian|italians|spanish|greek|swiss|dutch|irish|scottish|welsh|australian|australians)$/;
+// R164: ONE TARIFF, ONE STORY. Who, which way, against which country and on which goods: "hikes Canada auto tariffs", "raises tariffs on
+// Canadian cars and auto parts" say the same. `key` joins (only a rise that is stated, never one that is weighed); beside
+// such a headline, one that names another country, other goods or another government is another story whatever words they share.
+export const TARIFFS = true;
+const GOODS = 'auto=cars?|autos?|automobiles?|vehicles?|evs;truck=trucks?;metal=steel|alumini?um;copper=copper;wood=lumber|timber|wood;dairy=dairy|milk|cheese;fuel=oil|gas|energy|electricity;chip=chips?|semiconductors?;drug=drugs?|pharma\\w*;farm=beef|wheat|farm|food;film=movies|films'.split(';').map(x => [x.split('=')[0], new RegExp(`\\b(?:${x.split('=')[1]})\\b`)]);
+const landsOf = s => (s.match(/[a-z]+/g) || []).filter(w => w === 'eu' || PLACE_RE.test(w.replace(/(?:i?an|ese)$/, '')) || PLACE_RE.test(w) || DEMONYM_RE.test(w)).map(w => (/^(?:eu|ger|fr|ital|spa|dut|iri|pol|gre)/.test(w) ? 'euro' : w.slice(0, 4))).filter(w => !/amer|wash/.test(w)), goodsOf = s => GOODS.filter(([, r]) => r.test(s)).map(g => g[0]), OURS = /\b(?:trump|us|white house|washington|americans?)\b/;
+export const tariffOf = memo1(t => {
+  if (!TARIFFS || !/tariff|\bduties\b/i.test(t)) return null; const all = t.toLowerCase().replace(/u\.\s?s\.?(?![a-z])/g, 'us'), s = all.split(/[,;:–—]\s|\s(?:as|after|amid|while|despite|over)\s/).find(x => /tariff|duties/.test(x)) || '';
+  const m = /\b(?:(rais|hik|boost|increas|lift)|(?:impos|slap|hit|put|plac|announc|cut|lower|eas|end|paus|delay|drop|scrap))(?:e|es|s|ed|ting|ing)?\b/.exec(s), pre = m ? s.slice(0, m.index) : s, post = m ? s.slice(m.index) : s, rest = all.slice(all.indexOf(post));
+  const by = landsOf(pre), who = OURS.test(pre) ? by.length ? '' : 'us' : m && by.length === 1 ? by[0] : '', at = landsOf(post).filter(x => x !== who), on = goodsOf(post);
+  const told = m && m[1] && all.startsWith(s) && !/\b(?:could|may|might|would|if|why|how|not|threat\w*|weigh\w*|consider\w*|mull\w*|vows?|wants?|urge\w*|plans?)\b/.test(pre);
+  return { who: who ? [who] : [], at: landsOf(rest), on: goodsOf(rest), key: told && who && at.length && on.length ? `${who}>${[...new Set(at)].sort()}:${on}` : null };
+});
+export const tariffKey = t => (tariffOf(t) || {}).key;
+export const tariffApart = (a, b) => { const x = tariffOf(a), y = x && tariffOf(b); return !!y && !!(x.key || y.key) && ['who', 'at', 'on'].some(k => x[k].length && y[k].length && !x[k].some(v => y[k].includes(v))); };
 const COMMON_ENTITY = new Set('power project energy grid service customer firm access high clean data market trade tariff season holiday strike city state plan deal report rule rules sector industry company group people world nation country region'.split(' ').map(stem));
 function subjectNames(title) { return memo('subj', title, subjectNamesRaw); }
 function subjectNamesRaw(title) {
@@ -209,7 +224,7 @@ const NONE = new Set();
 const plainWord = w => !GENERIC_WORDS.has(w) && !DEMONYM_RE.test(w) && !COMMON_ENTITY.has(w);
 const factsOf = memo1(t => {
   const words = contentWords(t), subj = subjectNames(t);
-  return { t, look: LOOKBACK_RE.test(t), quotes: quotesOf(t), side: sideOf(t), key: eventKeyOf(t), words, list: [...words], subj, subjL: [...subj],
+  return { t, look: LOOKBACK_RE.test(t), quotes: quotesOf(t), side: sideOf(t), key: eventKeyOf(t) || tariffKey(t), words, list: [...words], subj, subjL: [...subj],
     ents: new Set([...entityTokens(t)].filter(e => e.length >= 4 && !COMMON.has(e) && !NAME_WORDS.has(e))),
     plain: new Set([...words].filter(plainWord)), events: eventClasses(t), runs: capRuns(t).length > 0 };
 });
@@ -225,7 +240,7 @@ export function linkVia(a, b, { frequent = null, related = false } = {}) {
     if (nm) return { entity: nm, via: `person:${nm.replace(/\s+/g, '-')}+lookback` };
   }
   if (A.quotes.size) for (const q of B.quotes) if (A.quotes.has(q)) return { entity: null, via: `quote:${q.replace(/\s+/g, '-').slice(0, 40)}` };
-  if (A.side || B.side) return null;
+  if (A.side || B.side || tariffApart(A.t, B.t)) return null;
   if (A.key && A.key === B.key) return { entity: null, via: `key:event+${A.key}` };
   // R22 (c): no cross-lane link (sports / news / business / culture) unless a hub/wire source bridges them
   if (a.cat && b.cat && laneOfCat(a.cat) !== laneOfCat(b.cat) && !HUB_RE.test(String(a.source || '')) && !HUB_RE.test(String(b.source || ''))) return null;

@@ -1,6 +1,8 @@
 // R122 — three pages that lived inside App.jsx and only show on their own address: one topic, Saved, Markets. Moved out as
 // they were (nothing on screen changed); App passes what they read as `ctx`. Loaded with the page, or once the app is idle.
-import { useState, useMemo, useEffect, useRef, Fragment } from 'react';
+import { useState, useMemo, useEffect, useRef, Fragment, lazy, Suspense } from 'react';
+import { HAPPENING } from '../glance/flags.js';
+const Happening = lazy(() => import('../glance/index.js').then(m => ({ default: m.Happening }))); // R166
 import { ExternalLink } from 'lucide-react';
 import { clusterStories } from '../clustering';
 import { TrendingPills } from '../clustering/TrendingPills.jsx'; // R143
@@ -147,7 +149,7 @@ export function FinancePage({ ctx }) {
   return (
     <div className="page">
       <div className="fin-header fin-header-slim">
-        <div className="fin-header-top">
+        <div className="fin-header-top" data-wh-row={HAPPENING || undefined}>
           <div>
             <div className="fin-header-title">Markets</div>
             <div className="fin-header-sub">
@@ -156,6 +158,7 @@ export function FinancePage({ ctx }) {
               </span>
             </div>
           </div>
+          {HAPPENING && <span className="wh-slot"><Suspense fallback={null}><Happening page="business" arts={arts} onRead={onRead} ctx={{ keywords: Object.values(kw || {}).flat() }}/></Suspense></span>}
           <div style={{display:'flex',alignItems:'center',gap:'12px'}}>
             {MARKETS_LISTEN && <ListenButton target="page:finance"/>}
             <button className="fin-refresh" onClick={loadMarkets} disabled={mktLoading}>

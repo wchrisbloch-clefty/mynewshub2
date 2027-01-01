@@ -25,6 +25,7 @@ import { clusterBreadth } from '../importance/index.js'; // R15: one breadth fun
 import { isEvergreen } from '../evergreen/index.js'; // R41
 import { memo1 } from './memo.js'; // R68
 import { isRoundup, reacts, background, offStrike } from '../importance/roundup.js'; // R139
+import { tariffKey, tariffApart } from '../top-stories/event.js'; // R164
 import { drain, phase } from '../perf/sliced.js';
 
 // X5.5b — event-noun lexicon + casualty extraction for the hard-news SECOND-PASS merge. Concrete
@@ -81,6 +82,7 @@ function jaccard(a, b) {
   return inter / (a.size + b.size - inter);
 }
 
+const oneDay = (a, b) => !(Math.abs(a - b) > 864e5), at = a => new Date(a.pubDate).getTime();
 const common = (a, b) => { if (a.size > b.size) { const t = a; a = b; b = t; } let c = 0; for (const x of a) if (b.has(x)) c++; return c; };
 const noteSplit = (t, into) => { const W = typeof window !== 'undefined' && window.__dbg; if (!W) return; const l = W.clusterSplits = W.clusterSplits || []; if (l.length < 20 && !l.some(x => x.bridge === t)) l.push({ bridge: t, into }); };
 // R68: the work is a generator so a big pool can be clustered in slices (`yield` = a safe pause point).
@@ -91,7 +93,7 @@ export function* clusterStoriesGen(articles) {
   const clustered = new Uint8Array(n);
   // AV.2 J1b / R76: everything a pair check reads is computed ONCE per article, and every loop below pauses on
   // the work it did (not on how many stories it passed), so no step is long on a slow iPad.
-  const BG = new Array(n), ENT = new Array(n), EV = new Array(n), TS = new Array(n), LANE = new Array(n), CROSS = new Array(n), SIDE = new Array(n), PH = new Array(n);
+  const BG = new Array(n), ENT = new Array(n), EV = new Array(n), TS = new Array(n), LANE = new Array(n), CROSS = new Array(n), SIDE = new Array(n), PH = new Array(n), TK = new Array(n);
   // Candidate index: a pair can only match if it shares a title bigram (jaccard ≥0.28 needs ≥1), two named
   // entities, or its event class + a content word — so only those pairs are looked at. Same clusters as a full
   // scan. Posting lists count the shared bigrams / names per candidate, so a pair costs an addition, not a set walk.
@@ -107,14 +109,15 @@ export function* clusterStoriesGen(articles) {
     SIDE[i] = isRoundup(x) ? i + 2 : (x && (isSourceMaterial(t) || contentClass(x) === 'opinion')) ? 1 : 0; // R139: a roundup is a side of its own, so it matches nothing
     for (const g of BG[i]) post(PB, g, i);
     for (const e of ENT[i]) post(PE, e, i);
-    if (EV[i]) post(PV, EV[i], i); PH[i] = phraseOf(t); if (PH[i]) post(PV, PH[i], i);
+    if (EV[i]) post(PV, EV[i], i); PH[i] = phraseOf(t); if (PH[i]) post(PV, PH[i], i); TK[i] = tariffKey(t); if (TK[i]) post(PV, TK[i], i);
   }
   phase('pair-comparison'); const nB = new Uint16Array(n), nE = new Uint16Array(n), seen = new Uint8Array(n);
   let work = 0;
   // Do stories i and j match? `sb` / `se` = the title bigrams / names they share.
   const match = (i, j, sb, se) => {
+    if (TK[i] && TK[i] === TK[j]) return oneDay(TS[i], TS[j]) && SIDE[i] === SIDE[j] && LANE[i] === LANE[j]; // R164
     if (Math.abs(TS[i] - TS[j]) > sixHoursMs) return false;
-    if (SIDE[i] !== SIDE[j]) return false; // R14 (b)
+    if (SIDE[i] !== SIDE[j] || tariffApart(articles[i].title, articles[j].title)) return false; // R14 (b), R164
     // ADD-7.1: bigram similarity OR a strong entity+event match (collapses differently-worded
     // headlines of the same event that bigram clustering missed).
     // R1: across lane groups (sports / soft culture / hard news) only a strong TITLE match merges — the
@@ -131,7 +134,7 @@ export function* clusterStoriesGen(articles) {
     if (EV[i] && EV[i] === EV[j]) { work += 4; return sameEventWords(articles[i].title, articles[j].title); }
     return false;
   };
-  const pair = (i, j) => { if (Math.abs(TS[i] - TS[j]) > sixHoursMs || SIDE[i] !== SIDE[j]) { work++; return false; } work += 60; return match(i, j, common(BG[i], BG[j]), common(ENT[i], ENT[j])); };
+  const pair = (i, j) => { if (Math.abs(TS[i] - TS[j]) > sixHoursMs && !TK[i] || SIDE[i] !== SIDE[j]) { work++; return false; } work += 60; return match(i, j, common(BG[i], BG[j]), common(ENT[i], ENT[j])); };
   // R96: a headline that names TWO events must not pull both into one cluster. Story i is a bridge when the stories
   // that match it hold two groups — one has the name x and not y, the other y and not x — with no match between them,
   // and each group is an event of its own (≥2 stories). It stays with the
@@ -163,7 +166,7 @@ export function* clusterStoriesGen(articles) {
     const visit = (l, cnt) => { work += l.length; for (let q = l.length - 1; q >= 0 && l[q] > i; q--) { const j = l[q]; if (clustered[j]) continue; if (!seen[j]) { seen[j] = 1; cand.push(j); } if (cnt) cnt[j]++; } };
     for (const g of BG[i]) visit(PB.get(g), nB);
     for (const e of ENT[i]) visit(PE.get(e), nE);
-    if (EV[i]) visit(PV.get(EV[i]), null); if (PH[i]) visit(PV.get(PH[i]), null);
+    if (EV[i]) visit(PV.get(EV[i]), null); if (PH[i]) visit(PV.get(PH[i]), null); if (TK[i]) visit(PV.get(TK[i]), null);
     cand.sort((x, y) => x - y); work += cand.length;
     let hits = [];
     for (const j of cand) {
@@ -322,7 +325,8 @@ export function sameStory(a, b) {
   if (inMembers(a, b) || inMembers(b, a)) return true;
   const ka = clusterKey(a.title), kb = clusterKey(b.title);
   if (ka && ka === kb) return true;
-  if (isRoundup(a) || isRoundup(b)) return false; // R139: it stays in Latest, and hides nothing there
+  if (isRoundup(a) || isRoundup(b) || tariffApart(a.title, b.title)) return false; // R139: it stays in Latest, and hides nothing there
+  { const k = tariffKey(a.title); if (k && k === tariffKey(b.title)) return oneDay(at(a), at(b)); } // R164
   if (jaccard(bigrams(a.title), bigrams(b.title)) >= 0.28) return true;
   return samePhraseEvent(a.title, b.title) || strongEntityMatch(a, b); // ADD-7.1: entity+event match for differently-worded same-event titles
 }
@@ -350,16 +354,17 @@ export function* onePerClusterGen(items) {
     for (const g of bg) for (const v of PB.get(g) || []) { if (!nB[v] && !nE[v]) seen.push(v); nB[v]++; }
     for (const e of en) for (const v of PE.get(e) || []) { if (!nB[v] && !nE[v]) seen.push(v); nE[v]++; }
     for (const v of seen) {
-      const sb = nB[v], se = nE[v]; nB[v] = nE[v] = 0; if (dup) continue; const k = kept[v];
+      const sb = nB[v], se = nE[v]; nB[v] = nE[v] = 0; const k = kept[v]; if (dup || tariffApart(k.title, a.title)) continue;
       if (sb && sb / (bg.size + bigrams(k.title).size - sb) >= 0.28) dup = true;
       else if (se >= 2 && near(v) && se - offStrike(k.title, a.title) >= 2) dup = !(en.size - se >= 2 && linkNames(k.title).size - se >= 2) || sharesFullName(k.title, a.title);
     }
     const ph = phraseOf(a.title); if (!dup && ph) dup = (PV.get(ph) || []).some(v => samePhraseEvent(kept[v].title, a.title));
     if (!dup && ev) dup = (PV.get(ev) || []).some(v => near(v) && sameEventWords(kept[v].title, a.title));
+    const tk = tariffKey(a.title); if (!dup && tk) dup = (PV.get(tk) || []).some(v => oneDay(TS[v], t));
     if (dup) continue;
     const v = kept.push(a) - 1; nB[v] = nE[v] = 0; TS[v] = t;
     if (ck) keys.add(ck); if (a.link) links.add(a.link); for (const m of mem) if (m && m.link) memberLinks.add(m.link);
-    for (const g of bg) post(PB, g, v); for (const e of en) post(PE, e, v); if (ev) post(PV, ev, v); if (ph) post(PV, ph, v);
+    for (const g of bg) post(PB, g, v); for (const e of en) post(PE, e, v); if (ev) post(PV, ev, v); if (ph) post(PV, ph, v); if (tk) post(PV, tk, v);
   }
   return kept;
 }
@@ -384,7 +389,7 @@ function sharesAny(a, b) { if (a.size > b.size) { const t = a; a = b; b = t; } f
 const allTokens = memo1(t => new Set([...linkNames(t), ...topicTokens(linkText(t))])); // R76
 export function sameStoryStrong(a, b, { hours = 6 } = {}) {
   if (sameStory(a, b)) return true;
-  if (!a || !b || !a.title || !b.title || isRoundup(a) || isRoundup(b)) return false;
+  if (!a || !b || !a.title || !b.title || isRoundup(a) || isRoundup(b) || tariffApart(a.title, b.title)) return false;
   const ta = new Date(a.pubDate).getTime(), tb = new Date(b.pubDate).getTime();
   if (Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) > hours * 3600e3) return false;
   const shared = (x, y) => { let n = 0; for (const t of x) if (y.has(t)) n++; return n; };

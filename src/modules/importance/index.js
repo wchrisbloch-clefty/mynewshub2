@@ -19,6 +19,7 @@ import { excludeFromBreadth } from '../opinion/index.js';
 import { drain } from '../perf/sliced.js';
 import { memo1 } from '../clustering/memo.js'; // R68
 import { joinEntriesGen, needsSettle, settle, softOf, named, weatherMates, newsAt, WIDE_FIRST } from '../top-stories/entries.js'; // R83
+import { tariffKey } from '../top-stories/event.js'; // R164
 import { nudge, anyLabels } from '../editor/labels.js'; // R123
 
 // V2.3: significant title tokens (lowercased words ≥4 chars, minus a few fillers) for the breadth
@@ -63,6 +64,7 @@ export function realOutlets(cluster, { category, repTitle } = {}) {
   // carried under different headlines ("ER doctor…" / "Physician…") shared <2 tokens with the rep
   // alone, so a 7-outlet story read `outlets: 2` in importance[] while breaking[] said 4.
   const memTok = mems.map(m => (m && m.title) ? sigTokens(m.title) : null); let mate; // R148
+  const tk = tariffKey(String((repTitle != null ? repTitle : cluster && cluster.title) || ''));
   for (let i = 0; i < mems.length; i++) {
     const m = mems[i];
     const s = String((m && m.source) || '').trim();
@@ -71,16 +73,17 @@ export function realOutlets(cluster, { category, repTitle } = {}) {
     if (!s || (isAggregatorSource(s) && !outletFamily(s, m && m.title))) continue;
     // cluster purity: if the member carries a category and it conflicts with the story's, skip it.
     const mc = (m && (m.cat || m._cat)) || '';
-    if (category && mc && !sameCatFamily(mc, category)) continue;
+    const same = tk && m.title && tariffKey(String(m.title)) === tk; // R164: the same tariff counts from any section, in any words
+    if (!same && category && mc && !sameCatFamily(mc, category)) continue;
     // R1: a member from another LANE (sports vs hard news vs culture) counts only on a strong title match
     // — 'general' is a purity wildcard above, which let five college-sports outlets count as breadth on a
     // Senate defense-bill story.
-    if (mc && laneOf(mc) !== laneOf(category) && !(m.title && bigramSim(repTitle != null ? repTitle : cluster && cluster.title, m.title) >= 0.28)) continue;
+    if (!same && mc && laneOf(mc) !== laneOf(category) && !(m.title && bigramSim(repTitle != null ? repTitle : cluster && cluster.title, m.title) >= 0.28)) continue;
     // V2.3: opinion never counts as breadth (positively-identified only; a member with no URL/title
     // is left alone). A member with a title that shares <2 significant tokens with the rep is a loose
     // cluster join and is dropped from the coverage count (it still renders in the coverage list).
     if (m && (m._opinion === true || excludeFromBreadth(m))) continue;
-    if (tokenGate && memTok[i] && sharedCount(repTok, memTok[i]) < 2
+    if (!same && tokenGate && memTok[i] && sharedCount(repTok, memTok[i]) < 2
       && !memTok.some((t, j) => j !== i && t && sharedCount(t, memTok[i]) >= 2)
       && !(isStorm(String(m.title)) && (mate = mate === undefined ? weatherMates(mems) : mate) && mate(m))) continue; // R148: the weather join put it here
     // AV.2 J1a: key by OUTLET FAMILY — ESPN NFL/NBA/CFB are one outlet, CNBC Top News + CNBC Energy one,
