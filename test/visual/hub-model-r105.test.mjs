@@ -6,7 +6,7 @@ import { selectForMe } from '../../src/modules/interests/forMe.js';
 import { MAILBOX_FEEDS, withOwn, mailRows } from '../../src/modules/mailbox/feeds.js';
 let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
 const app = fs.readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
-const FEEDS = new Function('return ' + app.slice(app.indexOf('const DEFAULT_FEEDS = ') + 22).match(/^\{[\s\S]*?\n\};/)[0].slice(0, -1))();
+const FEEDS = new Function('NEW_FEEDS', 'return ' + app.slice(app.indexOf('const DEFAULT_FEEDS = ') + 22).match(/^\{[\s\S]*?\n\};/)[0].slice(0, -1))(true); // R174: the list names its switch
 const st = (o = {}) => ({ myTopics: [], teams: [], myTeams: [], removedTeams: [], feeds: structuredClone(FEEDS), hub: {}, ...o }), on = (s, p) => ({ ...s, ...p });
 const keyOf = (n, l) => `${n.toLowerCase().replace(/ /g, '-')}|${l}`, now = Date.parse('2026-12-24T12:00:00Z'), ago = d => new Date(now - d * 864e5).toISOString();
 // catalog

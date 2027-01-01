@@ -13,6 +13,8 @@ const OTHER = /\b(?:and|&|plus|in) (?:other|more) (?:top )?(?:news|headlines|sto
 const MORE = /,?\s+(?:and|&|plus) more\s*$/i;
 // "A. And, B" is how newsletters write it; without the comma ("A. Plus B") each part has to state an event of its own
 const STRONG = /(?:[.;!?:]["'”’)]*|\s[–—-]|,)\s+(?:(?:and|also)(?=,\s)|plus(?=[,:]\s))[,:]\s+/i, WEAK = /(?:[.;!?]["'”’)]*\s+(?:And|Plus|Also)|;\s+(?:and|plus|also)|,\s+plus)\s+/;
+// R176: several topics in one newsletter title: each with its little picture, or one after the other with semicolons
+const DIGEST = /\p{Extended_Pictographic}[^,;]*[,;].*\p{Extended_Pictographic}|;[^;]+;/u;
 const ABBR = /\b(?:[A-Z]|Jr|Inc|Corp|Co)$/;
 const DULL = new Set('the and for with from that this after over amid into about says said say new more than what how why when who where has have had was were are will would could its his her their they them not but out off you your our plus also trump trumps biden vance putin musk'.split(' ')); // a head of state is in every other headline
 const words = t => new Set((t.toLowerCase().replace(/[’']s\b/g, '').match(/[a-z]{3,}|\d{2,}/g) || []).filter(w => !DULL.has(w)).map(w => w.replace(/(?:es|s|ed|ing)$/, '').replace(/e$/, '')));
@@ -21,7 +23,7 @@ const apart = (a, b) => { const x = words(a), y = words(b); if (!x.size || y.siz
 const event = t => (HAPPENED.test(t) || EVENT_RE.test(t)) && !HAPPENED.test(t.trim().split(/\s+/)[0]);
 const byTitle = memo1(t => {
   const s = t.trim(), bare = s.replace(/\s+[-–|]\s+[^-–|]{2,30}$/, ''); // " - NPR"
-  if (MARK.test(s) || OTHER.test(s) || OTHER.test(bare)) return true;
+  if (DIGEST.test(s) || MARK.test(s) || OTHER.test(s) || OTHER.test(bare)) return true;
   let m = STRONG.exec(s); if (m) return apart(s.slice(0, m.index), s.slice(m.index + m[0].length));
   m = WEAK.exec(s); if (m) { const a = s.slice(0, m.index), b = s.slice(m.index + m[0].length); return !(s[m.index] === '.' && ABBR.test(a)) && event(a) && event(b) && /[A-Z]/.test(b) && apart(a, b); }
   if (!MORE.test(bare)) return false;

@@ -18,8 +18,9 @@ import { isShow } from '../importance/formats.js';
 import { offStrike } from '../importance/roundup.js'; // R139
 // R113: what two headlines may be compared on. A holiday ("Christmas Eve") or a set phrase ("Wall Street") names no event,
 // and a show or issue title (R109: "X & Y | 12.23.26") covers several, so none of it is evidence that two stories are one.
-const SET_PHRASE = /\b(?:(?:merry |happy )?(?:christmas|xmas|thanksgiving|halloween|easter|hanukkah|kwanzaa|new year(?:[’']?s)?|(?:independence|labor|memorial|veterans|presidents?|boxing|valentine|mother|father)(?:[’']?s)?(?= day))(?:[’']s)?(?: (?:eve|day|week(?:end)?))?|holidays?(?: (?:recess|season|break|week(?:end)?))?|wall street|white house|(?:upper-?|lower-?|\b)(?:[- ])?middle[- ]class|supreme court)\b/gi;
-const linkable = t => (isShow(t) ? '' : String(t || ''));
+const SET_PHRASE = /\b(?:nye|new year(?:[’']?s)? [a-z]+[’']? eve|(?:merry |happy )?(?:christmas|xmas|thanksgiving|halloween|easter|hanukkah|kwanzaa|new year(?:[’']?s)?|(?:independence|labor|memorial|veterans|presidents?|boxing|valentine|mother|father)(?:[’']?s)?(?= day))(?:[’']s)?(?: (?:eve|day|week(?:end)?))?|holidays?(?: (?:recess|season|break|week(?:end)?))?|wall street|white house|(?:upper-?|lower-?|\b)(?:[- ])?middle[- ]class|supreme court)\b/gi;
+// R174: "STAT+: " says a story is behind a paywall, it is no part of the headline
+const linkable = t => (isShow(t) ? '' : String(t || '').replace(/^[A-Z]\w+\+: /, ''));
 export const markPhrases = t => linkable(t).replace(SET_PHRASE, m => m.replace(/[a-z]+/gi, '$&zq')); // for word pairs, see bigrams
 export const linkText = memo1(t => linkable(t).replace(SET_PHRASE, ' ').replace(/ {2,}/g, ' '));
 // …but two headlines about what one institution did ("Supreme Court") are one event when they share two real words besides it.

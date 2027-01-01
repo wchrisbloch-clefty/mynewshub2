@@ -26,7 +26,7 @@ export const softForm = memo1(t => { for (const [k, re] of SOFT) if (re.test(t))
 // R123: the AI editor's label, when this headline has one, is asked too (`n` = outlets carrying the story, where the caller knows)
 export const softOf = (a, n) => { if (isRoundup(a)) return 'roundup'; const w = softForm(String((a && a.title) || '')) || (contentClass(a) === 'opinion' ? 'opinion' : null); return a ? judged(a, w, n) : w; };
 // R171: what stands behind the news: every soft form, and an outlook, a review, a round-up
-export const waits = (a, n) => softOf(a, n) || filler(a.title);
+export const waits = (a, n) => softOf(a, n) || filler(a.title) || (a._low ? 'low' : null);
 // R124: the same story by an outlet with a name, when the one that would lead came through Google News without one
 export const named = (a, members, ok = () => true) => (a && isAggregator(a.source) && (members || []).find(m => m && m.title && !isAggregator(m.source) && ok(m))) || a;
 const EVENT_VERB = /\b(dies|died|dead|kill(s|ed)|sa(ys|id)|signs?|signed|strikes?|struck|announce[sd]?|pass(es|ed)|charged|arrest(s|ed)|approve[sd]|vote[sd]?|wins?|won|sue[sd]?|buy(s|ing)|sells?|sold|files?|filed|orders?|ordered|resign(s|ed)|fire[sd]|names?|named|hits?|launch(es|ed)|reject(s|ed)|warn(s|ed)|agree[sd]?|bans?|banned|blocks?|blocked|rule[sd]|cuts?|raise[sd]|closes?|closed|beats?|pardon(s|ed)|sentenced|convicted|indicted|recalls?|crash(es|ed)|collapse[sd]?)\b/i;

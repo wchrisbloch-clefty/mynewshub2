@@ -1,11 +1,12 @@
 # mynewshub2: where it stands
 
-Written at the close of Round 26, December 31, 2026. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
+Written at the close of Round 27, January 1, 2027. Rules for working on it: `code-standing-rules.md`. Every round's proof: `batch-*-report.md`.
 
 ## What it does today
 - **Home**: Top Stories, Houston, Top Headlines, Top now, your topics, Latest, Trending. It draws once and holds still. New stories wait behind a button; a return visit shows the last six at once.
 - **Pages**: Home, Business & Markets (with Mailbox Money), Energy, AI & Tech, Sports, Health, Pop Culture, Trending, Radar, Voices, Podcasts, Sources, Saved.
 - **Today**: a block on Home with one line for each page (its biggest news that is not in Top Stories), first in the right column on wide screens, under Top Stories elsewhere. "Full picture" opens the page Today (`/stateofplay`): News and the six pages, up to three stories each, News by the number of outlets; a story whose feed gives no sentence stands with its headline, outlet and age. It is at the top of the More menu on every size. Each page has a button "What's happening" with up to three lines. Only news is picked: no reviews, podcasts, outlooks, lists, background or quote pieces; what may happen waits behind what has happened, a page's own first Top Stories come first, and with nothing to show a row says "Quiet today". All from the feeds, no AI.
+- **Health, AI & Tech, Pop Culture**: news first, advice, shopping, tests and "what to expect" behind it. A search result needs the page's subject and an outlet the app knows (or a second outlet); otherwise it stays in Latest or out. Health may reach back 48 hours in Top Stories and Top now before it shows advice. Nine feeds of large newsrooms were added in Round 27, once per account.
 - **For Me**: has Edit in its heading; while you add topics the other suggestions stay until Done.
 - **Ranking**: by how many outlets carry a story, how new it is and what it is about. The row says Single source, Developing or Confirmed. Alt view and Satire are labeled and never counted as confirmation. A newsletter headline that names two events joins nothing and leads nothing; it stays in Latest. One military strike is one entry. One writer's blog is not in Home's Top Stories unless three outlets carry the story. On AI & Tech a story under 12 hours old from two or more outlets leads before any one-outlet story.
 - **One event, a limited number of places**: two of the six Top Stories (three when 25 outlets are on it), one Top Headline, two of the Morning five, two Trending rows on Home. One hearing gets one of the six, unless four outlets carry each story. The rest is behind "+N more on" and in Latest. The widest hard news story leads Home, with or without a picture.
@@ -50,6 +51,13 @@ Written at the close of Round 26, December 31, 2026. Rules for working on it: `c
 | `NEWS_ONLY` (Today, "What's happening" and the full page pick news only) | on | `src/modules/glance/news.js` |
 | `BIG_FIRST` (the full page by outlets; a headline may stand alone) | on | `src/modules/glance/pick.js` |
 | `FILLERS_WAIT` (outlooks, stock predictions, reviews, web round-ups and galleries wait behind news in Top Stories, Top now and Top Headlines) | on | `src/modules/importance/roundup.js` |
+| `NEW_FEEDS` (the nine feeds of Round 27) | on | `src/App.jsx` |
+| `WIDE_EARNS` (a search result earns its place) | on | `src/modules/standing/index.js` |
+| `NEWS_LEADS` (news before advice, shopping and tests on Health, AI & Tech and Pop Culture) | on | `src/modules/standing/index.js` |
+| `CHIPS_TOO` (the same under the chips of AI & Tech and Pop Culture) | on | `src/modules/standing/index.js` |
+| `SAME_TOLL` (the same dead, act, place and occasion is one story) | on | `src/modules/top-stories/event.js` |
+| `OTHER_STAR` (another main person is another story) | on | `src/modules/top-stories/event.js` |
+| `BODY_GUARD` (a feed that breaks off costs only itself) | on | `lib/guarded-fetch.js` |
 | `QUOTE_END` (a sentence may end inside a closing quote) | on | `src/modules/listen/text.js` |
 | `HEAD_FITS` (the Trending heading fits the narrow right column) | on | `src/modules/trending-v2/TrendingV2Section.jsx` |
 | `ONE_ROW` (one search row for one link) | on | `src/modules/search-v2/fold.js` |
@@ -97,6 +105,8 @@ After a merge: `node test/live/check-home.mjs` (rule 10). It needs `VERCEL_AUTOM
 - Kentucky sports has no feed of its own.
 - `topics-page-r105`, `trending-sleek-w2` and `startup-taps-r68` fail now and then on a slow machine, on older builds too.
 - EIA comes only through Google News.
+- On Health at 393 px the "Updated" chip runs under Listen, since before Round 27.
+- The subject rules for Health, AI & Tech and Pop Culture are word lists too: an unusual headline from a search can be left out, or wait.
 - The AI editor is built and off: on headlines it had not seen, it let too much filler through.
 
 ## Parked, needs CB

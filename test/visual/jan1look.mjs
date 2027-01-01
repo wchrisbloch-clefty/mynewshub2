@@ -1,0 +1,13 @@
+// Reads one page the way CB does: the blocks in their order. `node test/visual/jan1look.mjs /health 1106` prints it (BASE = the build).
+import { open, engine, kindOf } from './jan1.mjs';
+export async function settle(p, home = false) { await p.locator(home ? '.gl-row[data-state="story"]' : '.toh-strip, .snap-title').first().waitFor({ timeout: 15e3 }).catch(() => {}); await p.waitForTimeout(3800); }
+export const look = p => p.evaluate(() => { const see = x => x.offsetParent, t = x => x.textContent.trim(), uniq = l => [...new Set(l.filter(Boolean))], q = s => [...document.querySelectorAll(s)].filter(see);
+  const eye = q('.feed-rank-eyebrow').find(x => /top now/i.test(x.textContent)), snaps = q('.snap-title');
+  return { top: uniq(q('.toh-strip h2, .toh-strip h3, .toh-strip [class*="title"]').map(t)), now: eye ? uniq(snaps.filter(y => eye.compareDocumentPosition(y) & 4).map(t)).slice(0, 3) : [],
+    heads: uniq(q('.th-mod .th-row').map(r => { const x = r.querySelector('.th-title'); return x && t(x); })), almv: uniq(q('.almv-title').map(t)), latest: uniq(snaps.map(t)), button: !!document.querySelector('.wh-btn[data-ready="1"]'),
+    today: q('.gl-row').map(r => ({ page: r.dataset.page, state: r.dataset.state, title: ((r.querySelector('.gl-story[aria-label]') || {}).ariaLabel) || '', age: t(r.querySelector('.gl-age') || r) })), all: document.body.textContent }; });
+export async function lines(x) { const B = x.p.locator('.wh-btn[data-ready="1"]'); if (!(await B.count())) return []; await x.press(B); await x.p.waitForTimeout(350); return x.p.$$eval('.wh-line', e => e.map(y => ({ text: (y.querySelector('.wh-text') || y).textContent, meta: (y.querySelector('.wh-meta') || {}).textContent || '' }))); }
+if (process.argv[1].endsWith('jan1look.mjs')) { const b = await engine(), [, , path = '/health', w = '1106', shot] = process.argv, x = await open(b, process.env.BASE || 'http://localhost:8137', [+w, +w > 800 ? 900 : 852], { path });
+  await settle(x.p, path === '/'); const v = await look(x.p); if (shot) await x.p.screenshot({ path: shot, fullPage: !!process.env.FULL }); const put = (n, l) => console.log(`\n${n}\n` + l.map(t => `  [${kindOf(t)}] ${t.slice(0, 140)}`).join('\n'));
+  if (path === '/') for (const r of v.today) console.log(r.page, r.age, r.state, r.title, `[${kindOf(r.title)}]`); put('Top Stories', v.top); put('Top now', v.now); put('Top Headlines', v.heads); put('Also moving', v.almv); put('Latest', v.latest);
+  for (const l of await lines(x)) console.log('WH', l.text, l.meta); console.log('asked', JSON.stringify(x.asked.map(a => a.keywords)), x.errs); await b.close(); }

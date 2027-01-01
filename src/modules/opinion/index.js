@@ -19,7 +19,7 @@ const OPINION_PATH_RE  = /\/(opinion|opinions|commentary|commentisfree|editorial
 const ANALYSIS_PATH_RE = /\/(analysis)(\/|$)/i;
 // AI1.5: lifestyle / soft-feature sections, plus "Opinion:" / "Analysis:" title prefixes.
 const LIFESTYLE_PATH_RE = /\/(lifestyle|life-style|style|fashion|living|food|dining|travel|wellness|home-garden|horoscope|celebrity)(\/|$)/i;
-const TITLE_OPINION_RE  = /^\s*(opinion|op-ed|commentary|editorial)\s*[:–—-]/i;
+const TITLE_OPINION_RE  = /^\s*(?:\w+\+: )?(opinion|op-ed|commentary|editorial)\s*[:–—-]/i;
 const TITLE_ANALYSIS_RE = /^\s*analysis\s*[:–—-]/i;
 
 // contentClass: 'opinion' | 'analysis' | 'lifestyle' | null. The classifier the label AND the
