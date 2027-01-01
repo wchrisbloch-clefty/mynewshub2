@@ -1,6 +1,30 @@
 # Batch BU: Health, AI & Tech and Pop Culture carry real news (Round 27, R174 to R180)
 
-All times are Central (CT), read from the clock. Start: **Friday, January 1, 2027, 9:14 am**, from `e7bd8b0`; main had not moved. The live feeds cannot be reached from here (checked at 9:36 am), so the headlines the booth read at 8:57 to 9:11 am were used. Merge and production times stand in the pull request and in the closing message.
+All times are Central (CT), read from the clock. Start: **Friday, January 1, 2027, 9:14 am**, from `e7bd8b0`; main had not moved. Merged 1:19:58 pm, in production 1:20:20 pm. The outside sites cannot be reached from here (checked at 9:36 am), so the headlines the booth read at 8:57 to 9:11 am were used. **After the merge it turned out that the app's own feed service can be reached. The live reading found faults; they were fixed in the one follow-up, described in the next section.** What stands below that section is the first merge.
+
+## The follow-up: what the live stories showed
+Read at 1:23 pm CT with 135 live feeds (2,384 stories), at 1106 px, all real. On Pop Culture three of the six Top Stories, all three of Top now and one of Top Headlines were no news; AI & Tech showed two stories twice.
+
+| page | before, live | after, the same stories |
+|---|---|---|
+| Pop Culture, Top Stories | an old film free to stream, a red carpet gallery, "TV Premiere Dates 2027: The Complete Guide" among the six | Devil Wears Prada 3 / Chappell Roan's album / Louie Pérez dies / Hilary Duff on New Year's Eve / Alicia Keys hosts the Grammys / Dave Chappelle's joke |
+| Pop Culture, Top now | "The Most Anticipated Films of 2027", a free game "With Major Diablo Vibes", "Only 7 Thriller Books Are As Good As Gone Girl" | London's New Year's Eve show / Marvel's $4.4 billion year / 'Avengers: Doomsday' |
+| AI & Tech | the Anthropic data story and the chip bill each stood twice; "How to regain control of your feed" led Top now | each once, both in Top Stories; Top now has three news stories |
+| Health | the UK smoking ban stood twice | once, first in Top Stories |
+
+Why, and what changed (general words, each with a test that failed before):
+- **Shapes without a rule (R176).** Lists, complete guides, premiere dates, "most anticipated", galleries, quizzes, old films that are free to stream, "how to" and "what if" now wait.
+- **The wrong face (R176).** A story with a news headline in it could still show the gallery or the list in front. It now shows the news headline.
+- **Two films joined by sales words (R178).** "Officially", "R-rated", "free", "streaming" joined different films, so they counted as covered by several outlets. Six such pairs are apart.
+- **One story twice (R178).** Data given away by mistake by the same company, the same ban in the same country, and the same bill about to become law are one story. Newly joined: the two Anthropic headlines, the two smoking ban headlines, the two chip bill headlines. In all recorded and live pools nothing else changed.
+
+Not fixed, because it is outside the three pages: Today's Business row was a stock-pick column ("Warren Buffett found 3 'magic beans' ...") and its Energy row a market column ("AMERICAN ENERGY SNAPSHOT ...").
+
+Gates of the follow-up, all after the last change of code and tests, compared with the build that was live (`9ed78a2`):
+- Suites without a browser 225 of 225. New checks that failed before: 15 in `standing-r175`, 4 in `onestory-r178`. Sweep 410 of 410. `newspages-r174` 0 failures at all five sizes. First load 177,976 B, 324 B free. `api/` 12 files.
+- Browser suites: the allowed four, and two that depend on timing. Rule 2, 12 alternating loads per build and speed (failures live / new): `houston-phone-r46` at normal speed 3 / 3, at a third of the speed 0 / 2, always the same "2 images instead of 0" from picture addresses that are blocked here; `more-cold-r59` at normal speed 0 / 0 (slowest 118 / 94 ms), at a third 5 / 4 (slowest 499 / 491 ms).
+- Startup race all pass. Phone: tap 123 to 128 ms, longest slice 47.5 to 38, longest gap 175 to 167. First paint at most 20 ms later.
+- Movement: Home 0 at 393 and 500 px. **AI & Tech at 500 px is not always 0**: it jumped in 5 of 300 loads on live and 2 of 300 on the new build, worst .67 on both. It is an old, rare jump, not fixed. The other pages are as on live.
 
 ## Units
 "Before" is the same browser test on `e7bd8b0`. Each unit also has checks without a browser.

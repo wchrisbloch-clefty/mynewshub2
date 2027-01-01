@@ -66,6 +66,10 @@ const WAITS = re('\\bwhat to (?:expect|know|watch for|look for)\\b', '^meet the 
   '[’\']s (?:\\w+ ){0,2}year (?:came|was|in|ended|of)\\b', '\\b(?:big|biggest|long|wild|rough|tough|banner|breakout|strange|worst|best) year (?:came|ended|in|for|of|was)\\b', '\\bthe year (?:in|that was|of)\\b', '\\b20\\d\\d (?:in review|was the year)\\b', '\\blook(?:ing|s)? back (?:at|on)\\b', '\\bof 20\\d\\d,? ranked\\b',
   // rankings and praise of a show or a film
   '\\b(?:most[- ](?:watched|streamed|popular|loved|underrated|rewatchable)|greatest|best|highest[- ]rated|scariest|funniest)\\b.{0,60}\\b(?:of all time|ever made|in history|of the (?:decade|century))\\b', '\\bmasterpieces?\\b', '\\bunderrated\\b', '\\bcult classic\\b', '\\bstill (?:holds up|the best)\\b', '\\bholds? up\\b.{0,20}\\b(?:today|later)\\b', '\\bperfect (?:binge|watch|weekend)\\b', '\\bmust-?(?:see|watch|read)\\b', '\\bworth (?:watching|streaming|reading|a watch|your time)\\b', '\\bis like if\\b', '\\branked\\b', '^(?:the |these |here are )?\\d+ (?:[\\w-]+ ){1,4}(?:that|who|who\'ve|you|to|perfect|every)\\b', '\\b(?:shows|movies|films|books|series|songs) (?:like|to (?:watch|stream|read|binge))\\b', '\\b\\d+[- ](?:part|episode|season)\\b.{0,50}\\b(?:is|was|deserves)\\b',
+  // R180: a list, a guide, a gallery, a quiz, an old film that is free to stream
+  '\\bmost[- ]anticipated\\b', '\\b(?:complete|ultimate|full|definitive) guide\\b', '\\bpremiere dates\\b', '\\bnew (?:releases|arrivals) (?:coming|in|on|for)\\b', '\\byear in review\\b', '^(?:the )?top\\b.{2,40}\\bof 20\\d\\d\\b', '\\b(?:red carpet|celeb\\w*|backstage) (?:photos|pics|pictures)\\b', '\\bphotos(?: \\([^)]*\\))?$', '\\btop \\d+ (?:[\\w-]+ ){0,2}(?:looks|moments|songs|movies|films|shows|albums|books|games)\\b',
+  '^(?:the |these |here are |only |just )?\\d+ (?:[^ :]+ ){0,5}(?:movies|films|shows|series|books|novels|songs|hits|albums|moments|celebs|celebrities|couples|looks|games|episodes|characters|actors)\\b(?! (?:cancel|pull|remov|delay|win|won|nominat|add|renew|set|to))', '^(?:the )?best\\b.{2,60}\\b(?:moments|releases|looks)\\b', '\\b(?:greatest|best) (?:episode|scene|season) is\\b', '\\bgold standard\\b', '\\bas good as\\b',
+  '\\bfree streaming\\b', '\\bstreaming (?:for )?free\\b', '\\bvibes?$', '^we(?:\'ll| can) guess\\b', '\\bbased on your\\b', '^(?:ask|show|tell) hn\\b', '^what if\\b', '^how to\\b', '\\bsound advice\\b', '^take (?:stock|care|control|charge) of your\\b',
   // the crowd's reaction
   '\\b(?:people|fans|viewers|readers|everyone|the internet|social media|users) (?:are|is|can(?:no|[’\'])t|have|has) (?:\\w+ )?(?:los\\w*|freak\\w*|obsessed|divided|roast\\w*|stop\\w*|go\\w*|lov\\w*|call\\w*|convinced|thoughts|not (?:ok\\w*|happy))\\b', '\\blosing (?:it|their minds?)\\b',
   // a company about itself
@@ -110,8 +114,12 @@ export function* standGen(page, base, wide, known, chip = 'all') { // it may pau
   // the copies inside a story carry their own mark, so a module that looks inside finds the same answer
   const inner = l => l.map(m => { const n = m && m.title ? fillerOf(page, m) : 0; return n ? { ...m, _low: n } : m; });
   const mark = (a, l) => (l ? { ...a, _low: l, ...(a._clusterMembers ? { _clusterMembers: inner(a._clusterMembers) } : null), ...(a._dups ? { _dups: inner(a._dups) } : null) } : a), strict = STRICT.has(page) && NEWS_LEADS;
+  // R180: a story that stands because of a better headline in it also shows that headline, not the list or the gallery in front of it
+  const face = a => { const ms = expandMembers(a); if (ms.length < 2 || !ms.some(x => fillerOf(page, x))) return a; const m = fillerOf(page, a) ? ms.find(x => x !== a && x.title && x.link && !fillerOf(page, x) && onSubject(page, x)) : null;
+    const bare = ({ _clusterMembers, _dups, ...x }) => x, all = inner((m ? [m, ...ms.filter(x => x !== m)] : ms).map(bare)); // the copies that wait keep their mark, so no module puts one in front again
+    return { ...a, ...(m ? { title: m.title, link: m.link, source: m.source, desc: m.desc || '', pubDate: m.pubDate, img: m.img || a.img } : null), _dups: undefined, _clusterMembers: all }; };
   let rows = base, extra = wide, n = 0;
-  if (strict) { rows = []; for (const a of base) { if (n++ % 6 === 0) yield; rows.push(mark(a, levelOf(page, a))); } }
+  if (strict) { rows = []; for (const a of base) { if (n++ % 6 === 0) yield; const l = levelOf(page, a); rows.push(l ? mark(a, l) : face(a)); } }
   if (WIDE_EARNS) {
     const off = []; // a chip is a small page anyway: there it is only never empty
     extra = [];
