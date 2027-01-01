@@ -16,4 +16,4 @@ export function gateAncient(items, { now = Date.now(), log = null } = {}) {
     return false;
   });
 }
-export const ancientReport = log => { const by = Object.entries(log || {}).map(([source, e]) => ({ source, count: e.links.size, oldestAgeH: e.oldestAgeH })).sort((a, b) => b.count - a.count); return { total: by.reduce((n, x) => n + x.count, 0), bySource: by }; };
+export { ancientReport } from './freshness-report.js'; // only the debug page reads it

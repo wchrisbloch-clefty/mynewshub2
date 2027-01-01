@@ -8,7 +8,7 @@ import { excludeFromBreadth } from '../opinion/index.js';
 import { hasUsableImage } from '../source-image/detect.js';
 import { rankHomeTop, isWideHard, isLone, freshTopStories, TOP_FRESH_H } from './select.js';
 import { linkVia, mergeSameEventGen, topicKeyOf, collapseRendered, readableVia } from './event.js';
-import { joinEntriesGen, needsSettle, settle, softOf, named, newsAt, WIDE_FIRST } from './entries.js';
+import { joinEntriesGen, needsSettle, settle, waits, named, newsAt, WIDE_FIRST } from './entries.js';
 import { nudge } from '../editor/labels.js';
 import { isEvergreen, subjectName } from '../evergreen/index.js';
 import { importanceScore, wideFirst, wideNews, leadFirst, takesLead, expandMembers, clusterBreadth } from '../importance/index.js';
@@ -97,7 +97,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
     // one story, one place: any member the hero already holds drops the whole cluster.
     if (memKeys.some(k => used.has(k))) { const u = [...new Set(memKeys)]; if (u.filter(k => used.has(k)).length >= u.length * 0.6) for (const m of mems) heroMems.push(toMember(m)); continue; } // R83: mostly the hero's own headlines → its outlets count for the hero
     // the cluster's lead: the highest-tier NON-alt, non-promo member (AF2.3: alt never leads).
-    const may = m => m && !isPromoItem(m) && !isAltSource(m.source) && !softOf(m, famN) && !blogOnly(m, mems) && !isWager(m), a = named([c, ...mems].find(may), mems, may); // R109, R117: a show, a stock tip, an opinion piece or any other soft form is never a Top Story
+    const soft = m => waits(m, famN), fit = m => m && !isPromoItem(m) && !isAltSource(m.source) && !blogOnly(m, mems) && !isWager(m), may = m => fit(m) && !soft(m), each = [c, ...mems], a = named(each.find(may) || each.find(m => fit(m) && soft(m) === 'filler'), mems, may); // R109, R117: a show, a stock tip, an opinion piece or any other soft form is never a Top Story
     if (!a) continue;
     const k = storyKey(a);
     if (used.has(k) || byKey.has(k)) continue;
@@ -118,6 +118,7 @@ export function* rankHomeGen({ arts, catLead, kw, teams, mkt, leadVerdict, rankV
     const img = hasUsableImage(a.img) ? a.img : (mems.find(m => hasUsableImage(m.img) && /^https:\/\//i.test(m.img)) || {}).img;
     byKey.set(k, img && img !== a.img ? { ...a, img } : a);
     const imp = importanceScore({ title: a.title, desc: a.desc, cat: a.cat, pubDate: a.pubDate, _clusterMembers: members, _breaking: !!(a.isAlert || a._breaking) }, impCtx); // R33: a Breaking item never takes the commerce penalty
+    if (soft(a)) imp.score -= 1e3; // R171: an outlook or a review fills a place nothing else wants
     impByKey.set(k, { score: imp.score, parts: imp.parts });
     pool.push({ key: k, cat: a.cat, source: a.source, title: a.title, clusterSize: familySet(members).size || 1, pubDate: a.pubDate, breaking: !!(a.isAlert || a._breaking), importance: imp.score, _impParts: imp.parts, _members: members });
   }

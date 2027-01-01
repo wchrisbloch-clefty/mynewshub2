@@ -75,3 +75,12 @@
 
 /* R48: a row CB's voices earned */
 .tv2-voices{margin-right:6px;padding:0 6px;border:1px solid var(--border);border-radius:var(--radius-full);font-weight:600;color:var(--text2);}
+
+/* R173: in the narrow right column (286-352px, an iPad on its side) the heading, US, World, Listen and See all stand on one line: Listen shows its
+   sign only (its name stays for a screen reader) and the gaps close. Every control keeps its 44px. Switch: HEAD_FITS. */
+@media (min-width: 1101px) and (max-width: 1319px) {
+  .tv2-strip .tv2-fit, .tv2-strip .tv2-fit .tv2-head-controls { gap: var(--s2); }
+  .tv2-strip .tv2-fit .tv2-region { gap: 0; }
+  .tv2-strip .tv2-fit .listen-btn { width: 44px; padding: 0; justify-content: center; }
+  .tv2-strip .tv2-fit .listen-btn span { display: none; }
+}

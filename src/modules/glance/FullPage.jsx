@@ -18,7 +18,7 @@ export function FullPage({ arts, lastUpdated = {}, loading = {}, onRead, onPage,
     return () => { dead = true; }; }, [ready, stamp, arts]); // eslint-disable-line react-hooks/exhaustive-deps
   // read from top to bottom, every story (`whole`: nothing is left out for length)
   useEffect(() => registerSpeakable('page:stateofplay', 'Today', 'page', () => ({ title: 'Today', whole: true, closing: "That's the full picture.",
-    items: (rowsRef.current || []).flatMap(s => s.rows.map((r, i) => ({ id: r.item.link, kind: 'story', text: `${i ? '' : LABEL[s.page].replace('&', 'and') + '. '}${r.item.title.replace(/[.\s]+$/, '')}. ${r.say.text}` }))) })), []);
+    items: (rowsRef.current || []).flatMap(s => s.rows.map((r, i) => ({ id: r.item.link, kind: 'story', text: `${i ? '' : LABEL[s.page].replace('&', 'and') + '. '}${r.item.title.replace(/[.\s]+$/, '')}.${r.say ? ' ' + r.say.text : ''}` }))) })), []);
   return (
     <div className="page fp" data-no-swipe>
       <div className="fp-head"><h1 className="fp-title">Today</h1><ListenButton target="page:stateofplay"/></div>
@@ -26,7 +26,7 @@ export function FullPage({ arts, lastUpdated = {}, loading = {}, onRead, onPage,
         <section key={page} className="fp-sec" data-page={page} data-wait={s ? undefined : '1'} aria-busy={!s || undefined}>
           <h2 style={{ margin: 0 }}><button type="button" className="fp-page" onClick={() => onPage(page)}>{LABEL[page]}</button></h2>
           {s && !s.rows.length && <p className="fp-quiet">Quiet today</p>}
-          {s && s.rows.map(r => <button key={r.item.link} type="button" className="fp-row" onClick={() => onRead(r.item)}><span className="fp-h">{r.item.title}</span><span className="fp-s">{r.say.text}</span><span className="fp-m">{r.say.source} · {ageOf(r.item.pubDate)}</span></button>)}
+          {s && s.rows.map(r => <button key={r.item.link} type="button" className="fp-row" onClick={() => onRead(r.item)}><span className="fp-h">{r.item.title}</span>{r.say && <span className="fp-s">{r.say.text}</span>}<span className="fp-m">{(r.say || r.item).source} · {ageOf(r.item.pubDate)}</span></button>)}
         </section>); })}
       {out && <section className="fp-sec">{trending}</section>}
     </div>

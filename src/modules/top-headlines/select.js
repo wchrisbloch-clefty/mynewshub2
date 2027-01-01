@@ -11,7 +11,7 @@
 // cluster has ≥6 core outlets.
 import { memo1 } from '../clustering/memo.js';
 import { thinForm, HAPPENED, EVENT_RE } from '../importance/formats.js';
-import { softOf, leadOf, named } from '../top-stories/entries.js';
+import { waits, leadOf, named } from '../top-stories/entries.js';
 import { nudge, saidNews } from '../editor/labels.js';
 import { drain } from '../perf/sliced.js';
 import { clusterStoriesGen } from '../clustering/index.js';
@@ -76,7 +76,7 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
   const late = fillTo > 0 && lane !== 'general'; // R117: today's older hard news may fill a thin category module, never replace a fresher row
   const pool = (items || []).filter(a => a && a.title && a.link && !isPromoItem(a) && !isJunkTitle(a) && Number.isFinite(tsOf(a)) && now - tsOf(a) <= (late ? 24 : 12) * H && tsOf(a) - now <= 10 * 60e3);
   yield; const clusters = yield* clusterStoriesGen(pool);
-  const rows = [];
+  const rows = [], drop = (r, reason) => rejected && rejected.push({ title: r.title, reason });
   for (const c of clusters) {
     yield;
     // FeedPage passes pre-clustered representatives (each with its own _clusterMembers) — flatten so
@@ -111,8 +111,8 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
     // Health, Pop, Sports) keep their specialist-press fill — that press IS their hard news (J2).
     const notAllowed = single && HARD_LANES.test(lane) && !HARD_NEWS_SINGLE.has(outletFamily(c.source, c.title));
     if (older && !late) { rej('stale>3h'); continue; }
-    let rep = c; if (softOf(c, outlets)) { const news = leadOf(members); if (!news || softOf(news, outlets)) { rej('quality:' + softOf(c, outlets)); continue; } rep = { ...c, ...news }; } // R109
-    { const l = named(rep, members, m => !softOf(m, outlets)); if (l !== rep) rep = { ...rep, ...l }; } // R124
+    const soft = m => waits(m, outlets); let rep = c; if (soft(c)) { const news = leadOf(members); if (!news || soft(news)) { rej('quality:' + soft(c)); continue; } rep = { ...c, ...news }; } // R109
+    { const l = named(rep, members, m => !soft(m)); if (l !== rep) rep = { ...rep, ...l }; } // R124
     // R42: on Energy, an AI MODEL named after an element (Gemini 4 Hydrogen / Helium / Carbon / Neon) is not energy
     if (lane === 'bloom' && isAiModelTitle(rep.title)) { rej('ai-model-not-energy'); continue; }
     const q = saidNews(rep) ? null : headlineQuality(rep.title); // R9: quality gate (listicle / newsletter / advice / fluff)
@@ -156,7 +156,7 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
   for (const r of rows) {
     const prev = perOutlet.get(r.source) || [];
     // scoped like the allowlist: Energy's single-outlet trade-press fill (J2, ≥3 rows) is one outlet by design
-    if (HARD_LANES.test(lane) && prev.length && !(r.outlets >= 3 && prev.every(p => p.outlets >= 3))) { if (rejected) rejected.push({ title: r.title, reason: 'outlet-cap' }); continue; }
+    if (HARD_LANES.test(lane) && prev.length && !(r.outlets >= 3 && prev.every(p => p.outlets >= 3))) { drop(r, 'outlet-cap'); continue; }
     prev.push(r); perOutlet.set(r.source, prev); capped.push(r);
   }
   // R17 (b): a lone non-allowlisted outlet never fills a hard-news lane — UNLESS the module would
@@ -164,13 +164,13 @@ export function* selectTopHeadlinesGen(items, opts = {}) { // R76: may pause bet
   // present (A2). Live Business always has allowlisted rows, so this only fires on thin data.
   const allowed = capped.filter(r => !r.notAllowed);
   const fallback = allowed.length ? [] : capped.filter(r => r.notAllowed).slice(0, 1);
-  for (const r of capped) if (r.notAllowed && !fallback.includes(r) && rejected) rejected.push({ title: r.title, reason: 'single-outlet-not-allowlisted' });
+  for (const r of capped) if (r.notAllowed && !fallback.includes(r)) drop(r, 'single-outlet-not-allowlisted');
   capped.length = 0; capped.push(...allowed, ...fallback);
   const multi = capped.filter(r => !r.single && !r.older);
   const all = multi.length >= (fillTo || 0) ? multi : capped.slice(0, Math.max(multi.length, fillTo));
   // R142: one row per subject, none when Top Stories already has two of it
   const { kept, left } = limit(all, MAX.headlines, { taken: top.filter(t => top.filter(x => sameSubject(x, t)).length > 1), min: Math.min(3, all.length) });
-  if (rejected) for (const r of left) rejected.push({ title: r.title, reason: 'subject-limit' });
+  for (const r of left) drop(r, 'subject-limit');
   return kept.slice(0, max);
 }
 
