@@ -93,7 +93,7 @@ Counts kept in a server's memory start again when that server restarts, so the l
 | Consistency sweep | 410 of 410 | 410 of 410 |
 | Startup race | the new build no slower than live | pass |
 | First paint against live | within 50 ms | at most 20 ms later |
-| First load of JavaScript | 178,300 B | 177,994 B |
+| First load of JavaScript | 178,300 B | 177,977 B |
 | Files in `api/` | 12 | 12 |
 | Movement on Home and AI & Tech at phone width | 0 | 0 |
 
@@ -105,7 +105,7 @@ After a merge: `node test/live/check-home.mjs` (rule 10). It needs `VERCEL_AUTOM
 - First paint on a return visit at a third of the speed is 68 ms later than before Round 17.
 - The right-hand column on desktop moves a little, up to 0.09.
 - Category pages other than AI & Tech jump once when opened straight from a link on a phone (0.70); by tapping a tab they do not.
-- The first load is 306 B under its limit. A new rule for the first screen needs room made for it first.
+- The first load is 323 B under its limit. A new rule for the first screen needs room made for it first.
 - Radar is 5 px wider than a 393 px phone.
 - Running lists ("The AI graveyard: a running list ...") are out of Today but can still stand in Top Stories.
 - Today's rules read headlines with word lists: an unusual verb can make a news story wait as a maybe.

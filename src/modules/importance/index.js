@@ -298,7 +298,7 @@ export function* pickHeroGen(items, ctx = {}, { storyKey, usableImage, now = Dat
     const next = news.find(x => sharesName(x.c.rep.title, win.c.rep.title)) || news[0];
     if (next) {
       const g = win.c.rep, same = sharesName(next.c.rep.title, g.title);
-      skipped.push({ title: String(g.title).slice(0, 90), reason: `format:${kind}: ${outletsOf(win)} outlets, the news story has ${outletsOf(next)}${same ? ' (same subject, linked as related)' : ''}` });
+      skipped.push({ title: String(g.title).slice(0, 90), reason: `format:${kind}: ${outletsOf(win)} outlets, the news story has ${outletsOf(next)}` });
       win = { ...next, c: { ...next.c, rep: same ? { ...next.c.rep, _gallery: g } : next.c.rep } };
     }
   }

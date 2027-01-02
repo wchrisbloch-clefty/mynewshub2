@@ -77,7 +77,8 @@ export const strikeOf = memo1(t => {
   return null;
 });
 // "U.S." and "Cuba" are also in the ball game and the travel advice: beside a strike, "U.S." is not a name two stories share
-export const offStrike = (a, b) => strikeOf(a) !== strikeOf(b) && /\bU\.S\b/.test(a) && /\bU\.S\b/.test(b) ? 1 : 0;
+// R181: and "New York" is one name, not two: a truck that blew up there and a law of that state are two stories
+export const offStrike = (a, b) => { const f = r => r.test(a) && r.test(b); return f(/\bU\.S\b/) && strikeOf(a) !== strikeOf(b) || f(/New York/); }; // taken away as 1
 // … and the headline that opens with who struck says it best ("Cuba says 12 killed in U.S. strikes" is what came after)
 export const struckFirst = t => { const s = strikeOf(t), m = s && plain(t).match(WHO); return !!m && plain(t).startsWith(m[0]) && s.startsWith(/^(?:us|am|pe|tr|he)/.test(m[0]) ? 'us' : key(m[0])); };
 

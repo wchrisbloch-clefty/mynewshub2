@@ -5,7 +5,7 @@
 
 // Common title words that are capitalised but are NOT named entities (title-case headlines capitalise
 // everything, which would otherwise pollute entity overlap). Kept deliberately small.
-const COMMON = new Set(('the a an of to in on at for and or but with from by as is are was be says said after over amid before '
+const COMMON = new Set(('the a an preliminary of to in on at for and or but with from by as is are was be says said after over amid before '
   + 'could would should will us uk house senate congress wanted remembered teacher legendary billionaire investor ceo '
   + 'president officials dies dead death passes passed approves approved signs strips stripped testifies testimony '
   // R13: "Wall Street" is a market byword, not a subject — as two capitalised tokens (and a shared
